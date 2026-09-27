@@ -137,6 +137,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             }
             //Status old = status;
             getNewStatus();
+            if (status == Status.RETREAT && this != designatedScout) return true;
             
             if (this == designatedScout && mySim.enemies.isEmpty()) {
                 status = Status.SCOUT;
@@ -297,6 +298,16 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 status = Util.isInOurBases(unitInfo) ? Status.KITE : Status.RETREAT;
                 if (status == Status.RETREAT && this != designatedScout) {
                     getGs().mil.myArmy.add(unitInfo);
+                }
+                if (status == Status.RETREAT && this == designatedScout) {
+                    boolean hasStaticDefense = mySim.enemies.stream().anyMatch(e -> e.unitType.isBuilding() && Util.getWeapon(e, unitInfo).maxRange() > 0);
+                    if (hasStaticDefense) {
+                        java.util.List<ecgberht.BaseManager.Garrison> bases = getGs().baseManager.getScoutingBasesSorted()
+                            .stream().filter(g -> !g.island).collect(java.util.stream.Collectors.toList());
+                        if (!bases.isEmpty()) {
+                            bases.get(0).lastFrameVisible = getGs().frameCount;
+                        }
+                    }
                 }
                 return;
             }
