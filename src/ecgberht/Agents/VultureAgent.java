@@ -295,6 +295,9 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     }
                 }
                 status = Util.isInOurBases(unitInfo) ? Status.KITE : Status.RETREAT;
+                if (status == Status.RETREAT && this != designatedScout) {
+                    getGs().mil.myArmy.add(unitInfo);
+                }
                 return;
             }
             if (status == Status.PATROL && actualFrame - lastPatrolFrame > 5) {

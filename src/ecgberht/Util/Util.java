@@ -496,7 +496,6 @@ public class Util {
         int highPriority = 0;
         int closestDist = Integer.MAX_VALUE;
         for (UnitInfo target : tankTargets) {
-            if (!target.visible) continue;
             int distance = t.getDistance(target);
             int priority = getRangedAttackPriority(t, target);
             if (isStaticDefense(t)) priority *= 1.2;
