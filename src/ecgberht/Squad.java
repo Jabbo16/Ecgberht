@@ -128,7 +128,7 @@ public class Squad implements Comparable<Squad> {
 
         Position targetFormation = new Position((int)targetX + offsetX, (int)targetY + offsetY);
         
-        if (getGs().getGame().getBWMap().isValidPosition(targetFormation)) {
+        if (getGs().getGame().getBWMap().isValidPosition(targetFormation) && getGs().getGame().getBWMap().isWalkable(targetFormation.toWalkPosition())) {
             return targetFormation;
         }
         
@@ -159,7 +159,7 @@ public class Squad implements Comparable<Squad> {
             status = Status.REGROUP;
         else if (status == Status.ATTACK && squadSim.enemies.isEmpty())
             status = Status.ADVANCE;
-        else if (status == Status.IDLE && !squadSim.enemies.isEmpty() && !IntelligenceAgency.enemyIsRushing()
+        else if ((status == Status.IDLE || status == Status.ADVANCE) && !squadSim.enemies.isEmpty() && !IntelligenceAgency.enemyIsRushing()
                 && (getGs().mil.defendPosition == null || getGs().mil.defendPosition.getDistance(center) <= 350))
             if (!squadSim.lose)
                 status = Status.ATTACK;
@@ -431,6 +431,15 @@ public class Squad implements Comparable<Squad> {
                     }
                 } else {
                     executeRangedAttackLogic(u);
+                }
+                break;
+            case ADVANCE:
+                double dist = Util.broodWarDistance(u.position, center);
+                if (dist >= 240) {
+                    UtilMicro.move((MobileUnit) u.unit, center);
+                    return;
+                } else if (attack != null) {
+                    UtilMicro.move((MobileUnit) u.unit, getFormationPosition(u, attack));
                 }
                 break;
             case IDLE:
