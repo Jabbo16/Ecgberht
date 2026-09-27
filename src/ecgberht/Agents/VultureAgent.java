@@ -137,7 +137,6 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             }
             //Status old = status;
             getNewStatus();
-            if (status == Status.RETREAT && this != designatedScout) return true;
             
             if (this == designatedScout && mySim.enemies.isEmpty()) {
                 status = Status.SCOUT;
@@ -149,7 +148,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 if (placeMineCombat()) return false;
                 if (mySim.enemies.isEmpty() && placeMineAtChoke()) return false;
             }
-            if ((status == Status.ATTACK || status == Status.IDLE) && (unit.isIdle() || unit.getOrder() == Order.PlayerGuard)) {
+            if ((status == Status.ATTACK) && (unit.isIdle() || unit.getOrder() == Order.PlayerGuard)) {
                 Position pos = Util.chooseAttackPosition(unit.getPosition(), false);
                 if (pos == null || !getGs().getGame().getBWMap().isValidPosition(pos)) return false;
                 UtilMicro.move(unit, pos);
@@ -160,6 +159,9 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             switch (status) {
                 case ATTACK:
                     attack();
+                    break;
+                case IDLE:
+                    UtilMicro.stop(unit);
                     break;
                 case COMBAT:
                     combat();
@@ -278,7 +280,20 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
 
     private void getNewStatus() {
         if (mySim.enemies.isEmpty()) {
-            status = Status.ATTACK;
+            boolean hover = false;
+            for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+                if (e.unitType.isBuilding() && Util.getWeapon(e, unitInfo).maxRange() > 0) {
+                    if (unitInfo.getDistance(e.lastPosition) < 450) {
+                        hover = true;
+                        break;
+                    }
+                }
+            }
+            if (hover && this != designatedScout) {
+                status = Status.IDLE;
+            } else {
+                status = Status.ATTACK;
+            }
         } else {
             boolean meleeOnly = checkOnlyMelees();
             if (!meleeOnly && getGs().sim.getSimulation(unitInfo, SimInfo.SimType.GROUND).lose) {
@@ -295,20 +310,19 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                         return;
                     }
                 }
-                status = Util.isInOurBases(unitInfo) ? Status.KITE : Status.RETREAT;
-                if (status == Status.RETREAT && this != designatedScout) {
-                    getGs().mil.myArmy.add(unitInfo);
-                }
-                if (status == Status.RETREAT && this == designatedScout) {
-                    boolean hasStaticDefense = mySim.enemies.stream().anyMatch(e -> e.unitType.isBuilding() && Util.getWeapon(e, unitInfo).maxRange() > 0);
-                    if (hasStaticDefense) {
+                boolean hasStaticDefense = mySim.enemies.stream().anyMatch(e -> e.unitType.isBuilding() && Util.getWeapon(e, unitInfo).maxRange() > 0);
+                if (hasStaticDefense) {
+                    status = Status.KITE;
+                    if (this == designatedScout) {
                         java.util.List<ecgberht.BaseManager.Garrison> bases = getGs().baseManager.getScoutingBasesSorted()
                             .stream().filter(g -> !g.island).collect(java.util.stream.Collectors.toList());
                         if (!bases.isEmpty()) {
                             bases.get(0).lastFrameVisible = getGs().frameCount;
                         }
                     }
+                    return;
                 }
+                status = Util.isInOurBases(unitInfo) ? Status.KITE : Status.RETREAT;
                 return;
             }
             if (status == Status.PATROL && actualFrame - lastPatrolFrame > 5) {
