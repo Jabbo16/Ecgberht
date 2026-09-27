@@ -91,6 +91,7 @@ public class UtilMicro {
         if (pos.equals(targetPos) || (targetPos != null && pos.toTilePosition().equals(targetPos.toTilePosition())))
             return;
         if (!getGs().getGame().getBWMap().isValidPosition(pos)) return;
+        if (!u.isFlying() && !getGs().getGame().getBWMap().isWalkable(pos.toWalkPosition())) return;
         u.move(pos);
     }
 
