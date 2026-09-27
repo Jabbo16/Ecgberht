@@ -433,15 +433,6 @@ public class Squad implements Comparable<Squad> {
                     executeRangedAttackLogic(u);
                 }
                 break;
-            case ADVANCE:
-                double dist = Util.broodWarDistance(u.position, center);
-                if (dist >= 240) {
-                    UtilMicro.move((MobileUnit) u.unit, center);
-                    return;
-                } else if (attack != null) {
-                    UtilMicro.move((MobileUnit) u.unit, getFormationPosition(u, attack));
-                }
-                break;
             case IDLE:
                 Position move = null;
                 if (getGs().mil.defendPosition != null) {

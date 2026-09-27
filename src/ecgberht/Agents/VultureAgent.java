@@ -161,7 +161,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     attack();
                     break;
                 case IDLE:
-                    UtilMicro.stop(unit);
+                    unit.stop(false);
                     break;
                 case COMBAT:
                     combat();
