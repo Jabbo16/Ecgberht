@@ -110,10 +110,16 @@ public class SimulationTheory {
         // Friendly Clusters
         List<UnitInfo> myUnits = new ArrayList<>();
         for (UnitInfo u : getGs().mil.myArmy) {
-            if (isArmyUnit(u.unit)) myUnits.add(u);
+            if (u != null && isArmyUnit(u.unit)) myUnits.add(u);
         }
-        getGs().tech.DBs.keySet().stream().map(b -> getGs().unitStorage.getAllyUnits().get(b)).forEach(myUnits::add); // Bunkers
-        getGs().mil.agents.values().stream().map(g -> g.unitInfo).forEach(myUnits::add); // mil.agents
+        getGs().tech.DBs.keySet().stream()
+                .map(b -> getGs().unitStorage.getAllyUnits().get(b))
+                .filter(u -> u != null && u.unit.exists())
+                .forEach(myUnits::add); // Bunkers
+        getGs().mil.agents.values().stream()
+                .map(g -> g.unitInfo)
+                .filter(u -> u != null && u.unit.exists())
+                .forEach(myUnits::add); // mil.agents
         MeanShift clustering = new MeanShift(myUnits, radius);
         friendly = clustering.run(iterations);
         // Enemy Clusters
@@ -138,7 +144,8 @@ public class SimulationTheory {
                 return true;
             if (u instanceof MobileUnit && ((MobileUnit) u).getTransport() != null) return false;
             return u instanceof Marine || u instanceof Medic || u instanceof SiegeTank || u instanceof Firebat
-                    || u instanceof Vulture || u instanceof Wraith || u instanceof Goliath || u instanceof Dropship;
+                    || u instanceof Vulture || u instanceof Wraith || u instanceof Goliath || u instanceof Dropship
+                    || u instanceof Valkyrie;
         } catch (Exception e) {
             e.printStackTrace();
             return false;
@@ -162,6 +169,8 @@ public class SimulationTheory {
             doSimASS();
             //}
             getGs().sqManager.createSquads(friendly);
+        } else {
+            getGs().sqManager.squads.clear();
         }
         time = System.currentTimeMillis() - time;
     }
@@ -245,11 +254,12 @@ public class SimulationTheory {
      * Updates the SimInfos created with the results of the ASS simulations
      */
     private void doSimASS() {
-        int energy = getGs().tech.CSs.stream().filter(s -> s.getOrder() != Order.CastScannerSweep).mapToInt(s -> s.getEnergy() / 50).sum();
+        int totalScans = getGs().tech.CSs.stream().filter(s -> s.getOrder() != Order.CastScannerSweep).mapToInt(s -> s.getEnergy() / 50).sum();
         for (SimInfo s : simulations) {
             try {
                 simulator.reset();
                 if (s.enemies.isEmpty()) continue;
+                int simScans = totalScans;
                 for (UnitInfo u : s.allies) {
                     Agent jU = factory.of(u.unit);
                     simulator.addAgentA(jU);
@@ -261,7 +271,7 @@ public class SimulationTheory {
                     if (u.unitType == UnitType.Zerg_Creep_Colony || (!Util.isStaticDefense(u) && !u.unitType.canAttack()))
                         continue;
                     if (!u.unit.isDetected() && (u.unit instanceof DarkTemplar || u.burrowed)) {
-                        if (energy >= 1) energy -= 1;
+                        if (simScans >= 1) simScans -= 1;
                         else {
                             s.lose = true;
                             break;
@@ -436,7 +446,7 @@ public class SimulationTheory {
 
     public SimInfo getSimulation(Cluster c) {
         for (SimInfo s : simulations) {
-            if (s.allyCluster.equals(c)) return s;
+            if (s.allyCluster != null && s.allyCluster.equals(c)) return s;
         }
         return new SimInfo();
     }

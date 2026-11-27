@@ -55,8 +55,13 @@ public class Cluster {
         else if (!(object instanceof Cluster)) return false;
         else {
             final Cluster cluster = (Cluster) object;
-            return (Arrays.equals(this.mode(), cluster.mode()));
+            return Arrays.equals(this.mode(), cluster.mode()) && this.units.equals(cluster.units);
         }
+    }
+
+    @Override
+    public int hashCode() {
+        return java.util.Objects.hash(modeX, modeY, units);
     }
 }
 

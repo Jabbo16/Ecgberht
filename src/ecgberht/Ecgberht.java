@@ -165,7 +165,7 @@ public class Ecgberht implements BWEventListener {
                 if (gs.naturalChoke != null) gs.mil.defendPosition = gs.naturalChoke.getCenter().toPosition();
                 transition();
             }
-            if (gs.getStrat().name.equals("TheNitekat") || gs.getStrat().name.equals("JoyORush") && gs.CCs.size() > 1) {
+            if ((gs.getStrat().name.equals("TheNitekat") || gs.getStrat().name.equals("JoyORush")) && gs.CCs.size() > 1) {
                 gs.setStrat(new FullMech());
                 if (gs.naturalChoke != null) gs.mil.defendPosition = gs.naturalChoke.getCenter().toPosition();
                 transition();
@@ -317,10 +317,10 @@ public class Ecgberht implements BWEventListener {
         ChooseUP.addSubNode(new BrainSequence("Check WIU", new BrainCondition("Want WIU", () -> gs.getStrat().upgradesToResearch.contains(org.openbw.bwapi4j.type.UpgradeType.Terran_Infantry_Weapons)), cWIU));
         ChooseUP.addSubNode(new BrainSequence("Check AIU", new BrainCondition("Want AIU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Infantry_Armor)), cAIU));
         ChooseUP.addSubNode(new BrainSequence("Check SU", new BrainCondition("Want SU", () -> gs.getStrat().techToResearch.contains(TechType.Stim_Packs)), cSU));
+        ChooseUP.addSubNode(new BrainSequence("Check SM", new BrainCondition("Want SM", () -> gs.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode)), cSM));
         ChooseUP.addSubNode(new BrainSequence("Check VM", new BrainCondition("Want VM", () -> gs.getStrat().techToResearch.contains(TechType.Spider_Mines)), cVM));
         ChooseUP.addSubNode(new BrainSequence("Check WC", new BrainCondition("Want WC", () -> gs.getStrat().techToResearch.contains(TechType.Cloaking_Field)), cWC));
         ChooseUP.addSubNode(new BrainSequence("Check MR", new BrainCondition("Want MR", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.U_238_Shells)), cMR));
-        ChooseUP.addSubNode(new BrainSequence("Check SM", new BrainCondition("Want SM", () -> gs.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode)), cSM));
         ChooseUP.addSubNode(new BrainSequence("Check VS", new BrainCondition("Want VS", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Ion_Thrusters)), cVS));
         ChooseUP.addSubNode(new BrainSequence("Check CB", new BrainCondition("Want CB", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Charon_Boosters)), cCB));
         ChooseUP.addSubNode(new BrainSequence("Check WMU", new BrainCondition("Want WMU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Vehicle_Weapons)), cWMU));
@@ -473,6 +473,8 @@ public class Ecgberht implements BWEventListener {
                 ConfigManager.getConfig().ecgConfig.forceStrat = "";
                 ConfigManager.getConfig().ecgConfig.sscait = true;
             }
+            VultureAgent.designatedScout = null;
+            Squad.resetStaticState();
             self = bw.getInteractionHandler().self();
             skycladObserver = new CameraModule(self.getStartLocation(), bw);
             ih = bw.getInteractionHandler();
@@ -576,8 +578,12 @@ public class Ecgberht implements BWEventListener {
             gs.fix();
             if (gs.frameCount % 24 == 0) {
                 gs.enemyChokes.clear();
-                if (gs.enemyMainBase != null) gs.enemyChokes.addAll(gs.enemyMainBase.getArea().getChokePoints());
-                if (gs.enemyNaturalBase != null) gs.enemyChokes.addAll(gs.enemyNaturalBase.getArea().getChokePoints());
+                java.util.Set<bwem.ChokePoint> uniqueChokes = new java.util.LinkedHashSet<>();
+                if (gs.enemyMainBase != null && gs.enemyMainBase.getArea() != null)
+                    uniqueChokes.addAll(gs.enemyMainBase.getArea().getChokePoints());
+                if (gs.enemyNaturalBase != null && gs.enemyNaturalBase.getArea() != null)
+                    uniqueChokes.addAll(gs.enemyNaturalBase.getArea().getChokePoints());
+                gs.enemyChokes.addAll(uniqueChokes);
             }
             gs.unitStorage.onFrame();
             mainTree.executeTree();
@@ -779,7 +785,7 @@ public class Ecgberht implements BWEventListener {
                         String name = gs.pickShipName();
                         gs.mil.agents.put(arg0, new WraithAgent(arg0, name));
                     }
-                } else {
+                } else if (type != UnitType.Terran_Vulture_Spider_Mine) {
                     gs.mil.myArmy.add(gs.unitStorage.getAllyUnits().get(arg0));
                     if (arg0 instanceof org.openbw.bwapi4j.unit.MobileUnit) {
                         if (gs.enemyMainBase != null && gs.silentCartographer.mapCenter.getDistance(gs.enemyMainBase.getLocation()) < arg0.getTilePosition().getDistance(gs.enemyMainBase.getLocation())) {
@@ -999,13 +1005,20 @@ public class Ecgberht implements BWEventListener {
                             }
                         }
                         gs.testMap = gs.map.clone();
-                    } else if (type == UnitType.Terran_Vulture) gs.mil.agents.remove(arg0);
-                    else if (type == UnitType.Terran_Dropship) gs.mil.agents.remove(arg0);
-                    else if (type == UnitType.Terran_Science_Vessel) gs.mil.agents.remove(arg0);
-                    else if (type == UnitType.Terran_Wraith && !gs.getStrat().name.equals("PlasmaWraithHell") && gs.mil.agents.containsKey(arg0)) {
-                        String wraith = ((WraithAgent) gs.mil.agents.get(arg0)).name;
-                        gs.shipNames.add(wraith);
-                        gs.mil.agents.remove(arg0);
+                    }
+                    ecgberht.Agents.Agent removedAgent = gs.mil.agents.remove(arg0);
+                    if (removedAgent instanceof WraithAgent) {
+                        gs.shipNames.add(((WraithAgent) removedAgent).name);
+                    }
+                    if (gs.designatedBaseScout != null && arg0.equals(gs.designatedBaseScout.myUnit)) {
+                        gs.designatedBaseScout = null;
+                    }
+                    if (VultureAgent.designatedScout != null && arg0.equals(VultureAgent.designatedScout.unit)) {
+                        VultureAgent.designatedScout = null;
+                    }
+                    if (gs.mil.chosenDropShip != null && arg0.equals(gs.mil.chosenDropShip.myUnit)) {
+                        gs.mil.chosenDropShip = null;
+                        gs.islandExpand = false;
                     }
                     UnitInfo ally = gs.unitStorage.getAllyUnits().get(arg0);
                     if (ally != null) gs.mil.myArmy.remove(ally);
@@ -1024,6 +1037,7 @@ public class Ecgberht implements BWEventListener {
             UnitType type = arg0.getType();
             if (arg0 instanceof PlayerUnit && ((PlayerUnit) arg0).getPlayer().isEnemy()) {
                 gs.unitStorage.onUnitMorph(arg0);
+                if (arg0 instanceof ResourceDepot) gs.baseManager.onCreate((ResourceDepot) arg0);
                 if (!type.isBuilding() && (type.canAttack() || type.isSpellcaster() || type.spaceProvided() > 0)) {
                     gs.enemyCombatUnitMemory.add(arg0);
                 }
@@ -1083,6 +1097,7 @@ public class Ecgberht implements BWEventListener {
             Player p = ((PlayerUnit) arg0).getPlayer();
             if (p != null && p.isEnemy()) {
                 gs.unitStorage.onUnitShow(arg0);
+                if (arg0 instanceof ResourceDepot) gs.baseManager.onCreate((ResourceDepot) arg0);
                 IntelligenceAgency.onShow(arg0, type);
                 if (gs.enemyRace == Race.Unknown && getGs().getIH().enemies().size() == 1) {
                     gs.enemyRace = type.getRace();

@@ -10,7 +10,8 @@ public abstract class BrainAction extends BrainNode {
 
     @Override
     public BrainStatus evaluate() {
-        return execute();
+        BrainStatus status = execute();
+        return status != null ? status : BrainStatus.ERROR;
     }
 
     public abstract BrainStatus execute();

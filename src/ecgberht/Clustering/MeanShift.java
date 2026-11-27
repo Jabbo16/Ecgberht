@@ -22,6 +22,7 @@ public class MeanShift {
     public MeanShift(Collection<UnitInfo> units, double radius) {
         this.radius = Math.pow(radius, 2);
         for (UnitInfo u : units) {
+            if (u == null || u.lastPosition == null) continue;
             if (u.unit instanceof Building && !Util.isStaticDefense(u) && !u.visible) continue;
             Position p = u.lastPosition;
             this.points.add(new UnitPos(u, p.getX(), p.getY()));
@@ -76,8 +77,8 @@ public class MeanShift {
                     clusters.add(cluster);
                 }
                 clusters.get(c).units.add(i.unit);
-                clusters.get(c).updateCentroid();
             }
+            clusters.forEach(Cluster::updateCentroid);
             time = System.currentTimeMillis() - time;
             clusters.forEach(Cluster::updateCMaxDistFromCenter);
             return clusters;

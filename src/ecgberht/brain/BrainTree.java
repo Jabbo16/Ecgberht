@@ -18,7 +18,12 @@ public class BrainTree {
 
     public void executeTree() {
         if (rootNode != null) {
-            rootNode.evaluate();
+            try {
+                rootNode.evaluate();
+            } catch (Exception e) {
+                System.err.println("BrainTree exception in " + treeName);
+                e.printStackTrace();
+            }
         }
     }
 }

@@ -17,10 +17,17 @@ public class BrainParallel extends BrainNode {
         int failureCount = 0;
         
         for (BrainNode child : children) {
-            BrainStatus status = child.evaluate();
+            BrainStatus status;
+            try {
+                status = child.evaluate();
+            } catch (Exception e) {
+                System.err.println("BrainParallel child exception in " + child.label);
+                e.printStackTrace();
+                status = BrainStatus.ERROR;
+            }
             if (status == BrainStatus.SUCCESS) {
                 successCount++;
-            } else if (status == BrainStatus.FAILURE) {
+            } else if (status == BrainStatus.FAILURE || status == BrainStatus.ERROR || status == null) {
                 failureCount++;
             }
         }
