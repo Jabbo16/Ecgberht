@@ -25,13 +25,24 @@ public class ChooseDefensePosition extends BrainAction {
     private Position chooseDefensePosition() {
         Position chosen = null;
         double maxScore = 0;
+        Position defOrigin = getDefensePosition();
         for (Unit b : gameState.enemyInBase) {
+            ecgberht.UnitInfo ui = gameState.unitStorage.getEnemyUnits().get(b);
+            Position pos = (b.exists() && b.isVisible()) ? b.getPosition() : (ui != null ? ui.lastPosition : null);
+            if (pos == null || !gameState.getGame().getBWMap().isValidPosition(pos)) continue;
             double influence = getScore(b);
-            double dist = Util.getGroundDistance(getDefensePosition(), b.getPosition());
-            if (dist == Integer.MAX_VALUE) continue;
-            double score = influence / (2.5 * dist);
+            double dist = Util.getGroundDistance(defOrigin, pos);
+            if (dist == Integer.MAX_VALUE) {
+                boolean isAir = (ui != null && ui.flying) || (b.exists() && b.isFlying());
+                if (isAir) {
+                    dist = Util.broodWarDistance(defOrigin, pos);
+                } else {
+                    continue;
+                }
+            }
+            double score = influence / Math.max(1.0, 2.5 * dist);
             if (score > maxScore) {
-                chosen = b.getPosition();
+                chosen = pos;
                 maxScore = score;
             }
         }
@@ -57,6 +68,7 @@ public class ChooseDefensePosition extends BrainAction {
                     gameState.mil.attackPosition = chosenDefensePosition;
                     return BrainStatus.SUCCESS;
                 }
+                gameState.mil.defense = false;
             }
             return BrainStatus.FAILURE;
         } catch (Exception e) {

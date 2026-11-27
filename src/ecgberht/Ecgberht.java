@@ -835,6 +835,7 @@ public class Ecgberht implements BWEventListener {
             if (!type.isNeutral() && (!type.isSpecialBuilding() || type.isRefinery())) {
                 if (arg0 instanceof ResourceDepot) gs.baseManager.onDestroy((ResourceDepot) arg0);
                 if (arg0 instanceof PlayerUnit && ((PlayerUnit) arg0).getPlayer().isEnemy()) {
+                    gs.enemyCombatUnitMemory.remove(arg0);
                     IntelligenceAgency.onDestroy(arg0, type);
                     if (arg0.equals(gs.chosenUnitToHarass)) gs.chosenUnitToHarass = null;
                     if (type.isBuilding()) {
@@ -1092,7 +1093,7 @@ public class Ecgberht implements BWEventListener {
 
     @Override
     public void onUnitEvade(Unit arg0) {
-
+        gs.enemyCombatUnitMemory.remove(arg0);
     }
 
     @Override

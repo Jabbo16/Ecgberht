@@ -324,7 +324,8 @@ public class DebugManager {
                     gameState.supplyMan.getSupplyUsed() + "/" + gameState.supplyMan.getSupplyTotal(), ColorUtil.White));
             mapDrawer.drawTextScreen(320, 20, ColorUtil
                     .formatText(gameState.getArmySize() + "/" + gameState.getStrat().armyForAttack, ColorUtil.White));
-            String defending = gameState.mil.defense ? ColorUtil.formatText("Defending", ColorUtil.Green)
+            String defending = gameState.mil.defense
+                    ? ColorUtil.formatText("Defending (" + gameState.enemyInBase.size() + ")", ColorUtil.Green)
                     : ColorUtil.formatText("Defending", ColorUtil.Red);
             mapDrawer.drawTextScreen(320, 35, defending);
             mapDrawer.drawTextScreen(320, 50,

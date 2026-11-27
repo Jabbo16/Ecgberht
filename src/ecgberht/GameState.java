@@ -362,6 +362,7 @@ public class GameState {
     }
 
     void fix() {
+        enemyCombatUnitMemory.removeIf(u -> u == null || !u.exists() || !u.isVisible());
         if (mil.defense && enemyInBase.isEmpty()) mil.defense = false;
         Iterator<Entry<Unit, UnitInfo>> allyIT = unitStorage.getAllyUnits().entrySet().iterator();
         while (allyIT.hasNext()) {
@@ -790,6 +791,7 @@ public class GameState {
         Set<Unit> combatUnits = new TreeSet<>();
         Unit worker = null;
         for (Unit u : closeSim) {
+            if (u == null || !u.exists() || !u.isVisible()) continue;
             if (u instanceof Worker) workers.add(u);
             else combatUnits.add(u);
         }
