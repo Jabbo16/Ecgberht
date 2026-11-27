@@ -358,37 +358,39 @@ public class BuildingMap implements Cloneable {
         int size = Math.max(buildingSize.getY(), buildingSize.getX());
         if (buildingType.canBuildAddon()) size = Math.max(buildingSize.getY(), buildingSize.getX() + 2);
         if (starting == null) starting = getGs().getPlayer().getStartLocation();
+        Area preferredBunkerArea = null;
+        if (buildingType == UnitType.Terran_Bunker) {
+            preferredBunkerArea = bwem.getMap().getArea(starting);
+            if (preferredBunkerArea == null) preferredBunkerArea = bwem.getMap().getNearestArea(starting);
+            if (preferredBunkerArea == null) preferredBunkerArea = bwem.getMap().getArea(self.getStartLocation());
+        }
         int x = starting.getY();
         int y = starting.getX();
-        int[] coord = new int[2];
-        int i = 2;
-        int j = 2;
-        boolean control = false;
-        // Finds the first valid tileposition starting around the given tileposition
-        while (!control) {
-            for (int ii = (x - i); ii <= (x + i); ii++) {
-                for (int jj = (y - j); jj <= (y + j); jj++) {
-                    if ((ii >= 0 && ii < height) && (jj >= 0 && jj < width) && (!map[ii][jj].equals("M")
-                            && !map[ii][jj].equals("V") && !map[ii][jj].equals("E") && !map[ii][jj].equals("B"))
-                            && Integer.parseInt(map[ii][jj]) >= size) {
-                        if (buildingType == UnitType.Terran_Bunker) {
-                            Area bunk = bwem.getMap().getArea(new TilePosition(jj, ii));
-                            if (bunk != null && !bunk.equals(bwem.getMap().getArea(self.getStartLocation()))) continue;
-                        }
-                        if (checkUnitsChosenBuildingGrid(new TilePosition(jj, ii), buildingType)) {
-                            coord[0] = ii;
-                            coord[1] = jj;
-                            control = true;
-                            break;
+        int maxRadius = Math.max(width, height);
+        int areaRadiusLimit = Math.min(20, maxRadius);
+        for (int pass = 0; pass < 2; pass++) {
+            boolean enforceArea = (pass == 0 && buildingType == UnitType.Terran_Bunker && preferredBunkerArea != null);
+            int limit = enforceArea ? areaRadiusLimit : maxRadius;
+            for (int r = 2; r <= limit; r++) {
+                for (int ii = (x - r); ii <= (x + r); ii++) {
+                    for (int jj = (y - r); jj <= (y + r); jj++) {
+                        if ((ii >= 0 && ii < height) && (jj >= 0 && jj < width) && (!map[ii][jj].equals("M")
+                                && !map[ii][jj].equals("V") && !map[ii][jj].equals("E") && !map[ii][jj].equals("B"))
+                                && Integer.parseInt(map[ii][jj]) >= size) {
+                            if (enforceArea) {
+                                Area bunk = bwem.getMap().getArea(new TilePosition(jj, ii));
+                                if (bunk != null && !bunk.equals(preferredBunkerArea)) continue;
+                            }
+                            if (checkUnitsChosenBuildingGrid(new TilePosition(jj, ii), buildingType)) {
+                                return new TilePosition(jj, ii);
+                            }
                         }
                     }
                 }
-                if (control) break;
             }
-            i++;
-            j++;
+            if (!enforceArea) break;
         }
-        return new TilePosition(coord[1], coord[0]);
+        return null;
     }
 
 
