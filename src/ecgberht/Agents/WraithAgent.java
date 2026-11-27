@@ -44,7 +44,6 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             SimInfo airSim = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.AIR);
             airAttackers = airSim.enemies;
             for (UnitInfo u : airAttackers) {
-                if (!u.visible || ((u.unit.isCloaked() || u.burrowed) && !u.unit.isDetected())) continue;
                 double predictedDist = unitInfo.getPredictedDistance(u);
                 if (predictedDist < bestDist) {
                     closestThreat = u;
@@ -53,31 +52,42 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             }
             Set<UnitInfo> mainTargets = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.MIX).enemies;
             UnitInfo harassed = chooseHarassTarget(mainTargets);
+            boolean hasDetectorThreat = airAttackers.stream().anyMatch(u -> u.unitType.isDetector() && unitInfo.getDistance(u) <= u.airRange + 128);
             if (closestThreat != null) {
                 Weapon myWeapon = closestThreat.flying ? unit.getAirWeapon() : unit.getGroundWeapon();
                 double hisAirWeaponRange = closestThreat.airRange;
                 Position kitePos = UtilMicro.kiteAway(unit, new TreeSet<>(Collections.singleton(closestThreat)));
-                if (!unit.isCloaked() && unit.getEnergy() >= org.openbw.bwapi4j.type.TechType.Cloaking_Field.energyCost() && getGs().getPlayer().hasResearched(org.openbw.bwapi4j.type.TechType.Cloaking_Field)) {
+                boolean safelyCloaked = unit.isCloaked() && !unit.isDetected() && !hasDetectorThreat;
+                if (!unit.isCloaked() && !unit.isDetected() && !hasDetectorThreat
+                        && unit.getEnergy() >= org.openbw.bwapi4j.type.TechType.Cloaking_Field.energyCost()
+                        && getGs().getPlayer().hasResearched(org.openbw.bwapi4j.type.TechType.Cloaking_Field)) {
                     if (bestDist <= hisAirWeaponRange + 64 || (closestThreat.flying && bestDist < 100)) {
                         unit.cloak();
                         return false;
                     }
                 }
-                if (myWeapon.maxRange() > hisAirWeaponRange && bestDist > hisAirWeaponRange) {
-                    if (myWeapon.cooldown() != 0) {
-                        if (kitePos != null) {
-                            UtilMicro.move(unit, kitePos);
-                            return false;
+                if (!safelyCloaked) {
+                    if (myWeapon.maxRange() > hisAirWeaponRange && bestDist > hisAirWeaponRange) {
+                        if (myWeapon.cooldown() != 0) {
+                            if (kitePos != null) {
+                                UtilMicro.move(unit, kitePos);
+                                return false;
+                            }
+                        } else if (harassed != null && unitInfo.getDistance(harassed) <= myWeapon.maxRange()) {
+                            UtilMicro.attack(unitInfo, harassed);
+                        } else if (closestThreat.visible && !((closestThreat.unit.isCloaked() || closestThreat.burrowed) && !closestThreat.unit.isDetected())) {
+                            UtilMicro.attack(unitInfo, closestThreat);
                         }
-                    } else if (harassed != null && unitInfo.getDistance(harassed) <= myWeapon.maxRange()) {
-                        UtilMicro.attack(unitInfo, harassed);
-                    } else UtilMicro.attack(unitInfo, closestThreat);
-                    return false;
+                        return false;
+                    }
+                    if (kitePos != null) {
+                        UtilMicro.move(unit, kitePos);
+                        return false;
+                    }
                 }
-                if (kitePos != null) {
-                    UtilMicro.move(unit, kitePos);
-                    return false;
-                }
+            } else if (unit.isCloaked()) {
+                unit.decloak();
+                return false;
             }
             if (harassed != null) {
                 UtilMicro.attack(unitInfo, harassed);

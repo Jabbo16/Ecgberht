@@ -61,6 +61,11 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
 
     private void checkLoaded() {
         if (pickingUp == null) return;
+        if (!pickingUp.exists()) {
+            cargoWanted.remove(pickingUp);
+            pickingUp = null;
+            return;
+        }
         Unit transport = ((MobileUnit) pickingUp).getTransport();
         if (transport != null && transport.equals(unit)) {
             cargoLoaded.add(pickingUp);
@@ -70,24 +75,20 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     }
 
     private void checkUnloaded() {
-        for (Unit u : cargoLoaded) {
-            Unit transport = ((MobileUnit) u).getTransport();
-            if (transport == null) {
-                cargoLoaded.remove(u);
-                break;
-            }
-        }
+        cargoLoaded.removeIf(u -> !u.exists() || ((MobileUnit) u).getTransport() == null);
     }
 
     @Override
     public boolean runAgent() {
         try {
             if (!unit.exists() || unitInfo == null) return true;
+            cargoWanted.removeIf(u -> u == null || !u.exists());
+            cargoLoaded.removeIf(u -> u == null || !u.exists());
+            if (pickingUp != null && !pickingUp.exists()) pickingUp = null;
             actualFrame = getGs().frameCount;
             frameLastOrder = unit.getLastCommandFrame();
             if (actualFrame == frameLastOrder) return false;
             airAttackers.clear();
-            if (frameLastOrder == actualFrame) return false;
             status = getNewStatus();
             switch (status) {
                 case PICKING:
@@ -133,6 +134,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         if (pickingUp == null) {
             double distB = Double.MAX_VALUE;
             for (Unit u : cargoWanted) {
+                if (!u.exists()) continue;
                 double distA = Util.broodWarDistance(unit.getPosition(), u.getPosition());
                 if (pickingUp == null || distA < distB) {
                     pickingUp = u;
@@ -148,6 +150,11 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 unit.load((MobileUnit) pickingUp);
             }
         } else {
+            if (!pickingUp.exists()) {
+                cargoWanted.remove(pickingUp);
+                pickingUp = null;
+                return;
+            }
             if (unit.getOrderTarget() != null && unit.getOrderTarget().equals(pickingUp)) return;
             checkLoaded();
         }

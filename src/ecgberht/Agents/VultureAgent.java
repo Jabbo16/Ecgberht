@@ -29,6 +29,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private int mines = 3;
     private UnitType type = UnitType.Terran_Vulture;
     private int lastPatrolFrame = 0;
+    private int lastMineCancelFrame = -100;
     private SimInfo mySim;
 
     public VultureAgent(Unit unit) {
@@ -37,23 +38,25 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     }
 
     private boolean placeMineAtChoke() {
+        if (actualFrame - lastMineCancelFrame < 24 * 6) return false;
         if (unit.getSpiderMineCount() > 0 && ecgberht.Ecgberht.getGs().getPlayer().hasResearched(org.openbw.bwapi4j.type.TechType.Spider_Mines)) {
             org.openbw.bwapi4j.Position chokeCenter = null;
-            
+
             double enemyMinDist = 1500.0;
             for (bwem.ChokePoint choke : getGs().enemyChokes) {
-                double dist = unit.getDistance(choke.getCenter().toPosition());
-                if (dist < enemyMinDist) {
+                Position cp = choke.getCenter().toPosition();
+                int dist = Util.getGroundDistance(unit.getPosition(), cp);
+                if (dist != Integer.MAX_VALUE && dist < enemyMinDist) {
                     enemyMinDist = dist;
-                    chokeCenter = choke.getCenter().toPosition();
+                    chokeCenter = cp;
                 }
             }
             if (chokeCenter != null) {
                 for (int i = 0; i < 5; i++) {
-                    org.openbw.bwapi4j.Position target = new org.openbw.bwapi4j.Position(chokeCenter.getX() + (int)(Math.random()*256 - 128), chokeCenter.getY() + (int)(Math.random()*256 - 128));
-                    if (ecgberht.Ecgberht.getGs().getGame().getBWMap().isValidPosition(target) 
-                        && ecgberht.Ecgberht.getGs().getGame().getBWMap().isWalkable(target.toWalkPosition())
-                        && ecgberht.Ecgberht.getGs().getGame().getBWMap().isBuildable(target.toTilePosition(), false)) {
+                    org.openbw.bwapi4j.Position target = new org.openbw.bwapi4j.Position(chokeCenter.getX() + (int) (Math.random() * 256 - 128), chokeCenter.getY() + (int) (Math.random() * 256 - 128));
+                    if (ecgberht.Ecgberht.getGs().getGame().getBWMap().isValidPosition(target)
+                            && ecgberht.Ecgberht.getGs().getGame().getBWMap().isWalkable(target.toWalkPosition())
+                            && ecgberht.Ecgberht.getGs().getGame().getBWMap().isBuildable(target.toTilePosition(), true)) {
                         boolean mineNearby = false;
                         for (ecgberht.UnitInfo ally : ecgberht.Ecgberht.getGs().unitStorage.getAllyUnits().values()) {
                             if (ally.unitType == org.openbw.bwapi4j.type.UnitType.Terran_Vulture_Spider_Mine && ally.getDistance(target) < 160) {
@@ -62,8 +65,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                             }
                         }
                         if (!mineNearby) {
-                            unit.spiderMine(target);
-                            return true;
+                            return unit.spiderMine(target);
                         }
                     }
                 }
@@ -89,9 +91,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                             break;
                         }
                     }
-                    if (!mineNearby && getGs().getGame().getBWMap().isBuildable(unit.getPosition().toTilePosition(), false)) {
-                        unit.spiderMine(unit.getPosition());
-                        return true;
+                    if (!mineNearby && getGs().getGame().getBWMap().isBuildable(unit.getPosition().toTilePosition(), true)) {
+                        return unit.spiderMine(unit.getPosition());
                     }
                 }
             }
@@ -106,11 +107,16 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     @Override
     public boolean runAgent() {
         try {
-            if (!unit.exists() || unitInfo == null) return true;
-            if (getGs().getArmySize() > 5 && (designatedScout == null || !designatedScout.unit.exists())) {
+            if (!unit.exists() || unitInfo == null) {
+                if (designatedScout == this) designatedScout = null;
+                return true;
+            }
+            if (getGs().getArmySize() > 5
+                    && (designatedScout == null || !designatedScout.unit.exists() || !getGs().mil.agents.containsValue(designatedScout))) {
                 designatedScout = this;
             }
             if (unit.getHitPoints() <= 30) {
+                if (designatedScout == this) designatedScout = null;
                 MutablePair<Base, Unit> cc = getGs().mainCC;
                 if (cc != null && cc.second != null) {
                     Position ccPos = cc.second.getPosition();
@@ -129,24 +135,26 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             frameLastOrder = unit.getLastCommandFrame();
             if (frameLastOrder == actualFrame) return false;
             if (unit.getOrder() == Order.PlaceMine) {
-                if (!mySim.enemies.isEmpty() && unit.getOrderTargetPosition() != null && unit.getDistance(unit.getOrderTargetPosition()) > 64) {
+                if (!mySim.enemies.isEmpty() && (mySim.lose || (unit.getOrderTargetPosition() != null && unit.getDistance(unit.getOrderTargetPosition()) > 64))) {
                     unit.stop(false);
+                    lastMineCancelFrame = actualFrame;
+                    return false;
                 } else {
                     return false;
                 }
             }
             //Status old = status;
             getNewStatus();
-            
+
             if (this == designatedScout && mySim.enemies.isEmpty()) {
                 status = Status.SCOUT;
             }
-            
+
             //if (old == status && status != Status.COMBAT && status != Status.ATTACK) return false;
             if (status != Status.COMBAT && status != Status.PATROL && status != Status.SCOUT) attackUnit = null;
-            if (status == Status.ATTACK || status == Status.IDLE || status == Status.COMBAT || status == Status.KITE || status == Status.PATROL || status == Status.SCOUT) {
+            if (status == Status.ATTACK || status == Status.COMBAT || status == Status.KITE || status == Status.PATROL) {
                 if (placeMineCombat()) return false;
-                if (mySim.enemies.isEmpty() && placeMineAtChoke()) return false;
+                if (status == Status.ATTACK && mySim.enemies.isEmpty() && placeMineAtChoke()) return false;
             }
             if ((status == Status.ATTACK) && (unit.isIdle() || unit.getOrder() == Order.PlayerGuard)) {
                 Position pos = Util.chooseAttackPosition(unit.getPosition(), false);
@@ -161,7 +169,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     attack();
                     break;
                 case IDLE:
-                    unit.stop(false);
+                    UtilMicro.stop(unit);
                     break;
                 case COMBAT:
                     combat();
@@ -203,41 +211,49 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
 
     private void scoutBases() {
         java.util.List<ecgberht.BaseManager.Garrison> bases = getGs().baseManager.getScoutingBasesSorted()
-            .stream().filter(g -> !g.island).collect(Collectors.toList());
+                .stream()
+                .filter(g -> !g.island && Util.getGroundDistance(unit.getPosition(), g.tile.toPosition()) != Integer.MAX_VALUE)
+                .collect(Collectors.toList());
         if (bases.isEmpty()) {
             status = Status.ATTACK;
             attack();
             return;
         }
-        
+
         ecgberht.BaseManager.Garrison targetGarrison = bases.get(0);
-        
+        Position targetPos = targetGarrison.tile.toPosition();
+
+        boolean wantsMineHere = false;
         if (unit.getSpiderMineCount() > 0 && getGs().getPlayer().hasResearched(org.openbw.bwapi4j.type.TechType.Spider_Mines)) {
-            if (unit.getDistance(targetGarrison.tile.toPosition()) < 150) {
-                boolean mineNearby = false;
-                for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
-                    if (ally.unitType == UnitType.Terran_Vulture_Spider_Mine && ally.getDistance(targetGarrison.tile.toPosition()) < 250) {
-                        mineNearby = true;
-                        break;
-                    }
+            boolean mineNearby = false;
+            for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
+                if (ally.unitType == UnitType.Terran_Vulture_Spider_Mine && ally.getDistance(targetPos) < 250) {
+                    mineNearby = true;
+                    break;
                 }
-                if (!mineNearby && getGs().getGame().getBWMap().isBuildable(targetGarrison.tile, false)) {
-                    unit.spiderMine(targetGarrison.tile.toPosition());
-                    return;
+            }
+            if (!mineNearby && getGs().getGame().getBWMap().isBuildable(targetGarrison.tile, true)) {
+                wantsMineHere = true;
+                if (unit.getDistance(targetPos) < 150) {
+                    if (unit.spiderMine(targetPos)) {
+                        targetGarrison.lastFrameVisible = getGs().frameCount;
+                        return;
+                    }
                 }
             }
         }
-        if (getGs().getGame().getBWMap().isVisible(targetGarrison.tile) || unit.getDistance(targetGarrison.tile.toPosition()) < 300) {
+        if (!wantsMineHere && (getGs().getGame().getBWMap().isVisible(targetGarrison.tile) || unit.getDistance(targetPos) < 300)) {
             targetGarrison.lastFrameVisible = getGs().frameCount;
             if (bases.size() > 1) {
                 targetGarrison = bases.get(1);
+                targetPos = targetGarrison.tile.toPosition();
             } else {
                 status = Status.ATTACK;
                 attack();
                 return;
             }
         }
-        UtilMicro.move(unit, targetGarrison.tile.toPosition());
+        UtilMicro.move(unit, targetPos);
     }
 
     private void combat() {
@@ -282,7 +298,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         if (mySim.enemies.isEmpty()) {
             boolean hover = false;
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-                if (e.unitType.isBuilding() && Util.getWeapon(e, unitInfo).maxRange() > 0) {
+                if (e.unitType.isBuilding() && e.completed && Util.getWeapon(e, unitInfo).maxRange() > 0) {
                     if (unitInfo.getDistance(e.lastPosition) < 450) {
                         hover = true;
                         break;
@@ -300,7 +316,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 if (this == designatedScout) {
                     boolean speedAdvantage = true;
                     for (UnitInfo e : mySim.enemies) {
-                        if (e.unit.getType().topSpeed() >= unitInfo.unit.getType().topSpeed() || (e.flying && !unitInfo.flying) || e.groundRange > unitInfo.groundRange) {
+                        if (e.unitType.isBuilding() || e.speed >= unitInfo.speed || (e.flying && !unitInfo.flying) || e.groundRange > unitInfo.groundRange) {
                             speedAdvantage = false;
                             break;
                         }
@@ -310,14 +326,15 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                         return;
                     }
                 }
-                boolean hasStaticDefense = mySim.enemies.stream().anyMatch(e -> e.unitType.isBuilding() && Util.getWeapon(e, unitInfo).maxRange() > 0);
+                boolean hasStaticDefense = mySim.enemies.stream().anyMatch(e -> e.unitType.isBuilding() && e.completed && Util.getWeapon(e, unitInfo).maxRange() > 0);
                 if (hasStaticDefense) {
                     status = Status.KITE;
                     if (this == designatedScout) {
-                        java.util.List<ecgberht.BaseManager.Garrison> bases = getGs().baseManager.getScoutingBasesSorted()
-                            .stream().filter(g -> !g.island).collect(java.util.stream.Collectors.toList());
-                        if (!bases.isEmpty()) {
-                            bases.get(0).lastFrameVisible = getGs().frameCount;
+                        for (ecgberht.BaseManager.Garrison g : getGs().baseManager.getScoutingBasesSorted()) {
+                            if (!g.island && unit.getDistance(g.tile.toPosition()) < 500) {
+                                g.lastFrameVisible = getGs().frameCount;
+                                break;
+                            }
                         }
                     }
                     return;

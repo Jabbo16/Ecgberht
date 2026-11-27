@@ -59,15 +59,15 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             }
             switch (status) {
                 case DMATRIX:
-                    if (unitInfo.energy <= TechType.Defensive_Matrix.energyCost()) {
-                        getGs().wizard.irradiatedUnits.remove(unit);
+                    if (unitInfo.energy < TechType.Defensive_Matrix.energyCost()) {
+                        getGs().wizard.defenseMatrixedUnits.remove(unit);
                         status = Status.IDLE;
                         target = null;
                         oldTarget = null;
                     }
                     break;
                 case IRRADIATE:
-                    if (unitInfo.energy <= TechType.Irradiate.energyCost()) {
+                    if (unitInfo.energy < TechType.Irradiate.energyCost()) {
                         getGs().wizard.irradiatedUnits.remove(unit);
                         status = Status.IDLE;
                         target = null;
@@ -75,7 +75,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
                     }
                     break;
                 case EMP:
-                    if (unitInfo.energy <= TechType.EMP_Shockwave.energyCost()) {
+                    if (unitInfo.energy < TechType.EMP_Shockwave.energyCost()) {
                         getGs().wizard.EMPedUnits.remove(unit);
                         status = Status.IDLE;
                         target = null;
@@ -129,13 +129,14 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
 
     private Squad chooseVesselSquad() {
         Squad chosen = null;
-        double scoreMax = Double.MIN_VALUE;
+        double scoreMax = -Double.MAX_VALUE;
         for (Squad s : getGs().sqManager.squads.values()) {
-            double dist = unitInfo.getDistance(s.getSquadCenter());
-            double score = -Math.pow(s.members.size(), 3) / dist;
+            if (s.members.isEmpty() || s.getSquadCenter() == null) continue;
+            double dist = Math.max(1.0, unitInfo.getDistance(s.getSquadCenter()));
+            double score = Math.pow(s.members.size(), 3) / dist;
             if (chosen == null || score > scoreMax) {
                 chosen = s;
-                scoreMax = dist;
+                scoreMax = score;
             }
         }
         return chosen;
@@ -211,6 +212,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
 
     private void getNewStatus() {
         SimInfo mySimAir = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.AIR);
+        airAttackers.addAll(mySimAir.enemies);
         SimInfo mySimMix = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.MIX);
         boolean chasenByScourge = false;
         boolean sporeColony = false;
@@ -218,7 +220,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
         PlayerUnit chosen = null;
         if (getGs().enemyRace == Race.Zerg && !mySimAir.enemies.isEmpty()) {
             for (UnitInfo u : mySimAir.enemies) {
-                if (u.unit instanceof Scourge && u.target.equals(unit)) chasenByScourge = true;
+                if (u.unit instanceof Scourge && unit.equals(u.target)) chasenByScourge = true;
                 else if (u.unit instanceof SporeColony && unitInfo.getDistance(u) < u.airRange * 1.2)
                     sporeColony = true;
                 if (chasenByScourge && sporeColony) break;

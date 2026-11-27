@@ -32,16 +32,19 @@ public class BaseManager {
 
     void onCreate(ResourceDepot depot) {
         Base b = Util.getClosestBaseLocation(depot.getPosition());
+        if (b == null) return;
         Garrison g = garrisons.get(b);
+        if (g == null) return;
         g.lastFrameVisible = getGs().frameCount;
         g.player = depot.getPlayer();
         g.depot = depot;
-
     }
 
     void onDestroy(ResourceDepot depot) {
         Base b = Util.getClosestBaseLocation(depot.getPosition());
+        if (b == null) return;
         Garrison g = garrisons.get(b);
+        if (g == null) return;
         g.lastFrameVisible = getGs().frameCount;
         g.player = null;
         g.depot = null;
@@ -70,10 +73,11 @@ public class BaseManager {
                     double score1 = g1.frameVisibleDiff();
                     double score2 = g2.frameVisibleDiff();
                     if (getGs().enemyMainBase != null && getGs().enemyMainBase.getLocation() != null) {
-                        double dist1 = g1.tile.toPosition().getDistance(getGs().enemyMainBase.getLocation().toPosition());
-                        double dist2 = g2.tile.toPosition().getDistance(getGs().enemyMainBase.getLocation().toPosition());
-                        score1 -= dist1 * 0.5;
-                        score2 -= dist2 * 0.5;
+                        org.openbw.bwapi4j.Position enemyMain = getGs().enemyMainBase.getLocation().toPosition();
+                        double dist1 = g1.tile.toPosition().getDistance(enemyMain);
+                        double dist2 = g2.tile.toPosition().getDistance(enemyMain);
+                        score1 *= 1.0 + 0.5 / (1.0 + dist1 / 1500.0);
+                        score2 *= 1.0 + 0.5 / (1.0 + dist2 / 1500.0);
                     }
                     return Double.compare(score2, score1);
                 }).collect(Collectors.toList());

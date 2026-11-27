@@ -29,6 +29,7 @@ public class WorkerScoutAgent extends Agent {
     private SCV unit;
     private int currentVertex;
     private int explorationDirection = 1;
+    private int lastDirectionFlipFrame = -100;
     private List<Position> enemyBaseBorders = new ArrayList<>();
     private Base enemyBase;
     private Status status = Status.IDLE;
@@ -51,6 +52,7 @@ public class WorkerScoutAgent extends Agent {
     }
 
     private void canProxyInThisMap() {
+        if (this.enemyBase == null || getGs().enemyNaturalBase == null) return;
         Area enemyArea = this.enemyBase.getArea();
         Set<TilePosition> tilesArea = getGs().map.getTilesArea(enemyArea);
         if (tilesArea == null) return;
@@ -78,47 +80,59 @@ public class WorkerScoutAgent extends Agent {
     }
 
     public boolean runAgent() {
-        if (unit == null || !unit.exists() || unitInfo == null || !getGs().firstScout) {
-            if (disrupter != null) getGs().disrupterBuilding = disrupter;
-            getGs().firstScout = false;
-            if (getGs().proxyBuilding != null && !getGs().proxyBuilding.isCompleted())
-                getGs().proxyBuilding.cancelConstruction();
-            return true;
+        try {
+            if (unit == null || !unit.exists() || unitInfo == null || !getGs().firstScout) {
+                if (disrupter != null) getGs().disrupterBuilding = disrupter;
+                getGs().firstScout = false;
+                if (getGs().proxyBuilding != null && !getGs().proxyBuilding.isCompleted())
+                    getGs().proxyBuilding.cancelConstruction();
+                return true;
+            }
+            if (status == Status.EXPLORE && getGs().getStrat().proxy && mySim != null && mySim.allies.stream().anyMatch(u -> u.unit instanceof Marine)) {
+                getGs().mil.myArmy.add(unitInfo);
+                getGs().firstScout = false;
+                if (getGs().proxyBuilding != null && !getGs().proxyBuilding.isCompleted())
+                    getGs().proxyBuilding.cancelConstruction();
+                return true;
+            }
+            if (enemyBaseBorders.isEmpty()) updateBorders();
+            mySim = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.GROUND);
+            if (enemyNaturalIndex != -1 && enemyNaturalIndex < enemyBaseBorders.size()
+                    && (IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.EarlyPool
+                    || IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush
+                    || getGs().learningManager.isNaughty() || getGs().basicCombatUnitsDetected(mySim.enemies)
+                    || IntelligenceAgency.getNumEnemyBases(getGs().getIH().enemy()) > 1)) {
+                enemyBaseBorders.remove(enemyNaturalIndex);
+                if (!enemyBaseBorders.isEmpty()) {
+                    currentVertex = currentVertex % enemyBaseBorders.size();
+                } else {
+                    currentVertex = -1;
+                }
+                enemyNaturalIndex = -1;
+                removedIndex = true;
+            }
+            status = chooseNewStatus();
+            cancelDisrupter();
+            switch (status) {
+                case EXPLORE:
+                    followPerimeter();
+                    break;
+                case DISRUPTING:
+                    disrupt();
+                    break;
+                case PROXYING:
+                    proxy();
+                case IDLE:
+                    break;
+            }
+            if (disrupter != null)
+                getGs().getGame().getMapDrawer().drawTextMap(disrupter.getPosition().add(new Position(0, -16)), ColorUtil.formatText("BM!", ColorUtil.White));
+            return false;
+        } catch (Exception e) {
+            System.err.println("Exception WorkerScoutAgent");
+            e.printStackTrace();
+            return false;
         }
-        if (status == Status.EXPLORE && getGs().getStrat().proxy && mySim.allies.stream().anyMatch(u -> u.unit instanceof Marine)) {
-            getGs().mil.myArmy.add(unitInfo);
-            getGs().firstScout = false;
-            if (getGs().proxyBuilding != null && !getGs().proxyBuilding.isCompleted())
-                getGs().proxyBuilding.cancelConstruction();
-            return true;
-        }
-        if (enemyBaseBorders.isEmpty()) updateBorders();
-        mySim = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.GROUND);
-        if (enemyNaturalIndex != -1 && (IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.EarlyPool
-                || IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush
-                || getGs().learningManager.isNaughty() || getGs().basicCombatUnitsDetected(mySim.enemies)
-                || IntelligenceAgency.getNumEnemyBases(getGs().getIH().enemy()) > 1)) {
-            enemyBaseBorders.remove(enemyNaturalIndex);
-            enemyNaturalIndex = -1;
-            removedIndex = true;
-        }
-        status = chooseNewStatus();
-        cancelDisrupter();
-        switch (status) {
-            case EXPLORE:
-                followPerimeter();
-                break;
-            case DISRUPTING:
-                disrupt();
-                break;
-            case PROXYING:
-                proxy();
-            case IDLE:
-                break;
-        }
-        if (disrupter != null)
-            getGs().getGame().getMapDrawer().drawTextMap(disrupter.getPosition().add(new Position(0, -16)), ColorUtil.formatText("BM!", ColorUtil.White));
-        return false;
     }
 
     private void cancelDisrupter() {
@@ -238,40 +252,47 @@ public class WorkerScoutAgent extends Agent {
     }
 
     private Position getNextPosition() {
-        if (currentVertex == -1) {
+        if (enemyBaseBorders.isEmpty()) return getGs().getPlayer().getStartLocation().toPosition();
+        if (currentVertex < 0 || currentVertex >= enemyBaseBorders.size()) {
             int closestPolygonIndex = getClosestVertexIndex();
             if (closestPolygonIndex == -1) return getGs().getPlayer().getStartLocation().toPosition();
             currentVertex = closestPolygonIndex;
             return enemyBaseBorders.get(closestPolygonIndex);
         }
-        if (currentVertex == enemyNaturalIndex && getGs().getGame().getBWMap().isVisible(getGs().enemyNaturalBase.getLocation())) {
+        if (currentVertex == enemyNaturalIndex && getGs().enemyNaturalBase != null
+                && getGs().getGame().getBWMap().isVisible(getGs().enemyNaturalBase.getLocation())) {
             currentVertex = (currentVertex + explorationDirection + enemyBaseBorders.size()) % enemyBaseBorders.size();
             return enemyBaseBorders.get(currentVertex);
         }
-        
+
         UnitInfo closestEnemy = null;
         double minEnemyDist = Double.MAX_VALUE;
         for (UnitInfo e : mySim.enemies) {
-            double d = unit.getDistance(e.unit);
+            if (e.unitType.isWorker() && e.visible && !e.unit.isAttacking()) continue;
+            if (!e.unitType.canAttack() && !Util.isStaticDefense(e)) continue;
+            double d = unitInfo.getDistance(e);
             if (d < minEnemyDist) {
                 minEnemyDist = d;
                 closestEnemy = e;
             }
         }
-        
-        if (closestEnemy != null && minEnemyDist < 160) {
+
+        if (closestEnemy != null && minEnemyDist < 160 && getGs().frameCount - lastDirectionFlipFrame > 24) {
             double enemyToVertex = closestEnemy.getDistance(enemyBaseBorders.get(currentVertex));
             double myToVertex = unit.getDistance(enemyBaseBorders.get(currentVertex));
             if (enemyToVertex < myToVertex) {
                 explorationDirection *= -1;
+                lastDirectionFlipFrame = getGs().frameCount;
                 currentVertex = (currentVertex + explorationDirection + enemyBaseBorders.size()) % enemyBaseBorders.size();
             }
         }
 
         double distanceFromCurrentVertex = enemyBaseBorders.get(currentVertex).getDistance(unit.getPosition());
-        while (distanceFromCurrentVertex < 128) {
+        int steps = 0;
+        while (distanceFromCurrentVertex < 128 && steps < enemyBaseBorders.size()) {
             currentVertex = (currentVertex + explorationDirection + enemyBaseBorders.size()) % enemyBaseBorders.size();
             distanceFromCurrentVertex = enemyBaseBorders.get(currentVertex).getDistance(unit.getPosition());
+            steps++;
         }
         return enemyBaseBorders.get(currentVertex);
     }
@@ -391,8 +412,13 @@ public class WorkerScoutAgent extends Agent {
                         distMax = dist;
                     }
                 }
-                enemyBaseBorders.add(index, enemyNaturalPos);
-                this.enemyNaturalIndex = index;
+                if (index != -1) {
+                    enemyBaseBorders.add(index, enemyNaturalPos);
+                    this.enemyNaturalIndex = index;
+                } else {
+                    this.enemyNaturalIndex = -1;
+                    removedIndex = true;
+                }
             }
         } else {
             enemyNaturalIndex = -1;
