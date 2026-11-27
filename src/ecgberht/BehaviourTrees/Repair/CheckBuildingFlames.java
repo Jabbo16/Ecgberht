@@ -66,12 +66,13 @@ public class CheckBuildingFlames extends BrainAction {
                     }
                 }
             }
-            isBeingRepaired = false;
             for (MissileTurret b : gameState.tech.Ts) {
                 if (UnitType.Terran_Missile_Turret.maxHitPoints() != b.getHitPoints()) {
+                    isBeingRepaired = false;
                     for (Mechanical r : gameState.eco.repairerTask.values()) {
                         if (b.equals(r)) {
-                            isBeingRepaired = true; // TODO check to add break?
+                            isBeingRepaired = true;
+                            break;
                         }
                     }
                     if (!isBeingRepaired) {
@@ -80,7 +81,6 @@ public class CheckBuildingFlames extends BrainAction {
                     }
                 }
             }
-            isBeingRepaired = false;
             for (Squad s : gameState.sqManager.squads.values()) {
                 if (s.status != Squad.Status.IDLE) continue;
                 for (UnitInfo u : s.members) {
@@ -88,9 +88,11 @@ public class CheckBuildingFlames extends BrainAction {
                         Area unitArea = gameState.bwem.getMap().getArea(u.tileposition);
                         for (Base b : gameState.CCs.keySet()) {
                             if (unitArea != null && b.getArea().equals(unitArea)) {
+                                isBeingRepaired = false;
                                 for (Mechanical r : gameState.eco.repairerTask.values()) {
                                     if (u.unit.equals(r)) {
                                         isBeingRepaired = true;
+                                        break;
                                     }
                                 }
                                 if (!isBeingRepaired) {
@@ -103,12 +105,13 @@ public class CheckBuildingFlames extends BrainAction {
                 }
             }
             if (!gameState.getStrat().proxy) {
-                isBeingRepaired = false;
                 for (Barracks b : gameState.tech.MBs) {
                     if (UnitType.Terran_Barracks.maxHitPoints() != b.getHitPoints()) {
+                        isBeingRepaired = false;
                         for (Mechanical r : gameState.eco.repairerTask.values()) {
                             if (b.equals(r)) {
                                 isBeingRepaired = true;
+                                break;
                             }
                         }
                         if (!isBeingRepaired) {
@@ -118,13 +121,14 @@ public class CheckBuildingFlames extends BrainAction {
                     }
                 }
             }
-            isBeingRepaired = false;
             for (Factory b : gameState.tech.Fs) {
                 if (b.equals(gameState.proxyBuilding)) continue;
                 if (UnitType.Terran_Factory.maxHitPoints() != b.getHitPoints()) {
+                    isBeingRepaired = false;
                     for (Mechanical r : gameState.eco.repairerTask.values()) {
                         if (b.equals(r)) {
                             isBeingRepaired = true;
+                            break;
                         }
                     }
                     if (!isBeingRepaired) {
@@ -133,12 +137,13 @@ public class CheckBuildingFlames extends BrainAction {
                     }
                 }
             }
-            isBeingRepaired = false;
             for (ResearchingFacility b : gameState.tech.UBs) {
                 if (b.getType().maxHitPoints() != b.getHitPoints()) {
+                    isBeingRepaired = false;
                     for (Mechanical r : gameState.eco.repairerTask.values()) {
                         if (b.equals(r)) {
                             isBeingRepaired = true;
+                            break;
                         }
                     }
                     if (!isBeingRepaired) {
@@ -147,12 +152,13 @@ public class CheckBuildingFlames extends BrainAction {
                     }
                 }
             }
-            isBeingRepaired = false;
             for (SupplyDepot b : gameState.SBs) {
                 if (UnitType.Terran_Supply_Depot.maxHitPoints() != b.getHitPoints()) {
+                    isBeingRepaired = false;
                     for (Mechanical r : gameState.eco.repairerTask.values()) {
                         if (b.equals(r)) {
                             isBeingRepaired = true;
+                            break;
                         }
                     }
                     if (!isBeingRepaired) {
@@ -161,12 +167,13 @@ public class CheckBuildingFlames extends BrainAction {
                     }
                 }
             }
-            isBeingRepaired = false;
             for (CommandCenter b : gameState.CCs.values()) {
                 if (UnitType.Terran_Command_Center.maxHitPoints() != b.getHitPoints()) {
+                    isBeingRepaired = false;
                     for (Mechanical r : gameState.eco.repairerTask.values()) {
                         if (b.equals(r)) {
                             isBeingRepaired = true;
+                            break;
                         }
                     }
                     if (!isBeingRepaired) {
@@ -175,12 +182,13 @@ public class CheckBuildingFlames extends BrainAction {
                     }
                 }
             }
-            isBeingRepaired = false;
             for (ComsatStation b : gameState.tech.CSs) {
                 if (UnitType.Terran_Comsat_Station.maxHitPoints() != b.getHitPoints()) {
+                    isBeingRepaired = false;
                     for (Mechanical r : gameState.eco.repairerTask.values()) {
                         if (b.equals(r)) {
                             isBeingRepaired = true;
+                            break;
                         }
                     }
                     if (!isBeingRepaired) {
@@ -189,12 +197,13 @@ public class CheckBuildingFlames extends BrainAction {
                     }
                 }
             }
-            isBeingRepaired = false;
             for (Starport b : gameState.tech.Ps) {
                 if (UnitType.Terran_Starport.maxHitPoints() != b.getHitPoints()) {
+                    isBeingRepaired = false;
                     for (Mechanical r : gameState.eco.repairerTask.values()) {
                         if (b.equals(r)) {
                             isBeingRepaired = true;
+                            break;
                         }
                     }
                     if (!isBeingRepaired) {

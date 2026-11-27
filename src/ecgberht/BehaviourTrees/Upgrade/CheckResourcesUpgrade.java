@@ -26,6 +26,9 @@ public class CheckResourcesUpgrade extends BrainAction {
                     return BrainStatus.SUCCESS;
                 }
             }
+            gameState.chosenUpgrade = null;
+            gameState.chosenResearch = null;
+            gameState.tech.chosenUnitUpgrader = null;
             return BrainStatus.FAILURE;
         } catch (Exception e) {
             System.err.println(this.getClass().getSimpleName());

@@ -29,7 +29,7 @@ public class CheckScan extends BrainAction {
                     if (u.getEnergy() < 50) continue;
                     for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
                         if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) {
-                            if (gameState.sim.getSimulation(e, true).allies.stream().noneMatch(a -> a.unitType.canAttack()))
+                            if (gameState.sim.getSimulation(e, true).allies.stream().noneMatch(a -> Util.canAttack(a, e)))
                                 continue;
                             gameState.checkScan = new MutablePair<>(u, e.lastPosition);
                             return BrainStatus.SUCCESS;

@@ -23,8 +23,12 @@ public class CollectGas extends BrainAction {
             if (!gameState.eco.refineriesAssigned.isEmpty()) {
                 GasMiningFacility closestGeyser = null;
                 int workerGas = gameState.getStrat().workerGas == 0 ? 3 : gameState.getStrat().workerGas;
+                bwem.Area workerArea = gameState.bwem.getMap().getArea(chosen.getTilePosition());
+                if (workerArea == null) workerArea = gameState.bwem.getMap().getNearestArea(chosen.getTilePosition());
                 for (Entry<GasMiningFacility, Integer> g : gameState.eco.refineriesAssigned.entrySet()) {
-                    if (gameState.bwem.getMap().getArea(chosen.getTilePosition()) != null && gameState.bwem.getMap().getArea(g.getKey().getTilePosition()) != null && !gameState.bwem.getMap().getArea(chosen.getTilePosition()).isAccessibleFrom(gameState.bwem.getMap().getArea(g.getKey().getTilePosition())))
+                    bwem.Area geyserArea = gameState.bwem.getMap().getArea(g.getKey().getTilePosition());
+                    if (geyserArea == null) geyserArea = gameState.bwem.getMap().getNearestArea(g.getKey().getTilePosition());
+                    if (workerArea != null && geyserArea != null && !workerArea.isAccessibleFrom(geyserArea))
                         continue;
                     if ((closestGeyser == null || chosen.getDistance(g.getKey()) < chosen.getDistance(closestGeyser)) && g.getValue() < workerGas && gameState.eco.mining > 3) {
                         closestGeyser = g.getKey();

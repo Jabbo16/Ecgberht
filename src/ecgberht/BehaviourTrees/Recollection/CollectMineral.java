@@ -23,8 +23,12 @@ public class CollectMineral extends BrainAction {
                 MineralPatch closestMineral = null;
                 int workerPerPatch = 2;
                 if (gameState.eco.workerMining.size() < 7) workerPerPatch = 1;
+                bwem.Area workerArea = gameState.bwem.getMap().getArea(chosen.getTilePosition());
+                if (workerArea == null) workerArea = gameState.bwem.getMap().getNearestArea(chosen.getTilePosition());
                 for (Entry<MineralPatch, Integer> m : gameState.eco.mineralsAssigned.entrySet()) {
-                    if (gameState.bwem.getMap().getArea(chosen.getTilePosition()) != null && gameState.bwem.getMap().getArea(m.getKey().getTilePosition()) != null && !gameState.bwem.getMap().getArea(chosen.getTilePosition()).isAccessibleFrom(gameState.bwem.getMap().getArea(m.getKey().getTilePosition())))
+                    bwem.Area mineralArea = gameState.bwem.getMap().getArea(m.getKey().getTilePosition());
+                    if (mineralArea == null) mineralArea = gameState.bwem.getMap().getNearestArea(m.getKey().getTilePosition());
+                    if (workerArea != null && mineralArea != null && !workerArea.isAccessibleFrom(mineralArea))
                         continue;
                     if ((closestMineral == null || chosen.getDistance(m.getKey()) < chosen.getDistance(closestMineral))
                             && m.getValue() < workerPerPatch) {
@@ -33,7 +37,9 @@ public class CollectMineral extends BrainAction {
                 }
                 if (closestMineral == null) {
                     for (Entry<MineralPatch, Integer> m : gameState.eco.mineralsAssigned.entrySet()) {
-                        if (gameState.bwem.getMap().getArea(chosen.getTilePosition()) != null && gameState.bwem.getMap().getArea(m.getKey().getTilePosition()) != null && !gameState.bwem.getMap().getArea(chosen.getTilePosition()).isAccessibleFrom(gameState.bwem.getMap().getArea(m.getKey().getTilePosition())))
+                        bwem.Area mineralArea = gameState.bwem.getMap().getArea(m.getKey().getTilePosition());
+                        if (mineralArea == null) mineralArea = gameState.bwem.getMap().getNearestArea(m.getKey().getTilePosition());
+                        if (workerArea != null && mineralArea != null && !workerArea.isAccessibleFrom(mineralArea))
                             continue;
                         if (closestMineral == null || chosen.getDistance(m.getKey()) < chosen.getDistance(closestMineral)) {
                             closestMineral = m.getKey();

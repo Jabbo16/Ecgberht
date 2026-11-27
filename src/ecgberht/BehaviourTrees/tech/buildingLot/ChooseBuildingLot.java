@@ -17,6 +17,7 @@ public class ChooseBuildingLot extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
+            gameState.tech.chosenBuildingLot = null;
             Building savedTurret = null;
             for (Building b : gameState.tech.buildingLot) {
                 if (!b.isUnderAttack()) {

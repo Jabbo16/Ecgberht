@@ -73,7 +73,9 @@ public class ChooseSituationalUnit extends BrainAction {
                         break;
                     }
                 }
-                if (armory && gameState.getCash().second >= UnitType.Terran_Valkyrie.gasPrice() && gameState.getCash().first >= UnitType.Terran_Valkyrie.mineralPrice()) {
+                if (armory
+                        && gameState.getCash().first >= UnitType.Terran_Valkyrie.mineralPrice() + gameState.eco.deltaCash.first
+                        && gameState.getCash().second >= UnitType.Terran_Valkyrie.gasPrice() + gameState.eco.deltaCash.second) {
                     for (Starport s : gameState.tech.Ps) {
                         if (s.getAddon() != null && s.getAddon().isCompleted() && !s.isTraining()) {
                             gameState.chosenUnit = UnitType.Terran_Valkyrie;

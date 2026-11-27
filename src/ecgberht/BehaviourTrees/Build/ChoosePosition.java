@@ -115,13 +115,14 @@ public class ChoosePosition extends BrainAction {
                     TilePosition chokeOrigin;
                     if (gameState.mil.defendPosition != null) chokeOrigin = gameState.mil.defendPosition.toTilePosition();
                     else if (gameState.tech.DBs.isEmpty()) {
-                        chokeOrigin = Util.getClosestChokepoint(self.getStartLocation().toPosition()).getCenter().toTilePosition();
+                        bwem.ChokePoint closest = Util.getClosestChokepoint(self.getStartLocation().toPosition());
+                        chokeOrigin = closest != null ? closest.getCenter().toTilePosition() : self.getStartLocation();
                     } else {
                         chokeOrigin = gameState.tech.DBs.keySet().stream().findFirst().map(UnitImpl::getTilePosition).orElse(self.getStartLocation());
                     }
-                    
+
                     origin = chokeOrigin; // fallback/default
-                    if (getTurretsNear(chokeOrigin) >= 2) {
+                    if (getTurretsNear(chokeOrigin) >= 1) {
                         for (BaseManager.Garrison b : gameState.baseManager.getMyBases()) {
                             TilePosition basePos = b.tile;
                             if (getTurretsNear(basePos) < 2) {
@@ -172,14 +173,16 @@ public class ChoosePosition extends BrainAction {
                             gameState.testMap = gameState.map.clone();
                             gameState.chosenPosition = origin;
                             return BrainStatus.SUCCESS;
-                        } else origin = gameState.mainChoke.getCenter().toTilePosition();
-                    } else {
+                        } else origin = gameState.mainChoke != null ? gameState.mainChoke.getCenter().toTilePosition() : self.getStartLocation();
+                    } else if (gameState.mainChoke != null) {
                         origin = gameState.testMap.findBunkerPosition(gameState.mainChoke);
                         if (origin != null) {
                             gameState.testMap = gameState.map.clone();
                             gameState.chosenPosition = origin;
                             return BrainStatus.SUCCESS;
                         } else origin = gameState.mainChoke.getCenter().toTilePosition();
+                    } else {
+                        origin = self.getStartLocation();
                     }
                 } else origin = gameState.tech.Ts.stream().findFirst().map(UnitImpl::getTilePosition).orElse(null);
                 TilePosition position = gameState.testMap.findPositionNew(gameState.chosenToBuild, origin);

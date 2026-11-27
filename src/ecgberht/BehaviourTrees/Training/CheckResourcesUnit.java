@@ -20,7 +20,7 @@ public class CheckResourcesUnit extends BrainAction {
                 return BrainStatus.SUCCESS;
             }
             gameState.chosenTrainingFacility = null;
-            gameState.chosenToBuild = UnitType.None;
+            gameState.chosenUnit = UnitType.None;
             return BrainStatus.FAILURE;
         } catch (Exception e) {
             System.err.println(this.getClass().getSimpleName());

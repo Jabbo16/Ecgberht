@@ -42,7 +42,8 @@ public class SendDefenders extends BrainAction {
             boolean bunker = false;
             if (!gameState.tech.DBs.isEmpty()) {
                 for (Bunker b : gameState.tech.DBs.keySet()) {
-                    friends.add(gameState.unitStorage.getAllyUnits().get(b));
+                    UnitInfo bUI = gameState.unitStorage.getAllyUnits().get(b);
+                    if (bUI != null) friends.add(bUI);
                 }
                 bunker = true;
             }
@@ -147,7 +148,9 @@ public class SendDefenders extends BrainAction {
                         }
                     }
                 }
-            } else if (!gameState.getStrat().name.equals("ProxyBBS")
+            }
+            if ((air_only || defenders != 1)
+                    && !gameState.getStrat().name.equals("ProxyBBS")
                     && !gameState.getStrat().name.equals("ProxyEightRax")) {
                 for (Entry<Integer, Squad> u : gameState.sqManager.squads.entrySet()) {
                     if (gameState.mil.attackPosition != null) {

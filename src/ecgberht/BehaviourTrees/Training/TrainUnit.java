@@ -25,7 +25,7 @@ public class TrainUnit extends BrainAction {
                 if (Util.countBuildingAll(UnitType.Terran_Barracks) == 2 &&
                         Util.countBuildingAll(UnitType.Terran_Supply_Depot) == 0) {
                     gameState.chosenTrainingFacility = null;
-                    gameState.chosenToBuild = UnitType.None;
+                    gameState.chosenUnit = UnitType.None;
                     return BrainStatus.FAILURE;
                 }
                 if (gameState.getSupply() > 0) {
@@ -37,7 +37,7 @@ public class TrainUnit extends BrainAction {
                 if (Util.countBuildingAll(UnitType.Terran_Barracks) == 0 &&
                         gameState.supplyMan.getSupplyUsed() >= 16) {
                     gameState.chosenTrainingFacility = null;
-                    gameState.chosenToBuild = UnitType.None;
+                    gameState.chosenUnit = UnitType.None;
                     return BrainStatus.FAILURE;
                 }
                 if (gameState.getSupply() > 0) {

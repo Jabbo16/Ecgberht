@@ -33,12 +33,17 @@ public class Build extends BrainAction {
                     
                     boolean mineBlocking = false;
                     for (ecgberht.UnitInfo ally : gameState.unitStorage.getAllyUnits().values()) {
-                        if (ally.unitType == UnitType.Terran_Vulture_Spider_Mine) {
+                        if (ally.unitType == UnitType.Terran_Vulture_Spider_Mine && ally.unit.exists()) {
                             int tx = ally.tileposition.getX();
                             int ty = ally.tileposition.getY();
                             if (tx >= tp.getX() && tx < tp.getX() + type.tileWidth() &&
                                 ty >= tp.getY() && ty < tp.getY() + type.tileHeight()) {
-                                chosen.attack(ally.unit);
+                                if (chosen.getLastCommandFrame() != gameState.frameCount
+                                        && !chosen.isStartingAttack()
+                                        && !chosen.isAttackFrame()
+                                        && !(chosen.getOrder() == Order.AttackUnit && ally.unit.equals(chosen.getOrderTarget()))) {
+                                    chosen.attack(ally.unit);
+                                }
                                 mineBlocking = true;
                                 break;
                             }
