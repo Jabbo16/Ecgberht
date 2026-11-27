@@ -31,7 +31,10 @@ public class SendScout extends BrainAction {
                                 return BrainStatus.SUCCESS;
                             }
                         } else if (Util.isConnected(b.getLocation(), gameState.chosenScout.getTilePosition())) {
-                            if (((MobileUnit) gameState.chosenScout).move(b.getLocation().toPosition())) {
+                            boolean moved = gameState.chosenScout instanceof Worker
+                                    ? ecgberht.Util.UtilMicro.moveSCV((Worker) gameState.chosenScout, b.getLocation().toPosition())
+                                    : ((MobileUnit) gameState.chosenScout).move(b.getLocation().toPosition());
+                            if (moved) {
                                 return BrainStatus.SUCCESS;
                             }
                         } else aux.add(b);

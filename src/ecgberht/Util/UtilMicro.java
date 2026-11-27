@@ -1,18 +1,258 @@
 package ecgberht.Util;
 
+import bwem.Area;
 import ecgberht.UnitInfo;
+import ecgberht.bweb.BWEB;
+import ecgberht.bweb.Wall;
+import org.openbw.bwapi4j.BWMap;
 import org.openbw.bwapi4j.Position;
+import org.openbw.bwapi4j.TilePosition;
+import org.openbw.bwapi4j.WalkPosition;
 import org.openbw.bwapi4j.type.Order;
 import org.openbw.bwapi4j.type.WeaponType;
 import org.openbw.bwapi4j.unit.*;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static ecgberht.Ecgberht.getGs;
 
 public class UtilMicro {
+
+    // workerId -> {lastCheckFrame, lastX, lastY, stuckUntilFrame}
+    private static final Map<Integer, int[]> workerProgress = new HashMap<>();
+    // workerId -> frame until which mineral walk order is expected to be active
+    private static final Map<Integer, Integer> mineralWalkTimers = new HashMap<>();
+
+    public static void resetStaticState() {
+        workerProgress.clear();
+        mineralWalkTimers.clear();
+    }
+
+    public static boolean isMineralWalking(Worker w) {
+        if (w == null || !w.exists()) return false;
+        Integer until = mineralWalkTimers.get(w.getId());
+        if (until == null || until < getGs().frameCount) return false;
+        return w.getOrder() == Order.MoveToMinerals || getGs().frameCount - w.getLastCommandFrame() <= 6;
+    }
+
+    public static boolean shouldMineralWalkNow(Worker scv, Position target) {
+        if (scv == null || !scv.exists() || target == null) return false;
+        if (scv.isCarryingMinerals() || scv.isCarryingGas()) return false;
+        Position scvPos = scv.getPosition();
+        if (scvPos.getDistance(target) <= 96.0) return false;
+        boolean stuck = isWorkerStuck(scv);
+        Wall crossingWall = findCrossingWall(scvPos, target);
+        return findMineralWalkTarget(scv, target, crossingWall, stuck) != null;
+    }
+
+    public static boolean moveSCV(Worker scv, Position target) {
+        if (scv == null || !scv.exists() || target == null) return false;
+        BWMap bwMap = getGs().getGame().getBWMap();
+        if (!bwMap.isValidPosition(target)) return false;
+        int frame = getGs().frameCount;
+        if (frame == scv.getLastCommandFrame()) return true;
+
+        boolean stuck = isWorkerStuck(scv);
+        Position scvPos = scv.getPosition();
+        double distToTarget = scvPos.getDistance(target);
+
+        if (!scv.isCarryingMinerals() && !scv.isCarryingGas() && distToTarget > 96.0) {
+            Wall crossingWall = findCrossingWall(scvPos, target);
+            MineralPatch mineral = findMineralWalkTarget(scv, target, crossingWall, stuck);
+            if (mineral != null) {
+                mineralWalkTimers.put(scv.getId(), frame + 24);
+                if (scv.getOrder() == Order.MoveToMinerals && mineral.equals(scv.getTargetUnit())) {
+                    return true;
+                }
+                if (scv.gather(mineral, false)) {
+                    return true;
+                }
+            }
+        }
+
+        mineralWalkTimers.remove(scv.getId());
+        Position targetPos = scv.getTargetPosition();
+        if (!stuck && scv.getOrder() == Order.Move
+                && (target.equals(targetPos) || (targetPos != null && target.toTilePosition().equals(targetPos.toTilePosition())))) {
+            return true;
+        }
+        return scv.move(target);
+    }
+
+    private static boolean isWorkerStuck(Worker scv) {
+        int frame = getGs().frameCount;
+        Position pos = scv.getPosition();
+        int id = scv.getId();
+        int[] state = workerProgress.get(id);
+        if (state == null || frame < state[0] || frame - state[0] > 96) {
+            workerProgress.put(id, new int[]{frame, pos.getX(), pos.getY(), 0});
+            return false;
+        }
+        if (frame - state[0] >= 18) {
+            int dx = pos.getX() - state[1];
+            int dy = pos.getY() - state[2];
+            if (dx * dx + dy * dy < 12 * 12) {
+                state[3] = frame + 48;
+            }
+            state[0] = frame;
+            state[1] = pos.getX();
+            state[2] = pos.getY();
+        }
+        return frame <= state[3];
+    }
+
+    private static Area getAreaSafe(Position pos) {
+        if (pos == null || getGs().bwem == null) return null;
+        TilePosition tp = pos.toTilePosition();
+        if (!getGs().getGame().getBWMap().isValidPosition(tp)) return null;
+        Area a = getGs().bwem.getMap().getArea(tp);
+        if (a == null) a = getGs().bwem.getMap().getNearestArea(tp);
+        return a;
+    }
+
+    private static boolean isWallActive(Wall w) {
+        if (w == null || !w.isValid() || w.getCentroid() == null || w.getArea() == null) return false;
+        for (TilePosition t : w.getLargeDisplays().keySet()) {
+            if (BWEB.isUsed(t, 1, 1) != null) return true;
+        }
+        for (TilePosition t : w.getMediumDisplays().keySet()) {
+            if (BWEB.isUsed(t, 1, 1) != null) return true;
+        }
+        for (TilePosition t : w.getSmallDisplays().keySet()) {
+            if (BWEB.isUsed(t, 1, 1) != null) return true;
+        }
+        return false;
+    }
+
+    private static Wall findCrossingWall(Position scvPos, Position targetPos) {
+        Area scvArea = getAreaSafe(scvPos);
+        Area targetArea = getAreaSafe(targetPos);
+        Wall best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (Wall w : Wall.Walls.getWalls()) {
+            if (!isWallActive(w)) continue;
+            double distToWall = scvPos.getDistance(w.getCentroid());
+            boolean crossing = scvArea != null && targetArea != null && !scvArea.equals(targetArea)
+                    && (scvArea.equals(w.getArea()) || targetArea.equals(w.getArea()));
+            if ((crossing && distToWall <= 420.0) || distToWall <= 192.0) {
+                if (distToWall < bestDist) {
+                    bestDist = distToWall;
+                    best = w;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static boolean isTerrainClearForMineralWalk(Position from, Position to, double maxDist) {
+        BWMap bwMap = getGs().getGame().getBWMap();
+        double totalDist = from.getDistance(to);
+        if (totalDist < 1.0) return true;
+        double checkDist = Math.min(totalDist, maxDist);
+        int steps = Math.max(1, (int) (checkDist / 16.0));
+        double dx = (to.getX() - from.getX()) / totalDist;
+        double dy = (to.getY() - from.getY()) / totalDist;
+        int blockedSamples = 0;
+        for (int i = 1; i <= steps; i++) {
+            double d = (checkDist * i) / steps;
+            int x = (int) Math.round(from.getX() + dx * d);
+            int y = (int) Math.round(from.getY() + dy * d);
+            Position p = new Position(x, y);
+            if (!bwMap.isValidPosition(p)) return false;
+            WalkPosition wp = p.toWalkPosition();
+            if (!bwMap.isWalkable(wp)) {
+                blockedSamples++;
+                if (blockedSamples > 1) return false;
+            }
+        }
+        return true;
+    }
+
+    private static MineralPatch findMineralWalkTarget(Worker scv, Position target, Wall crossingWall, boolean stuck) {
+        Position scvPos = scv.getPosition();
+        double distPT = scvPos.getDistance(target);
+        if (distPT <= 96.0) return null;
+
+        double vPTx = (target.getX() - scvPos.getX()) / distPT;
+        double vPTy = (target.getY() - scvPos.getY()) / distPT;
+
+        Area targetArea = getAreaSafe(target);
+        Area wallArea = crossingWall != null ? crossingWall.getArea() : null;
+        Position wallCentroid = crossingWall != null ? crossingWall.getCentroid() : null;
+        boolean targetInsideWall = wallArea != null && targetArea != null && targetArea.equals(wallArea);
+        double distToWall = wallCentroid != null ? scvPos.getDistance(wallCentroid) : Double.MAX_VALUE;
+        double vPWx = 0.0, vPWy = 0.0;
+        if (wallCentroid != null && distToWall > 1.0) {
+            vPWx = (wallCentroid.getX() - scvPos.getX()) / distToWall;
+            vPWy = (wallCentroid.getY() - scvPos.getY()) / distToWall;
+        }
+
+        Unit currentTarget = scv.getOrder() == Order.MoveToMinerals ? scv.getTargetUnit() : null;
+        MineralPatch best = null;
+        double bestScore = -Double.MAX_VALUE;
+
+        for (MineralPatch m : getGs().getGame().getMineralPatches()) {
+            if (m == null || !m.exists() || !m.isVisible()) continue;
+            Position mPos = m.getPosition();
+            double distPM = scvPos.getDistance(mPos);
+            // Stop mineral-walking before getting close enough to start harvesting
+            if (distPM <= 80.0) continue;
+
+            double vPMx = (mPos.getX() - scvPos.getX()) / distPM;
+            double vPMy = (mPos.getY() - scvPos.getY()) / distPM;
+            double cosTarget = vPTx * vPMx + vPTy * vPMy;
+
+            if (crossingWall != null && wallArea != null && targetArea != null) {
+                Area mArea = getAreaSafe(mPos);
+                if (mArea == null) continue;
+                boolean mineralInsideWall = mArea.equals(wallArea);
+                if (mineralInsideWall != targetInsideWall) continue;
+
+                double cosWall = vPWx * vPMx + vPWy * vPMy;
+                if (cosTarget < 0.05 && !(distToWall <= 220.0 && cosWall >= 0.35)) continue;
+
+                int groundDist = Util.getGroundDistance(scvPos, mPos);
+                if (groundDist == Integer.MAX_VALUE || groundDist > distPM * 1.55) continue;
+                if (!isTerrainClearForMineralWalk(scvPos, mPos, Math.min(distPM - 32.0, 192.0))) continue;
+
+                double score = cosTarget + (distToWall <= 220.0 ? 0.35 * cosWall : 0.0);
+                if (m.equals(currentTarget)) score += 0.08;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = m;
+                }
+            } else if (stuck) {
+                if (cosTarget < 0.50) continue;
+                int groundDist = Util.getGroundDistance(scvPos, mPos);
+                if (groundDist == Integer.MAX_VALUE || groundDist > distPM * 1.45) continue;
+                if (!isTerrainClearForMineralWalk(scvPos, mPos, Math.min(distPM - 32.0, 192.0))) continue;
+
+                double score = cosTarget;
+                if (m.equals(currentTarget)) score += 0.08;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = m;
+                }
+            } else if (distPT > 160.0) {
+                if (cosTarget < 0.88) continue;
+                int groundDist = Util.getGroundDistance(scvPos, mPos);
+                if (groundDist == Integer.MAX_VALUE || groundDist > distPM * 1.35) continue;
+                if (!isTerrainClearForMineralWalk(scvPos, mPos, Math.min(distPM - 32.0, 192.0))) continue;
+
+                double score = cosTarget;
+                if (m.equals(currentTarget)) score += 0.08;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = m;
+                }
+            }
+        }
+        return best;
+    }
 
     public static void attack(MobileUnit attacker, Position pos) {
         if (pos == null || attacker == null || !attacker.exists() || attacker.isAttackFrame() || attacker.isStartingAttack())
@@ -94,6 +334,10 @@ public class UtilMicro {
 
     public static void move(MobileUnit u, Position pos) {
         if (pos == null || u == null || !u.exists()) return;
+        if (u instanceof Worker) {
+            moveSCV((Worker) u, pos);
+            return;
+        }
         if (getGs().frameCount == u.getLastCommandFrame()) return;
         Position targetPos = u.getTargetPosition();
         if (u.getOrder() == Order.Move

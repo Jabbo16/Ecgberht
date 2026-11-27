@@ -38,7 +38,14 @@ public class CheckMineralWalk extends BrainAction {
     public BrainStatus execute() {
         try {
             if (gameState.chosenScout == null) return BrainStatus.FAILURE;
-            if (gameState.walkingMinerals.isEmpty() || gameState.scoutSLs.isEmpty()) return BrainStatus.SUCCESS;
+            if (gameState.scoutSLs.isEmpty()) return BrainStatus.SUCCESS;
+            if (gameState.walkingMinerals.isEmpty()) {
+                if (gameState.chosenScout instanceof org.openbw.bwapi4j.unit.Worker) {
+                    org.openbw.bwapi4j.Position targetPos = gameState.scoutSLs.iterator().next().getLocation().toPosition();
+                    ecgberht.Util.UtilMicro.moveSCV((org.openbw.bwapi4j.unit.Worker) gameState.chosenScout, targetPos);
+                }
+                return BrainStatus.SUCCESS;
+            }
             if (movingMineral == null) {
                 MineralPatch target = getCloserMineral();
                 if (target == null) {

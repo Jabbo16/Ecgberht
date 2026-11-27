@@ -140,14 +140,14 @@ public class CheckPerimeter extends BrainAction {
                 if (gameState.learningManager.isNaughty()) {
                     if (!gameState.tech.DBs.isEmpty()) {
                         closestDefense = gameState.tech.DBs.keySet().iterator().next().getPosition();
-                        u.move(closestDefense);
+                        ecgberht.Util.UtilMicro.moveSCV(u, closestDefense);
                         toDelete.add(u);
                         continue;
                     }
                 }
                 closestDefense = gameState.getNearestCC(u.getPosition(), false);
                 if (closestDefense != null) {
-                    u.move(closestDefense);
+                    ecgberht.Util.UtilMicro.moveSCV(u, closestDefense);
                     toDelete.add(u);
                 }
             }

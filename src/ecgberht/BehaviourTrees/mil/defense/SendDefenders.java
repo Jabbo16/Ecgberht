@@ -128,7 +128,7 @@ public class SendDefenders extends BrainAction {
                                     closestDefense = gameState.getNearestCC(u.getKey().getPosition(), false);
                                 if (closestDefense != null && u.getKey().getDistance(
                                         closestDefense) > UnitType.Terran_Marine.groundWeapon().maxRange() * 0.95) {
-                                    u.getKey().move(closestDefense);
+                                    ecgberht.Util.UtilMicro.moveSCV(u.getKey(), closestDefense);
                                     continue;
                                 }
                             }

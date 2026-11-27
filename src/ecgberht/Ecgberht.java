@@ -475,6 +475,7 @@ public class Ecgberht implements BWEventListener {
             }
             VultureAgent.designatedScout = null;
             Squad.resetStaticState();
+            ecgberht.Util.UtilMicro.resetStaticState();
             self = bw.getInteractionHandler().self();
             skycladObserver = new CameraModule(self.getStartLocation(), bw);
             ih = bw.getInteractionHandler();

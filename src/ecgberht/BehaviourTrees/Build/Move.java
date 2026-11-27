@@ -23,7 +23,7 @@ public class Move extends BrainAction {
         try {
             Worker chosen = gameState.chosenWorker;
             Position realEnd = Util.getUnitCenterPosition(gameState.chosenPosition.toPosition(), gameState.chosenToBuild);
-            if (chosen.move(realEnd)) {
+            if (ecgberht.Util.UtilMicro.moveSCV(chosen, realEnd)) {
                 if (gameState.workerIdle.contains(chosen)) gameState.workerIdle.remove(chosen);
                 else if (gameState.eco.workerMining.containsKey(chosen)) {
                     MineralPatch mineral = gameState.eco.workerMining.get(chosen);

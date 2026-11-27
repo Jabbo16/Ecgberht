@@ -26,11 +26,24 @@ public class Build extends BrainAction {
         try {
             List<SCV> toRemove = new ArrayList<>();
             for (Entry<SCV, MutablePair<UnitType, TilePosition>> u : gameState.eco.workerBuild.entrySet()) {
-                if (u.getKey().getOrder() != Order.PlaceBuilding && gameState.getGame().getBWMap().isVisible(u.getValue().second) && gameState.canAfford(u.getValue().first)) {
-                    SCV chosen = u.getKey();
-                    TilePosition tp = u.getValue().second;
-                    UnitType type = u.getValue().first;
-                    
+                SCV chosen = u.getKey();
+                TilePosition tp = u.getValue().second;
+                UnitType type = u.getValue().first;
+                Position realEnd = ecgberht.Util.Util.getUnitCenterPosition(tp.toPosition(), type);
+                boolean specialCCWalk = type == UnitType.Terran_Command_Center
+                        && (!gameState.walkingMinerals.isEmpty() || gameState.fortressSpecialBLsTiles.contains(tp));
+                boolean isVisible = gameState.getGame().getBWMap().isVisible(tp);
+                boolean canAfford = gameState.canAfford(type);
+
+                if (!specialCCWalk && chosen.getDistance(realEnd) > 128) {
+                    if (!isVisible || !canAfford || chosen.getOrder() == Order.PlayerGuard
+                            || ecgberht.Util.UtilMicro.shouldMineralWalkNow(chosen, realEnd)) {
+                        ecgberht.Util.UtilMicro.moveSCV(chosen, realEnd);
+                        continue;
+                    }
+                }
+
+                if (chosen.getOrder() != Order.PlaceBuilding && isVisible && canAfford) {
                     boolean mineBlocking = false;
                     for (ecgberht.UnitInfo ally : gameState.unitStorage.getAllyUnits().values()) {
                         if (ally.unitType == UnitType.Terran_Vulture_Spider_Mine && ally.unit.exists()) {
@@ -50,19 +63,19 @@ public class Build extends BrainAction {
                         }
                     }
                     if (mineBlocking) continue;
-                    
-                    if (u.getValue().first == UnitType.Terran_Bunker) {
-                        if (!chosen.build(u.getValue().second, u.getValue().first)) {
-                            gameState.eco.deltaCash.first -= u.getValue().first.mineralPrice();
-                            gameState.eco.deltaCash.second -= u.getValue().first.gasPrice();
+
+                    if (type == UnitType.Terran_Bunker) {
+                        if (!chosen.build(tp, type)) {
+                            gameState.eco.deltaCash.first -= type.mineralPrice();
+                            gameState.eco.deltaCash.second -= type.gasPrice();
                             toRemove.add(chosen);
                             chosen.stop(false);
                             gameState.workerIdle.add(chosen);
                         }
-                    } else if (u.getKey().getOrder() == Order.PlayerGuard) {
-                        if (Math.random() < 0.8) chosen.build(u.getValue().second, u.getValue().first);
-                        else chosen.move(u.getKey().getPosition().add(new Position(32, 0)));
-                    } else chosen.build(u.getValue().second, u.getValue().first);
+                    } else if (chosen.getOrder() == Order.PlayerGuard) {
+                        if (Math.random() < 0.8) chosen.build(tp, type);
+                        else chosen.move(chosen.getPosition().add(new Position(32, 0)));
+                    } else chosen.build(tp, type);
                 }
             }
             for (SCV s : toRemove) gameState.eco.workerBuild.remove(s);

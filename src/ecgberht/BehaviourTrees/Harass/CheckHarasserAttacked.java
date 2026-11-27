@@ -55,7 +55,7 @@ public class CheckHarasserAttacked extends BrainAction {
             if (attackers.isEmpty()) {
                 if (!gameState.getGame().getBWMap().isVisible(gameState.enemyMainBase.getLocation()) &&
                         gameState.chosenUnitToHarass == null) {
-                    gameState.chosenHarasser.move(gameState.enemyMainBase.getLocation().toPosition());
+                    UtilMicro.moveSCV(gameState.chosenHarasser, gameState.enemyMainBase.getLocation().toPosition());
                 }
                 return BrainStatus.SUCCESS;
             } else {

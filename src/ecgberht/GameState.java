@@ -419,7 +419,9 @@ public class GameState {
 
         List<Unit> aux3 = new ArrayList<>();
         for (Entry<SCV, MutablePair<UnitType, TilePosition>> u : eco.workerBuild.entrySet()) {
-            if (!(bw.getBWMap().mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1") && u.getKey().isGatheringMinerals()) && (u.getKey().isIdle() || u.getKey().isGatheringGas() || u.getKey().isGatheringMinerals()) &&
+            boolean mineralWalking = ecgberht.Util.UtilMicro.isMineralWalking(u.getKey())
+                    || (bw.getBWMap().mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1") && u.getKey().isGatheringMinerals());
+            if (!mineralWalking && (u.getKey().isIdle() || u.getKey().isGatheringGas() || u.getKey().isGatheringMinerals()) &&
                     Util.broodWarDistance(u.getKey().getPosition(), u.getValue().second.toPosition()) > 100) {
                 aux3.add(u.getKey());
                 eco.deltaCash.first -= u.getValue().first.mineralPrice();
@@ -432,7 +434,7 @@ public class GameState {
         List<Unit> aux5 = new ArrayList<>();
         for (Worker r : eco.workerDefenders.keySet()) {
             if (!r.exists()) aux5.add(r);
-            else if (r.isIdle() || r.isGatheringMinerals()) {
+            else if (!ecgberht.Util.UtilMicro.isMineralWalking(r) && (r.isIdle() || r.isGatheringMinerals())) {
                 workerIdle.add(r);
                 aux5.add(r);
             }

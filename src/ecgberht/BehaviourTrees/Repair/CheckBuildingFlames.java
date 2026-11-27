@@ -30,19 +30,26 @@ public class CheckBuildingFlames extends BrainAction {
         try {
             List<SCV> toRemove = new ArrayList<>();
             for (Entry<SCV, Mechanical> u : gameState.eco.repairerTask.entrySet()) {
-                if (u.getValue().maxHitPoints() != u.getValue().getHitPoints()) {
-                    if (u.getKey().getOrder() != Order.Follow && u.getKey().getOrder() != Order.Repair) {
-                        u.getKey().rightClick(u.getValue(), false);
+                SCV repairer = u.getKey();
+                Mechanical target = u.getValue();
+                if (target.maxHitPoints() != target.getHitPoints()) {
+                    if (repairer.getDistance(target) > 128
+                            && ecgberht.Util.UtilMicro.shouldMineralWalkNow(repairer, target.getPosition())) {
+                        ecgberht.Util.UtilMicro.moveSCV(repairer, target.getPosition());
+                    } else if (repairer.getOrder() != Order.Follow && repairer.getOrder() != Order.Repair) {
+                        repairer.rightClick(target, false);
                     }
-                } else if (Util.countBuildingAll(UnitType.Terran_Command_Center) < 2 && u.getValue() instanceof Bunker &&
+                } else if (Util.countBuildingAll(UnitType.Terran_Command_Center) < 2 && target instanceof Bunker &&
                         IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush && gameState.frameCount >= 24 * 60 * 2.2) {
-                    if (u.getKey().getDistance(u.getValue()) > 3 * 32) u.getKey().move(u.getValue().getPosition());
-                } else if (Util.countBuildingAll(UnitType.Terran_Command_Center) == 2 && gameState.CCs.size() < 2 && u.getValue() instanceof Bunker) {
-                    if (u.getKey().getDistance(u.getValue()) > 3 * 32) u.getKey().move(u.getValue().getPosition());
+                    if (repairer.getDistance(target) > 3 * 32)
+                        ecgberht.Util.UtilMicro.moveSCV(repairer, target.getPosition());
+                } else if (Util.countBuildingAll(UnitType.Terran_Command_Center) == 2 && gameState.CCs.size() < 2 && target instanceof Bunker) {
+                    if (repairer.getDistance(target) > 3 * 32)
+                        ecgberht.Util.UtilMicro.moveSCV(repairer, target.getPosition());
                 } else {
-                    u.getKey().stop(false);
-                    gameState.workerIdle.add(u.getKey());
-                    toRemove.add(u.getKey());
+                    repairer.stop(false);
+                    gameState.workerIdle.add(repairer);
+                    toRemove.add(repairer);
                 }
             }
             for (SCV s : toRemove) gameState.eco.repairerTask.remove(s);
