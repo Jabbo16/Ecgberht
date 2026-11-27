@@ -546,6 +546,7 @@ public class Ecgberht implements BWEventListener {
             initBuildingLotTree();
             initMainTree();
             gs.silentCartographer = new Cartographer(bw.getBWMap().mapWidth(), bw.getBWMap().mapHeight());
+            ecgberht.bweb.BWEB.onStart(bwem);
             if (ConfigManager.getConfig().ecgConfig.enableSkyCladObserver) skycladObserver.toggle();
             cherryVisDumper = new CherryVisDumper(gs);
         } catch (Exception e) {
@@ -576,6 +577,9 @@ public class Ecgberht implements BWEventListener {
             gs.baseManager.updateGarrisons();
             skycladObserver.onFrame();
             gs.fix();
+            if (gs.frameCount % 12 == 0) {
+                ecgberht.bweb.BWEB.onFrame();
+            }
             if (gs.frameCount % 24 == 0) {
                 gs.enemyChokes.clear();
                 java.util.Set<bwem.ChokePoint> uniqueChokes = new java.util.LinkedHashSet<>();
@@ -642,6 +646,7 @@ public class Ecgberht implements BWEventListener {
     public void onUnitCreate(Unit arg0) {
         try {
             if (arg0 == null) return;
+            ecgberht.bweb.BWEB.onUnitDiscover(arg0);
             if (arg0 instanceof MineralPatch || arg0 instanceof VespeneGeyser || arg0 instanceof SpecialBuilding
                     || arg0 instanceof Critter || arg0 instanceof ScannerSweep) return;
             PlayerUnit pU = (PlayerUnit) arg0;
@@ -803,6 +808,8 @@ public class Ecgberht implements BWEventListener {
     @Override
     public void onUnitDestroy(Unit arg0) {
         try {
+            if (arg0 == null) return;
+            ecgberht.bweb.BWEB.onUnitDestroy(arg0);
             UnitType type = arg0.getType();
             if (type.isMineralField()) {
                 if (gs.eco.mineralsAssigned.containsKey(arg0)) {
@@ -1034,6 +1041,8 @@ public class Ecgberht implements BWEventListener {
     @Override
     public void onUnitMorph(Unit arg0) {
         try {
+            if (arg0 == null) return;
+            ecgberht.bweb.BWEB.onUnitDiscover(arg0);
             UnitType type = arg0.getType();
             if (arg0 instanceof PlayerUnit && ((PlayerUnit) arg0).getPlayer().isEnemy()) {
                 gs.unitStorage.onUnitMorph(arg0);
@@ -1068,7 +1077,17 @@ public class Ecgberht implements BWEventListener {
 
     @Override
     public void onUnitDiscover(Unit arg0) {
-
+        try {
+            if (arg0 == null) return;
+            ecgberht.bweb.BWEB.onUnitDiscover(arg0);
+            if (arg0 instanceof ResourceDepot) {
+                Player p = ((PlayerUnit) arg0).getPlayer();
+                if (p != null && p.isEnemy()) gs.baseManager.onCreate((ResourceDepot) arg0);
+            }
+        } catch (Exception e) {
+            System.err.println("onUnitDiscover Exception");
+            e.printStackTrace();
+        }
     }
 
     @Override
@@ -1091,6 +1110,8 @@ public class Ecgberht implements BWEventListener {
     public void onUnitShow(Unit arg0) {
         try {
             cherryVisDumper.onUnitShow(arg0);
+            if (arg0 == null) return;
+            ecgberht.bweb.BWEB.onUnitDiscover(arg0);
             if (arg0 instanceof MineralPatch || arg0 instanceof VespeneGeyser || arg0 instanceof SpecialBuilding ||
                     arg0 instanceof Critter || arg0 instanceof ScannerSweep) return;
             UnitType type = arg0.getType();

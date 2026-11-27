@@ -168,6 +168,33 @@ public class DebugManager {
                         ColorUtil.formatText("Harasser", ColorUtil.White));
                 print(gameState.chosenHarasser, Color.BLUE);
             }
+            for (ecgberht.bweb.Wall w : ecgberht.bweb.Wall.Walls.getWalls()) {
+                for (Map.Entry<TilePosition, UnitType> e : w.getLargeDisplays().entrySet()) {
+                    print(e.getKey(), e.getValue(), Color.CYAN);
+                }
+                for (Map.Entry<TilePosition, UnitType> e : w.getMediumDisplays().entrySet()) {
+                    print(e.getKey(), e.getValue(), Color.CYAN);
+                }
+                for (TilePosition def : w.getDefenses()) {
+                    print(def, UnitType.Terran_Bunker, Color.ORANGE);
+                }
+            }
+            for (ecgberht.bweb.Block b : ecgberht.bweb.Block.Blocks.getBlocks()) {
+                for (TilePosition t : b.getLargeTiles()) {
+                    print(t, UnitType.Terran_Factory, Color.GREEN);
+                }
+                for (TilePosition t : b.getMediumTiles()) {
+                    print(t, UnitType.Terran_Supply_Depot, Color.TEAL);
+                }
+            }
+            for (ecgberht.bweb.Station s : ecgberht.bweb.Station.Stations.getStations()) {
+                if (s.equals(ecgberht.bweb.Station.Stations.getStartingMain())
+                        || s.equals(ecgberht.bweb.Station.Stations.getStartingNatural())) {
+                    for (TilePosition def : s.getDefenses()) {
+                        print(def, UnitType.Terran_Missile_Turret, Color.YELLOW);
+                    }
+                }
+            }
             for (Map.Entry<SCV, MutablePair<UnitType, TilePosition>> u : gameState.eco.workerBuild.entrySet()) {
                 print(u.getKey(), Color.TEAL);
                 mapDrawer.drawTextMap(u.getKey().getPosition(),

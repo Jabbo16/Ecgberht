@@ -105,6 +105,45 @@ public class ChoosePosition extends BrainAction {
                         gameState.testMap.updateMap(w.second, w.first, false);
                     }
                 }
+
+                // 1. BWEB Wall pieces (Barracks / Supply Depot) for non-proxy walling strategies
+                ecgberht.bweb.Wall activeWall = null;
+                if (!gameState.getStrat().proxy && (gameState.getStrat().wallNatural || gameState.getStrat().wallMain)) {
+                    if (gameState.getStrat().wallNatural) {
+                        activeWall = ecgberht.bweb.Wall.Walls.getNaturalWall();
+                    }
+                    if (activeWall == null && gameState.getStrat().wallMain) {
+                        activeWall = ecgberht.bweb.Wall.Walls.getMainWall();
+                    }
+                }
+
+                if (activeWall != null && (gameState.chosenToBuild == UnitType.Terran_Barracks
+                        || gameState.chosenToBuild == UnitType.Terran_Supply_Depot)) {
+                    java.util.Map<TilePosition, UnitType> displays = (gameState.chosenToBuild.tileWidth() >= 4)
+                            ? activeWall.getLargeDisplays()
+                            : activeWall.getMediumDisplays();
+                    for (java.util.Map.Entry<TilePosition, UnitType> entry : displays.entrySet()) {
+                        if (entry.getValue() == gameState.chosenToBuild
+                                && gameState.testMap.tileBuildableExact(entry.getKey(), gameState.chosenToBuild)) {
+                            gameState.testMap = gameState.map.clone();
+                            gameState.chosenPosition = entry.getKey();
+                            return BrainStatus.SUCCESS;
+                        }
+                    }
+                }
+
+                // 2. BWEB Wall Bunker behind wall (unless anti-pool naughty Zerg requires main bunker)
+                if (activeWall != null && gameState.chosenToBuild == UnitType.Terran_Bunker
+                        && !(gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg)) {
+                    for (TilePosition def : activeWall.getDefenses()) {
+                        if (gameState.testMap.tileBuildableExact(def, UnitType.Terran_Bunker)) {
+                            gameState.testMap = gameState.map.clone();
+                            gameState.chosenPosition = def;
+                            return BrainStatus.SUCCESS;
+                        }
+                    }
+                }
+
                 if (!gameState.chosenToBuild.equals(UnitType.Terran_Bunker) && !gameState.chosenToBuild.equals(UnitType.Terran_Missile_Turret)) {
                     if (gameState.getStrat().proxy && gameState.chosenToBuild == UnitType.Terran_Barracks) {
                         origin = gameState.mapCenter.toTilePosition();
@@ -126,6 +165,16 @@ public class ChoosePosition extends BrainAction {
                         for (BaseManager.Garrison b : gameState.baseManager.getMyBases()) {
                             TilePosition basePos = b.tile;
                             if (getTurretsNear(basePos) < 2) {
+                                ecgberht.bweb.Station st = ecgberht.bweb.Station.Stations.getStation(b.base);
+                                if (st != null && st.getDefenses() != null) {
+                                    for (TilePosition def : st.getDefenses()) {
+                                        if (gameState.testMap.tileBuildableExact(def, UnitType.Terran_Missile_Turret)) {
+                                            gameState.testMap = gameState.map.clone();
+                                            gameState.chosenPosition = def;
+                                            return BrainStatus.SUCCESS;
+                                        }
+                                    }
+                                }
                                 origin = basePos;
                                 break;
                             }
@@ -185,6 +234,22 @@ public class ChoosePosition extends BrainAction {
                         origin = self.getStartLocation();
                     }
                 } else origin = gameState.tech.Ts.stream().findFirst().map(UnitImpl::getTilePosition).orElse(null);
+
+                // 3. BWEB Main Base Production & Supply Blocks
+                boolean isProxyRax = gameState.getStrat().proxy && gameState.chosenToBuild == UnitType.Terran_Barracks;
+                if (!isProxyRax && gameState.chosenToBuild != UnitType.Terran_Missile_Turret
+                        && gameState.chosenToBuild != UnitType.Terran_Bunker) {
+                    for (ecgberht.bweb.Block b : ecgberht.bweb.Block.Blocks.getBlocks()) {
+                        for (TilePosition placement : b.getPlacements(gameState.chosenToBuild)) {
+                            if (gameState.testMap.tileBuildableExact(placement, gameState.chosenToBuild)) {
+                                gameState.testMap = gameState.map.clone();
+                                gameState.chosenPosition = placement;
+                                return BrainStatus.SUCCESS;
+                            }
+                        }
+                    }
+                }
+
                 TilePosition position = gameState.testMap.findPositionNew(gameState.chosenToBuild, origin);
                 gameState.testMap = gameState.map.clone();
                 if (position != null) {

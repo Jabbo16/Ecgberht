@@ -1,0 +1,106 @@
+package ecgberht.bweb;
+
+import bwem.Area;
+import bwem.ChokePoint;
+import org.openbw.bwapi4j.Position;
+import org.openbw.bwapi4j.TilePosition;
+import org.openbw.bwapi4j.type.UnitType;
+
+import java.util.*;
+
+public class Wall {
+    private Area area;
+    private ChokePoint choke;
+    private List<TilePosition> defenses = new ArrayList<>();
+    private Map<TilePosition, UnitType> large = new LinkedHashMap<>();
+    private Map<TilePosition, UnitType> medium = new LinkedHashMap<>();
+    private Map<TilePosition, UnitType> small = new LinkedHashMap<>();
+    private TilePosition door;
+    private Position centroid;
+
+    public Wall(Area area, ChokePoint choke) {
+        this.area = area;
+        this.choke = choke;
+    }
+
+    public Area getArea() { return area; }
+    public ChokePoint getChoke() { return choke; }
+    public List<TilePosition> getDefenses() { return defenses; }
+    public Map<TilePosition, UnitType> getLargeDisplays() { return large; }
+    public Map<TilePosition, UnitType> getMediumDisplays() { return medium; }
+    public Map<TilePosition, UnitType> getSmallDisplays() { return small; }
+    public TilePosition getDoor() { return door; }
+    public Position getCentroid() { return centroid; }
+
+    public boolean isValid() {
+        return !large.isEmpty() || !medium.isEmpty() || !small.isEmpty();
+    }
+
+    public void setDoor(TilePosition door) { this.door = door; }
+    public void setCentroid(Position centroid) { this.centroid = centroid; }
+
+    public void reserveTiles() {
+        for (Map.Entry<TilePosition, UnitType> e : large.entrySet()) {
+            BWEB.addReserve(e.getKey(), e.getValue().tileWidth(), e.getValue().tileHeight());
+        }
+        for (Map.Entry<TilePosition, UnitType> e : medium.entrySet()) {
+            BWEB.addReserve(e.getKey(), e.getValue().tileWidth(), e.getValue().tileHeight());
+        }
+        for (Map.Entry<TilePosition, UnitType> e : small.entrySet()) {
+            BWEB.addReserve(e.getKey(), e.getValue().tileWidth(), e.getValue().tileHeight());
+        }
+        for (TilePosition def : defenses) {
+            BWEB.addReserve(def, UnitType.Terran_Bunker.tileWidth(), UnitType.Terran_Bunker.tileHeight());
+        }
+    }
+
+    public static class Walls {
+        private static List<Wall> allWalls = new ArrayList<>();
+        private static Wall mainWall = null;
+        private static Wall naturalWall = null;
+
+        public static List<Wall> getWalls() { return allWalls; }
+        public static Wall getMainWall() { return mainWall; }
+        public static Wall getNaturalWall() { return naturalWall; }
+
+        public static Wall getClosestWall(TilePosition here) {
+            Wall best = null;
+            double distBest = Double.MAX_VALUE;
+            for (Wall w : allWalls) {
+                if (w.getCentroid() == null) continue;
+                double dist = here.getDistance(w.getCentroid().toTilePosition());
+                if (dist < distBest) {
+                    distBest = dist;
+                    best = w;
+                }
+            }
+            return best;
+        }
+
+        public static void findWalls() {
+            allWalls.clear();
+            mainWall = null;
+            naturalWall = null;
+
+            Station startMain = Station.Stations.getStartingMain();
+            if (startMain != null && startMain.getChoke() != null && startMain.getBase().getArea() != null) {
+                Wall wall = new Wall(startMain.getBase().getArea(), startMain.getChoke());
+                if (WallSolver.solveWall(wall)) {
+                    wall.reserveTiles();
+                    mainWall = wall;
+                    allWalls.add(wall);
+                }
+            }
+
+            Station startNat = Station.Stations.getStartingNatural();
+            if (startNat != null && startNat.getChoke() != null && startNat.getBase().getArea() != null) {
+                Wall wall = new Wall(startNat.getBase().getArea(), startNat.getChoke());
+                if (WallSolver.solveWall(wall)) {
+                    wall.reserveTiles();
+                    naturalWall = wall;
+                    allWalls.add(wall);
+                }
+            }
+        }
+    }
+}

@@ -36,6 +36,7 @@ public class StrategyManager {
     StrategyManager() {
         initBaseStrategies();
         this.strat = initStrat();
+        getGs().configureWalling(this.strat);
         AddSpecialUnitsIfParticularMap();
     }
 
@@ -143,6 +144,7 @@ public class StrategyManager {
         }
         Util.sendText("Transitioning from 14CC to " + bestUCBStrategy + " with UCB: " + bestUCBStrategyVal);
         strat = nameStrat.get(bestUCBStrategy);
+        getGs().configureWalling(strat);
         if (getGs().naturalChoke != null) getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
     }
 
@@ -166,6 +168,7 @@ public class StrategyManager {
         }
         Util.sendText("Transitioning from Proxy to " + bestUCBStrategy + " with UCB: " + bestUCBStrategyVal);
         strat = nameStrat.get(bestUCBStrategy);
+        getGs().configureWalling(strat);
         if (getGs().naturalChoke != null) getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
     }
 

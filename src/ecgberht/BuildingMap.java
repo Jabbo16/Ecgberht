@@ -395,8 +395,48 @@ public class BuildingMap implements Cloneable {
     public boolean tileBuildable(TilePosition pos, UnitType type) {
         int x = pos.getY();
         int y = pos.getX();
+        if (x < 0 || x >= map.length || y < 0 || y >= map[0].length) return false;
         int size = Math.max(type.tileSize().getY(), type.tileSize().getX());
         return !map[x][y].equals("M") && !map[x][y].equals("V") && !map[x][y].equals("E") && !map[x][y].equals("B") && Integer.parseInt(map[x][y]) >= size;
+    }
+
+    public boolean tileBuildableExact(TilePosition pos, UnitType type) {
+        if (pos == null || type == null) return false;
+        int startX = pos.getX();
+        int startY = pos.getY();
+        int endX = startX + type.tileWidth();
+        int endY = startY + type.tileHeight();
+
+        for (int y = startY; y < endY; y++) {
+            for (int x = startX; x < endX; x++) {
+                if (y < 0 || y >= map.length || x < 0 || x >= map[0].length) return false;
+                if (map[y][x].equals("M") || map[y][x].equals("V") || map[y][x].equals("E") || map[y][x].equals("0")) {
+                    return false;
+                }
+            }
+        }
+        if (ecgberht.bweb.BWEB.isUsed(pos, type.tileWidth(), type.tileHeight()) != null) {
+            return false;
+        }
+        if (type.canBuildAddon()) {
+            int addonX = startX + type.tileWidth();
+            int addonY = startY + type.tileHeight() - 2;
+            for (int y = addonY; y < addonY + 2; y++) {
+                for (int x = addonX; x < addonX + 2; x++) {
+                    if (y < 0 || y >= map.length || x < 0 || x >= map[0].length) return false;
+                    if (map[y][x].equals("M") || map[y][x].equals("V") || map[y][x].equals("E") || map[y][x].equals("0")) {
+                        return false;
+                    }
+                }
+            }
+            if (ecgberht.bweb.BWEB.isUsed(new TilePosition(addonX, addonY), 2, 2) != null) {
+                return false;
+            }
+        }
+        if (bw.getBWMap().isVisible(pos) && !bw.canBuildHere(pos, type)) {
+            return false;
+        }
+        return true;
     }
 
     public TilePosition findBunkerPosition(ChokePoint choke) {

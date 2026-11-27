@@ -1041,7 +1041,23 @@ public class GameState {
         return scipio.strat;
     }
 
+    public void configureWalling(Strategy strat) {
+        if (strat == null) return;
+        strat.wallMain = false;
+        strat.wallNatural = false;
+        if (!strat.proxy && !strat.name.toLowerCase().contains("proxy")
+                && !strat.name.toLowerCase().contains("bbs") && !learningManager.isNaughty()) {
+            boolean isFastExpand = strat.name.contains("FE") || strat.name.equals("14CC");
+            if (enemyRace == Race.Zerg || enemyRace == Race.Unknown || enemyRace == Race.Protoss) {
+                strat.wallMain = true;
+            } else if (enemyRace == Race.Terran && isFastExpand) {
+                strat.wallNatural = true;
+            }
+        }
+    }
+
     public void setStrat(Strategy strat) {
+        configureWalling(strat);
         scipio.strat = strat;
     }
 
