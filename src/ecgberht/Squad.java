@@ -18,6 +18,11 @@ import static ecgberht.Ecgberht.getGs;
 public class Squad implements Comparable<Squad> {
 
     private static boolean stimResearched;
+
+    public static void resetStaticState() {
+        stimResearched = false;
+    }
+
     public Position attack;
     public Set<UnitInfo> members = new TreeSet<>();
     public Status status;
@@ -61,7 +66,7 @@ public class Squad implements Comparable<Squad> {
         if (u instanceof MobileUnit && ((MobileUnit) u).getTransport() != null)
             return false;
         return u instanceof Marine || u instanceof Medic || u instanceof SiegeTank || u instanceof Firebat
-                || u instanceof Vulture || u instanceof Wraith || u instanceof Goliath;
+                || u instanceof Vulture || u instanceof Wraith || u instanceof Goliath || u instanceof Valkyrie;
     }
 
     public Position getSquadCenter() {
@@ -69,13 +74,21 @@ public class Squad implements Comparable<Squad> {
     }
 
     private Position getFormationPosition(UnitInfo u, Position target) {
+        return getFormationPosition(u, target, false);
+    }
+
+    private Position getFormationPosition(UnitInfo u, Position target, boolean allowRegroupToCenter) {
         if (center == null || target == null)
             return target;
 
-        // If unit is too far from the squad center, fall back to center to regroup
-        double distToCenter = Util.broodWarDistance(u.position, center);
-        if (distToCenter > 300) {
-            return center;
+        // During ADVANCE, if unit is too far from the squad center and center is walkable, regroup
+        if (allowRegroupToCenter) {
+            double distToCenter = Util.broodWarDistance(u.position, center);
+            if (distToCenter > 300
+                    && getGs().getGame().getBWMap().isValidPosition(center)
+                    && (u.flying || getGs().getGame().getBWMap().isWalkable(center.toWalkPosition()))) {
+                return center;
+            }
         }
 
         double dx = target.getX() - center.getX();
@@ -126,12 +139,13 @@ public class Squad implements Comparable<Squad> {
                 offsetY = -150;
         }
 
-        Position targetFormation = new Position((int)targetX + offsetX, (int)targetY + offsetY);
-        
-        if (getGs().getGame().getBWMap().isValidPosition(targetFormation) && getGs().getGame().getBWMap().isWalkable(targetFormation.toWalkPosition())) {
+        Position targetFormation = new Position((int) targetX + offsetX, (int) targetY + offsetY);
+
+        if (getGs().getGame().getBWMap().isValidPosition(targetFormation)
+                && (u.flying || getGs().getGame().getBWMap().isWalkable(targetFormation.toWalkPosition()))) {
             return targetFormation;
         }
-        
+
         return target;
     }
 
@@ -145,7 +159,7 @@ public class Squad implements Comparable<Squad> {
         for (UnitInfo u : members) {
             count++;
             if (u.unit instanceof Goliath || u.unit instanceof SiegeTank || u.unit instanceof Vulture
-                    || u.unit instanceof Wraith)
+                    || u.unit instanceof Wraith || u.unit instanceof Valkyrie)
                 count++;
         }
         return count;
@@ -159,12 +173,18 @@ public class Squad implements Comparable<Squad> {
             status = Status.REGROUP;
         else if (status == Status.ATTACK && squadSim.enemies.isEmpty())
             status = Status.ADVANCE;
-        else if ((status == Status.IDLE || status == Status.ADVANCE) && !squadSim.enemies.isEmpty() && !IntelligenceAgency.enemyIsRushing()
-                && (getGs().mil.defendPosition == null || getGs().mil.defendPosition.getDistance(center) <= 350))
+        else if (status == Status.ADVANCE && !squadSim.enemies.isEmpty()) {
             if (!squadSim.lose)
                 status = Status.ATTACK;
             else
                 status = Status.REGROUP;
+        } else if (status == Status.IDLE && !squadSim.enemies.isEmpty() && !IntelligenceAgency.enemyIsRushing()
+                && (getGs().mil.defendPosition == null || getGs().mil.defendPosition.getDistance(center) <= 350)) {
+            if (!squadSim.lose)
+                status = Status.ATTACK;
+            else
+                status = Status.REGROUP;
+        }
     }
 
     void updateSquad() {
@@ -190,7 +210,7 @@ public class Squad implements Comparable<Squad> {
                     microMedic(u, marinesToHeal);
                 else if (u.unit instanceof SiegeTank)
                     microTank(u);
-                else if (u.unitType.groundWeapon().maxRange() > 32)
+                else if (u.unitType.groundWeapon().maxRange() > 32 || u.unitType.airWeapon().maxRange() > 32)
                     microRanged(u);
                 else
                     microMelee(u);
@@ -253,17 +273,18 @@ public class Squad implements Comparable<Squad> {
                     return;
                 }
                 Position pos = getGs().getNearestCC(u.position, true);
+                if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
                 if (Util.broodWarDistance(pos, u.position) >= 400) {
                     UtilMicro.move((MobileUnit) u.unit, pos);
                 }
                 break;
             case ADVANCE:
                 double dist = Util.broodWarDistance(u.position, center);
-                if (dist >= 240) {
+                if (dist >= 240 && (u.flying || getGs().getGame().getBWMap().isWalkable(center.toWalkPosition()))) {
                     UtilMicro.move((MobileUnit) u.unit, center);
                     return;
                 } else if (attack != null) {
-                    UtilMicro.move((MobileUnit) u.unit, getFormationPosition(u, attack));
+                    UtilMicro.move((MobileUnit) u.unit, getFormationPosition(u, attack, true));
                 }
                 break;
         }
@@ -318,16 +339,15 @@ public class Squad implements Comparable<Squad> {
                 }
                 if (move != null) {
                     int range2 = UnitType.Terran_Marine.groundWeapon().maxRange();
-                    if (u.currentOrder == Order.AttackMove || u.currentOrder == Order.Move
-                            || u.currentOrder == Order.PlayerGuard) {
-                        if (u.getDistance(move) <= range2
-                                * ((double) (java.util.concurrent.ThreadLocalRandom.current().nextInt(4, 11))) / 10.0
-                                && Util.shouldIStop(u.position)) {
-                            UtilMicro.stop((MobileUnit) u.unit);
-                            return;
-                        }
-                    } else if (u.getDistance(move) > range2) {
+                    if (u.getDistance(move) > range2) {
                         UtilMicro.attack((MobileUnit) u.unit, move);
+                        return;
+                    } else if ((u.currentOrder == Order.AttackMove || u.currentOrder == Order.Move
+                            || u.currentOrder == Order.PlayerGuard)
+                            && u.getDistance(move) <= range2
+                                    * ((double) (java.util.concurrent.ThreadLocalRandom.current().nextInt(4, 11))) / 10.0
+                            && Util.shouldIStop(u.position)) {
+                        UtilMicro.stop((MobileUnit) u.unit);
                         return;
                     }
                 }
@@ -336,17 +356,18 @@ public class Squad implements Comparable<Squad> {
                 if (((MobileUnit) u.unit).isDefenseMatrixed() || getGs().sim.farFromFight(u, squadSim, true))
                     return;
                 Position pos = getGs().getNearestCC(u.position, true);
+                if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
                 if (Util.broodWarDistance(pos, u.position) >= 400) {
                     UtilMicro.move((MobileUnit) u.unit, pos);
                 }
                 break;
             case ADVANCE:
                 double dist = Util.broodWarDistance(u.position, center);
-                if (dist >= 260) {
+                if (dist >= 260 && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
                     UtilMicro.move((MobileUnit) u.unit, center);
                     return;
                 } else if (attack != null) {
-                    UtilMicro.move((MobileUnit) u.unit, getFormationPosition(u, attack));
+                    UtilMicro.move((MobileUnit) u.unit, getFormationPosition(u, attack, true));
                 }
                 break;
         }
@@ -367,9 +388,12 @@ public class Squad implements Comparable<Squad> {
                 boolean close = false;
                 boolean dangerousMelee = false;
                 int threats = (int) squadSim.enemies.stream().filter(
-                        e -> e.unitType.canAttack() || e.unitType.isSpellcaster() || Util.isStaticDefense(e.unitType))
+                        e -> e.visible && !((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected())
+                                && (e.unitType.canAttack() || e.unitType.isSpellcaster() || Util.isStaticDefense(e.unitType)))
                         .count();
                 for (UnitInfo e : squadSim.enemies) {
+                    if (!e.visible || ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()))
+                        continue;
                     if (e.flying || e.unit instanceof Worker || e.unit instanceof Medic
                             || (e.unitType.isBuilding() && !Util.isStaticDefense(e))
                             || (!e.unitType.isBuilding() && !e.unitType.canAttack() && !e.unitType.isSpellcaster()))
@@ -404,12 +428,15 @@ public class Squad implements Comparable<Squad> {
                 }
                 if (status == Status.DEFENSE && st.isSieged() && getGs().mil.defendPosition != null) {
                     double range = u.groundRange - 8;
-                    if (u.getDistance(getGs().mil.defendPosition) > range)
+                    if (u.getDistance(getGs().mil.defendPosition) > range) {
                         st.unsiege();
-                    return;
+                        return;
+                    }
                 }
                 if (st.isSieged()) {
-                    Set<UnitInfo> tankTargets = squadSim.enemies.stream().filter(e -> !e.flying)
+                    Set<UnitInfo> tankTargets = squadSim.enemies.stream()
+                            .filter(e -> !e.flying && e.visible
+                                    && !((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()))
                             .collect(Collectors.toSet());
                     tankTargets.removeIf(
                             e -> u.getDistance(e) > UnitType.Terran_Siege_Tank_Siege_Mode.groundWeapon().maxRange() - 8
@@ -418,7 +445,7 @@ public class Squad implements Comparable<Squad> {
                                     || (e.unitType.isBuilding() && !Util.isStaticDefense(e))
                                     || (!e.unitType.isBuilding() && !e.unitType.canAttack()
                                             && !e.unitType.isSpellcaster()));
-                    if (tankTargets.isEmpty()) {
+                    if (tankTargets.isEmpty() || (close && dangerousMelee)) {
                         st.unsiege();
                         return;
                     }
@@ -461,22 +488,23 @@ public class Squad implements Comparable<Squad> {
                 if (move != null) {
                     WeaponType weapon = Util.getWeapon(u.unitType);
                     int range = weapon.maxRange();
-                    if (u.currentOrder == Order.AttackMove || u.currentOrder == Order.PlayerGuard
-                            || u.currentOrder == Order.Move) {
-                        if (u.getDistance(move) <= range
-                                * ((double) (java.util.concurrent.ThreadLocalRandom.current().nextInt(4, 11))) / 10.0
-                                && Util.shouldIStop(u.position)) {
-                            if (!st.isSieged() && getGs().getPlayer().hasResearched(TechType.Tank_Siege_Mode)) {
-                                st.siege();
-                            } else
-                                UtilMicro.stop(st);
-                            return;
-                        }
-                    } else if (u.getDistance(move) > range) {
-                        if (st.isSieged() && !getGs().mil.defense) {
-                            st.unsiege();
-                        } else
+                    if (u.getDistance(move) > range) {
+                        if (st.isSieged()) {
+                            if (!getGs().mil.defense) st.unsiege();
+                        } else {
                             UtilMicro.attack(st, move);
+                        }
+                        return;
+                    } else if ((u.currentOrder == Order.AttackMove || u.currentOrder == Order.PlayerGuard
+                            || u.currentOrder == Order.Move)
+                            && u.getDistance(move) <= range
+                                    * ((double) (java.util.concurrent.ThreadLocalRandom.current().nextInt(4, 11))) / 10.0
+                            && Util.shouldIStop(u.position)) {
+                        if (!st.isSieged() && getGs().getPlayer().hasResearched(TechType.Tank_Siege_Mode)) {
+                            st.siege();
+                        } else if (!st.isSieged()) {
+                            UtilMicro.stop(st);
+                        }
                         return;
                     }
                 }
@@ -484,21 +512,27 @@ public class Squad implements Comparable<Squad> {
             case REGROUP:
                 if (st.isDefenseMatrixed() || getGs().sim.farFromFight(u, squadSim, false))
                     return;
+                if (st.isSieged()) {
+                    st.unsiege();
+                    return;
+                }
                 Position pos = getGs().getNearestCC(u.position, true);
+                if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
                 if (Util.broodWarDistance(pos, u.position) >= 400)
                     UtilMicro.move(st, pos);
                 break;
             case ADVANCE:
-                if (st.isSieged() && Math.random() * 10 <= 6)
-                    st.unsiege();
-                else {
-                    double dist = Util.broodWarDistance(u.position, center);
-                    if (dist >= 300) {
-                        UtilMicro.attack(st, center);
-                        return;
-                    } else if (attack != null) {
-                        UtilMicro.move(st, getFormationPosition(u, attack));
-                    }
+                if (st.isSieged()) {
+                    if (Math.random() * 10 <= 6)
+                        st.unsiege();
+                    return;
+                }
+                double dist = Util.broodWarDistance(u.position, center);
+                if (dist >= 300 && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
+                    UtilMicro.attack(st, center);
+                    return;
+                } else if (attack != null) {
+                    UtilMicro.move(st, getFormationPosition(u, attack, true));
                 }
                 break;
         }
@@ -506,7 +540,7 @@ public class Squad implements Comparable<Squad> {
 
     private void microMedic(UnitInfo uInfo, Set<Unit> marinesToHeal) {
         Medic u = (Medic) uInfo.unit;
-        PlayerUnit healTarget = getHealTarget(u, marinesToHeal);
+        PlayerUnit healTarget = u.getEnergy() >= 1 ? getHealTarget(u, marinesToHeal) : null;
         if (healTarget != null) {
             UtilMicro.heal(u, healTarget);
             marinesToHeal.add(healTarget);
@@ -519,25 +553,40 @@ public class Squad implements Comparable<Squad> {
                     UtilMicro.stop(u);
                 } else if (u.getDistance(getGs().mil.defendPosition) > range)
                     UtilMicro.move(u, getGs().mil.defendPosition);
+            } else if (center != null && center.getDistance(u.getPosition()) > 32 * 6
+                    && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
+                UtilMicro.move(u, center);
             }
         } else if (status == Status.REGROUP) {
             if (medicOnly) {
                 Optional<Squad> closest = getGs().sqManager.squads.values().stream()
                         .filter(s -> !s.medicOnly && s.getSquadCenter() != null)
                         .min(Comparator.comparingDouble(s -> u.getDistance(s.getSquadCenter())));
-                closest.ifPresent(squad -> UtilMicro.move(u, squad.getSquadCenter()));
+                closest.ifPresent(squad -> {
+                    Position sc = squad.getSquadCenter();
+                    if (getGs().getGame().getBWMap().isWalkable(sc.toWalkPosition())) {
+                        UtilMicro.move(u, sc);
+                    } else if (!squad.members.isEmpty()) {
+                        UtilMicro.move(u, squad.members.iterator().next().position);
+                    }
+                });
                 return;
             }
             Position pos = getGs().getNearestCC(u.getPosition(), true);
+            if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
             if (Util.broodWarDistance(pos, u.getPosition()) >= 400)
                 UtilMicro.heal(u, pos);
         } else if (status == Status.ADVANCE && attack != null) {
-            UtilMicro.move(u, getFormationPosition(uInfo, attack));
-        } else if (center.getDistance(u.getPosition()) > 32 * 6)
+            UtilMicro.move(u, getFormationPosition(uInfo, attack, true));
+        } else if (center != null && center.getDistance(u.getPosition()) > 32 * 6
+                && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
             UtilMicro.move(u, center);
+        }
     }
 
     private boolean shouldStim(UnitInfo stimmer) {
+        if (!stimResearched)
+            return false;
         if (stimmer.health <= 25)
             return false;
         if (stimmer.unitType == UnitType.Terran_Marine && ((Marine) stimmer.unit).isStimmed())
@@ -648,7 +697,7 @@ public class Squad implements Comparable<Squad> {
             return;
         }
         if ((kite || enemyTooClose) && target.unitType.topSpeed() > 0) {
-            if (u.unitType == UnitType.Terran_Siege_Tank_Tank_Mode && u.getDistance(center) < 160) {
+            if (u.unitType == UnitType.Terran_Siege_Tank_Tank_Mode && !enemyTooClose && u.getDistance(center) < 160) {
                 UtilMicro.attack(u, target); // Tanks shouldn't kite too aggressively, it ruins their positioning
                 return;
             }
@@ -665,18 +714,23 @@ public class Squad implements Comparable<Squad> {
     }
 
     public void giveMoveOrder(Position retreat) {
+        if (retreat == null) return;
         int frameCount = getGs().frameCount;
         for (UnitInfo u : members) {
             PlayerUnit pU = u.unit;
-            if (u.unitType == UnitType.Terran_Siege_Tank_Siege_Mode && pU.getOrder() == Order.Unsieging)
+            if (u.unitType == UnitType.Terran_Siege_Tank_Siege_Mode) {
+                if (pU.getOrder() != Order.Unsieging && frameCount != pU.getLastCommandFrame()) {
+                    ((SiegeTank) pU).unsiege();
+                }
                 continue;
+            }
             if (u.unitType == UnitType.Terran_Siege_Tank_Tank_Mode && pU.getOrder() == Order.Sieging)
                 continue;
             Position lastTarget = ((MobileUnit) u.unit).getTargetPosition() == null ? pU.getOrderTargetPosition()
                     : ((MobileUnit) u.unit).getTargetPosition();
             if (lastTarget != null && lastTarget.equals(retreat))
                 continue;
-            if (attack != null && frameCount != pU.getLastCommandFrame())
+            if (frameCount != pU.getLastCommandFrame())
                 ((MobileUnit) u.unit).move(retreat);
         }
     }

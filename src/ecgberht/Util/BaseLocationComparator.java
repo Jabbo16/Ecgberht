@@ -17,14 +17,18 @@ public class BaseLocationComparator implements Comparator<Base> {
     @Override
     public int compare(Base a, Base b) {
         try {
+            if (a.equals(b)) return 0;
             if (base == null) throw new Exception("No Base");
             Position start = this.base.getLocation().toPosition();
-            if (getGs().blockedBLs.contains(a)) return 1;
-            if (getGs().blockedBLs.contains(b)) return -1;
-            if (a.getArea().getAccessibleNeighbors().isEmpty()) return 1;
-            if (b.getArea().getAccessibleNeighbors().isEmpty()) return -1;
-            if (a.equals(base)) return -1;
-            if (b.equals(base)) return 1;
+            boolean aBlocked = getGs().blockedBLs.contains(a);
+            boolean bBlocked = getGs().blockedBLs.contains(b);
+            if (aBlocked != bBlocked) return aBlocked ? 1 : -1;
+            boolean aIsland = a.getArea().getAccessibleNeighbors().isEmpty();
+            boolean bIsland = b.getArea().getAccessibleNeighbors().isEmpty();
+            if (aIsland != bIsland) return aIsland ? 1 : -1;
+            boolean aIsBase = a.equals(base);
+            boolean bIsBase = b.equals(base);
+            if (aIsBase != bIsBase) return aIsBase ? -1 : 1;
             double distA = Util.getGroundDistance(a.getLocation().toPosition(), start);
             double distB = Util.getGroundDistance(b.getLocation().toPosition(), start);
             if (distA == Integer.MAX_VALUE && distB != Integer.MAX_VALUE) return 1;
@@ -42,7 +46,9 @@ public class BaseLocationComparator implements Comparator<Base> {
             }
             if (Double.compare(distA, distB) < 0 && distA != Integer.MAX_VALUE) return -1;
             else if (Double.compare(distA, distB) > 0 && distB != Integer.MAX_VALUE) return 1;
-            return 1;
+            int cmpX = Integer.compare(a.getLocation().getX(), b.getLocation().getX());
+            if (cmpX != 0) return cmpX;
+            return Integer.compare(a.getLocation().getY(), b.getLocation().getY());
         } catch (Exception e) {
             System.err.println("Sorter");
             e.printStackTrace();

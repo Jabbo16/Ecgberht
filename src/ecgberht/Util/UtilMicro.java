@@ -19,7 +19,8 @@ public class UtilMicro {
             return;
         if (getGs().frameCount == attacker.getLastCommandFrame()) return;
         Position targetPos = attacker.getTargetPosition();
-        if (pos.equals(targetPos) || (targetPos != null && pos.toTilePosition().equals(targetPos.toTilePosition())))
+        if (attacker.getOrder() == Order.AttackMove
+                && (pos.equals(targetPos) || (targetPos != null && pos.toTilePosition().equals(targetPos.toTilePosition()))))
             return;
         if (!getGs().getGame().getBWMap().isValidPosition(pos)) return;
         attacker.attack(pos);
@@ -27,15 +28,19 @@ public class UtilMicro {
 
     public static void attack(UnitInfo attacker, UnitInfo target) {
         try {
+            if (!(attacker.unit instanceof Attacker)) return;
             Attacker attackerUnit = (Attacker) attacker.unit;
-            if (attackerUnit == null || target == null || !attackerUnit.exists() || attackerUnit.isStartingAttack() || attackerUnit.isAttackFrame())
+            if (target == null || !attackerUnit.exists() || attackerUnit.isStartingAttack() || attackerUnit.isAttackFrame())
                 return;
             if (getGs().frameCount == attackerUnit.getLastCommandFrame()) return;
             Unit targetUnit = attackerUnit.getTargetUnit();
             if (target.unit.equals(targetUnit)) return;
             if (target.visible) {
                 attackerUnit.attack(target.unit);
-            } else attack((MobileUnit) attackerUnit, target.lastPosition);
+            } else if (attackerUnit instanceof MobileUnit
+                    && !(attackerUnit instanceof SiegeTank && ((SiegeTank) attackerUnit).isSieged())) {
+                attack((MobileUnit) attackerUnit, target.lastPosition);
+            }
         } catch (Exception e) {
             System.err.println("UtilMicro Attack Exception");
             e.printStackTrace();
@@ -50,7 +55,10 @@ public class UtilMicro {
             Unit targetUnit = attacker.getTargetUnit();
             if (target.unit.equals(targetUnit)) return;
             if (target.visible) attacker.attack(target.unit);
-            else attack((MobileUnit) attacker, target.lastPosition);
+            else if (attacker instanceof MobileUnit
+                    && !(attacker instanceof SiegeTank && ((SiegeTank) attacker).isSieged())) {
+                attack((MobileUnit) attacker, target.lastPosition);
+            }
         } catch (Exception e) {
             System.err.println("UtilMicro Attack Exception");
             e.printStackTrace();
@@ -88,7 +96,8 @@ public class UtilMicro {
         if (pos == null || u == null || !u.exists()) return;
         if (getGs().frameCount == u.getLastCommandFrame()) return;
         Position targetPos = u.getTargetPosition();
-        if (pos.equals(targetPos) || (targetPos != null && pos.toTilePosition().equals(targetPos.toTilePosition())))
+        if (u.getOrder() == Order.Move
+                && (pos.equals(targetPos) || (targetPos != null && pos.toTilePosition().equals(targetPos.toTilePosition()))))
             return;
         if (!getGs().getGame().getBWMap().isValidPosition(pos)) return;
         if (!u.isFlying() && !getGs().getGame().getBWMap().isWalkable(pos.toWalkPosition())) return;
@@ -125,8 +134,10 @@ public class UtilMicro {
             double avgX = sumAll.first / vectors.size();
             double avgY = sumAll.second / vectors.size();
             double length = Math.sqrt(avgX * avgX + avgY * avgY);
-            if (length == 0.0) length = 1.0;
-            return Util.cropPosition(Util.sumPosition(ownPosition, new Position((int) (avgX / length * 64.0), (int) (avgY / length * 64.0))));
+            if (length < 1e-6) return null;
+            Position res = Util.cropPosition(Util.sumPosition(ownPosition, new Position((int) (avgX / length * 64.0), (int) (avgY / length * 64.0))));
+            if (!unit.isFlying() && !verifyPosition(res)) return null;
+            return res;
         } catch (Exception e) {
             System.err.println("KiteAway Exception");
             e.printStackTrace();
@@ -145,7 +156,8 @@ public class UtilMicro {
         if (u == null || heal == null || !getGs().bw.getBWMap().isValidPosition(heal)) return;
         if (u.getLastCommandFrame() == getGs().frameCount) return;
         Position targetPos = u.getTargetPosition();
-        if (heal.equals(targetPos) || (targetPos != null && heal.toTilePosition().equals(targetPos.toTilePosition())))
+        if (u.getOrder() == Order.HealMove
+                && (heal.equals(targetPos) || (targetPos != null && heal.toTilePosition().equals(targetPos.toTilePosition()))))
             return;
         u.heal(heal);
     }

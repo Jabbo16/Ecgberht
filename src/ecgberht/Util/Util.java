@@ -74,7 +74,7 @@ public class Util {
         int count = 0;
         for (Unit u : getGs().bw.getUnits(getGs().getPlayer())) {
             if (!u.exists()) continue;
-            if (!type.isBuilding() && type != UnitType.Terran_Science_Vessel && !((PlayerUnit) u).isCompleted())
+            if (!type.isBuilding() && type != UnitType.Terran_Science_Vessel && type != UnitType.Terran_Valkyrie && !((PlayerUnit) u).isCompleted())
                 continue;
             if (type == UnitType.Terran_Siege_Tank_Tank_Mode && u instanceof SiegeTank) count++;
             else if (u.getType() == type) count++;
@@ -187,9 +187,10 @@ public class Util {
     }
 
     public static boolean canAttack(UnitInfo attacker, UnitInfo target) {
-        if (attacker.unit.isLockedDown() || !(attacker.unit instanceof Attacker)) return false;
+        if (attacker == null || target == null || attacker.unit.isLockedDown()) return false;
+        if (!(attacker.unit instanceof Attacker) && attacker.unitType != UnitType.Terran_Bunker) return false;
         WeaponType weapon = getWeapon(attacker, target);
-        return !(weapon == null);
+        return weapon != null && weapon != WeaponType.None;
     }
 
     public static String raceToString(Race race) {
@@ -289,6 +290,7 @@ public class Util {
         } else {
             if (info.unitType.isResourceDepot()) return 8;
             if (info.unitType.canAttack() || info.unitType == org.openbw.bwapi4j.type.UnitType.Terran_Bunker) return 6;
+            if (info.unitType.canProduce()) return 4;
             return 3;
         }
     }
@@ -340,7 +342,9 @@ public class Util {
             MutablePair<Double, Double> multi = new MutablePair<>(patrolDir1.first * accel.first, patrolDir1.second * accel.second);
             MutablePair<Double, Double> patrolDir = (multi.first >= 0 && multi.second >= 0) ? patrolDir1 : patrolDir2;
             patrolDir = normalize(patrolDir);
-            Position prePatrol = new Position(patrolDir.first.intValue(), patrolDir.second.intValue()).multiply(new Position(myUnit.getGroundWeaponMaxRange() - 5, myUnit.getGroundWeaponMaxRange() - 5));
+            if (patrolDir == null) return null;
+            double scale = myUnit.getGroundWeaponMaxRange() - 5;
+            Position prePatrol = new Position((int) Math.round(patrolDir.first * scale), (int) Math.round(patrolDir.second * scale));
             return cropPosition(myUnitPos.add(prePatrol));
         } catch (Exception e) {
             System.err.println("choosePatrolPositionVulture Exception");
@@ -351,6 +355,7 @@ public class Util {
 
     private static MutablePair<Double, Double> normalize(MutablePair<Double, Double> pos) {
         double norm = Math.sqrt(pos.first * pos.first + pos.second * pos.second);
+        if (norm < 1e-6) return null;
         return new MutablePair<>(pos.first / norm, pos.second / norm);
     }
 
@@ -381,7 +386,7 @@ public class Util {
             else improved.second = 5 * 32;
             return new Position(improved.first, improved.second);
         }
-        if (improved.first >= mapWidth && improved.second >= mapWidth) {
+        if (improved.first >= mapWidth && improved.second >= mapHeight) {
             if (Math.random() < 0.5) improved.first = mapWidth - 3 * 32;
             else improved.second = mapHeight - 3 * 32;
             return new Position(improved.first, improved.second);
@@ -415,11 +420,13 @@ public class Util {
 
     private static Set<TilePosition> getSquareTiles(TilePosition pos, UnitType type) {
         Set<TilePosition> tiles = new HashSet<>();
-        tiles.add(pos);
         int height = type.tileHeight();
-        int width = type.tileHeight();
-        for (int ii = 1; ii <= height; ii++) tiles.add(pos.add(new TilePosition(0, ii)));
-        for (int ii = 1; ii <= width; ii++) tiles.add(pos.add(new TilePosition(ii, 0)));
+        int width = type.tileWidth();
+        for (int dx = 0; dx < width; dx++) {
+            for (int dy = 0; dy < height; dy++) {
+                tiles.add(pos.add(new TilePosition(dx, dy)));
+            }
+        }
         return tiles;
     }
 
@@ -496,9 +503,10 @@ public class Util {
         int highPriority = 0;
         int closestDist = Integer.MAX_VALUE;
         for (UnitInfo target : tankTargets) {
+            if (!target.visible || ((target.unit.isCloaked() || target.burrowed) && !target.unit.isDetected())) continue;
             int distance = t.getDistance(target);
             int priority = getRangedAttackPriority(t, target);
-            if (isStaticDefense(t)) priority *= 1.2;
+            if (isStaticDefense(target)) priority *= 1.2;
             if (chosenTarget == null || (priority > highPriority) || (priority == highPriority && distance < closestDist)) {
                 closestDist = distance;
                 highPriority = priority;
