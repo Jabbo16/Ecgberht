@@ -1,7 +1,9 @@
 package ecgberht;
 
 import ecgberht.Simulation.SimInfo;
+import ecgberht.Util.RangedMicro;
 import ecgberht.Util.TankMicro;
+import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
 import org.openbw.bwapi4j.Position;
@@ -203,6 +205,8 @@ public class Squad implements Comparable<Squad> {
                 if (u.unit.isLockedDown() || u.unit.isMaelstrommed() || ((MobileUnit) u.unit).isStasised()
                         || ((MobileUnit) u.unit).getTransport() != null)
                     continue;
+                if (u.unit instanceof Marine && isAssignedToBunker(u))
+                    continue;
                 if (u.unit instanceof Marine && shouldStim(u))
                     ((Marine) u.unit).stimPack();
                 if (u.unit instanceof Firebat && shouldStim(u))
@@ -222,6 +226,16 @@ public class Squad implements Comparable<Squad> {
         }
     }
 
+    private boolean isAssignedToBunker(UnitInfo u) {
+        if (getGs().tech.DBs.isEmpty()) return false;
+        for (Map.Entry<Bunker, Set<UnitInfo>> entry : getGs().tech.DBs.entrySet()) {
+            if (entry.getKey().exists() && entry.getValue().contains(u)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Based on @Locutus micro logic
     private void microRanged(UnitInfo u) {
         switch (status) {
@@ -233,13 +247,13 @@ public class Squad implements Comparable<Squad> {
                 if (getGs().getStrat().proxy)
                     return;
                 Position move = null;
-                if (getGs().mil.defendPosition != null) {
-                    if (u.currentOrder != Order.Stop)
-                        move = getGs().mil.defendPosition;
-                } else if (!getGs().tech.DBs.isEmpty()) {
+                if (!getGs().tech.DBs.isEmpty() && getGs().CCs.size() <= 2) {
                     Unit bunker = getGs().tech.DBs.keySet().iterator().next();
                     if (u.currentOrder != Order.Stop)
                         move = bunker.getPosition();
+                } else if (getGs().mil.defendPosition != null) {
+                    if (u.currentOrder != Order.Stop)
+                        move = getGs().mil.defendPosition;
                 } else if (getGs().mainChoke != null && !getGs().learningManager.isNaughty()
                         && !getGs().getStrat().name.equals("ProxyBBS")
                         && !getGs().getStrat().name.equals("ProxyEightRax")) {
@@ -670,6 +684,8 @@ public class Squad implements Comparable<Squad> {
     private void executeRangedAttackLogic(UnitInfo u) {
         if (u.unit.isAttackFrame() || u.unit.isStartingAttack())
             return;
+        if (getGs().frameCount == u.unit.getLastCommandFrame())
+            return;
         UnitInfo target = Util.getRangedTarget(u, squadSim.enemies, attack);
         if (target == null) {
             if (attack != null)
@@ -677,75 +693,90 @@ public class Squad implements Comparable<Squad> {
             return;
         }
         double distToTarget = u.getDistance(target);
-        Optional<UnitInfo> bunker = squadSim.allies.stream().filter(ally -> ally.unitType == UnitType.Terran_Bunker)
-                .findFirst();
-        if (status == Status.DEFENSE && IntelligenceAgency.enemyIsRushing() && bunker.isPresent()
-                && u.getDistance(bunker.get()) > distToTarget) {
-            UtilMicro.move((MobileUnit) u.unit, bunker.get().lastPosition);
-            return;
-        }
-        double speed = u.speed;
-        if (getGs().frameCount - u.unit.getLastCommandFrame() <= 10)
-            return;
         WeaponType w = Util.getWeapon(u, target);
         double range = u.player.getUnitStatCalculator().weaponMaxRange(w);
-
-        int cooldown = (target.flying ? ((AirAttacker) u.unit).getAirWeaponCooldown()
-                : ((GroundAttacker) u.unit).getGroundWeaponCooldown()) - getGs().getIH().getRemainingLatencyFrames()
-                - 2;
-        int framesToFiringRange = (int) Math.ceil(Math.max(0, distToTarget - range) / speed);
-        if (cooldown <= framesToFiringRange) {
-            UtilMicro.attack(u, target);
-            return;
-        }
-        Position predictedPosition = null;
+        int rawCooldown = target.flying ? ((AirAttacker) u.unit).getAirWeaponCooldown()
+                : ((GroundAttacker) u.unit).getGroundWeaponCooldown();
         int targetRange = target.player.getUnitStatCalculator().weaponMaxRange(Util.getWeapon(target, u));
-        boolean kite = true;
-        boolean enemyTooClose = distToTarget <= 3 * 32 && targetRange <= 32;
-        boolean moveCloser = target.unitType == UnitType.Terran_Siege_Tank_Siege_Mode ||
-                (target.unit instanceof SCV && ((SCV) target.unit).isRepairing() && target.unit.getOrderTarget() != null
-                        && target.unit.getOrderTarget().getType() == UnitType.Terran_Bunker)
-                ||
-                (target.unitType.isBuilding() && !Util.canAttack(target, u));
-        if (!moveCloser) {
-            predictedPosition = UtilMicro.predictUnitPosition(target, 2);
-            if (predictedPosition != null && getGs().getGame().getBWMap().isValidPosition(predictedPosition)) {
-                double distPredicted = u.getDistance(predictedPosition);
-                double distCurrent = u.getDistance(target);
-                if (distPredicted > distCurrent) {
-                    kite = false;
-                    if (distToTarget > (range - 24))
-                        moveCloser = true;
-                } else if (distCurrent == distPredicted && range >= (targetRange + 64) && distToTarget > (range - 48)) {
-                    moveCloser = true;
-                }
+
+        // Check for any close melee threats (Zealots, Zerglings, DTs, Firebats)
+        boolean hasCloseMelee = false;
+        double closestMeleeDist = Double.MAX_VALUE;
+        for (UnitInfo e : squadSim.enemies) {
+            if (e == null || e.flying || !e.visible || e.unitType.isBuilding()) continue;
+            if (!Util.canAttack(e, u)) continue;
+            int eRange = Util.getAttackRange(e, u);
+            if (eRange <= 32) {
+                double d = u.getDistance(e);
+                if (d < closestMeleeDist) closestMeleeDist = d;
+                if (d <= 96) hasCloseMelee = true;
             }
         }
-        if (moveCloser && !enemyTooClose) {
-            if (distToTarget > 32 && !u.unit.isStartingAttack() && !u.unit.isAttackFrame()) {
-                if (predictedPosition != null)
-                    UtilMicro.move((MobileUnit) u.unit, predictedPosition);
-                else
-                    UtilMicro.move((MobileUnit) u.unit, target.lastPosition);
-            } else
-                UtilMicro.attack(u, target);
-            return;
+
+        Position predictedPosition = UtilMicro.predictUnitPosition(target, 2);
+        boolean targetMovingAway = false;
+        if (predictedPosition != null && getGs().getGame().getBWMap().isValidPosition(predictedPosition)) {
+            targetMovingAway = u.getDistance(predictedPosition) > distToTarget + 2.0;
         }
-        if ((kite || enemyTooClose) && target.unitType.topSpeed() > 0) {
-            if (u.unitType == UnitType.Terran_Siege_Tank_Tank_Mode && !enemyTooClose && u.getDistance(center) < 160) {
-                UtilMicro.attack(u, target); // Tanks shouldn't kite too aggressively, it ruins their positioning
+
+        RangedMicro.RangedDecisionContext ctx = new RangedMicro.RangedDecisionContext();
+        ctx.isAttackFrame = u.unit.isAttackFrame();
+        ctx.isStartingAttack = u.unit.isStartingAttack();
+        ctx.isTankMode = u.unitType == UnitType.Terran_Siege_Tank_Tank_Mode;
+        ctx.weaponCooldown = rawCooldown;
+        ctx.remainingLatencyFrames = getGs().getIH().getRemainingLatencyFrames();
+        ctx.myRange = range;
+        ctx.mySpeed = u.speed > 0.01 ? u.speed : u.unitType.topSpeed();
+        ctx.distToTarget = distToTarget;
+        ctx.targetRange = targetRange;
+        ctx.targetTopSpeed = target.unitType.topSpeed();
+        ctx.distToSquadCenter = center != null ? u.getDistance(center) : 0.0;
+        ctx.targetIsSiegedTank = target.unitType == UnitType.Terran_Siege_Tank_Siege_Mode;
+        ctx.targetIsRepairingBunkerSCV = target.unit instanceof SCV
+                && ((SCV) target.unit).isRepairing()
+                && target.unit.getOrderTarget() != null
+                && target.unit.getOrderTarget().getType() == UnitType.Terran_Bunker;
+        ctx.targetIsNonAttackingBuilding = target.unitType.isBuilding() && !Util.canAttack(target, u);
+        ctx.targetMovingAway = targetMovingAway;
+        ctx.hasCloseMeleeThreat = hasCloseMelee;
+        ctx.closestMeleeDist = closestMeleeDist;
+
+        RangedMicro.RangedAction action = RangedMicro.decideRangedAction(ctx);
+        switch (action) {
+            case WAIT_ATTACK_ANIMATION:
                 return;
-            }
-            Position kitePos = UtilMicro.kiteAwayAlt(u.position, target.lastPosition);
-            if (kitePos != null)
-                UtilMicro.move((MobileUnit) u.unit, kitePos);
-            else {
-                kitePos = UtilMicro.kiteAway(u.unit, squadSim.enemies);
-                if (kitePos != null)
+            case SHOOT_TARGET:
+                UtilMicro.attack(u, target);
+                return;
+            case MOVE_CLOSER:
+                if (predictedPosition != null && getGs().getGame().getBWMap().isValidPosition(predictedPosition)) {
+                    UtilMicro.move((MobileUnit) u.unit, predictedPosition);
+                } else {
+                    UtilMicro.move((MobileUnit) u.unit, target.lastPosition);
+                }
+                return;
+            case KITE_BACK:
+                Position safeFallback = !getGs().tech.DBs.isEmpty()
+                        ? getGs().tech.DBs.keySet().iterator().next().getPosition()
+                        : getGs().getNearestCC(u.position, false);
+                ThreatMap tm = getGs().threatMap;
+                if (tm != null && !u.flying) {
+                    Position safeKite = tm.computeSafeSteering(u.position, safeFallback, false, false, 0.05, 64);
+                    if (safeKite != null && getGs().getGame().getBWMap().isValidPosition(safeKite)) {
+                        UtilMicro.move((MobileUnit) u.unit, safeKite);
+                        return;
+                    }
+                }
+                Position kitePos = UtilMicro.kiteAwayAlt(u.position, target.lastPosition);
+                if (kitePos != null) {
                     UtilMicro.move((MobileUnit) u.unit, kitePos);
-            }
-        } else
-            UtilMicro.attack(u, target);
+                } else {
+                    kitePos = UtilMicro.kiteAway(u.unit, squadSim.enemies);
+                    if (kitePos != null) UtilMicro.move((MobileUnit) u.unit, kitePos);
+                    else UtilMicro.attack(u, target);
+                }
+                return;
+        }
     }
 
     public void giveMoveOrder(Position retreat) {

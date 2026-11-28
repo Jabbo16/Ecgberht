@@ -178,6 +178,19 @@ public class IntelligenceAgency {
     /**
      * Detects if the enemy its doing a 4 or 5 Pool getStrat()
      */
+    private static org.openbw.bwapi4j.Position getRushDefenseAnchor() {
+        if (!getGs().tech.DBs.isEmpty()) {
+            return getGs().tech.DBs.keySet().iterator().next().getPosition();
+        }
+        for (Building b : getGs().eco.workerTask.values()) {
+            if (b instanceof Bunker && b.exists()) return b.getPosition();
+        }
+        for (ecgberht.Util.MutablePair<UnitType, org.openbw.bwapi4j.TilePosition> w : getGs().eco.workerBuild.values()) {
+            if (w.first == UnitType.Terran_Bunker && w.second != null) return w.second.toPosition();
+        }
+        return getGs().mainChoke != null ? getGs().mainChoke.getCenter().toPosition() : getGs().mil.defendPosition;
+    }
+
     private static boolean detectEarlyPool() {
         if (getGs().frameCount < 24 * 60 * 2.5 && getGs().enemyStartBase != null && !getGs().learningManager.isNaughty() && exploredMinerals) {
             int drones = IntelligenceAgency.getNumEnemyWorkers();
@@ -190,7 +203,7 @@ public class IntelligenceAgency {
                 String strat = getGs().getStrat().name;
                 if (strat.contains("GreedyFE") || strat.equals("14CC")) { // TODO cancel 14CC??
                     getGs().setStrat(new FullBio());
-                    getGs().mil.defendPosition = getGs().mainChoke.getCenter().toPosition();
+                    getGs().mil.defendPosition = getRushDefenseAnchor();
                     Ecgberht.transition();
                 }
                 return true;
@@ -214,12 +227,12 @@ public class IntelligenceAgency {
                 String strat = getGs().getStrat().name;
                 if (strat.contains("GreedyFE") || strat.equals("FullMech") || strat.equals("14CC")) {
                     getGs().setStrat(new FullBio());
-                    getGs().mil.defendPosition = getGs().mainChoke.getCenter().toPosition();
+                    getGs().mil.defendPosition = getRushDefenseAnchor();
                     Ecgberht.transition();
 
                 } else if (getGs().getStrat().name.equals("BioMech") || getGs().getStrat().name.equals("BioMechFE")) {
                     getGs().setStrat(new FullBioFE());
-                    getGs().mil.defendPosition = getGs().mainChoke.getCenter().toPosition();
+                    getGs().mil.defendPosition = getRushDefenseAnchor();
                     Ecgberht.transition();
                 }
                 getGs().getStrat().armyForExpand += 13;
@@ -327,12 +340,12 @@ public class IntelligenceAgency {
                 String strat = getGs().getStrat().name;
                 if (strat.equals("14CC")) { // TODO cancel 14CC??
                     getGs().setStrat(new FullBio());
-                    getGs().mil.defendPosition = getGs().mainChoke.getCenter().toPosition();
+                    getGs().mil.defendPosition = getRushDefenseAnchor();
                     Ecgberht.transition();
                 }
                 if (strat.contains("GreedyFE")) { // TODO cancel FE??
                     getGs().setStrat(new FullBio());
-                    getGs().mil.defendPosition = getGs().mainChoke.getCenter().toPosition();
+                    getGs().mil.defendPosition = getRushDefenseAnchor();
                     Ecgberht.transition();
                 }
                 return true;
@@ -498,7 +511,7 @@ public class IntelligenceAgency {
                 getGs().playSound("rushed.mp3");
                 getGs().setStrat(new FullMech());
                 getGs().getStrat().armyForExpand += 10; // TODO add preconditions for expanding
-                getGs().mil.defendPosition = getGs().mainChoke.getCenter().toPosition();
+                getGs().mil.defendPosition = getRushDefenseAnchor();
                 Ecgberht.transition();
                 return true;
             }

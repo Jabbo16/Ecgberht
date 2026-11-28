@@ -133,17 +133,23 @@ public class ChoosePosition extends BrainAction {
                 }
 
                 // 2. BWEB Wall Bunker behind wall only when the wall matches the area we want to defend
-                boolean wantNaturalBunker = gameState.naturalChoke != null && (
-                        (gameState.mil.defendPosition != null
-                                && gameState.mil.defendPosition.equals(gameState.naturalChoke.getCenter().toPosition()))
-                        || gameState.CCs.size() >= 2
-                        || gameState.isGoingToExpand()
-                        || gameState.firstExpand
-                        || gameState.getStrat().wallNatural
-                        || gameState.getStrat().name.equals("MechGreedyFE")
+                boolean defendPosIsMainChoke = gameState.mainChoke != null && gameState.mil.defendPosition != null
+                        && gameState.mil.defendPosition.getDistance(gameState.mainChoke.getCenter().toPosition()) <= 96;
+                boolean defendPosIsNaturalChoke = gameState.naturalChoke != null && gameState.mil.defendPosition != null
+                        && gameState.mil.defendPosition.getDistance(gameState.naturalChoke.getCenter().toPosition()) <= 96;
+                boolean isGreedyOr14CC = gameState.getStrat().name.equals("MechGreedyFE")
                         || gameState.getStrat().name.equals("BioGreedyFE")
                         || gameState.getStrat().name.equals("14CC")
-                        || gameState.getStrat().name.equals("BioMechGreedyFE"));
+                        || gameState.getStrat().name.equals("BioMechGreedyFE");
+                boolean wantNaturalBunker = ecgberht.Util.RangedMicro.shouldPlaceBunkerAtNatural(
+                        gameState.naturalChoke != null,
+                        defendPosIsMainChoke,
+                        defendPosIsNaturalChoke,
+                        ecgberht.IntelligenceAgency.enemyIsRushing(),
+                        gameState.CCs.size(),
+                        gameState.isGoingToExpand(),
+                        gameState.getStrat().wallNatural,
+                        isGreedyOr14CC);
                 if (gameState.chosenToBuild == UnitType.Terran_Bunker
                         && !(gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg)) {
                     ecgberht.bweb.Wall bunkerWall = wantNaturalBunker

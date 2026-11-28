@@ -87,36 +87,82 @@ public class SquadManager {
         squads.values().stream().filter(u -> !u.members.isEmpty()).forEach(Squad::runSquad);
     }
 
-    void updateBunkers() { // TODO improve
-        for (Map.Entry<Bunker, Set<UnitInfo>> bunker : getGs().tech.DBs.entrySet()) {
-            UnitInfo bunkerUI = getGs().unitStorage.getAllyUnits().get(bunker.getKey());
-            if (bunkerUI == null) continue;
-            SimInfo bunkerSim = getGs().sim.getSimulation(bunkerUI, SimInfo.SimType.MIX);
-            if (!bunkerSim.enemies.isEmpty()) {
-                if (bunker.getValue().size() < 4) {
-                    Marine closest = null;
-                    double bestDist = Double.MAX_VALUE;
-                    for (UnitInfo u : bunkerSim.allies) {
-                        if (!(u.unit instanceof Marine)) continue;
-                        double dist = u.getDistance(bunker.getKey());
-                        if (dist < bestDist) {
-                            closest = (Marine) u.unit;
-                            bestDist = dist;
-                        }
-                    }
-                    if (closest != null) {
-                        UnitInfo closestUI = getGs().unitStorage.getAllyUnits().get(closest);
-                        if (closestUI != null) {
-                            bunker.getValue().add(closestUI);
-                            bunkerSim.allies.remove(closestUI);
-                            closest.rightClick(bunker.getKey(), false);
-                        }
+    void updateBunkers() {
+        int frame = getGs().frameCount;
+        for (Map.Entry<Bunker, Set<UnitInfo>> bunkerEntry : getGs().tech.DBs.entrySet()) {
+            Bunker bunker = bunkerEntry.getKey();
+            Set<UnitInfo> assigned = bunkerEntry.getValue();
+            if (bunker == null || !bunker.exists() || !bunker.isCompleted()) continue;
+
+            // Clean up dead or non-existent Marines from assigned tracking
+            assigned.removeIf(u -> u == null || u.unit == null || !u.unit.exists());
+
+            UnitInfo bunkerUI = getGs().unitStorage.getAllyUnits().get(bunker);
+            SimInfo bunkerSim = bunkerUI != null ? getGs().sim.getSimulation(bunkerUI, SimInfo.SimType.MIX) : null;
+            boolean hasSimEnemies = bunkerSim != null && !bunkerSim.enemies.isEmpty();
+
+            boolean hasApproachingEnemies = false;
+            for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+                if (e == null || e.lastPosition == null || e.unitType.isBuilding()) continue;
+                if (bunker.getPosition().getDistance(e.lastPosition) <= 480) {
+                    hasApproachingEnemies = true;
+                    break;
+                }
+            }
+
+            boolean shouldGarrison = ecgberht.Util.RangedMicro.shouldGarrisonBunker(
+                    hasSimEnemies,
+                    IntelligenceAgency.enemyIsRushing(),
+                    getGs().mil.defense,
+                    hasApproachingEnemies);
+
+            if (shouldGarrison) {
+                int loadedCount = bunker.getLoadedUnits().size();
+                // Count Marines already inside or walking to this Bunker
+                int walkingCount = 0;
+                for (UnitInfo u : assigned) {
+                    if (u.unit instanceof Marine && ((Marine) u.unit).getTransport() == null) {
+                        walkingCount++;
                     }
                 }
+                int slotsNeeded = Math.max(0, 4 - loadedCount - walkingCount);
+
+                // Search across ALL Marines in our army/squads (not just bunkerSim.allies!)
+                while (slotsNeeded > 0) {
+                    UnitInfo bestMarine = null;
+                    double bestDist = Double.MAX_VALUE;
+                    for (UnitInfo u : getGs().mil.myArmy) {
+                        if (u == null || !(u.unit instanceof Marine) || !u.unit.exists()) continue;
+                        Marine m = (Marine) u.unit;
+                        if (m.getTransport() != null) continue;
+                        boolean alreadyAssignedSomewhere = getGs().tech.DBs.values().stream().anyMatch(s -> s.contains(u));
+                        if (alreadyAssignedSomewhere) continue;
+                        double dist = m.getDistance(bunker);
+                        if (dist <= 1400 && dist < bestDist) {
+                            bestDist = dist;
+                            bestMarine = u;
+                        }
+                    }
+                    if (bestMarine == null) break;
+                    assigned.add(bestMarine);
+                    slotsNeeded--;
+                }
+
+                // Actively order all assigned unloaded Marines to enter the Bunker
+                for (UnitInfo u : assigned) {
+                    if (!(u.unit instanceof Marine)) continue;
+                    Marine m = (Marine) u.unit;
+                    if (m.getTransport() != null || m.getLastCommandFrame() == frame) continue;
+                    if (m.getOrder() == org.openbw.bwapi4j.type.Order.EnterTransport && bunker.equals(m.getOrderTarget())) {
+                        continue;
+                    }
+                    m.rightClick(bunker, false);
+                }
             } else {
-                bunker.getKey().unloadAll();
-                bunkerSim.allies.addAll(bunker.getValue());
-                bunker.getValue().clear();
+                if (!bunker.getLoadedUnits().isEmpty() && bunker.getLastCommandFrame() != frame) {
+                    bunker.unloadAll();
+                }
+                assigned.clear();
             }
         }
     }
