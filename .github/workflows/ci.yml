@@ -16,20 +16,20 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 8 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '8'
           cache: 'gradle'
 
       - name: Build, run JUnit tests, and package fatJar
-        run: .\gradlew.bat clean test fatJar --info
+        run: .\gradlew.bat clean test fatJar --no-daemon --info
 
       - name: Upload Ecgberht artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Ecgberht
           path: build/libs/*
@@ -37,7 +37,7 @@ jobs:
 
       - name: Upload JUnit test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results
           path: build/reports/tests/test/
