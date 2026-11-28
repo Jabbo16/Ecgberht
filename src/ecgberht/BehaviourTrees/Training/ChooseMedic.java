@@ -22,7 +22,9 @@ public class ChooseMedic extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.tech.UBs.isEmpty()) return BrainStatus.FAILURE;
+            if (gameState.tech.UBs.isEmpty()
+                    || !gameState.macro.canAffordUnit(gameState, UnitType.Terran_Medic)
+                    || gameState.macro.shouldSaveGasForCriticalTech(gameState)) return BrainStatus.FAILURE;
             else {
                 for (ResearchingFacility u : gameState.tech.UBs) {
                     if (u instanceof Academy) {

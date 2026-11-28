@@ -28,7 +28,7 @@ public class FullMech extends Strategy {
         armyForExpand = 8;
         numCCForPort = 1;
         numFacForPort = 2;
-        portPerCC = 1;
+        portPerCC = 0;
         numCCForScience = 2;
         facForArmory = 2;
         numArmories = 1;

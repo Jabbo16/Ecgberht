@@ -12,18 +12,37 @@ import org.openbw.bwapi4j.type.UnitType;
 import org.openbw.bwapi4j.unit.Building;
 import org.openbw.bwapi4j.unit.EngineeringBay;
 
+import ecgberht.Modules.MacroManager;
+
 public class ChooseBay extends BrainAction {
 
+    private final boolean urgentOnly;
+
     public ChooseBay(String name, GameState gh) {
+        this(name, gh, false);
+    }
+
+    public ChooseBay(String name, GameState gh, boolean urgentOnly) {
         super(name, gh);
+        this.urgentOnly = urgentOnly;
     }
 
     @Override
     public BrainStatus execute() {
         try {
-            if (!IntelligenceAgency.enemyHasAirOrCloakedThreats()) {
+            boolean airOrCloak = IntelligenceAgency.enemyHasAirOrCloakedThreats();
+            int existingBays = Util.countBuildingAll(UnitType.Terran_Engineering_Bay);
+            if (urgentOnly) {
+                if (!airOrCloak || existingBays > 0) return BrainStatus.FAILURE;
+            }
+            MacroManager.MacroContext ctx = gameState.macro.buildContext(gameState);
+            if (!airOrCloak) {
+                if (gameState.macro.shouldDelayNonEssentialTech(ctx)) return BrainStatus.FAILURE;
                 if (gameState.getArmySize() < gameState.getStrat().armyForBay) return BrainStatus.FAILURE;
                 if (gameState.getStrat().name.contains("BioMech") && gameState.CCs.size() < 2) return BrainStatus.FAILURE;
+            }
+            if (existingBays >= 1 && !gameState.macro.shouldBuildSecondBay(ctx)) {
+                return BrainStatus.FAILURE;
             }
             if (Util.countUnitTypeSelf(UnitType.Terran_Engineering_Bay) < gameState.getStrat().numBays) {
                 for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {

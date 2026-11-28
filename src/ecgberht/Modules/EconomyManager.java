@@ -31,6 +31,18 @@ public class EconomyManager {
     public int mining;
     public int workerCountToSustain = 0;
     public MutablePair<Integer, Integer> deltaCash = new MutablePair<>(0, 0);
+    public int frameSpentMinerals = 0;
+    public int frameSpentGas = 0;
+
+    public void resetFrameSpend() {
+        frameSpentMinerals = 0;
+        frameSpentGas = 0;
+    }
+
+    public void recordFrameSpend(int minerals, int gas) {
+        if (minerals > 0) frameSpentMinerals += minerals;
+        if (gas > 0) frameSpentGas += gas;
+    }
 }
 
 

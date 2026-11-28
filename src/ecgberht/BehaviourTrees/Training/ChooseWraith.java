@@ -18,7 +18,9 @@ public class ChooseWraith extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (!gameState.tech.Ps.isEmpty()) {
+            if (!gameState.tech.Ps.isEmpty()
+                    && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Wraith)
+                    && !gameState.macro.shouldSaveGasForCriticalTech(gameState)) {
                 if (Util.countUnitTypeSelf(UnitType.Terran_Wraith) <= gameState.maxWraiths) {
                     for (Starport b : gameState.tech.Ps) {
                         if (!b.isTraining() && b.canTrain(UnitType.Terran_Wraith)) {

@@ -18,7 +18,9 @@ public class ChooseGoliath extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.tech.UBs.stream().filter(unit -> unit instanceof Armory).count() < 1) return BrainStatus.FAILURE;
+            if (gameState.tech.UBs.stream().filter(unit -> unit instanceof Armory).count() < 1
+                    || !gameState.macro.canAffordUnit(gameState, UnitType.Terran_Goliath)
+                    || gameState.macro.shouldSaveGasForCriticalTech(gameState)) return BrainStatus.FAILURE;
             int count = 0;
             for (Unit u : gameState.getGame().getUnits(gameState.getPlayer())) {
                 if (!u.exists()) continue;

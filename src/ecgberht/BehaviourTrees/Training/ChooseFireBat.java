@@ -18,7 +18,9 @@ public class ChooseFireBat extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.enemyRace != Race.Zerg || gameState.tech.UBs.isEmpty()) return BrainStatus.FAILURE;
+            if (gameState.enemyRace != Race.Zerg || gameState.tech.UBs.isEmpty()
+                    || !gameState.macro.canAffordUnit(gameState, UnitType.Terran_Firebat)
+                    || gameState.macro.shouldSaveGasForCriticalTech(gameState)) return BrainStatus.FAILURE;
             if (Util.countUnitTypeSelf(UnitType.Terran_Marine) >= 4) {
                 for (ResearchingFacility r : gameState.tech.UBs) {
                     if (r instanceof Academy) {

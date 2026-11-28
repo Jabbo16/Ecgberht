@@ -17,7 +17,8 @@ public class ResearchUpgrade extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (!gameState.mil.defense && gameState.chosenToBuild == UnitType.Terran_Command_Center) {
+            if (gameState.chosenToBuild == UnitType.Terran_Command_Center
+                    && gameState.macro.shouldPauseTrainingForExpand(gameState.macro.buildContext(gameState))) {
                 boolean found = false;
                 for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
                     if (w.first == UnitType.Terran_Command_Center) {
@@ -28,12 +29,15 @@ public class ResearchUpgrade extends BrainAction {
                 if (!found) return BrainStatus.FAILURE;
             }
             if (gameState.chosenUpgrade != null) {
+                int level = gameState.getPlayer().getUpgradeLevel(gameState.chosenUpgrade);
                 if (gameState.tech.chosenUnitUpgrader.upgrade(gameState.chosenUpgrade)) {
+                    gameState.eco.recordFrameSpend(gameState.chosenUpgrade.mineralPrice(level), gameState.chosenUpgrade.gasPrice(level));
                     gameState.chosenUpgrade = null;
                     return BrainStatus.SUCCESS;
                 }
             } else if (gameState.chosenResearch != null) {
                 if (gameState.tech.chosenUnitUpgrader.research(gameState.chosenResearch)) {
+                    gameState.eco.recordFrameSpend(gameState.chosenResearch.mineralPrice(), gameState.chosenResearch.gasPrice());
                     gameState.chosenResearch = null;
                     return BrainStatus.SUCCESS;
                 }

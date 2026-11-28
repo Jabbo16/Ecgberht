@@ -20,6 +20,9 @@ public class ChooseScience extends BrainAction {
             if (gameState.tech.MBs.isEmpty() || gameState.tech.Fs.isEmpty() || gameState.tech.Ps.isEmpty() || gameState.getStrat().numCCForScience > Util.getNumberCCs()) {
                 return BrainStatus.FAILURE;
             }
+            if (gameState.macro.shouldDelayNonEssentialTech(gameState.macro.buildContext(gameState))) {
+                return BrainStatus.FAILURE;
+            }
             if (Util.countBuildingAll(UnitType.Terran_Science_Facility) == 0) {
                 gameState.chosenToBuild = UnitType.Terran_Science_Facility;
                 return BrainStatus.SUCCESS;

@@ -1,0 +1,649 @@
+package ecgberht.Modules;
+
+import ecgberht.GameState;
+import ecgberht.IntelligenceAgency;
+import ecgberht.Strategy;
+import ecgberht.UnitInfo;
+import ecgberht.Util.MutablePair;
+import ecgberht.Util.Util;
+import org.openbw.bwapi4j.TilePosition;
+import org.openbw.bwapi4j.type.Race;
+import org.openbw.bwapi4j.type.TechType;
+import org.openbw.bwapi4j.type.UnitType;
+import org.openbw.bwapi4j.unit.Barracks;
+import org.openbw.bwapi4j.unit.Building;
+import org.openbw.bwapi4j.unit.EngineeringBay;
+import org.openbw.bwapi4j.unit.Factory;
+import org.openbw.bwapi4j.unit.ResearchingFacility;
+import org.openbw.bwapi4j.unit.ScienceFacility;
+import org.openbw.bwapi4j.unit.Starport;
+
+/**
+ * Centralized Brood War macro decision engine.
+ * Enforces "production first, duplicate infrastructure second", SCV-based saturation curves,
+ * and opponent-state-aware macro postures.
+ */
+public class MacroManager {
+
+    private int cachedFrame = -1;
+    private MacroContext cachedContext = null;
+
+    public void invalidateCache() {
+        cachedFrame = -1;
+        cachedContext = null;
+    }
+
+    public enum MacroPosture {
+        EMERGENCY_DEFENSE,
+        ARMY_FIRST,
+        PUNISH_OR_MATCH_GREED,
+        STANDARD_MACRO
+    }
+
+    /**
+     * Pure value snapshot of game & opponent state used for deterministic, unit-testable macro decisions.
+     */
+    public static class MacroContext {
+        public String stratName = "";
+        public boolean proxy = false;
+        public boolean isBioMech = false;
+        public boolean isMech = false;
+        public int raxPerCC = 0;
+        public int facPerCC = 0;
+        public int portPerCC = 0;
+        public int armyForAttack = 30;
+        public int armyForExpand = 15;
+        public boolean iReallyWantToExpand = false;
+
+        public int availMinerals = 0;
+        public int availGas = 0;
+        public int supplyLeft = 0;
+        public int frameCount = 0;
+
+        public int myBases = 1;
+        public int miningWorkers = 0;
+        public int totalWorkers = 0;
+        public int refineries = 0;
+        public int myArmySize = 0;
+        public int tankCount = 0;
+        public boolean hasSiegeStartedOrDone = false;
+        public boolean hasStimStartedOrDone = false;
+
+        public int completedBarracks = 0;
+        public int idleBarracks = 0;
+        public int busyBarracks = 0;
+        public int pendingBarracks = 0;
+
+        public int completedFactories = 0;
+        public int idleFactories = 0;
+        public int busyFactories = 0;
+        public int pendingFactories = 0;
+        public int machineShops = 0;
+
+        public int completedStarports = 0;
+        public int idleStarports = 0;
+        public int pendingStarports = 0;
+
+        public int completedBays = 0;
+
+        // Opponent state
+        public Race enemyRace = Race.Unknown;
+        public IntelligenceAgency.EnemyStrats enemyStrat = IntelligenceAgency.EnemyStrats.Unknown;
+        public boolean underAttack = false;
+        public boolean enemyIsRushing = false;
+        public boolean enemyHasAirOrCloaked = false;
+        public int enemyBases = 1;
+        public int enemyArmySupply = 0;
+        public int enemyProductionBuildings = 0;
+        public int enemyStaticDefenseCount = 0;
+
+        public MacroPosture posture = MacroPosture.STANDARD_MACRO;
+    }
+
+    public int getAvailableMinerals(GameState gs) {
+        return gs.getPlayer().minerals() - gs.eco.deltaCash.first - gs.eco.frameSpentMinerals;
+    }
+
+    public int getAvailableGas(GameState gs) {
+        return gs.getPlayer().gas() - gs.eco.deltaCash.second - gs.eco.frameSpentGas;
+    }
+
+    public boolean canAfford(GameState gs, int minerals, int gas) {
+        return getAvailableMinerals(gs) >= minerals && getAvailableGas(gs) >= gas;
+    }
+
+    public boolean canAffordUnit(GameState gs, UnitType type) {
+        if (type == null || type == UnitType.None) return false;
+        return canAfford(gs, type.mineralPrice(), type.gasPrice());
+    }
+
+    public int getMiningWorkerCount(GameState gs) {
+        return gs.eco.workerMining.size() + gs.workerIdle.size();
+    }
+
+    public int countIdleBarracks(GameState gs) {
+        int idle = 0;
+        for (Barracks b : gs.tech.MBs) {
+            if (!b.isTraining()) idle++;
+        }
+        return idle;
+    }
+
+    public int countIdleFactories(GameState gs) {
+        int idle = 0;
+        for (Factory f : gs.tech.Fs) {
+            if (!f.isTraining() && !f.isBuildingAddon()) idle++;
+        }
+        return idle;
+    }
+
+    public int countIdleStarports(GameState gs) {
+        int idle = 0;
+        for (Starport p : gs.tech.Ps) {
+            if (!p.isTraining() && !p.isBuildingAddon()) idle++;
+        }
+        return idle;
+    }
+
+    public int countPendingBuildings(GameState gs, UnitType type) {
+        int pending = 0;
+        for (MutablePair<UnitType, TilePosition> w : gs.eco.workerBuild.values()) {
+            if (w.first == type) pending++;
+        }
+        for (Building b : gs.eco.workerTask.values()) {
+            if (b.getType() == type && !b.isCompleted()) pending++;
+        }
+        for (Building b : gs.tech.buildingLot) {
+            if (b.getType() == type && !b.isCompleted()) pending++;
+        }
+        return pending;
+    }
+
+    public boolean isUnderCombatPressure(GameState gs) {
+        return gs.mil.defense || IntelligenceAgency.enemyIsRushing();
+    }
+
+    /**
+     * Estimates enemy combat army size on a scale comparable to Ecgberht's getArmySize()
+     * (1 per small infantry/ling-pair, 2 per Tank/Vulture/Dragoon/Muta/Lurker, etc.).
+     */
+    public int estimateEnemyArmySize(GameState gs) {
+        int score = 0;
+        for (UnitInfo u : gs.unitStorage.getEnemyUnits().values()) {
+            score += getCombatUnitWeight(u.unitType);
+        }
+        return score;
+    }
+
+    public static int getCombatUnitWeight(UnitType type) {
+        if (type == null || type == UnitType.None || type.isBuilding() || type.isWorker()) return 0;
+        if (type == UnitType.Zerg_Larva || type == UnitType.Zerg_Egg || type == UnitType.Zerg_Overlord
+                || type == UnitType.Terran_Vulture_Spider_Mine || type == UnitType.Protoss_Observer
+                || type == UnitType.Protoss_Shuttle || type == UnitType.Terran_Dropship) {
+            return 0;
+        }
+        if (type == UnitType.Zerg_Zergling || type == UnitType.Zerg_Scourge) return 1;
+        if (type == UnitType.Terran_Marine || type == UnitType.Terran_Medic || type == UnitType.Terran_Firebat
+                || type == UnitType.Zerg_Hydralisk) {
+            return 1;
+        }
+        if (type == UnitType.Protoss_Zealot || type == UnitType.Protoss_Dragoon || type == UnitType.Protoss_Dark_Templar
+                || type == UnitType.Terran_Vulture || type == UnitType.Terran_Goliath || type == UnitType.Terran_Wraith
+                || type == UnitType.Zerg_Mutalisk || type == UnitType.Zerg_Lurker || type == UnitType.Zerg_Lurker_Egg) {
+            return 2;
+        }
+        if (type == UnitType.Terran_Siege_Tank_Tank_Mode || type == UnitType.Terran_Siege_Tank_Siege_Mode
+                || type == UnitType.Protoss_High_Templar || type == UnitType.Protoss_Archon
+                || type == UnitType.Protoss_Reaver || type == UnitType.Zerg_Ultralisk
+                || type == UnitType.Zerg_Guardian || type == UnitType.Zerg_Defiler) {
+            return 3;
+        }
+        if (type == UnitType.Protoss_Carrier || type == UnitType.Terran_Battlecruiser) return 5;
+        if (type.canAttack()) return 2;
+        return 0;
+    }
+
+    public int countEnemyProductionBuildings(GameState gs) {
+        int count = 0;
+        for (UnitInfo u : gs.unitStorage.getEnemyUnits().values()) {
+            UnitType t = u.unitType;
+            if (t == UnitType.Terran_Barracks || t == UnitType.Terran_Factory || t == UnitType.Terran_Starport
+                    || t == UnitType.Protoss_Gateway || t == UnitType.Protoss_Robotics_Facility || t == UnitType.Protoss_Stargate
+                    || t == UnitType.Zerg_Hatchery || t == UnitType.Zerg_Lair || t == UnitType.Zerg_Hive) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int countEnemyStaticDefense(GameState gs) {
+        int count = 0;
+        for (UnitInfo u : gs.unitStorage.getEnemyUnits().values()) {
+            if (Util.isStaticDefense(u.unitType)) count++;
+        }
+        return count;
+    }
+
+    public MacroContext buildContext(GameState gs) {
+        if (cachedContext != null && cachedFrame == gs.frameCount) {
+            cachedContext.availMinerals = getAvailableMinerals(gs);
+            cachedContext.availGas = getAvailableGas(gs);
+            cachedContext.supplyLeft = gs.getSupply();
+            cachedContext.idleBarracks = countIdleBarracks(gs);
+            cachedContext.busyBarracks = cachedContext.completedBarracks - cachedContext.idleBarracks;
+            cachedContext.idleFactories = countIdleFactories(gs);
+            cachedContext.busyFactories = cachedContext.completedFactories - cachedContext.idleFactories;
+            cachedContext.idleStarports = countIdleStarports(gs);
+            cachedContext.posture = evaluatePosture(cachedContext);
+            return cachedContext;
+        }
+        MacroContext ctx = new MacroContext();
+        Strategy strat = gs.getStrat();
+        ctx.stratName = strat.name;
+        ctx.proxy = strat.proxy;
+        ctx.isBioMech = strat.name.contains("BioMech");
+        ctx.isMech = strat.name.equals("FullMech") || strat.name.equals("MechGreedyFE");
+        ctx.raxPerCC = strat.raxPerCC;
+        ctx.facPerCC = strat.facPerCC;
+        ctx.portPerCC = strat.portPerCC;
+        ctx.armyForAttack = strat.armyForAttack;
+        ctx.armyForExpand = strat.armyForExpand;
+        ctx.iReallyWantToExpand = gs.iReallyWantToExpand;
+
+        ctx.availMinerals = getAvailableMinerals(gs);
+        ctx.availGas = getAvailableGas(gs);
+        ctx.supplyLeft = gs.getSupply();
+        ctx.frameCount = gs.frameCount;
+
+        ctx.myBases = Math.max(1, Util.getNumberCCs());
+        ctx.miningWorkers = getMiningWorkerCount(gs);
+        ctx.totalWorkers = Util.countUnitTypeSelf(UnitType.Terran_SCV);
+        ctx.refineries = gs.eco.refineriesAssigned.size();
+        ctx.myArmySize = gs.getArmySize();
+        ctx.tankCount = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
+        ctx.hasSiegeStartedOrDone = gs.getPlayer().hasResearched(TechType.Tank_Siege_Mode)
+                || gs.getPlayer().isResearching(TechType.Tank_Siege_Mode);
+        ctx.hasStimStartedOrDone = gs.getPlayer().hasResearched(TechType.Stim_Packs)
+                || gs.getPlayer().isResearching(TechType.Stim_Packs);
+
+        ctx.completedBarracks = gs.tech.MBs.size();
+        ctx.idleBarracks = countIdleBarracks(gs);
+        ctx.busyBarracks = ctx.completedBarracks - ctx.idleBarracks;
+        ctx.pendingBarracks = countPendingBuildings(gs, UnitType.Terran_Barracks);
+
+        ctx.completedFactories = gs.tech.Fs.size();
+        ctx.idleFactories = countIdleFactories(gs);
+        ctx.busyFactories = ctx.completedFactories - ctx.idleFactories;
+        ctx.pendingFactories = countPendingBuildings(gs, UnitType.Terran_Factory);
+        int shops = 0;
+        for (Factory f : gs.tech.Fs) {
+            if (f.getAddon() != null) shops++;
+        }
+        ctx.machineShops = shops;
+
+        ctx.completedStarports = gs.tech.Ps.size();
+        ctx.idleStarports = countIdleStarports(gs);
+        ctx.pendingStarports = countPendingBuildings(gs, UnitType.Terran_Starport);
+
+        int bays = 0;
+        for (ResearchingFacility rf : gs.tech.UBs) {
+            if (rf instanceof EngineeringBay) bays++;
+        }
+        ctx.completedBays = bays;
+
+        ctx.enemyRace = gs.enemyRace;
+        ctx.enemyStrat = IntelligenceAgency.getEnemyStrat();
+        ctx.underAttack = gs.mil.defense;
+        ctx.enemyIsRushing = IntelligenceAgency.enemyIsRushing();
+        ctx.enemyHasAirOrCloaked = IntelligenceAgency.enemyHasAirOrCloakedThreats();
+
+        int knownBases = Math.max(
+                IntelligenceAgency.getNumEnemyBases(gs.getIH().enemy()),
+                gs.baseManager != null ? gs.baseManager.getEnemyBases().size() : 0
+        );
+        ctx.enemyBases = Math.max(1, knownBases);
+        ctx.enemyArmySupply = estimateEnemyArmySize(gs);
+        ctx.enemyProductionBuildings = countEnemyProductionBuildings(gs);
+        ctx.enemyStaticDefenseCount = countEnemyStaticDefense(gs);
+
+        ctx.posture = evaluatePosture(ctx);
+        cachedFrame = gs.frameCount;
+        cachedContext = ctx;
+        return ctx;
+    }
+
+    /**
+     * Evaluates the strategic macro posture from current economy, army, and scouted opponent state.
+     */
+    public MacroPosture evaluatePosture(MacroContext ctx) {
+        if (ctx.underAttack || ctx.enemyIsRushing) {
+            return MacroPosture.EMERGENCY_DEFENSE;
+        }
+        if (ctx.enemyArmySupply >= 6 && ctx.myArmySize < 24 && ctx.enemyArmySupply > ctx.myArmySize * 1.35) {
+            return MacroPosture.EMERGENCY_DEFENSE;
+        }
+
+        boolean aggressiveEnemyStrat = ctx.enemyStrat == IntelligenceAgency.EnemyStrats.BioPush
+                || ctx.enemyStrat == IntelligenceAgency.EnemyStrats.MechRush
+                || ctx.enemyStrat == IntelligenceAgency.EnemyStrats.MutaliskRush;
+        int myProd = ctx.completedBarracks + ctx.completedFactories + ctx.completedStarports;
+        boolean enemyOutproducingOneBase = ctx.enemyBases <= 1
+                && ctx.enemyProductionBuildings > Math.max(1, myProd)
+                && ctx.myArmySize < 16;
+        boolean enemyArmyPressure = ctx.enemyArmySupply >= 8
+                && ctx.myArmySize < ctx.armyForAttack
+                && ctx.enemyArmySupply >= ctx.myArmySize * 0.9;
+
+        if (aggressiveEnemyStrat || enemyOutproducingOneBase || enemyArmyPressure) {
+            return MacroPosture.ARMY_FIRST;
+        }
+
+        boolean enemyGreedy = ctx.enemyBases > ctx.myBases
+                || ctx.enemyStrat == IntelligenceAgency.EnemyStrats.FastHatch
+                || ctx.enemyStrat == IntelligenceAgency.EnemyStrats.ProtossFE;
+        if (enemyGreedy && ctx.myArmySize >= ctx.enemyArmySupply * 0.85) {
+            return MacroPosture.PUNISH_OR_MATCH_GREED;
+        }
+
+        return MacroPosture.STANDARD_MACRO;
+    }
+
+    /**
+     * Determines if adding another Barracks is economically and militarily sound.
+     */
+    public boolean shouldBuildDuplicateBarracks(MacroContext ctx, int currentTotal, int strategyMax) {
+        if (currentTotal <= 0) return true;
+        if ("ProxyBBS".equals(ctx.stratName) && currentTotal < 2) return true;
+
+        int nextCount = currentTotal + 1;
+
+        // Above nominal strategyMax: only allow surplus overflow with strict cap and full utilization
+        if (currentTotal >= strategyMax) {
+            int hardCap = Math.min(10, strategyMax + 2);
+            if (currentTotal >= hardCap) return false;
+            if (ctx.posture == MacroPosture.EMERGENCY_DEFENSE && ctx.availMinerals < 700) return false;
+            return ctx.availMinerals >= 600
+                    && ctx.idleBarracks == 0
+                    && ctx.pendingBarracks == 0
+                    && ctx.supplyLeft > 0;
+        }
+
+        // Real surplus bypass: if banking heavily and every Barracks is busy, expand capacity
+        if (ctx.availMinerals >= 450 && ctx.idleBarracks == 0 && ctx.pendingBarracks == 0 && ctx.supplyLeft > 0) {
+            return true;
+        }
+
+        // Under emergency defense, spend on units/bunkers first
+        if (ctx.posture == MacroPosture.EMERGENCY_DEFENSE) {
+            if (currentTotal == 1) {
+                return ctx.availMinerals >= 250 && ctx.idleBarracks == 0 && ctx.pendingBarracks == 0 && ctx.miningWorkers >= 10;
+            }
+            return ctx.availMinerals >= 350 && ctx.idleBarracks == 0 && ctx.pendingBarracks == 0;
+        }
+
+        // Utilization & anti-batch-spam gates
+        if (ctx.idleBarracks > 0) return false;
+        if (ctx.pendingBarracks > 0) return false;
+
+        // BW SCV saturation curve: 10 (2nd), 16 (3rd), 22 (4th), 28 (5th), 34 (6th)...
+        int requiredWorkers = 4 + 6 * (nextCount - 1);
+        if (ctx.posture == MacroPosture.PUNISH_OR_MATCH_GREED && ctx.myBases >= 2) {
+            requiredWorkers = Math.max(10, requiredWorkers - 2);
+        }
+        if (ctx.miningWorkers < requiredWorkers) return false;
+
+        // Army-first gate: ensure we produce troops before multiplying duplicate Barracks
+        if (nextCount == 2) {
+            return ctx.myArmySize >= 1 || ctx.busyBarracks >= 1;
+        }
+        if (nextCount == 3) {
+            int minArmy = (ctx.posture == MacroPosture.ARMY_FIRST) ? 8 : 6;
+            return ctx.myArmySize >= minArmy;
+        }
+        int minArmy = 10 + (nextCount - 4) * 3;
+        if (ctx.posture == MacroPosture.ARMY_FIRST) {
+            minArmy = Math.max(minArmy + 4, (int) Math.ceil(ctx.enemyArmySupply * 1.1));
+        }
+        return ctx.myArmySize >= minArmy;
+    }
+
+    /**
+     * Determines if adding another Factory is economically and militarily sound.
+     */
+    public boolean shouldBuildDuplicateFactory(MacroContext ctx, int currentTotal, int strategyMax) {
+        if (currentTotal <= 0) return true;
+
+        int nextCount = currentTotal + 1;
+
+        // Above nominal strategyMax: only allow late-game Mech overflow on large mineral+gas surplus
+        if (currentTotal >= strategyMax) {
+            if (ctx.facPerCC < 2) return false;
+            int hardCap = Math.min(8, strategyMax + 2);
+            if (currentTotal >= hardCap) return false;
+            return ctx.availMinerals >= 650
+                    && ctx.availGas >= 250
+                    && ctx.idleFactories == 0
+                    && ctx.pendingFactories == 0
+                    && ctx.supplyLeft > 0;
+        }
+
+        // Dedicated 2-Factory openings (JoyORush, TheNitekat, VultureRush)
+        boolean twoFacOpener = "JoyORush".equals(ctx.stratName)
+                || "TheNitekat".equals(ctx.stratName)
+                || "VultureRush".equals(ctx.stratName);
+        if (twoFacOpener && currentTotal == 1) {
+            if (ctx.pendingFactories > 0) return false;
+            return ctx.miningWorkers >= 11
+                    && (ctx.busyFactories >= 1 || ctx.machineShops >= 1 || ctx.myArmySize >= 1 || ctx.availMinerals >= 300);
+        }
+
+        // Real surplus bypass
+        if (ctx.availMinerals >= 500 && ctx.availGas >= 200
+                && ctx.idleFactories == 0 && ctx.pendingFactories == 0 && ctx.supplyLeft > 0) {
+            return true;
+        }
+
+        // Emergency defense gate
+        if (ctx.posture == MacroPosture.EMERGENCY_DEFENSE) {
+            if (currentTotal == 1) {
+                return ctx.availMinerals >= 300 && ctx.availGas >= 125
+                        && ctx.idleFactories == 0 && ctx.pendingFactories == 0 && ctx.miningWorkers >= 13;
+            }
+            return ctx.availMinerals >= 450 && ctx.availGas >= 200
+                    && ctx.idleFactories == 0 && ctx.pendingFactories == 0;
+        }
+
+        // Utilization & anti-batch-spam gates
+        if (ctx.idleFactories > 0) return false;
+        if (ctx.pendingFactories > 0) return false;
+
+        // BW SCV & gas saturation curve: 13 (2nd), 20 (3rd), 27 (4th), 34 (5th), 41 (6th)...
+        int requiredWorkers = 6 + 7 * (nextCount - 1);
+        if (ctx.posture == MacroPosture.PUNISH_OR_MATCH_GREED && ctx.myBases >= 2) {
+            requiredWorkers = Math.max(13, requiredWorkers - 2);
+        }
+        if (ctx.miningWorkers < requiredWorkers) return false;
+
+        if (nextCount >= 3 && ctx.refineries < 2 && ctx.availGas < 200) return false;
+        if (nextCount >= 5 && ctx.refineries < 3 && ctx.availGas < 300) return false;
+
+        // Army-first gate
+        if (nextCount == 2) {
+            return ctx.myArmySize >= 2 || ctx.busyFactories >= 1 || ctx.machineShops >= 1;
+        }
+        if (nextCount == 3) {
+            int minArmy = (ctx.posture == MacroPosture.ARMY_FIRST) ? 14 : 10;
+            return ctx.myArmySize >= minArmy;
+        }
+        int minArmy = 14 + (nextCount - 4) * 4;
+        if (ctx.posture == MacroPosture.ARMY_FIRST) {
+            minArmy = Math.max(minArmy + 4, (int) Math.ceil(ctx.enemyArmySupply * 1.1));
+        }
+        return ctx.myArmySize >= minArmy;
+    }
+
+    /**
+     * Determines if adding another Starport is justified.
+     */
+    public boolean shouldBuildDuplicateStarport(MacroContext ctx, int currentTotal, int strategyMax) {
+        if (currentTotal <= 0) return true;
+
+        boolean airOpener = "TwoPortWraith".equals(ctx.stratName) || "PlasmaWraithHell".equals(ctx.stratName);
+        if (airOpener) {
+            if (currentTotal >= strategyMax) return false;
+            if (currentTotal == 1) {
+                return true;
+            }
+            return ctx.idleStarports == 0 && ctx.pendingStarports == 0
+                    && ctx.miningWorkers >= 20 && ctx.refineries >= 2;
+        }
+
+        // Standard Bio/Mech/BioMech: avoid duplicate Starports unless strategy explicitly asks and economy is abundant
+        if (currentTotal >= strategyMax) return false;
+        if (ctx.posture == MacroPosture.EMERGENCY_DEFENSE) return false;
+        return ctx.idleStarports == 0 && ctx.pendingStarports == 0
+                && ctx.availMinerals >= 400 && ctx.availGas >= 250;
+    }
+
+    /**
+     * Computes target Machine Shop count following BW Mech ratios (~60% of Factories in FullMech,
+     * leaving ~40% addon-free for Vultures/Goliaths and saving gas/time).
+     */
+    public int desiredMachineShopCount(String stratName, int totalFactories, boolean isBioMech) {
+        if (totalFactories <= 0) return 0;
+        if ("VultureRush".equals(stratName) || "TheNitekat".equals(stratName)) return 1;
+        if (isBioMech) return totalFactories;
+        if ("FullMech".equals(stratName) || "MechGreedyFE".equals(stratName)) {
+            return Math.max(1, (int) Math.ceil(totalFactories * 0.6));
+        }
+        return totalFactories;
+    }
+
+    public boolean shouldBuildMachineShop(MacroContext ctx) {
+        int desired = desiredMachineShopCount(ctx.stratName, ctx.completedFactories, ctx.isBioMech);
+        if (ctx.machineShops >= desired) return false;
+        if (ctx.machineShops == 0) return true;
+        if (ctx.posture == MacroPosture.EMERGENCY_DEFENSE && ctx.availGas < 150) return false;
+        if (ctx.isMech && ctx.machineShops == 1) {
+            return ctx.tankCount >= 1 || ctx.hasSiegeStartedOrDone || ctx.availGas >= 150;
+        }
+        return true;
+    }
+
+    public boolean needsControlTower(GameState gs) {
+        if (gs.getStrat().techToResearch.contains(TechType.Cloaking_Field)) return true;
+        if (gs.maxValkyries > 0) return true;
+        if (!gs.islandBases.isEmpty() && !gs.getStrat().name.equals("TwoPortWraith")) return true;
+        if (Util.countBuildingAll(UnitType.Terran_Science_Facility) > 0) return true;
+        for (ResearchingFacility rf : gs.tech.UBs) {
+            if (rf instanceof ScienceFacility) return true;
+        }
+        return false;
+    }
+
+    public boolean shouldBuildSecondBay(MacroContext ctx) {
+        if (ctx.completedBays < 1) return false;
+        if (ctx.availMinerals >= 400 && ctx.availGas >= 250 && ctx.posture != MacroPosture.EMERGENCY_DEFENSE) {
+            return true;
+        }
+        return ctx.myBases >= 2
+                && ctx.miningWorkers >= 24
+                && ctx.posture != MacroPosture.EMERGENCY_DEFENSE
+                && ctx.posture != MacroPosture.ARMY_FIRST;
+    }
+
+    public boolean shouldDelayNonEssentialTech(MacroContext ctx) {
+        return ctx.posture == MacroPosture.EMERGENCY_DEFENSE && ctx.availMinerals < 350;
+    }
+
+    /**
+     * Adjusts army threshold for normal expansions based on opponent posture.
+     */
+    public int effectiveArmyForExpand(MacroContext ctx, int baseArmyForExpand) {
+        if (ctx.posture == MacroPosture.EMERGENCY_DEFENSE) {
+            return Math.max(baseArmyForExpand + 10, ctx.enemyArmySupply + 6);
+        }
+        if (ctx.posture == MacroPosture.ARMY_FIRST) {
+            return Math.max(baseArmyForExpand, (int) Math.ceil(ctx.enemyArmySupply * 1.1));
+        }
+        if (ctx.posture == MacroPosture.PUNISH_OR_MATCH_GREED) {
+            return Math.max(0, (int) Math.floor(baseArmyForExpand * 0.7));
+        }
+        return baseArmyForExpand;
+    }
+
+    /**
+     * Only pause unit training to bank 400m for intentional 1-base Fast Expansions when safe.
+     */
+    public boolean shouldPauseTrainingForExpand(MacroContext ctx) {
+        if (ctx.myBases != 1) return false;
+        if (ctx.underAttack || ctx.enemyIsRushing) return false;
+        return "14CC".equals(ctx.stratName)
+                || ctx.stratName.contains("GreedyFE")
+                || ctx.iReallyWantToExpand;
+    }
+
+    /**
+     * Opponent-aware attack readiness: preserves timing advantages when enemy is greedy
+     * and avoids throwing away a smaller army into a larger known enemy force.
+     */
+    public boolean shouldAttack(MacroContext ctx, boolean requiredUnitsMet) {
+        if (!requiredUnitsMet) return false;
+        if ("ProxyBBS".equals(ctx.stratName) || "ProxyEightRax".equals(ctx.stratName)) {
+            return ctx.myArmySize >= ctx.armyForAttack;
+        }
+        if (ctx.myArmySize >= ctx.armyForAttack * 0.85) {
+            // Avoid suiciding into a clearly larger known enemy force unless we've exceeded 120% attack threshold
+            if (ctx.enemyArmySupply > 0
+                    && ctx.enemyArmySupply > ctx.myArmySize * 1.35
+                    && ctx.myArmySize < ctx.armyForAttack * 1.2) {
+                return false;
+            }
+            return true;
+        }
+        // Punish greedy opponent early when holding a decisive army lead and low static defense
+        if (ctx.posture == MacroPosture.PUNISH_OR_MATCH_GREED
+                && ctx.myArmySize >= Math.max(12, (int) Math.ceil(ctx.armyForAttack * 0.65))
+                && ctx.myArmySize >= ctx.enemyArmySupply * 1.5 + 4
+                && ctx.enemyStaticDefenseCount <= 1) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Returns true if we should avoid spending gas on non-critical units/upgrades while saving for Stim or Siege Mode.
+     */
+    public boolean shouldSaveGasForCriticalTech(GameState gs) {
+        Strategy strat = gs.getStrat();
+        if (strat.techToResearch.contains(TechType.Stim_Packs)
+                && !gs.getPlayer().hasResearched(TechType.Stim_Packs)
+                && !gs.getPlayer().isResearching(TechType.Stim_Packs)
+                && gs.tech.UBs.stream().anyMatch(u -> u instanceof org.openbw.bwapi4j.unit.Academy)) {
+            return true;
+        }
+        if (strat.techToResearch.contains(TechType.Tank_Siege_Mode)
+                && Util.getNumberCCs() >= 2
+                && !gs.getPlayer().hasResearched(TechType.Tank_Siege_Mode)
+                && !gs.getPlayer().isResearching(TechType.Tank_Siege_Mode)
+                && Util.checkSiege()) {
+            return true;
+        }
+        return false;
+    }
+
+    public boolean isFactoryOpeningStrategy(String stratName) {
+        return "FullMech".equals(stratName)
+                || "MechGreedyFE".equals(stratName)
+                || "TwoPortWraith".equals(stratName)
+                || "VultureRush".equals(stratName)
+                || "JoyORush".equals(stratName)
+                || "TheNitekat".equals(stratName)
+                || "PlasmaWraithHell".equals(stratName)
+                || stratName.contains("BioMech");
+    }
+
+    public boolean isAirOpeningStrategy(String stratName) {
+        return "TwoPortWraith".equals(stratName) || "PlasmaWraithHell".equals(stratName);
+    }
+}

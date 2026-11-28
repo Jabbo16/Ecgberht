@@ -30,7 +30,9 @@ public class ChooseSituationalUnit extends BrainAction {
                 }
             } else dropship = false;
             boolean tower = false;
-            if (dropship && !gameState.getStrat().name.equals("2PortWraith")) {
+            if (dropship && !gameState.getStrat().name.equals("2PortWraith")
+                    && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Dropship)
+                    && !gameState.macro.shouldSaveGasForCriticalTech(gameState)) {
                 for (ResearchingFacility u : gameState.tech.UBs) {
                     if (u instanceof ControlTower) {
                         tower = true;
@@ -74,8 +76,8 @@ public class ChooseSituationalUnit extends BrainAction {
                     }
                 }
                 if (armory
-                        && gameState.getCash().first >= UnitType.Terran_Valkyrie.mineralPrice() + gameState.eco.deltaCash.first
-                        && gameState.getCash().second >= UnitType.Terran_Valkyrie.gasPrice() + gameState.eco.deltaCash.second) {
+                        && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Valkyrie)
+                        && !gameState.macro.shouldSaveGasForCriticalTech(gameState)) {
                     for (Starport s : gameState.tech.Ps) {
                         if (s.getAddon() != null && s.getAddon().isCompleted() && !s.isTraining()) {
                             gameState.chosenUnit = UnitType.Terran_Valkyrie;
@@ -101,18 +103,11 @@ public class ChooseSituationalUnit extends BrainAction {
                 else if (u instanceof ScienceFacility) science = true;
                 if (science && tower) break;
             }
-            if (!tower || !science) return BrainStatus.FAILURE;
+            if (!tower || !science || gameState.macro.shouldSaveGasForCriticalTech(gameState)) return BrainStatus.FAILURE;
             for (Starport s : gameState.tech.Ps) {
                 if (s.getAddon() != null && s.getAddon().isCompleted() && !s.isTraining()) {
-                    if (strat.contains("Bio") && gameState.getCash().second < UnitType.Terran_Science_Vessel.gasPrice()
-                            && gameState.getCash().first >= UnitType.Terran_Science_Vessel.mineralPrice() + 50) {
-                        for (Barracks b : gameState.tech.MBs) {
-                            if (!b.isTraining()) {
-                                gameState.chosenUnit = UnitType.Terran_Marine;
-                                gameState.chosenTrainingFacility = b;
-                                return BrainStatus.SUCCESS;
-                            }
-                        }
+                    if (!gameState.macro.canAffordUnit(gameState, UnitType.Terran_Science_Vessel)) {
+                        return BrainStatus.FAILURE;
                     }
                     gameState.chosenUnit = UnitType.Terran_Science_Vessel;
                     gameState.chosenTrainingFacility = s;

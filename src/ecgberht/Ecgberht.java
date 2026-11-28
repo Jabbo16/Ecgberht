@@ -59,9 +59,12 @@ public class Ecgberht implements BWEventListener {
     private static BW bw;
     private static InteractionHandler ih;
     private static GameState gs;
+    private static BrainTree urgentAddonTree;
     private static BrainTree addonBuildTree;
-    private static BrainTree buildTree;
+    private static BrainTree urgentBuildTree;
+    private static BrainTree macroBuildTree;
     private static BrainTree trainTree;
+    private static BrainTree urgentUpgradeTree;
     private static BrainTree upgradeTree;
     private static BrainTree botherTree;
     private static BrainTree buildingLotTree;
@@ -183,6 +186,9 @@ public class Ecgberht implements BWEventListener {
         });
 
         BrainActionLambda preFrameUpdates = new BrainActionLambda("Pre-Frame Updates", () -> {
+            gs.eco.resetFrameSpend();
+            gs.macro.invalidateCache();
+            gs.chosenToBuild = UnitType.None;
             gs.cancelDyingThings();
             gs.wizard.onFrameSpellManager();
             IntelligenceAgency.onFrame();
@@ -212,11 +218,14 @@ public class Ecgberht implements BWEventListener {
             buildingLotTree.getRootNode(),
             repairTree.getRootNode(),
             collectTree.getRootNode(),
-            upgradeTree.getRootNode(),
-            islandTree.getRootNode(),
-            buildTree.getRootNode(),
-            addonBuildTree.getRootNode(),
+            urgentBuildTree.getRootNode(),
+            urgentUpgradeTree.getRootNode(),
+            urgentAddonTree.getRootNode(),
             trainTree.getRootNode(),
+            islandTree.getRootNode(),
+            macroBuildTree.getRootNode(),
+            addonBuildTree.getRootNode(),
+            upgradeTree.getRootNode(),
             scoutingTree.getRootNode(),
             botherTree.getRootNode(),
             scannerTree.getRootNode(),
@@ -258,44 +267,91 @@ public class Ecgberht implements BWEventListener {
         WorkerWalkBuild wwB = new WorkerWalkBuild("worker walk build", gs);
         CheckMineralWalkGoldRush cMWGR = new CheckMineralWalkGoldRush("Mineral Walk Gold Rush", gs);
         ChooseNothingBuilding cNB = new ChooseNothingBuilding("Choose Nothing", gs);
-        ChooseExpand cE = new ChooseExpand("Choose Expansion", gs);
         ChooseSupply cSup = new ChooseSupply("Choose Supply Depot", gs);
         ChooseBunker cBun = new ChooseBunker("Choose Bunker", gs);
-        ChooseBarracks cBar = new ChooseBarracks("Choose Barracks", gs);
-        ChooseFactory cFar = new ChooseFactory("Choose Factory", gs);
-        ChoosePort cPor = new ChoosePort("Choose Star Port", gs);
-        ChooseScience cSci = new ChooseScience("Choose Science Facility", gs);
-        ChooseRefinery cRef = new ChooseRefinery("Choose Refinery", gs);
-        ChooseBay cBay = new ChooseBay("Choose Bay", gs);
-        ChooseTurret cTur = new ChooseTurret("Choose Turret", gs);
-        ChooseAcademy cAca = new ChooseAcademy("Choose Academy", gs);
-        ChooseArmory cArm = new ChooseArmory("Choose Armory", gs);
-        CheckResourcesBuilding crb = new CheckResourcesBuilding("Check Cash", gs);
-        ChoosePosition cp = new ChoosePosition("Choose Position", gs);
-        ChooseWorker cw = new ChooseWorker("Choose Worker", gs);
-        Move m = new Move("Move to chosen building position", gs);
-        BrainSelector chooseBuildingBuild = new BrainSelector("Choose Building to build", cNB, cE, cBun, cSup);
-        chooseBuildingBuild.addSubNode(cTur);
-        chooseBuildingBuild.addSubNode(cRef);
-        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Academy)) chooseBuildingBuild.addSubNode(cAca);
-        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Engineering_Bay)) chooseBuildingBuild.addSubNode(cBay);
-        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Armory)) chooseBuildingBuild.addSubNode(cArm);
-        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Factory)) chooseBuildingBuild.addSubNode(cFar);
-        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Starport)) chooseBuildingBuild.addSubNode(cPor);
-        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Science_Facility)) chooseBuildingBuild.addSubNode(cSci);
-        chooseBuildingBuild.addSubNode(cBar);
-        BrainSequence buildMove;
+
+        // Tier 1: Urgent buildings (Supply, Bunker, urgent air/cloak defense, 1-base FE, core 1st opener)
+        ChooseExpand cEUrg = new ChooseExpand("Choose Urgent Expansion", gs, true);
+        ChooseTurret cTurUrg = new ChooseTurret("Choose Urgent Turret", gs, true);
+        ChooseRefinery cRefUrg = new ChooseRefinery("Choose Urgent Refinery", gs, true);
+        ChooseAcademy cAcaUrg = new ChooseAcademy("Choose Urgent Academy", gs, true);
+        ChooseBay cBayUrg = new ChooseBay("Choose Urgent Bay", gs, true);
+        ChooseFactory cFarUrg = new ChooseFactory("Choose Urgent Factory", gs, true);
+        ChoosePort cPorUrg = new ChoosePort("Choose Urgent Star Port", gs, true);
+        ChooseBarracks cBarUrg = new ChooseBarracks("Choose Urgent Barracks", gs, true);
+
+        BrainSelector chooseUrgentBuilding = new BrainSelector("Choose Urgent Building", cSup, cBun, cTurUrg);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Engineering_Bay)) chooseUrgentBuilding.addSubNode(cBayUrg);
+        chooseUrgentBuilding.addSubNode(cEUrg);
+        chooseUrgentBuilding.addSubNode(cNB);
+        chooseUrgentBuilding.addSubNode(cRefUrg);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Academy)) chooseUrgentBuilding.addSubNode(cAcaUrg);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Factory)) chooseUrgentBuilding.addSubNode(cFarUrg);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Starport)) chooseUrgentBuilding.addSubNode(cPorUrg);
+        chooseUrgentBuilding.addSubNode(cBarUrg);
+
+        ChoosePosition cpUrg = new ChoosePosition("Choose Position Urgent", gs);
+        ChooseWorker cwUrg = new ChooseWorker("Choose Worker Urgent", gs);
+        CheckResourcesBuilding crbUrg = new CheckResourcesBuilding("Check Cash Urgent", gs, true);
+        Move mUrg = new Move("Move Urgent Building", gs);
+
+        BrainSequence urgentMove;
         if (bw.getBWMap().mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1"))
-            buildMove = new BrainSequence("BuildMove", wwB, b, chooseBuildingBuild, cp, cw, crb, m);
+            urgentMove = new BrainSequence("UrgentBuildMove", wwB, b, chooseUrgentBuilding, cpUrg, cwUrg, crbUrg, mUrg);
         else if (bw.getBWMap().mapHash().equals("666dd28cd3c85223ebc749a481fc281e58221e4a")) // GoldRush
-            buildMove = new BrainSequence("BuildMove", cMWGR, b, chooseBuildingBuild, cp, cw, crb, m);
+            urgentMove = new BrainSequence("UrgentBuildMove", cMWGR, b, chooseUrgentBuilding, cpUrg, cwUrg, crbUrg, mUrg);
         else
-            buildMove = new BrainSequence("BuildMove", b, chooseBuildingBuild, cp, cw, crb, m);
-        buildTree = new BrainTree("Building Tree");
-        buildTree.addSubNode(buildMove);
+            urgentMove = new BrainSequence("UrgentBuildMove", b, chooseUrgentBuilding, cpUrg, cwUrg, crbUrg, mUrg);
+        urgentBuildTree = new BrainTree("Urgent Building Tree");
+        urgentBuildTree.addSubNode(urgentMove);
+
+        // Tier 3: Macro buildings (runs AFTER trainTree; strict cash, never preempts urgent buildings)
+        BrainCondition noPendingUrgent = new BrainCondition("No Pending Urgent Building", () -> gs.chosenToBuild == UnitType.None);
+        ChooseNothingBuilding cNBMacro = new ChooseNothingBuilding("Choose Nothing Macro", gs);
+        ChooseExpand cEMacro = new ChooseExpand("Choose Macro Expansion", gs, false);
+        ChooseTurret cTurMacro = new ChooseTurret("Choose Macro Turret", gs, false);
+        ChooseRefinery cRefMacro = new ChooseRefinery("Choose Macro Refinery", gs, false);
+        ChooseAcademy cAcaMacro = new ChooseAcademy("Choose Macro Academy", gs, false);
+        ChooseBay cBayMacro = new ChooseBay("Choose Macro Bay", gs, false);
+        ChooseArmory cArm = new ChooseArmory("Choose Armory", gs);
+        ChooseFactory cFarMacro = new ChooseFactory("Choose Macro Factory", gs, false);
+        ChoosePort cPorMacro = new ChoosePort("Choose Macro Star Port", gs, false);
+        ChooseScience cSci = new ChooseScience("Choose Science Facility", gs);
+        ChooseBarracks cBarMacro = new ChooseBarracks("Choose Macro Barracks", gs, false);
+
+        BrainSelector chooseMacroBuilding = new BrainSelector("Choose Macro Building", cNBMacro, cEMacro, cTurMacro, cRefMacro);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Academy)) chooseMacroBuilding.addSubNode(cAcaMacro);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Engineering_Bay)) chooseMacroBuilding.addSubNode(cBayMacro);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Armory)) chooseMacroBuilding.addSubNode(cArm);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Factory)) chooseMacroBuilding.addSubNode(cFarMacro);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Starport)) chooseMacroBuilding.addSubNode(cPorMacro);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Science_Facility)) chooseMacroBuilding.addSubNode(cSci);
+        chooseMacroBuilding.addSubNode(cBarMacro);
+
+        ChoosePosition cpMacro = new ChoosePosition("Choose Position Macro", gs);
+        ChooseWorker cwMacro = new ChooseWorker("Choose Worker Macro", gs);
+        CheckResourcesBuilding crbMacro = new CheckResourcesBuilding("Check Cash Macro", gs, false);
+        Move mMacro = new Move("Move Macro Building", gs);
+
+        BrainSequence macroMove = new BrainSequence("MacroBuildMove", noPendingUrgent, chooseMacroBuilding, cpMacro, cwMacro, crbMacro, mMacro);
+        macroBuildTree = new BrainTree("Macro Building Tree");
+        macroBuildTree.addSubNode(macroMove);
     }
 
     private static void initUpgradeTree() {
+        // Tier 1.5: Critical combat tech spikes (Stim Packs & Tank Siege Mode)
+        CheckResourcesUpgrade cRUUrg = new CheckResourcesUpgrade("Check Resources Urgent Upgrade", gs);
+        ChooseStimUpgrade cSU = new ChooseStimUpgrade("Choose Stimpack upgrade", gs);
+        ChooseSiegeMode cSM = new ChooseSiegeMode("Choose Siege Mode", gs);
+        ResearchUpgrade rUUrg = new ResearchUpgrade("Research Urgent Upgrade", gs);
+        BrainSelector chooseUrgentUp = new BrainSelector("Choose Urgent Upgrade");
+        chooseUrgentUp.addSubNode(new BrainSequence("Check SU", new BrainCondition("Want SU", () -> gs.getStrat().techToResearch.contains(TechType.Stim_Packs)), cSU));
+        chooseUrgentUp.addSubNode(new BrainSequence("Check SM", new BrainCondition("Want SM", () -> gs.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode)), cSM));
+        BrainSequence urgentUpgrader = new BrainSequence("Urgent Upgrader", chooseUrgentUp, cRUUrg, rUUrg);
+        urgentUpgradeTree = new BrainTree("Urgent Technology");
+        urgentUpgradeTree.addSubNode(urgentUpgrader);
+
+        // Tier 5: Secondary upgrades (runs AFTER trainTree & macroBuildTree)
         CheckResourcesUpgrade cRU = new CheckResourcesUpgrade("Check Resources Upgrade", gs);
         ChooseVultureMines cVM = new ChooseVultureMines("Choose Vulture Mines", gs);
         ChooseWraithCloak cWC = new ChooseWraithCloak("Choose Wraith Cloak", gs);
@@ -306,18 +362,15 @@ public class Ecgberht implements BWEventListener {
         ChooseArmorInfUp cAIU = new ChooseArmorInfUp("Choose Armor inf upgrade", gs);
         ChooseWeaponInfUp cWIU = new ChooseWeaponInfUp("Choose Weapon inf upgrade", gs);
         ChooseMarineRange cMR = new ChooseMarineRange("Choose Marine Range upgrade", gs);
-        ChooseStimUpgrade cSU = new ChooseStimUpgrade("Choose Stimpack upgrade", gs);
-        ChooseSiegeMode cSM = new ChooseSiegeMode("Choose Siege Mode", gs);
         ChooseCharonBoosters cCB = new ChooseCharonBoosters("Choose Charon Boosters", gs);
         ChooseVultureSpeed cVS = new ChooseVultureSpeed("Choose Vulture Speed", gs);
         ResearchUpgrade rU = new ResearchUpgrade("Research Upgrade", gs);
+        BrainCondition allowSecondaryTech = new BrainCondition("Allow Secondary Upgrades", () -> !gs.macro.shouldDelayNonEssentialTech(gs.macro.buildContext(gs)));
         BrainSelector ChooseUP = new BrainSelector("Choose Upgrade");
         ChooseUP.addSubNode(cI);
         ChooseUP.addSubNode(cEMP);
         ChooseUP.addSubNode(new BrainSequence("Check WIU", new BrainCondition("Want WIU", () -> gs.getStrat().upgradesToResearch.contains(org.openbw.bwapi4j.type.UpgradeType.Terran_Infantry_Weapons)), cWIU));
         ChooseUP.addSubNode(new BrainSequence("Check AIU", new BrainCondition("Want AIU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Infantry_Armor)), cAIU));
-        ChooseUP.addSubNode(new BrainSequence("Check SU", new BrainCondition("Want SU", () -> gs.getStrat().techToResearch.contains(TechType.Stim_Packs)), cSU));
-        ChooseUP.addSubNode(new BrainSequence("Check SM", new BrainCondition("Want SM", () -> gs.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode)), cSM));
         ChooseUP.addSubNode(new BrainSequence("Check VM", new BrainCondition("Want VM", () -> gs.getStrat().techToResearch.contains(TechType.Spider_Mines)), cVM));
         ChooseUP.addSubNode(new BrainSequence("Check WC", new BrainCondition("Want WC", () -> gs.getStrat().techToResearch.contains(TechType.Cloaking_Field)), cWC));
         ChooseUP.addSubNode(new BrainSequence("Check MR", new BrainCondition("Want MR", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.U_238_Shells)), cMR));
@@ -325,17 +378,32 @@ public class Ecgberht implements BWEventListener {
         ChooseUP.addSubNode(new BrainSequence("Check CB", new BrainCondition("Want CB", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Charon_Boosters)), cCB));
         ChooseUP.addSubNode(new BrainSequence("Check WMU", new BrainCondition("Want WMU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Vehicle_Weapons)), cWMU));
         ChooseUP.addSubNode(new BrainSequence("Check AMU", new BrainCondition("Want AMU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Vehicle_Plating)), cAMU));
-        BrainSequence Upgrader = new BrainSequence("Upgrader", ChooseUP, cRU, rU);
+        BrainSequence Upgrader = new BrainSequence("Upgrader", allowSecondaryTech, ChooseUP, cRU, rU);
         upgradeTree = new BrainTree("Technology");
         upgradeTree.addSubNode(Upgrader);
     }
 
     private static void initAddonBuildTree() {
+        // Tier 1.75: First critical addons (1st Machine Shop, 1st Comsat, 1st Control Tower) before trainTree
+        BuildAddon bAUrg = new BuildAddon("Build Urgent Addon", gs);
+        CheckResourcesAddon cRAUrg = new CheckResourcesAddon("Check Resources Urgent Addon", gs);
+        ChooseComsatStation cCSUrg = new ChooseComsatStation("Choose Urgent Comsat Station", gs, true);
+        ChooseMachineShop cMSUrg = new ChooseMachineShop("Choose Urgent Machine Shop", gs, true);
+        ChooseTower cTUrg = new ChooseTower("Choose Urgent Control Tower", gs, true);
+        BrainSelector chooseUrgentAddon = new BrainSelector("Choose Urgent Addon");
+        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Machine_Shop)) chooseUrgentAddon.addSubNode(cMSUrg);
+        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Comsat_Station)) chooseUrgentAddon.addSubNode(cCSUrg);
+        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Control_Tower)) chooseUrgentAddon.addSubNode(cTUrg);
+        BrainSequence urgentAddon = new BrainSequence("Urgent Addon", chooseUrgentAddon, cRAUrg, bAUrg);
+        urgentAddonTree = new BrainTree("Urgent Addon Build Tree");
+        urgentAddonTree.addSubNode(urgentAddon);
+
+        // Tier 4: Additional addons (after trainTree & macroBuildTree)
         BuildAddon bA = new BuildAddon("Build Addon", gs);
         CheckResourcesAddon cRA = new CheckResourcesAddon("Check Resources Addon", gs);
-        ChooseComsatStation cCS = new ChooseComsatStation("Choose Comsat Station", gs);
-        ChooseMachineShop cMS = new ChooseMachineShop("Choose Machine Shop", gs);
-        ChooseTower cT = new ChooseTower("Choose Control Tower", gs);
+        ChooseComsatStation cCS = new ChooseComsatStation("Choose Comsat Station", gs, false);
+        ChooseMachineShop cMS = new ChooseMachineShop("Choose Machine Shop", gs, false);
+        ChooseTower cT = new ChooseTower("Choose Control Tower", gs, false);
         BrainSelector ChooseAddon = new BrainSelector("Choose Addon");
         if (gs.getStrat().buildAddons.contains(UnitType.Terran_Machine_Shop)) ChooseAddon.addSubNode(cMS);
         if (gs.getStrat().buildAddons.contains(UnitType.Terran_Comsat_Station)) ChooseAddon.addSubNode(cCS);

@@ -15,8 +15,15 @@ import org.openbw.bwapi4j.unit.Building;
 
 public class ChooseAcademy extends BrainAction {
 
+    private final boolean urgentOnly;
+
     public ChooseAcademy(String name, GameState gh) {
+        this(name, gh, false);
+    }
+
+    public ChooseAcademy(String name, GameState gh, boolean urgentOnly) {
         super(name, gh);
+        this.urgentOnly = urgentOnly;
     }
 
     @Override
@@ -26,6 +33,11 @@ public class ChooseAcademy extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             Strategy strat = gameState.getStrat();
+            if (urgentOnly && (strat.name.equals("FullMech") || strat.name.equals("MechGreedyFE"))
+                    && !IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar)
+                    && !IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker)) {
+                return BrainStatus.FAILURE;
+            }
             if (strat.name.equals("FullMech") || strat.name.equals("MechGreedyFE")) {
                 if (gameState.tech.Fs.size() >= strat.facPerCC
                         || IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar)

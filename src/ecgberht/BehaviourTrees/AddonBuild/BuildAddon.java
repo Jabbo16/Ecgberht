@@ -17,7 +17,8 @@ public class BuildAddon extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (!gameState.mil.defense && gameState.chosenToBuild == UnitType.Terran_Command_Center) {
+            if (gameState.chosenToBuild == UnitType.Terran_Command_Center
+                    && gameState.macro.shouldPauseTrainingForExpand(gameState.macro.buildContext(gameState))) {
                 boolean found = false;
                 for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
                     if (w.first == UnitType.Terran_Command_Center) {
@@ -28,6 +29,7 @@ public class BuildAddon extends BrainAction {
                 if (!found) return BrainStatus.FAILURE;
             }
             if (gameState.tech.chosenBuildingAddon.getAddon() == null && gameState.tech.chosenBuildingAddon.build(gameState.chosenAddon)) {
+                gameState.eco.recordFrameSpend(gameState.chosenAddon.mineralPrice(), gameState.chosenAddon.gasPrice());
                 gameState.tech.chosenBuildingAddon = null;
                 gameState.chosenAddon = null;
                 return BrainStatus.SUCCESS;

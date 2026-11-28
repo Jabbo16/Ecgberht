@@ -1,0 +1,397 @@
+package ecgberht.Modules;
+
+import ecgberht.IntelligenceAgency;
+import ecgberht.Modules.MacroManager.MacroContext;
+import ecgberht.Modules.MacroManager.MacroPosture;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.openbw.bwapi4j.type.Race;
+import org.openbw.bwapi4j.type.UnitType;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+public class MacroManagerTest {
+
+    private MacroManager macro;
+
+    @BeforeEach
+    void setUp() {
+        macro = new MacroManager();
+    }
+
+    private MacroContext standardBioCtx() {
+        MacroContext ctx = new MacroContext();
+        ctx.stratName = "FullBio";
+        ctx.raxPerCC = 3;
+        ctx.facPerCC = 0;
+        ctx.portPerCC = 0;
+        ctx.armyForAttack = 32;
+        ctx.armyForExpand = 15;
+        ctx.availMinerals = 200;
+        ctx.availGas = 100;
+        ctx.supplyLeft = 10;
+        ctx.myBases = 1;
+        ctx.miningWorkers = 16;
+        ctx.refineries = 1;
+        ctx.myArmySize = 8;
+        ctx.completedBarracks = 2;
+        ctx.idleBarracks = 0;
+        ctx.busyBarracks = 2;
+        ctx.pendingBarracks = 0;
+        ctx.enemyBases = 1;
+        ctx.enemyArmySupply = 4;
+        ctx.enemyRace = Race.Zerg;
+        ctx.posture = macro.evaluatePosture(ctx);
+        return ctx;
+    }
+
+    private MacroContext standardMechCtx() {
+        MacroContext ctx = new MacroContext();
+        ctx.stratName = "FullMech";
+        ctx.isMech = true;
+        ctx.raxPerCC = 1;
+        ctx.facPerCC = 2;
+        ctx.portPerCC = 0;
+        ctx.armyForAttack = 30;
+        ctx.armyForExpand = 8;
+        ctx.availMinerals = 250;
+        ctx.availGas = 150;
+        ctx.supplyLeft = 12;
+        ctx.myBases = 2;
+        ctx.miningWorkers = 22;
+        ctx.refineries = 2;
+        ctx.myArmySize = 12;
+        ctx.tankCount = 3;
+        ctx.hasSiegeStartedOrDone = true;
+        ctx.completedBarracks = 1;
+        ctx.completedFactories = 2;
+        ctx.idleFactories = 0;
+        ctx.busyFactories = 2;
+        ctx.pendingFactories = 0;
+        ctx.machineShops = 1;
+        ctx.enemyBases = 2;
+        ctx.enemyArmySupply = 8;
+        ctx.enemyRace = Race.Protoss;
+        ctx.posture = macro.evaluatePosture(ctx);
+        return ctx;
+    }
+
+    // ==================== POSTURE EVALUATION (OPPONENT-AWARE) ====================
+
+    @Test
+    void evaluatePosture_emergencyDefenseWhenUnderAttackOrRushed() {
+        MacroContext ctx = standardBioCtx();
+        ctx.underAttack = true;
+        assertEquals(MacroPosture.EMERGENCY_DEFENSE, macro.evaluatePosture(ctx));
+
+        ctx.underAttack = false;
+        ctx.enemyIsRushing = true;
+        assertEquals(MacroPosture.EMERGENCY_DEFENSE, macro.evaluatePosture(ctx));
+    }
+
+    @Test
+    void evaluatePosture_emergencyDefenseWhenHeavilyOutgunned() {
+        MacroContext ctx = standardBioCtx();
+        ctx.myArmySize = 8;
+        ctx.enemyArmySupply = 14; // > 8 * 1.35 = 10.8
+        assertEquals(MacroPosture.EMERGENCY_DEFENSE, macro.evaluatePosture(ctx));
+    }
+
+    @Test
+    void evaluatePosture_armyFirstAgainstAggressiveEnemyStratOrPressure() {
+        MacroContext ctx = standardBioCtx();
+        ctx.enemyStrat = IntelligenceAgency.EnemyStrats.MutaliskRush;
+        assertEquals(MacroPosture.ARMY_FIRST, macro.evaluatePosture(ctx));
+
+        ctx.enemyStrat = IntelligenceAgency.EnemyStrats.Unknown;
+        ctx.myArmySize = 10;
+        ctx.enemyArmySupply = 10; // >= 0.9 * 10 and >= 8, below armyForAttack
+        assertEquals(MacroPosture.ARMY_FIRST, macro.evaluatePosture(ctx));
+
+        // 1-base enemy out-producing us early
+        ctx.enemyArmySupply = 0;
+        ctx.myArmySize = 6;
+        ctx.completedBarracks = 1;
+        ctx.enemyBases = 1;
+        ctx.enemyProductionBuildings = 3;
+        assertEquals(MacroPosture.ARMY_FIRST, macro.evaluatePosture(ctx));
+    }
+
+    @Test
+    void evaluatePosture_punishOrMatchGreedWhenEnemyFastExpands() {
+        MacroContext ctx = standardBioCtx();
+        ctx.myBases = 1;
+        ctx.enemyBases = 2;
+        ctx.myArmySize = 10;
+        ctx.enemyArmySupply = 4;
+        assertEquals(MacroPosture.PUNISH_OR_MATCH_GREED, macro.evaluatePosture(ctx));
+
+        ctx.enemyBases = 1;
+        ctx.enemyStrat = IntelligenceAgency.EnemyStrats.ProtossFE;
+        assertEquals(MacroPosture.PUNISH_OR_MATCH_GREED, macro.evaluatePosture(ctx));
+    }
+
+    @Test
+    void evaluatePosture_standardMacroInBalancedGame() {
+        MacroContext ctx = standardBioCtx();
+        assertEquals(MacroPosture.STANDARD_MACRO, macro.evaluatePosture(ctx));
+    }
+
+    // ==================== BARRACKS SCALING & ANTI-SPAM ====================
+
+    @Test
+    void barracks_allowsFirstAndProxyBBSSecond() {
+        MacroContext ctx = standardBioCtx();
+        ctx.completedBarracks = 0;
+        assertTrue(macro.shouldBuildDuplicateBarracks(ctx, 0, 3));
+
+        ctx.stratName = "ProxyBBS";
+        ctx.miningWorkers = 6;
+        ctx.myArmySize = 0;
+        ctx.idleBarracks = 1;
+        assertTrue(macro.shouldBuildDuplicateBarracks(ctx, 1, 2));
+    }
+
+    @Test
+    void barracks_blocksDuplicateWhenExistingIdleOrPending() {
+        MacroContext ctx = standardBioCtx();
+        ctx.idleBarracks = 1;
+        assertFalse(macro.shouldBuildDuplicateBarracks(ctx, 2, 6));
+
+        ctx.idleBarracks = 0;
+        ctx.pendingBarracks = 1;
+        assertFalse(macro.shouldBuildDuplicateBarracks(ctx, 2, 6));
+    }
+
+    @Test
+    void barracks_blocksBurstSpamOnEmptySecondBase() {
+        // Just completed 2nd CC with 18 mining SCVs -> strategyMax jumps to 6, must NOT spam 4th-6th Rax
+        MacroContext ctx = standardBioCtx();
+        ctx.myBases = 2;
+        ctx.miningWorkers = 18;
+        ctx.completedBarracks = 3;
+        ctx.busyBarracks = 3;
+        ctx.myArmySize = 12;
+        assertFalse(macro.shouldBuildDuplicateBarracks(ctx, 3, 6)); // 4th Rax needs >= 22 mining SCVs
+
+        ctx.miningWorkers = 22;
+        assertTrue(macro.shouldBuildDuplicateBarracks(ctx, 3, 6));
+    }
+
+    @Test
+    void barracks_requiresMinimumArmyBeforeThirdBarracks() {
+        MacroContext ctx = standardBioCtx();
+        ctx.miningWorkers = 18;
+        ctx.myArmySize = 3; // too little army for 3rd Rax
+        assertFalse(macro.shouldBuildDuplicateBarracks(ctx, 2, 3));
+
+        ctx.myArmySize = 6;
+        assertTrue(macro.shouldBuildDuplicateBarracks(ctx, 2, 3));
+
+        // Under ARMY_FIRST posture, threshold rises to 8
+        ctx.posture = MacroPosture.ARMY_FIRST;
+        assertFalse(macro.shouldBuildDuplicateBarracks(ctx, 2, 3));
+        ctx.myArmySize = 8;
+        assertTrue(macro.shouldBuildDuplicateBarracks(ctx, 2, 3));
+    }
+
+    @Test
+    void barracks_blockedUnderEmergencyDefenseUnlessBankedSurplus() {
+        MacroContext ctx = standardBioCtx();
+        ctx.posture = MacroPosture.EMERGENCY_DEFENSE;
+        ctx.availMinerals = 200;
+        assertFalse(macro.shouldBuildDuplicateBarracks(ctx, 2, 6));
+
+        ctx.availMinerals = 380;
+        assertTrue(macro.shouldBuildDuplicateBarracks(ctx, 2, 6));
+    }
+
+    @Test
+    void barracks_surplusBypassAndHardCap() {
+        MacroContext ctx = standardBioCtx();
+        ctx.myArmySize = 2;
+        ctx.miningWorkers = 14;
+        ctx.availMinerals = 460;
+        ctx.idleBarracks = 0;
+        ctx.pendingBarracks = 0;
+        ctx.supplyLeft = 8;
+        assertTrue(macro.shouldBuildDuplicateBarracks(ctx, 2, 3));
+
+        // Above strategyMax=6: requires >= 600m, capped at strategyMax+2=8
+        ctx.availMinerals = 550;
+        assertFalse(macro.shouldBuildDuplicateBarracks(ctx, 6, 6));
+        ctx.availMinerals = 650;
+        assertTrue(macro.shouldBuildDuplicateBarracks(ctx, 6, 6));
+        assertFalse(macro.shouldBuildDuplicateBarracks(ctx, 8, 6));
+    }
+
+    // ==================== FACTORY SCALING & ANTI-SPAM ====================
+
+    @Test
+    void factory_blocksWhenIdlePendingLowWorkersOrLowGas() {
+        MacroContext ctx = standardMechCtx();
+        assertTrue(macro.shouldBuildDuplicateFactory(ctx, 2, 4)); // 22 SCVs >= 20, 2 ref, 12 army
+
+        ctx.idleFactories = 1;
+        assertFalse(macro.shouldBuildDuplicateFactory(ctx, 2, 4));
+
+        ctx.idleFactories = 0;
+        ctx.pendingFactories = 1;
+        assertFalse(macro.shouldBuildDuplicateFactory(ctx, 2, 4));
+
+        ctx.pendingFactories = 0;
+        ctx.miningWorkers = 17; // < 20 for 3rd Factory
+        assertFalse(macro.shouldBuildDuplicateFactory(ctx, 2, 4));
+
+        ctx.miningWorkers = 22;
+        ctx.refineries = 1;
+        ctx.availGas = 100; // cannot sustain 3rd Factory on 1 refinery without gas surplus
+        assertFalse(macro.shouldBuildDuplicateFactory(ctx, 2, 4));
+
+        ctx.refineries = 2;
+        ctx.myArmySize = 4; // too small army for 3rd Factory
+        assertFalse(macro.shouldBuildDuplicateFactory(ctx, 2, 4));
+    }
+
+    @Test
+    void factory_supportsTwoFacOpenersProperly() {
+        MacroContext ctx = standardMechCtx();
+        ctx.stratName = "VultureRush";
+        ctx.myBases = 1;
+        ctx.miningWorkers = 12;
+        ctx.completedFactories = 1;
+        ctx.busyFactories = 1;
+        ctx.idleFactories = 0;
+        ctx.pendingFactories = 0;
+        ctx.myArmySize = 0;
+        assertTrue(macro.shouldBuildDuplicateFactory(ctx, 1, 2));
+
+        // Cannot build 3rd Factory on 1 base in VultureRush (strategyMax=2) without huge surplus
+        assertFalse(macro.shouldBuildDuplicateFactory(ctx, 2, 2));
+    }
+
+    // ==================== MACHINE SHOPS, BAYS, STARPORTS ====================
+
+    @Test
+    void machineShop_ratioSavesGasAndLeavesVultureFactoriesFree() {
+        assertEquals(1, macro.desiredMachineShopCount("FullMech", 1, false));
+        assertEquals(2, macro.desiredMachineShopCount("FullMech", 2, false));
+        assertEquals(2, macro.desiredMachineShopCount("FullMech", 3, false));
+        assertEquals(3, macro.desiredMachineShopCount("FullMech", 4, false));
+        assertEquals(3, macro.desiredMachineShopCount("FullMech", 5, false));
+        assertEquals(4, macro.desiredMachineShopCount("FullMech", 6, false));
+
+        assertEquals(1, macro.desiredMachineShopCount("VultureRush", 3, false));
+        assertEquals(2, macro.desiredMachineShopCount("BioMech", 2, true));
+
+        // Second Machine Shop waits for 1st Tank / Siege / gas >= 150
+        MacroContext ctx = standardMechCtx();
+        ctx.completedFactories = 2;
+        ctx.machineShops = 1;
+        ctx.tankCount = 0;
+        ctx.hasSiegeStartedOrDone = false;
+        ctx.availGas = 80;
+        assertFalse(macro.shouldBuildMachineShop(ctx));
+
+        ctx.tankCount = 1;
+        assertTrue(macro.shouldBuildMachineShop(ctx));
+    }
+
+    @Test
+    void secondBay_blockedEarlyOrUnderPressure() {
+        MacroContext ctx = standardBioCtx();
+        ctx.completedBays = 1;
+        ctx.myBases = 1;
+        ctx.miningWorkers = 18;
+        assertFalse(macro.shouldBuildSecondBay(ctx));
+
+        ctx.myBases = 2;
+        ctx.miningWorkers = 26;
+        assertTrue(macro.shouldBuildSecondBay(ctx));
+
+        ctx.posture = MacroPosture.ARMY_FIRST;
+        assertFalse(macro.shouldBuildSecondBay(ctx));
+
+        ctx.posture = MacroPosture.EMERGENCY_DEFENSE;
+        ctx.availMinerals = 500;
+        ctx.availGas = 300;
+        assertFalse(macro.shouldBuildSecondBay(ctx));
+    }
+
+    @Test
+    void starport_onlyDuplicatesInAirOpenersOrLateSurplus() {
+        MacroContext ctx = standardMechCtx();
+        assertFalse(macro.shouldBuildDuplicateStarport(ctx, 1, 0));
+
+        ctx.stratName = "TwoPortWraith";
+        ctx.pendingStarports = 1; // 1st Starport still building -> 2nd Starport still allowed back-to-back
+        assertTrue(macro.shouldBuildDuplicateStarport(ctx, 1, 2));
+        assertFalse(macro.shouldBuildDuplicateStarport(ctx, 2, 2));
+    }
+
+    // ==================== EXPANSION & ATTACK TIMINGS ====================
+
+    @Test
+    void expand_adjustsThresholdToOpponentStateAndOnlyPausesOnOneBaseFE() {
+        MacroContext ctx = standardBioCtx();
+        ctx.posture = MacroPosture.STANDARD_MACRO;
+        assertEquals(15, macro.effectiveArmyForExpand(ctx, 15));
+
+        ctx.posture = MacroPosture.PUNISH_OR_MATCH_GREED;
+        assertEquals(10, macro.effectiveArmyForExpand(ctx, 15)); // faster expansion to match greedy enemy
+
+        ctx.posture = MacroPosture.EMERGENCY_DEFENSE;
+        ctx.enemyArmySupply = 18;
+        assertTrue(macro.effectiveArmyForExpand(ctx, 15) >= 24);
+
+        // Pause training for expand: ONLY safe 1-base GreedyFE / 14CC / iReallyWantToExpand
+        ctx.stratName = "BioGreedyFE";
+        ctx.myBases = 1;
+        ctx.underAttack = false;
+        ctx.enemyIsRushing = false;
+        assertTrue(macro.shouldPauseTrainingForExpand(ctx));
+
+        ctx.myBases = 2; // never freeze army for 3rd+ base
+        assertFalse(macro.shouldPauseTrainingForExpand(ctx));
+
+        ctx.myBases = 1;
+        ctx.underAttack = true;
+        assertFalse(macro.shouldPauseTrainingForExpand(ctx));
+    }
+
+    @Test
+    void attack_punishesGreedyEnemyAndRespectsLargerEnemyArmy() {
+        MacroContext ctx = standardBioCtx();
+        ctx.armyForAttack = 30;
+        ctx.myArmySize = 22; // below 0.85 * 30 = 25.5
+        ctx.enemyBases = 2;
+        ctx.enemyArmySupply = 6;
+        ctx.enemyStaticDefenseCount = 1;
+        ctx.posture = MacroPosture.PUNISH_OR_MATCH_GREED;
+        assertTrue(macro.shouldAttack(ctx, true)); // punishes greedy enemy early!
+        assertFalse(macro.shouldAttack(ctx, false)); // still respects required units/tech (e.g. Stim/Medics)
+
+        // Hold back when known enemy army is much larger
+        ctx.posture = MacroPosture.STANDARD_MACRO;
+        ctx.myArmySize = 26;
+        ctx.enemyArmySupply = 40; // > 26 * 1.35 = 35.1
+        assertFalse(macro.shouldAttack(ctx, true));
+
+        // Attack once exceeding 120% threshold
+        ctx.myArmySize = 37;
+        assertTrue(macro.shouldAttack(ctx, true));
+    }
+
+    @Test
+    void combatUnitWeights_filtersNonCombatAndWeightsProperly() {
+        assertEquals(0, MacroManager.getCombatUnitWeight(UnitType.Terran_SCV));
+        assertEquals(0, MacroManager.getCombatUnitWeight(UnitType.Zerg_Overlord));
+        assertEquals(0, MacroManager.getCombatUnitWeight(UnitType.Zerg_Larva));
+        assertEquals(0, MacroManager.getCombatUnitWeight(UnitType.Terran_Vulture_Spider_Mine));
+        assertEquals(0, MacroManager.getCombatUnitWeight(UnitType.Protoss_Pylon));
+        assertEquals(1, MacroManager.getCombatUnitWeight(UnitType.Terran_Marine));
+        assertEquals(2, MacroManager.getCombatUnitWeight(UnitType.Protoss_Dragoon));
+        assertEquals(3, MacroManager.getCombatUnitWeight(UnitType.Terran_Siege_Tank_Siege_Mode));
+        assertEquals(5, MacroManager.getCombatUnitWeight(UnitType.Protoss_Carrier));
+    }
+}

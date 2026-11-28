@@ -2,7 +2,6 @@ package ecgberht.BehaviourTrees.Training;
 import ecgberht.brain.*;
 
 import ecgberht.GameState;
-import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
@@ -30,8 +29,8 @@ public class ChooseTank extends BrainAction {
                     return BrainStatus.FAILURE;
                 if (strat.equals("FullMech") || strat.equals("MechGreedyFE")) multiplier = 15;
                 if (Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Siege_Mode) + Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode) < Util.countUnitTypeSelf(UnitType.Terran_Marine) * multiplier) {
-                    MutablePair<Integer, Integer> cash = gameState.getCash();
-                    if (cash.second < (UnitType.Terran_Siege_Tank_Tank_Mode.gasPrice())) return BrainStatus.FAILURE;
+                    if (!gameState.macro.canAffordUnit(gameState, UnitType.Terran_Siege_Tank_Tank_Mode)
+                            || gameState.macro.shouldSaveGasForCriticalTech(gameState)) return BrainStatus.FAILURE;
                     for (Factory b : gameState.tech.Fs) {
                         if (!b.isTraining() && b.canTrain(UnitType.Terran_Siege_Tank_Tank_Mode)) {
                             gameState.chosenUnit = UnitType.Terran_Siege_Tank_Tank_Mode;

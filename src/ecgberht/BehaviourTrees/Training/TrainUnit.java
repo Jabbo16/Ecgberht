@@ -29,8 +29,11 @@ public class TrainUnit extends BrainAction {
                     return BrainStatus.FAILURE;
                 }
                 if (gameState.getSupply() > 0) {
-                    chosen.train(gameState.chosenUnit);
-                    return BrainStatus.SUCCESS;
+                    if (chosen.train(gameState.chosenUnit)) {
+                        gameState.eco.recordFrameSpend(gameState.chosenUnit.mineralPrice(), gameState.chosenUnit.gasPrice());
+                        return BrainStatus.SUCCESS;
+                    }
+                    return BrainStatus.FAILURE;
                 }
             }
             if (gameState.getStrat().name.equals("ProxyEightRax")) {
@@ -41,12 +44,16 @@ public class TrainUnit extends BrainAction {
                     return BrainStatus.FAILURE;
                 }
                 if (gameState.getSupply() > 0) {
-                    chosen.train(gameState.chosenUnit);
-                    return BrainStatus.SUCCESS;
+                    if (chosen.train(gameState.chosenUnit)) {
+                        gameState.eco.recordFrameSpend(gameState.chosenUnit.mineralPrice(), gameState.chosenUnit.gasPrice());
+                        return BrainStatus.SUCCESS;
+                    }
+                    return BrainStatus.FAILURE;
                 }
             }
             if (gameState.getSupply() > 4 || gameState.checkSupply() || gameState.getPlayer().supplyTotal() >= 400) {
-                if (!gameState.mil.defense && gameState.chosenToBuild == UnitType.Terran_Command_Center) {
+                if (gameState.chosenToBuild == UnitType.Terran_Command_Center
+                        && gameState.macro.shouldPauseTrainingForExpand(gameState.macro.buildContext(gameState))) {
                     boolean found = false;
                     for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
                         if (w.first == UnitType.Terran_Command_Center) {
@@ -60,8 +67,10 @@ public class TrainUnit extends BrainAction {
                         return BrainStatus.FAILURE;
                     }
                 }
-                chosen.train(gameState.chosenUnit);
-                return BrainStatus.SUCCESS;
+                if (chosen.train(gameState.chosenUnit)) {
+                    gameState.eco.recordFrameSpend(gameState.chosenUnit.mineralPrice(), gameState.chosenUnit.gasPrice());
+                    return BrainStatus.SUCCESS;
+                }
             }
             return BrainStatus.FAILURE;
         } catch (Exception e) {

@@ -15,8 +15,15 @@ import org.openbw.bwapi4j.unit.ResearchingFacility;
 
 public class ChooseTurret extends BrainAction {
 
+    private final boolean urgentOnly;
+
     public ChooseTurret(String name, GameState gh) {
+        this(name, gh, false);
+    }
+
+    public ChooseTurret(String name, GameState gh, boolean urgentOnly) {
         super(name, gh);
+        this.urgentOnly = urgentOnly;
     }
 
     @Override
@@ -26,6 +33,9 @@ public class ChooseTurret extends BrainAction {
             boolean hasThreat = IntelligenceAgency.enemyHasAirOrCloakedThreats() ||
                                 IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker, UnitType.Protoss_Dark_Templar);
 
+            if (urgentOnly && !hasThreat) {
+                return BrainStatus.FAILURE;
+            }
             if (hasThreat) {
                 requiredTurrets = Math.max(2, gameState.baseManager.getMyBases().size() * 2);
             } else if (gameState.getArmySize() >= gameState.getStrat().armyForTurret) {

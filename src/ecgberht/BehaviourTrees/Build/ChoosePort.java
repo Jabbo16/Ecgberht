@@ -9,32 +9,55 @@ import org.openbw.bwapi4j.Player;
 import org.openbw.bwapi4j.type.TechType;
 import org.openbw.bwapi4j.type.UnitType;
 
+import ecgberht.Modules.MacroManager;
+
 public class ChoosePort extends BrainAction {
 
+    private final boolean urgentOnly;
+
     public ChoosePort(String name, GameState gh) {
+        this(name, gh, false);
+    }
+
+    public ChoosePort(String name, GameState gh, boolean urgentOnly) {
         super(name, gh);
+        this.urgentOnly = urgentOnly;
     }
 
     @Override
     public BrainStatus execute() {
         try {
             String strat = gameState.getStrat().name;
+            int totalPort = Util.countBuildingAll(UnitType.Terran_Starport);
+            if (urgentOnly) {
+                if (!gameState.macro.isAirOpeningStrategy(strat) || totalPort >= 2) {
+                    return BrainStatus.FAILURE;
+                }
+            }
             if (strat.equals("FullMech") || strat.equals("MechGreedyFE")) {
                 if (Util.getNumberCCs() < 2) return BrainStatus.FAILURE;
                 Player self = gameState.getPlayer();
-                if (Util.countBuildingAll(UnitType.Terran_Starport) >= 1 &&
+                if (totalPort >= 1 &&
                         !self.isResearching(TechType.Tank_Siege_Mode) && !self.hasResearched(TechType.Tank_Siege_Mode)) {
                     return BrainStatus.FAILURE;
                 }
             }
-            if (gameState.tech.MBs.isEmpty() || gameState.tech.Fs.isEmpty() || gameState.getStrat().numCCForPort > Util.getNumberCCs() ||
-                    (Util.countBuildingAll(UnitType.Terran_Starport) > 0 && gameState.getStrat().portPerCC == 0)) {
+            if (gameState.tech.MBs.isEmpty()
+                    || gameState.tech.Fs.size() < Math.max(1, gameState.getStrat().numFacForPort)
+                    || gameState.getStrat().numCCForPort > Util.getNumberCCs()
+                    || (totalPort > 0 && gameState.getStrat().portPerCC == 0)) {
                 return BrainStatus.FAILURE;
             }
-            if (Util.countBuildingAll(UnitType.Terran_Starport) == 0 && gameState.getStrat().portPerCC == 0) {
+            MacroManager.MacroContext ctx = gameState.macro.buildContext(gameState);
+            if (!urgentOnly && gameState.macro.shouldDelayNonEssentialTech(ctx)) {
+                return BrainStatus.FAILURE;
+            }
+            if (totalPort == 0 && gameState.getStrat().portPerCC == 0) {
                 gameState.chosenToBuild = UnitType.Terran_Starport;
                 return BrainStatus.SUCCESS;
-            } else if (Util.countBuildingAll(UnitType.Terran_Starport) < gameState.getStrat().portPerCC * Util.getNumberCCs()) {
+            }
+            int strategyMax = gameState.getStrat().portPerCC * Util.getNumberCCs();
+            if (gameState.macro.shouldBuildDuplicateStarport(ctx, totalPort, strategyMax)) {
                 gameState.chosenToBuild = UnitType.Terran_Starport;
                 return BrainStatus.SUCCESS;
             }

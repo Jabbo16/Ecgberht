@@ -19,7 +19,7 @@ public class VultureRush extends Strategy {
         armyForTurret = 10;
         numBays = 1;
         raxPerCC = 1;
-        facPerCC = 3;
+        facPerCC = 2;
         numRaxForAca = 1;
         numRaxForFac = 1;
         bunker = false;

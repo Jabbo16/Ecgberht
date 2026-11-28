@@ -13,10 +13,19 @@ import org.openbw.bwapi4j.unit.Building;
 import org.openbw.bwapi4j.unit.CommandCenter;
 import org.openbw.bwapi4j.unit.SiegeTank;
 
+import ecgberht.Modules.MacroManager;
+
 public class ChooseExpand extends BrainAction {
 
+    private final boolean urgentOnly;
+
     public ChooseExpand(String name, GameState gh) {
+        this(name, gh, false);
+    }
+
+    public ChooseExpand(String name, GameState gh, boolean urgentOnly) {
         super(name, gh);
+        this.urgentOnly = urgentOnly;
     }
 
     @Override
@@ -36,19 +45,37 @@ public class ChooseExpand extends BrainAction {
             if (strat.equals("PlasmaWraithHell") && Util.countUnitTypeSelf(UnitType.Terran_Command_Center) > 2) {
                 return BrainStatus.FAILURE;
             }
-            if (gameState.iReallyWantToExpand || (gameState.getCash().first >= 550 && gameState.getArmySize() >= gameState.getStrat().armyForExpand) || (strat.equals("14CC") && gameState.supplyMan.getSupplyUsed() == 28)) {
+            MacroManager.MacroContext ctx = gameState.macro.buildContext(gameState);
+            boolean isUrgentFastExpand = gameState.CCs.size() == 1 && !ctx.underAttack && !ctx.enemyIsRushing && (
+                    gameState.iReallyWantToExpand
+                            || (strat.equals("14CC") && gameState.supplyMan.getSupplyUsed() >= 28)
+                            || ((strat.equals("BioGreedyFE") || strat.equals("MechGreedyFE")
+                            || strat.equals("BioMechGreedyFE") || strat.equals("PlasmaWraithHell"))
+                            && !gameState.tech.MBs.isEmpty())
+            );
+            if (urgentOnly) {
+                if (isUrgentFastExpand) {
+                    gameState.chosenToBuild = UnitType.Terran_Command_Center;
+                    return BrainStatus.SUCCESS;
+                }
+                return BrainStatus.FAILURE;
+            }
+            if (isUrgentFastExpand) {
                 gameState.chosenToBuild = UnitType.Terran_Command_Center;
                 return BrainStatus.SUCCESS;
             }
-            if ((strat.equals("BioGreedyFE") || strat.equals("MechGreedyFE") || strat.equals("BioMechGreedyFE") ||
-                    strat.equals("PlasmaWraithHell")) && !gameState.tech.MBs.isEmpty() && gameState.CCs.size() == 1) {
+            int effectiveArmyReq = gameState.macro.effectiveArmyForExpand(ctx, gameState.getStrat().armyForExpand);
+            if (ctx.posture == MacroManager.MacroPosture.EMERGENCY_DEFENSE && ctx.availMinerals < 650) {
+                return BrainStatus.FAILURE;
+            }
+            if (gameState.iReallyWantToExpand || (ctx.availMinerals >= 550 && gameState.getArmySize() >= effectiveArmyReq)) {
                 gameState.chosenToBuild = UnitType.Terran_Command_Center;
                 return BrainStatus.SUCCESS;
             }
             int workers = gameState.workerIdle.size();
             for (Integer wt : gameState.eco.mineralsAssigned.values()) workers += wt;
             if (gameState.eco.mineralsAssigned.size() * 2 <= workers - 1 &&
-                    gameState.getArmySize() >= gameState.getStrat().armyForExpand) {
+                    gameState.getArmySize() >= effectiveArmyReq) {
                 gameState.chosenToBuild = UnitType.Terran_Command_Center;
                 return BrainStatus.SUCCESS;
             }

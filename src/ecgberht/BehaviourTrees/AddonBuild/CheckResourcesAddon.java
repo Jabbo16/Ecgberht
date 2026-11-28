@@ -1,7 +1,6 @@
 package ecgberht.BehaviourTrees.AddonBuild;
 
 import ecgberht.GameState;
-import ecgberht.Util.MutablePair;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
 
@@ -14,8 +13,7 @@ public class CheckResourcesAddon extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            MutablePair<Integer, Integer> cash = gameState.getCash();
-            if (cash.first >= (gameState.chosenAddon.mineralPrice() + gameState.eco.deltaCash.first) && cash.second >= (gameState.chosenAddon.gasPrice()) + gameState.eco.deltaCash.second) {
+            if (gameState.macro.canAffordUnit(gameState, gameState.chosenAddon)) {
                 return BrainStatus.SUCCESS;
             }
             gameState.tech.chosenBuildingAddon = null;

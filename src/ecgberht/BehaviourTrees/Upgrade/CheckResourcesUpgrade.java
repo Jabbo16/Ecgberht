@@ -1,7 +1,6 @@
 package ecgberht.BehaviourTrees.Upgrade;
 
 import ecgberht.GameState;
-import ecgberht.Util.MutablePair;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
 
@@ -14,15 +13,13 @@ public class CheckResourcesUpgrade extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            MutablePair<Integer, Integer> cash = gameState.getCash();
             if (gameState.chosenUpgrade != null) {
-                if (cash.first >= (gameState.chosenUpgrade.mineralPrice(gameState.getPlayer().getUpgradeLevel(gameState.chosenUpgrade)) +
-                        gameState.eco.deltaCash.first) && cash.second >= (gameState.chosenUpgrade.gasPrice(gameState.getPlayer().getUpgradeLevel(gameState.chosenUpgrade)))
-                        + gameState.eco.deltaCash.second) {
+                int level = gameState.getPlayer().getUpgradeLevel(gameState.chosenUpgrade);
+                if (gameState.macro.canAfford(gameState, gameState.chosenUpgrade.mineralPrice(level), gameState.chosenUpgrade.gasPrice(level))) {
                     return BrainStatus.SUCCESS;
                 }
             } else if (gameState.chosenResearch != null) {
-                if (cash.first >= (gameState.chosenResearch.mineralPrice() + gameState.eco.deltaCash.first) && cash.second >= (gameState.chosenResearch.gasPrice()) + gameState.eco.deltaCash.second) {
+                if (gameState.macro.canAfford(gameState, gameState.chosenResearch.mineralPrice(), gameState.chosenResearch.gasPrice())) {
                     return BrainStatus.SUCCESS;
                 }
             }

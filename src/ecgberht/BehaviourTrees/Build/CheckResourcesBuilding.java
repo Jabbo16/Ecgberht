@@ -1,7 +1,6 @@
 package ecgberht.BehaviourTrees.Build;
 
 import ecgberht.GameState;
-import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
@@ -12,8 +11,15 @@ import org.openbw.bwapi4j.unit.Worker;
 
 public class CheckResourcesBuilding extends BrainAction {
 
+    private final boolean allowLookahead;
+
     public CheckResourcesBuilding(String name, GameState gh) {
+        this(name, gh, true);
+    }
+
+    public CheckResourcesBuilding(String name, GameState gh, boolean allowLookahead) {
         super(name, gh);
+        this.allowLookahead = allowLookahead;
     }
 
     @Override
@@ -21,28 +27,30 @@ public class CheckResourcesBuilding extends BrainAction {
         try {
             if (gameState.chosenPosition == null) {
                 gameState.chosenWorker = null;
-                //((GameState) gameState).chosenToBuild = UnitType.None;
+                if (!allowLookahead) gameState.chosenToBuild = UnitType.None;
                 return BrainStatus.FAILURE;
             }
-            MutablePair<Integer, Integer> cash = gameState.getCash();
+            int availMinerals = gameState.macro.getAvailableMinerals(gameState);
+            int availGas = gameState.macro.getAvailableGas(gameState);
             Worker chosen = gameState.chosenWorker;
             TilePosition start = chosen.getTilePosition();
             TilePosition end = gameState.chosenPosition;
             Position realEnd = Util.getUnitCenterPosition(end.toPosition(), gameState.chosenToBuild);
+            int lookaheadMinerals = allowLookahead ? gameState.getMineralsWhenReaching(start, realEnd.toTilePosition()) : 0;
             if (gameState.getStrat().name.equals("ProxyBBS") && gameState.chosenToBuild == UnitType.Terran_Barracks) {
                 if (Util.countBuildingAll(UnitType.Terran_Barracks) < 1) {
-                    if (cash.first + gameState.getMineralsWhenReaching(start, realEnd.toTilePosition()) >= (gameState.chosenToBuild.mineralPrice() * 2 + 40 + gameState.eco.deltaCash.first) && cash.second >= (gameState.chosenToBuild.gasPrice() * 2) + gameState.eco.deltaCash.second) {
+                    if (availMinerals + lookaheadMinerals >= (gameState.chosenToBuild.mineralPrice() * 2 + 40) && availGas >= (gameState.chosenToBuild.gasPrice() * 2)) {
                         return BrainStatus.SUCCESS;
                     }
                 } else if (Util.countBuildingAll(UnitType.Terran_Barracks) == 1)
                     return BrainStatus.SUCCESS;
                 return BrainStatus.FAILURE;
-            } else if (cash.first + gameState.getMineralsWhenReaching(start, realEnd.toTilePosition()) >= (gameState.chosenToBuild.mineralPrice() + gameState.eco.deltaCash.first) && cash.second >= (gameState.chosenToBuild.gasPrice()) + gameState.eco.deltaCash.second) {
+            } else if (availMinerals + lookaheadMinerals >= gameState.chosenToBuild.mineralPrice() && availGas >= gameState.chosenToBuild.gasPrice()) {
                 return BrainStatus.SUCCESS;
             }
             gameState.chosenWorker = null;
             gameState.chosenPosition = null;
-            //((GameState) gameState).chosenToBuild = UnitType.None;
+            if (!allowLookahead) gameState.chosenToBuild = UnitType.None;
             return BrainStatus.FAILURE;
         } catch (Exception e) {
             System.err.println(this.getClass().getSimpleName());

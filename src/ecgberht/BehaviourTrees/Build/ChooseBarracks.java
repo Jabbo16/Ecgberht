@@ -14,19 +14,33 @@ import org.openbw.bwapi4j.unit.Barracks;
 import org.openbw.bwapi4j.unit.Building;
 import org.openbw.bwapi4j.unit.Factory;
 
+import ecgberht.Modules.MacroManager;
+
 public class ChooseBarracks extends BrainAction {
 
+    private final boolean urgentOnly;
+
     public ChooseBarracks(String name, GameState gh) {
+        this(name, gh, false);
+    }
+
+    public ChooseBarracks(String name, GameState gh, boolean urgentOnly) {
         super(name, gh);
+        this.urgentOnly = urgentOnly;
     }
 
     @Override
     public BrainStatus execute() {
         try {
             String strat = gameState.getStrat().name;
+            int totalRax = Util.countBuildingAll(UnitType.Terran_Barracks);
+            if (urgentOnly) {
+                boolean isUrgentCount = totalRax == 0 || ("ProxyBBS".equals(strat) && totalRax < 2);
+                if (!isUrgentCount) return BrainStatus.FAILURE;
+            }
             if ((strat.equals("BioGreedyFE") || strat.equals("MechGreedyFE") || strat.equals("BioMechGreedyFE")) &&
                     Util.countBuildingAll(UnitType.Terran_Command_Center) == 1 &&
-                    Util.countBuildingAll(UnitType.Terran_Barracks) > 1 &&
+                    totalRax > 1 &&
                     gameState.frameCount <= 24 * 240) {
                 return BrainStatus.FAILURE;
             }
@@ -36,15 +50,15 @@ public class ChooseBarracks extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             if (gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg
-                    && Util.countBuildingAll(UnitType.Terran_Barracks) == 1
+                    && totalRax == 1
                     && Util.countBuildingAll(UnitType.Terran_Bunker) < 1) {
                 return BrainStatus.FAILURE;
             }
             if (!strat.equals("ProxyBBS") && !strat.equals("ProxyEightRax")) {
-                if (!gameState.tech.MBs.isEmpty() && Util.countBuildingAll(UnitType.Terran_Barracks) == gameState.getStrat().numRaxForAca && Util.countBuildingAll(UnitType.Terran_Academy) == 0) {
+                if (!gameState.tech.MBs.isEmpty() && totalRax == gameState.getStrat().numRaxForAca && Util.countBuildingAll(UnitType.Terran_Academy) == 0) {
                     return BrainStatus.FAILURE;
                 }
-                if (Util.countBuildingAll(UnitType.Terran_Barracks) == gameState.getStrat().numRaxForAca && Util.countBuildingAll(UnitType.Terran_Refinery) == 0) {
+                if (totalRax == gameState.getStrat().numRaxForAca && Util.countBuildingAll(UnitType.Terran_Refinery) == 0) {
                     return BrainStatus.FAILURE;
                 }
             } else if (gameState.getPlayer().supplyUsed() < 16) return BrainStatus.FAILURE;
@@ -62,15 +76,12 @@ public class ChooseBarracks extends BrainAction {
                 if (!gameState.tech.Fs.isEmpty()) found = true;
                 if (count + gameState.tech.MBs.size() > gameState.getStrat().numRaxForFac && !found) return BrainStatus.FAILURE;
             }
-            if (Util.countBuildingAll(UnitType.Terran_Academy) == 0 && Util.countBuildingAll(UnitType.Terran_Barracks) >= 2) {
+            if (Util.countBuildingAll(UnitType.Terran_Academy) == 0 && totalRax >= 2 && !strat.equals("ProxyBBS")) {
                 return BrainStatus.FAILURE;
             }
-            if (Util.countBuildingAll(UnitType.Terran_Barracks) == gameState.tech.MBs.size()
-                    && gameState.getPlayer().minerals() >= 600) {
-                gameState.chosenToBuild = UnitType.Terran_Barracks;
-                return BrainStatus.SUCCESS;
-            }
-            if (Util.countBuildingAll(UnitType.Terran_Barracks) < gameState.getStrat().raxPerCC * Util.getNumberCCs()) {
+            int strategyMax = gameState.getStrat().raxPerCC * Util.getNumberCCs();
+            MacroManager.MacroContext ctx = gameState.macro.buildContext(gameState);
+            if (gameState.macro.shouldBuildDuplicateBarracks(ctx, totalRax, strategyMax)) {
                 gameState.chosenToBuild = UnitType.Terran_Barracks;
                 return BrainStatus.SUCCESS;
             }

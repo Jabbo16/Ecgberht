@@ -18,13 +18,23 @@ import java.util.Map.Entry;
 
 public class ChooseRefinery extends BrainAction {
 
+    private final boolean urgentOnly;
+
     public ChooseRefinery(String name, GameState gh) {
+        this(name, gh, false);
+    }
+
+    public ChooseRefinery(String name, GameState gh, boolean urgentOnly) {
         super(name, gh);
+        this.urgentOnly = urgentOnly;
     }
 
     @Override
     public BrainStatus execute() {
         try {
+            if (urgentOnly && Util.countBuildingAll(UnitType.Terran_Refinery) > 0) {
+                return BrainStatus.FAILURE;
+            }
             String strat = gameState.getStrat().name;
             if (gameState.getPlayer().supplyUsed() < gameState.getStrat().supplyForFirstRefinery || gameState.getCash().second >= 300 * Math.max(1, gameState.CCs.size())) {
                 return BrainStatus.FAILURE;

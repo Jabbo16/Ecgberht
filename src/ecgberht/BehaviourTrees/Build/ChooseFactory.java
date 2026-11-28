@@ -10,31 +10,52 @@ import org.openbw.bwapi4j.Player;
 import org.openbw.bwapi4j.type.TechType;
 import org.openbw.bwapi4j.type.UnitType;
 
+import ecgberht.Modules.MacroManager;
+
 public class ChooseFactory extends BrainAction {
 
+    private final boolean urgentOnly;
+
     public ChooseFactory(String name, GameState gh) {
+        this(name, gh, false);
+    }
+
+    public ChooseFactory(String name, GameState gh, boolean urgentOnly) {
         super(name, gh);
+        this.urgentOnly = urgentOnly;
     }
 
     @Override
     public BrainStatus execute() {
         try {
             String strat = gameState.getStrat().name;
+            int totalFac = Util.countBuildingAll(UnitType.Terran_Factory);
+            if (urgentOnly) {
+                if (totalFac > 0 || !gameState.macro.isFactoryOpeningStrategy(strat)) {
+                    return BrainStatus.FAILURE;
+                }
+            }
             if (strat.equals("FullMech") || strat.equals("MechGreedyFE")) {
                 Player self = gameState.getPlayer();
-                if (Util.countBuildingAll(UnitType.Terran_Factory) > 1 &&
+                if (totalFac > 1 &&
                         !self.isResearching(TechType.Tank_Siege_Mode) && !self.hasResearched(TechType.Tank_Siege_Mode)) {
                     return BrainStatus.FAILURE;
                 }
             }
             if (gameState.tech.MBs.isEmpty() || gameState.getStrat().numRaxForFac > Util.countBuildingAll(UnitType.Terran_Barracks) ||
-                    (Util.countBuildingAll(UnitType.Terran_Factory) > 0 && gameState.getStrat().facPerCC == 0)) {
+                    (totalFac > 0 && gameState.getStrat().facPerCC == 0)) {
                 return BrainStatus.FAILURE;
             }
-            if (Util.countBuildingAll(UnitType.Terran_Factory) == 0 && gameState.getStrat().facPerCC == 0) {
+            if (totalFac == 0 && gameState.getStrat().facPerCC == 0) {
+                if (!urgentOnly && gameState.macro.shouldDelayNonEssentialTech(gameState.macro.buildContext(gameState))) {
+                    return BrainStatus.FAILURE;
+                }
                 gameState.chosenToBuild = UnitType.Terran_Factory;
                 return BrainStatus.SUCCESS;
-            } else if (Util.countBuildingAll(UnitType.Terran_Factory) < gameState.getStrat().facPerCC * Util.getNumberCCs()) {
+            }
+            int strategyMax = gameState.getStrat().facPerCC * Util.getNumberCCs();
+            MacroManager.MacroContext ctx = gameState.macro.buildContext(gameState);
+            if (gameState.macro.shouldBuildDuplicateFactory(ctx, totalFac, strategyMax)) {
                 if (strat.equals("TwoPortWraith") && gameState.naughtySCV != null && gameState.tech.Fs.isEmpty() && gameState.proxyBuilding == null) {
                     WorkerScoutAgent w = (WorkerScoutAgent) gameState.mil.agents.get(gameState.naughtySCV);
                     if (w != null && w.statusToString().equals("Proxying")) {

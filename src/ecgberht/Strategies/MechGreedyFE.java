@@ -24,7 +24,7 @@ public class MechGreedyFE extends Strategy {
         numRaxForFac = 1;
         numCCForPort = 2;
         numCCForScience = 2;
-        portPerCC = 1;
+        portPerCC = 0;
         bunker = true;
         supplyForFirstRefinery = 36;
         armyForAttack = 30;

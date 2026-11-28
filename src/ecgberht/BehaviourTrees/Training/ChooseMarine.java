@@ -21,13 +21,17 @@ public class ChooseMarine extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (!gameState.tech.MBs.isEmpty()) {
+            if (!gameState.tech.MBs.isEmpty() && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Marine)) {
                 int multiplier = 2;
                 String strat = gameState.getStrat().name;
                 Player self = gameState.getPlayer();
                 if (strat.equals("FullMech") || strat.equals("MechGreedyFE") || strat.equals("VultureRush"))
                     multiplier = 15;
-                if (!gameState.tech.Fs.isEmpty() && (self.isResearching(TechType.Tank_Siege_Mode) || self.hasResearched(TechType.Tank_Siege_Mode)) && self.gas() >= UnitType.Terran_Siege_Tank_Tank_Mode.gasPrice() && self.minerals() <= 200) {
+                boolean hasIdleTankFactory = gameState.tech.Fs.stream().anyMatch(
+                        f -> !f.isTraining() && !f.isBuildingAddon() && f.canTrain(UnitType.Terran_Siege_Tank_Tank_Mode));
+                if (hasIdleTankFactory && (self.isResearching(TechType.Tank_Siege_Mode) || self.hasResearched(TechType.Tank_Siege_Mode))
+                        && gameState.macro.getAvailableGas(gameState) >= UnitType.Terran_Siege_Tank_Tank_Mode.gasPrice()
+                        && gameState.macro.getAvailableMinerals(gameState) < UnitType.Terran_Siege_Tank_Tank_Mode.mineralPrice() + 50) {
                     if (Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Siege_Mode) + Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode) < Util.countUnitTypeSelf(UnitType.Terran_Marine) * multiplier) {
                         return BrainStatus.FAILURE;
                     }

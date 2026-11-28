@@ -22,6 +22,9 @@ public class ChooseSCV extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
+            if (!gameState.macro.canAffordUnit(gameState, UnitType.Terran_SCV)) {
+                return BrainStatus.FAILURE;
+            }
             String strat = gameState.getStrat().name;
             if (strat.equals("ProxyBBS") || strat.equals("ProxyEightRax")) {
                 boolean notTraining = false;
@@ -32,6 +35,13 @@ public class ChooseSCV extends BrainAction {
                     }
                 }
                 if (notTraining) return BrainStatus.FAILURE;
+            }
+            // Under active early attack with low army, prioritize combat units over SCVs when minerals are tight
+            if (gameState.mil.defense && gameState.getArmySize() < 8
+                    && Util.countUnitTypeSelf(UnitType.Terran_SCV) >= 12
+                    && gameState.macro.getAvailableMinerals(gameState) < 100
+                    && (gameState.macro.countIdleBarracks(gameState) > 0 || gameState.macro.countIdleFactories(gameState) > 0)) {
+                return BrainStatus.FAILURE;
             }
             if (gameState.enemyRace == Race.Zerg && gameState.learningManager.isNaughty()
                     && Util.countBuildingAll(UnitType.Terran_Barracks) > 0

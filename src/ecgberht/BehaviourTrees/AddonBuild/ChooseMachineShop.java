@@ -10,8 +10,15 @@ import org.openbw.bwapi4j.unit.MachineShop;
 
 public class ChooseMachineShop extends BrainAction {
 
+    private final boolean urgentOnly;
+
     public ChooseMachineShop(String name, GameState gh) {
+        this(name, gh, false);
+    }
+
+    public ChooseMachineShop(String name, GameState gh, boolean urgentOnly) {
         super(name, gh);
+        this.urgentOnly = urgentOnly;
     }
 
     @Override
@@ -21,9 +28,13 @@ public class ChooseMachineShop extends BrainAction {
                 return BrainStatus.FAILURE;
             if (gameState.getStrat().name.equals("TheNitekat") && (gameState.tech.Fs.size() > 1 || gameState.tech.UBs.stream().anyMatch(u -> u instanceof MachineShop)))
                 return BrainStatus.FAILURE;
-            if (!gameState.tech.Fs.isEmpty()) {
+            if (urgentOnly) {
+                boolean hasAnyShop = gameState.tech.Fs.stream().anyMatch(f -> f.getAddon() != null || f.isBuildingAddon());
+                if (hasAnyShop) return BrainStatus.FAILURE;
+            }
+            if (!gameState.tech.Fs.isEmpty() && gameState.macro.shouldBuildMachineShop(gameState.macro.buildContext(gameState))) {
                 for (Factory c : gameState.tech.Fs) {
-                    if (!c.isTraining() && c.getAddon() == null) {
+                    if (!c.isTraining() && !c.isBuildingAddon() && c.getAddon() == null) {
                         gameState.tech.chosenBuildingAddon = c;
                         gameState.chosenAddon = UnitType.Terran_Machine_Shop;
                         return BrainStatus.SUCCESS;

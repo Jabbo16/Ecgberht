@@ -23,6 +23,8 @@ public class ChooseArmory extends BrainAction {
         try {
             if (gameState.tech.Fs.isEmpty() || !gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode))
                 return BrainStatus.FAILURE;
+            if (gameState.macro.shouldDelayNonEssentialTech(gameState.macro.buildContext(gameState)))
+                return BrainStatus.FAILURE;
             if (gameState.tech.Fs.size() < gameState.getStrat().facForArmory) return BrainStatus.FAILURE;
             if (Util.countUnitTypeSelf(UnitType.Terran_Armory) < gameState.getStrat().numArmories) {
                 for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {

@@ -4,6 +4,7 @@ import bwem.*;
 import ecgberht.Agents.Agent;
 import ecgberht.Agents.DropShipAgent;
 import ecgberht.Agents.VesselAgent;
+import ecgberht.Agents.VultureAgent;
 import ecgberht.Agents.WraithAgent;
 import ecgberht.Simulation.SimulationTheory;
 import ecgberht.Util.BaseLocationComparator;
@@ -21,11 +22,13 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import ecgberht.Modules.EconomyManager;
+import ecgberht.Modules.MacroManager;
 import ecgberht.Modules.MilitaryManager;
 import ecgberht.Modules.TechManager;
 
 public class GameState {
     public EconomyManager eco = new EconomyManager();
+    public MacroManager macro = new MacroManager();
     public MilitaryManager mil = new MilitaryManager();
     public TechManager tech = new TechManager();
 
@@ -549,9 +552,13 @@ public class GameState {
 
     public int getArmySize() {
         int count = 0;
-        if (sqManager.squads.isEmpty()) return count;
-        else for (Squad s : sqManager.squads.values()) count += s.getSquadMembersCount();
-        return count + mil.agents.size() * 2;
+        if (!sqManager.squads.isEmpty()) {
+            for (Squad s : sqManager.squads.values()) count += s.getSquadMembersCount();
+        }
+        for (Agent a : mil.agents.values()) {
+            if (a instanceof VultureAgent || a instanceof WraithAgent) count += 2;
+        }
+        return count;
     }
 
     public int getArmySize(Set<UnitInfo> units) {
@@ -578,7 +585,7 @@ public class GameState {
     }
 
     public int getCombatUnitsBuildings() {
-        int count = tech.MBs.size() + tech.Fs.size();
+        int count = tech.MBs.size() + tech.Fs.size() + tech.Ps.size();
         return count == 0 ? 1 : count;
     }
 
@@ -980,9 +987,7 @@ public class GameState {
     }
 
     public boolean needToAttack() {
-        if ((getStrat().name.equals("ProxyBBS") || getStrat().name.equals("ProxyEightRax")) && getArmySize() >= getStrat().armyForAttack && requiredUnitsForAttack())
-            return true;
-        return getArmySize() >= getStrat().armyForAttack * 0.85 && requiredUnitsForAttack();
+        return macro.shouldAttack(macro.buildContext(this), requiredUnitsForAttack());
     }
 
     void updateAttack() {
