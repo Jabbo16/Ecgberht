@@ -1,0 +1,104 @@
+package ecgberht.Agents;
+
+import ecgberht.Agents.WraithTactics.WraithAction;
+import ecgberht.Agents.WraithTactics.WraithDecisionContext;
+import org.junit.jupiter.api.Test;
+import org.openbw.bwapi4j.type.UnitType;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+public class WraithTacticsTest {
+
+    @Test
+    void baseSelection_prefersUndefendedExpansionOverTurretedMain() {
+        double turretedMain = WraithTactics.scoreHarassBase(16, 22.0, 35.0, 1200, false, true);
+        double openNatural = WraithTactics.scoreHarassBase(10, 0.0, 0.0, 1500, false, false);
+        assertTrue(openNatural > turretedMain, "Wraith should raid undefended natural instead of flying into turrets");
+    }
+
+    @Test
+    void targetScoring_prefersUncoveredWorkerOverTurretCoveredWorker() {
+        double safeWorker = WraithTactics.scoreWraithTarget(UnitType.Protoss_Probe, 20, 20, 150, 160, 0.0, false, false);
+        double coveredWorker = WraithTactics.scoreWraithTarget(UnitType.Protoss_Probe, 20, 20, 100, 160, 22.0, true, false);
+        assertTrue(safeWorker > coveredWorker, "Wraith should prefer worker outside anti-air coverage");
+        assertTrue(coveredWorker < 0.0, "Turret-covered worker should score negative when uncloaked");
+
+        // Safely cloaked over Marines (no detector): still high positive score!
+        double marineGuardedWorkerCloaked = WraithTactics.scoreWraithTarget(
+                UnitType.Terran_SCV, 60, 60, 120, 160, 14.0, false, true);
+        assertTrue(marineGuardedWorkerCloaked > 20.0);
+    }
+
+    @Test
+    void cloakLogic_cloaksOverNonDetectorAAAndStaysUntilLowEnergyOrDetector() {
+        WraithDecisionContext ctx = new WraithDecisionContext();
+        ctx.frameCount = 2000;
+        ctx.hp = 120;
+        ctx.energy = 60;
+        ctx.cloakResearched = true;
+        ctx.hasNonDetectorAirThreatNearby = true;
+        ctx.currentTileAirThreat = 12.0;
+        ctx.hasValidTarget = true;
+        ctx.targetInWeaponRange = true;
+        ctx.targetIsHighValue = true;
+
+        // Activates cloak with >= 45 energy against non-detector AA
+        assertEquals(WraithAction.CLOAK, WraithTactics.decideAction(ctx));
+
+        // While safely cloaked with > 15 energy -> stays and attacks workers!
+        ctx.isCloaked = true;
+        ctx.lastCloakFrame = 2000;
+        ctx.frameCount = 2020;
+        assertEquals(WraithAction.ATTACK_TARGET, WraithTactics.decideAction(ctx));
+
+        // When energy drops to <= 15 while surrounded by AA -> disengages BEFORE decloaking!
+        ctx.energy = 14;
+        assertEquals(WraithAction.DODGE_AA, WraithTactics.decideAction(ctx));
+
+        // If detector appears -> decloak immediately to save energy!
+        ctx.energy = 50;
+        ctx.inDetectorGrid = true;
+        assertEquals(WraithAction.DECLOAK, WraithTactics.decideAction(ctx));
+    }
+
+    @Test
+    void cloakLogic_doesNotWasteCloakAtLowEnergyAndRespectsHoldHysteresis() {
+        WraithDecisionContext ctx = new WraithDecisionContext();
+        ctx.cloakResearched = true;
+        ctx.energy = 30; // < 45 minimum to activate
+        ctx.currentTileAirThreat = 15.0;
+        ctx.hasNonDetectorAirThreatNearby = true;
+        ctx.weaponReady = false;
+        assertEquals(WraithAction.DODGE_AA, WraithTactics.decideAction(ctx));
+
+        // Hold hysteresis: don't immediately decloak 10 frames after cloaking
+        ctx.isCloaked = true;
+        ctx.energy = 50;
+        ctx.currentTileAirThreat = 0.0;
+        ctx.hasNonDetectorAirThreatNearby = false;
+        ctx.lastCloakFrame = 1000;
+        ctx.frameCount = 1015; // < 48 hold frames
+        assertNotEquals(WraithAction.DECLOAK, WraithTactics.decideAction(ctx));
+
+        ctx.frameCount = 1060; // >= 48 hold frames and no threats -> decloak to conserve energy
+        assertEquals(WraithAction.DECLOAK, WraithTactics.decideAction(ctx));
+    }
+
+    @Test
+    void lowHpWraith_retreatsForRepairAndResumesOnceHealed() {
+        WraithDecisionContext ctx = new WraithDecisionContext();
+        ctx.hp = 35; // <= 42 threshold
+        ctx.currentTileAirThreat = 10.0;
+        assertEquals(WraithAction.RETREAT_REPAIR, WraithTactics.decideAction(ctx));
+
+        // Stays retreating until repaired >= 84 HP
+        ctx.retreatingForRepair = true;
+        ctx.currentTileAirThreat = 0.0;
+        ctx.hp = 70;
+        assertEquals(WraithAction.RETREAT_REPAIR, WraithTactics.decideAction(ctx));
+
+        // Once repaired >= 84 HP -> resumes raiding
+        ctx.hp = 90;
+        assertEquals(WraithAction.NAVIGATE_SAFE_PATH, WraithTactics.decideAction(ctx));
+    }
+}

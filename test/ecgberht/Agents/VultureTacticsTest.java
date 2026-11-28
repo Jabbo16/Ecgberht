@@ -1,0 +1,105 @@
+package ecgberht.Agents;
+
+import ecgberht.Agents.VultureTactics.VultureAction;
+import ecgberht.Agents.VultureTactics.VultureDecisionContext;
+import org.junit.jupiter.api.Test;
+import org.openbw.bwapi4j.type.UnitType;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+public class VultureTacticsTest {
+
+    @Test
+    void rangedThreatBuffer_detectsDragoonsAndCannonsBeforeEnteringTheirRange() {
+        // Dragoon range 192: at 240px (outside range, inside +96 buffer) -> ALREADY flagged as ranged danger!
+        assertTrue(VultureTactics.isRangedThreatInDangerRange(192, false, 240));
+        assertFalse(VultureTactics.isRangedThreatInDangerRange(192, false, 350));
+
+        // Bunker counts as ranged threat even if groundRange == 0
+        assertTrue(VultureTactics.isRangedThreatInDangerRange(0, true, 240));
+
+        // Zealot (range 15) is strictly melee -> not a ranged threat
+        assertFalse(VultureTactics.isRangedThreatInDangerRange(15, false, 50));
+    }
+
+    @Test
+    void concussiveTargetScoring_prioritizesWorkersAndRejectsDragoonsAndCannonCoveredTargets() {
+        double openProbe = VultureTactics.scoreVultureTarget(UnitType.Protoss_Probe, 20, 20, 140, 0.0, 0.0);
+        double cannonProbe = VultureTactics.scoreVultureTarget(UnitType.Protoss_Probe, 20, 20, 140, 24.0, 24.0);
+        double dragoon = VultureTactics.scoreVultureTarget(UnitType.Protoss_Dragoon, 100, 100, 140, 0.0, 14.0);
+        double cannon = VultureTactics.scoreVultureTarget(UnitType.Protoss_Photon_Cannon, 100, 100, 140, 26.0, 26.0);
+
+        assertTrue(openProbe > 30.0);
+        assertTrue(cannonProbe < 0.0, "Must not chase worker into a Photon Cannon");
+        assertTrue(dragoon < 0.0, "Vulture deals 25% Concussive damage vs Dragoon and should not trade head-on");
+        assertTrue(cannon < 0.0);
+    }
+
+    @Test
+    void adaptiveGroupRunBy_soloVultureCautiousWhileSpeedPackCanRunPastMinorThreat() {
+        // Path with 1 Dragoon (totalThreat=35, peakStatic=0):
+        // Solo Vulture rejects it; 3+ Speed Vultures accept the run-by!
+        assertFalse(VultureTactics.isRaidPathViable(true, 35.0, 0.0, 1, false));
+        assertFalse(VultureTactics.isRaidPathViable(true, 35.0, 0.0, 1, true));
+        assertTrue(VultureTactics.isRaidPathViable(true, 35.0, 0.0, 3, true));
+
+        // Heavy Cannon/Bunker wall (peakStatic=36): even 4 Speed Vultures refuse to suicide!
+        assertFalse(VultureTactics.isRaidPathViable(true, 40.0, 36.0, 4, true));
+    }
+
+    @Test
+    void damagedVulture_retreatsForRepairInsteadOfSuiciding() {
+        VultureDecisionContext ctx = new VultureDecisionContext();
+        ctx.hp = 28; // <= 30
+        ctx.hasEnemiesNearby = true;
+        ctx.hasGoodTarget = true;
+        assertEquals(VultureAction.RETREAT_REPAIR, VultureTactics.decideAction(ctx));
+
+        ctx.retreatingForRepair = true;
+        ctx.hasEnemiesNearby = false;
+        ctx.hp = 45; // < 55 resume threshold
+        assertEquals(VultureAction.RETREAT_REPAIR, VultureTactics.decideAction(ctx));
+
+        ctx.hp = 60; // repaired -> back to raiding
+        ctx.hasViableRaidPath = true;
+        assertEquals(VultureAction.RAID_SAFE_PATH, VultureTactics.decideAction(ctx));
+    }
+
+    @Test
+    void walledEnemyBase_switchesToMapControlAndMineLayingInsteadOfSuiciding() {
+        VultureDecisionContext ctx = new VultureDecisionContext();
+        ctx.hp = 80;
+        ctx.hasEnemiesNearby = false;
+        ctx.hasViableRaidPath = false; // all bases blocked by static defenses
+        assertEquals(VultureAction.MAP_CONTROL_SCOUT, VultureTactics.decideAction(ctx));
+    }
+
+    @Test
+    void combatDecisions_evadesStaticDefenseAndKitesMeleesCleanly() {
+        // Encountering static defense -> EVADE_THREAT
+        VultureDecisionContext ctx = new VultureDecisionContext();
+        ctx.hp = 80;
+        ctx.hasEnemiesNearby = true;
+        ctx.hasStaticDefenseThreat = true;
+        ctx.currentTileStaticThreat = 20.0;
+        assertEquals(VultureAction.EVADE_THREAT, VultureTactics.decideAction(ctx));
+
+        // Kiteable Zealots with weapon ready and safe distance -> ATTACK_TARGET
+        ctx.hasStaticDefenseThreat = false;
+        ctx.currentTileStaticThreat = 0.0;
+        ctx.onlyKiteableMelees = true;
+        ctx.hasGoodTarget = true;
+        ctx.weaponCooldown = 0;
+        ctx.closestThreatDist = 140.0;
+        assertEquals(VultureAction.ATTACK_TARGET, VultureTactics.decideAction(ctx));
+
+        // On cooldown with patrol shot timing ready -> PATROL_SHOT
+        ctx.weaponCooldown = 10;
+        ctx.canPatrolShot = true;
+        assertEquals(VultureAction.PATROL_SHOT, VultureTactics.decideAction(ctx));
+
+        // Too close on cooldown -> KITE_SAFE
+        ctx.canPatrolShot = false;
+        assertEquals(VultureAction.KITE_SAFE, VultureTactics.decideAction(ctx));
+    }
+}

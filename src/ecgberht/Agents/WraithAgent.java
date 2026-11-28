@@ -1,28 +1,42 @@
 package ecgberht.Agents;
 
+import bwem.Base;
+import ecgberht.BaseManager;
 import ecgberht.Simulation.SimInfo;
 import ecgberht.UnitInfo;
+import ecgberht.Util.MutablePair;
+import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
 import org.openbw.bwapi4j.Position;
+import org.openbw.bwapi4j.TilePosition;
+import org.openbw.bwapi4j.type.TechType;
 import org.openbw.bwapi4j.type.UnitType;
 import org.openbw.bwapi4j.type.WeaponType;
 import org.openbw.bwapi4j.unit.Unit;
 import org.openbw.bwapi4j.unit.Weapon;
 import org.openbw.bwapi4j.unit.Wraith;
 
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeSet;
 
 import static ecgberht.Ecgberht.getGs;
 
 public class WraithAgent extends Agent implements Comparable<Unit> {
 
+    private static final int PATH_RECALC_FRAMES = 16;
+
     public Wraith unit;
     public String name;
-    private Set<UnitInfo> airAttackers = new TreeSet<>();
+
+    private int lastCloakFrame = -1000;
+    private boolean retreatingForRepair = false;
+    private ThreatMap.SafePathResult cachedPath = null;
+    private Position cachedGoal = null;
+    private int lastPathFrame = -100;
 
     public WraithAgent(Unit unit, String name) {
         super(unit);
@@ -31,78 +45,162 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
     }
 
     @Override
-    public boolean runAgent() { // TODO improve
+    public boolean runAgent() {
         try {
             if (!unit.exists() || unitInfo == null) return true;
             actualFrame = getGs().frameCount;
             frameLastOrder = unit.getLastCommandFrame();
-            airAttackers.clear();
             if (frameLastOrder == actualFrame) return false;
-            Position attack = getBestBaseToHarass();
-            UnitInfo closestThreat = null;
-            double bestDist = Double.MAX_VALUE;
-            SimInfo airSim = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.AIR);
-            airAttackers = airSim.enemies;
-            for (UnitInfo u : airAttackers) {
-                double predictedDist = unitInfo.getPredictedDistance(u);
-                if (predictedDist < bestDist) {
-                    closestThreat = u;
-                    bestDist = predictedDist;
-                }
+
+            ThreatMap threatMap = getGs().threatMap;
+            Position myPos = unit.getPosition();
+
+            boolean cloakResearched = getGs().getPlayer().hasResearched(TechType.Cloaking_Field);
+            boolean isCloaked = unit.isCloaked();
+            boolean isDetected = unit.isDetected();
+            boolean inDetectorGrid = threatMap != null && threatMap.isDetectedAtPos(myPos);
+            boolean safelyCloaked = isCloaked && !isDetected && !inDetectorGrid
+                    && unit.getEnergy() > WraithTactics.CLOAK_LOW_ENERGY_RETREAT;
+
+            // Gather nearby enemy targets (both from SimInfo and visible unitStorage within 420px)
+            Set<UnitInfo> candidates = new HashSet<>();
+            SimInfo mixSim = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.MIX);
+            if (mixSim != null && mixSim.enemies != null) {
+                candidates.addAll(mixSim.enemies);
             }
-            Set<UnitInfo> mainTargets = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.MIX).enemies;
-            UnitInfo harassed = chooseHarassTarget(mainTargets);
-            boolean hasDetectorThreat = airAttackers.stream().anyMatch(u -> u.unitType.isDetector() && unitInfo.getDistance(u) <= u.airRange + 128);
-            if (closestThreat != null) {
-                Weapon myWeapon = closestThreat.flying ? unit.getAirWeapon() : unit.getGroundWeapon();
-                double hisAirWeaponRange = closestThreat.airRange;
-                Position kitePos = UtilMicro.kiteAway(unit, new TreeSet<>(Collections.singleton(closestThreat)));
-                boolean safelyCloaked = unit.isCloaked() && !unit.isDetected() && !hasDetectorThreat;
-                if (!unit.isCloaked() && !unit.isDetected() && !hasDetectorThreat
-                        && unit.getEnergy() >= org.openbw.bwapi4j.type.TechType.Cloaking_Field.energyCost()
-                        && getGs().getPlayer().hasResearched(org.openbw.bwapi4j.type.TechType.Cloaking_Field)) {
-                    if (bestDist <= hisAirWeaponRange + 64 || (closestThreat.flying && bestDist < 100)) {
-                        unit.cloak();
-                        return false;
-                    }
+            for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+                if (e != null && e.visible && e.lastPosition != null && myPos.getDistance(e.lastPosition) <= 450) {
+                    candidates.add(e);
                 }
-                if (!safelyCloaked) {
-                    if (myWeapon.maxRange() > hisAirWeaponRange && bestDist > hisAirWeaponRange) {
-                        if (myWeapon.cooldown() != 0) {
-                            if (kitePos != null) {
-                                UtilMicro.move(unit, kitePos);
-                                return false;
-                            }
-                        } else if (harassed != null && unitInfo.getDistance(harassed) <= myWeapon.maxRange()) {
-                            UtilMicro.attack(unitInfo, harassed);
-                        } else if (closestThreat.visible && !((closestThreat.unit.isCloaked() || closestThreat.burrowed) && !closestThreat.unit.isDetected())) {
-                            UtilMicro.attack(unitInfo, closestThreat);
-                        }
-                        return false;
-                    }
-                    if (kitePos != null) {
-                        UtilMicro.move(unit, kitePos);
-                        return false;
-                    }
-                }
-            } else if (unit.isCloaked()) {
-                unit.decloak();
-                return false;
-            }
-            if (harassed != null) {
-                UtilMicro.attack(unitInfo, harassed);
-                return false;
             }
 
-            UnitInfo target = Util.getRangedTarget(unitInfo, mainTargets);
-            if (target != null) {
-                UtilMicro.attack(unitInfo, target);
-                return false;
+            // Detect nearby non-detector AA threats (e.g., Marines, Hydralisks, Dragoons)
+            boolean hasNonDetectorAA = false;
+            SimInfo airSim = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.AIR);
+            if (airSim != null && airSim.enemies != null) {
+                for (UnitInfo e : airSim.enemies) {
+                    if (e == null || !e.visible) continue;
+                    double dist = unitInfo.getPredictedDistance(e);
+                    if (!ThreatMap.isDetectorType(e.unitType) && dist <= e.airRange + 96) {
+                        hasNonDetectorAA = true;
+                        break;
+                    }
+                }
             }
-            if (attack != null) {
-                if (attack.getDistance(myUnit.getPosition()) >= 32 * 5) UtilMicro.move(unit, attack);
-                else UtilMicro.attack(unit, attack);
-                return false;
+
+            // Choose best harass target using anti-air coverage & priority scoring
+            UnitInfo bestTarget = chooseBestTarget(candidates, threatMap, safelyCloaked);
+            Position raidGoal = chooseBestHarassGoal(threatMap, safelyCloaked);
+
+            // Compute or reuse cached safe A* path to raidGoal
+            if (threatMap != null && raidGoal != null) {
+                boolean goalChanged = cachedGoal == null || cachedGoal.getDistance(raidGoal) > 160;
+                if (cachedPath == null || goalChanged || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
+                    TilePosition startTile = threatMap.toTile(myPos);
+                    TilePosition goalTile = threatMap.toTile(raidGoal);
+                    cachedPath = threatMap.findSafePath(startTile.getX(), startTile.getY(),
+                            goalTile.getX(), goalTile.getY(), true, safelyCloaked, 4.5);
+                    cachedGoal = raidGoal;
+                    lastPathFrame = actualFrame;
+                }
+            }
+
+            // Build decision context
+            WraithTactics.WraithDecisionContext ctx = new WraithTactics.WraithDecisionContext();
+            ctx.frameCount = actualFrame;
+            ctx.hp = unit.getHitPoints();
+            ctx.energy = unit.getEnergy();
+            ctx.retreatingForRepair = retreatingForRepair;
+            ctx.cloakResearched = cloakResearched;
+            ctx.isCloaked = isCloaked;
+            ctx.isDetected = isDetected;
+            ctx.inDetectorGrid = inDetectorGrid;
+            ctx.lastCloakFrame = lastCloakFrame;
+            ctx.currentTileAirThreat = threatMap != null ? threatMap.getAirThreatAtPos(myPos) : 0.0;
+            ctx.hasNonDetectorAirThreatNearby = hasNonDetectorAA;
+            ctx.hasSafeRaidPath = cachedPath != null && cachedPath.reachable;
+
+            if (bestTarget != null) {
+                Weapon myWeapon = bestTarget.flying ? unit.getAirWeapon() : unit.getGroundWeapon();
+                int wRange = myWeapon != null ? myWeapon.maxRange() : 160;
+                ctx.hasValidTarget = true;
+                ctx.targetInWeaponRange = unitInfo.getDistance(bestTarget) <= wRange;
+                ctx.weaponReady = myWeapon == null || myWeapon.cooldown() == 0;
+                ctx.targetTileAirThreat = threatMap != null ? threatMap.getAirThreatAtPos(bestTarget.lastPosition) : 0.0;
+                ctx.targetIsHighValue = WraithTactics.isHighValueHarassType(bestTarget.unitType);
+            }
+
+            WraithTactics.WraithAction action = WraithTactics.decideAction(ctx);
+            switch (action) {
+                case RETREAT_REPAIR:
+                    retreatingForRepair = true;
+                    status = Status.RETREAT;
+                    navigateSafelyToHome(threatMap, safelyCloaked);
+                    break;
+
+                case CLOAK:
+                    if (unit.cloak()) {
+                        lastCloakFrame = actualFrame;
+                    }
+                    break;
+
+                case DECLOAK:
+                    unit.decloak();
+                    break;
+
+                case DODGE_AA:
+                    status = Status.KITE;
+                    Position dodgeGoal = bestTarget != null ? bestTarget.lastPosition : raidGoal;
+                    if (threatMap != null) {
+                        Position safeStep = threatMap.computeSafeSteering(myPos, dodgeGoal, true, safelyCloaked, 0.05, 96);
+                        if (safeStep != null) {
+                            UtilMicro.move(unit, safeStep);
+                            return false;
+                        }
+                    }
+                    navigateSafelyToHome(threatMap, safelyCloaked);
+                    break;
+
+                case ATTACK_TARGET:
+                    retreatingForRepair = false;
+                    status = Status.COMBAT;
+                    if (bestTarget != null) {
+                        if (ctx.targetInWeaponRange || safelyCloaked || threatMap == null) {
+                            UtilMicro.attack(unitInfo, bestTarget);
+                        } else {
+                            // Skirt around AA while closing into weapon range
+                            Position approach = threatMap.computeSafeSteering(myPos, bestTarget.lastPosition, true, false, 0.25, 80);
+                            if (approach != null) {
+                                UtilMicro.move(unit, approach);
+                            } else {
+                                UtilMicro.attack(unitInfo, bestTarget);
+                            }
+                        }
+                    }
+                    break;
+
+                case NAVIGATE_SAFE_PATH:
+                    retreatingForRepair = false;
+                    status = Status.ATTACK;
+                    if (cachedPath != null && cachedPath.reachable) {
+                        Position wp = cachedPath.getLookaheadWaypoint(5);
+                        if (wp != null && wp.getDistance(myPos) > 48) {
+                            UtilMicro.move(unit, wp);
+                            return false;
+                        }
+                    }
+                    if (raidGoal != null) {
+                        if (threatMap != null) {
+                            Position steer = threatMap.computeSafeSteering(myPos, raidGoal, true, safelyCloaked, 0.25, 96);
+                            if (steer != null) {
+                                UtilMicro.move(unit, steer);
+                                return false;
+                            }
+                        }
+                        if (raidGoal.getDistance(myPos) >= 32 * 4) UtilMicro.move(unit, raidGoal);
+                        else UtilMicro.attack(unit, raidGoal);
+                    }
+                    break;
             }
             return false;
         } catch (Exception e) {
@@ -112,24 +210,112 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         return false;
     }
 
-    private Position getBestBaseToHarass() {
+    private void navigateSafelyToHome(ThreatMap threatMap, boolean safelyCloaked) {
+        Position home = getHomeRepairPosition();
+        if (home == null) return;
+        if (unit.getPosition().getDistance(home) <= 160) {
+            if (unit.getHitPoints() >= WraithTactics.REPAIRED_RESUME_THRESHOLD) {
+                retreatingForRepair = false;
+            }
+            return;
+        }
+        if (threatMap != null) {
+            TilePosition s = threatMap.toTile(unit.getPosition());
+            TilePosition g = threatMap.toTile(home);
+            ThreatMap.SafePathResult p = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), true, safelyCloaked, 5.0);
+            Position wp = p.getLookaheadWaypoint(5);
+            if (wp != null) {
+                UtilMicro.move(unit, wp);
+                return;
+            }
+        }
+        UtilMicro.move(unit, home);
+    }
+
+    private Position getHomeRepairPosition() {
+        MutablePair<Base, Unit> mainCC = getGs().mainCC;
+        if (mainCC != null && mainCC.second != null && mainCC.second.exists()) {
+            return mainCC.second.getPosition();
+        }
+        return getGs().getPlayer().getStartLocation().toPosition();
+    }
+
+    private Position chooseBestHarassGoal(ThreatMap threatMap, boolean safelyCloaked) {
+        List<Base> candidateBases = new ArrayList<>();
+        if (getGs().baseManager != null) {
+            for (BaseManager.Garrison g : getGs().baseManager.getEnemyBases()) {
+                if (g.base != null && !candidateBases.contains(g.base)) {
+                    candidateBases.add(g.base);
+                }
+            }
+        }
+        if (getGs().enemyMainBase != null && !candidateBases.contains(getGs().enemyMainBase)) {
+            candidateBases.add(getGs().enemyMainBase);
+        }
+        if (getGs().enemyNaturalBase != null && !candidateBases.contains(getGs().enemyNaturalBase)) {
+            candidateBases.add(getGs().enemyNaturalBase);
+        }
+
+        if (!candidateBases.isEmpty() && threatMap != null) {
+            Position myPos = unit.getPosition();
+            TilePosition startTile = threatMap.toTile(myPos);
+            Position bestPoint = null;
+            double bestScore = -Double.MAX_VALUE;
+
+            for (Base b : candidateBases) {
+                Position raidPt = threatMap.getMineralLineRaidPoint(b);
+                if (raidPt == null) continue;
+                int workersNear = countKnownEnemyWorkersNear(b.getCenter(), 320);
+                double mineralThreat = threatMap.getAirThreatAtPos(raidPt);
+                boolean mineralDetected = threatMap.isDetectedAtPos(raidPt);
+                TilePosition goalTile = threatMap.toTile(raidPt);
+                ThreatMap.SafePathResult path = threatMap.findSafePath(
+                        startTile.getX(), startTile.getY(),
+                        goalTile.getX(), goalTile.getY(),
+                        true, safelyCloaked, 4.5);
+                double score = WraithTactics.scoreHarassBase(
+                        workersNear, mineralThreat, path.totalThreat,
+                        myPos.getDistance(raidPt), safelyCloaked, mineralDetected);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestPoint = raidPt;
+                }
+            }
+            if (bestPoint != null) return bestPoint;
+        }
+
         return Util.chooseAttackPosition(unit.getPosition(), true);
     }
 
-    private UnitInfo chooseHarassTarget(Set<UnitInfo> mainTargets) {
+    private int countKnownEnemyWorkersNear(Position center, double radius) {
+        int count = 0;
+        for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+            if (e == null || e.lastPosition == null || !e.unitType.isWorker()) continue;
+            if (e.lastPosition.getDistance(center) <= radius) count++;
+        }
+        return count;
+    }
+
+    private UnitInfo chooseBestTarget(Set<UnitInfo> candidates, ThreatMap threatMap, boolean safelyCloaked) {
         UnitInfo chosen = null;
-        double maxScore = Double.MIN_VALUE;
-        for (UnitInfo u : mainTargets) {
-            //if (!u.unit.exists()) continue;
-            if (!u.visible || (u.unit.isCloaked() && !u.unit.isDetected()) || (u.burrowed && !u.unit.isDetected())) continue;
-            double dist = unitInfo.getDistance(u);
-            double score = u.unitType.isWorker() ? 5 : (u.unitType == UnitType.Zerg_Overlord ? 8 : 1);
+        double maxScore = -10.0; // reject strongly negative suicidal targets
+        for (UnitInfo u : candidates) {
+            if (u == null || !u.visible || !u.unit.exists()) continue;
+            if ((u.unit.isCloaked() || u.burrowed) && !u.unit.isDetected()) continue;
+            if (u.unitType == UnitType.Zerg_Larva || u.unitType == UnitType.Zerg_Egg) continue;
+
             WeaponType weapon = Util.getWeapon(unitInfo, u);
-            score *= dist <= weapon.maxRange() ? 1.4 : 0.9;
-            score *= (double) u.unitType.maxHitPoints() / (double) u.health;
-            if (chosen == null || maxScore < score) {
-                chosen = u;
+            if (weapon == null || weapon == WeaponType.None) continue;
+
+            double dist = unitInfo.getDistance(u);
+            double tileThreat = threatMap != null ? threatMap.getAirThreatAtPos(u.lastPosition) : 0.0;
+            boolean tileDetected = threatMap != null && threatMap.isDetectedAtPos(u.lastPosition);
+            double score = WraithTactics.scoreWraithTarget(
+                    u.unitType, u.health, u.unitType.maxHitPoints(),
+                    dist, weapon.maxRange(), tileThreat, tileDetected, safelyCloaked);
+            if (score > maxScore) {
                 maxScore = score;
+                chosen = u;
             }
         }
         return chosen;
@@ -152,10 +338,4 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
     public int compareTo(Unit v1) {
         return this.unit.getId() - v1.getId();
     }
-
 }
-
-
-
-
-

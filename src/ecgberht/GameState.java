@@ -9,6 +9,7 @@ import ecgberht.Agents.WraithAgent;
 import ecgberht.Simulation.SimulationTheory;
 import ecgberht.Util.BaseLocationComparator;
 import ecgberht.Util.MutablePair;
+import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
 import org.openbw.bwapi4j.*;
 import org.openbw.bwapi4j.type.*;
@@ -104,6 +105,7 @@ public class GameState {
     public boolean firstExpand = true;
     public int maxGoliaths = 0;
     public Cartographer silentCartographer;
+    public ThreatMap threatMap;
     public double luckyDraw;
     public List<TilePosition> fortressSpecialBLsTiles = new ArrayList<>(Arrays.asList(new TilePosition(7, 7),
             new TilePosition(117, 7), new TilePosition(7, 118), new TilePosition(117, 118)));

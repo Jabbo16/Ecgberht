@@ -412,6 +412,30 @@ public class UtilMicro {
         u.stop(false);
     }
 
+    public static boolean siege(SiegeTank st) {
+        if (st == null || !st.exists() || st.isSieged()) return false;
+        if (getGs().frameCount == st.getLastCommandFrame()) return false;
+        Order order = st.getOrder();
+        if (order == Order.Sieging || order == Order.Unsieging) return false;
+        if (st.siege()) {
+            TankMicro.recordSiege(st.getId(), getGs().frameCount);
+            return true;
+        }
+        return false;
+    }
+
+    public static boolean unsiege(SiegeTank st) {
+        if (st == null || !st.exists() || !st.isSieged()) return false;
+        if (getGs().frameCount == st.getLastCommandFrame()) return false;
+        Order order = st.getOrder();
+        if (order == Order.Sieging || order == Order.Unsieging) return false;
+        if (st.unsiege()) {
+            TankMicro.recordUnsiege(st.getId(), getGs().frameCount);
+            return true;
+        }
+        return false;
+    }
+
     public static Position predictUnitPosition(UnitInfo unit, int frames) {
         if (unit == null) return null;
         if (unit.speed == 0.0) return unit.lastPosition;

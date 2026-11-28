@@ -1,0 +1,569 @@
+package ecgberht.Util;
+
+import bwem.Base;
+import bwem.Mineral;
+import ecgberht.GameState;
+import ecgberht.UnitInfo;
+import org.openbw.bwapi4j.BWMap;
+import org.openbw.bwapi4j.Position;
+import org.openbw.bwapi4j.TilePosition;
+import org.openbw.bwapi4j.type.UnitType;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.PriorityQueue;
+
+/**
+ * Tile-resolution tactical Threat Map & Threat-Aware A* pathfinder for raiding agents
+ * (Wraiths and Vultures). Maintains air threat, detector coverage, and ground threat layers.
+ */
+public class ThreatMap {
+
+    private static final int UPDATE_INTERVAL_FRAMES = 6;
+    private static final int MOBILE_MEMORY_FRAMES = 24 * 12; // 12 seconds
+    private static final int MAX_ASTAR_EXPANSIONS = 4500;
+    private static final int[] DX = {1, -1, 0, 0, 1, 1, -1, -1};
+    private static final int[] DY = {0, 0, 1, -1, 1, -1, 1, -1};
+    private static final double[] STEP_COST = {1.0, 1.0, 1.0, 1.0, 1.414, 1.414, 1.414, 1.414};
+
+    public final int width;
+    public final int height;
+
+    private final double[][] airThreat;
+    private final boolean[][] detectorGrid;
+    private final double[][] groundThreat;
+    private final double[][] staticGroundThreat;
+    private final boolean[][] walkable;
+
+    private int lastUpdateFrame = -100;
+
+    public static class SafePathResult {
+        public final boolean reachable;
+        public final List<int[]> tiles;
+        public final double totalThreat;
+        public final double maxTileThreat;
+
+        public SafePathResult(boolean reachable, List<int[]> tiles, double totalThreat, double maxTileThreat) {
+            this.reachable = reachable;
+            this.tiles = tiles;
+            this.totalThreat = totalThreat;
+            this.maxTileThreat = maxTileThreat;
+        }
+
+        public Position getLookaheadWaypoint(int tilesAhead) {
+            if (!reachable || tiles.isEmpty()) return null;
+            int idx = Math.min(Math.max(0, tilesAhead), tiles.size() - 1);
+            int[] t = tiles.get(idx);
+            return new Position(t[0] * 32 + 16, t[1] * 32 + 16);
+        }
+    }
+
+    public ThreatMap(int tileWidth, int tileHeight) {
+        this.width = Math.max(1, tileWidth);
+        this.height = Math.max(1, tileHeight);
+        this.airThreat = new double[this.width][this.height];
+        this.detectorGrid = new boolean[this.width][this.height];
+        this.groundThreat = new double[this.width][this.height];
+        this.staticGroundThreat = new double[this.width][this.height];
+        this.walkable = new boolean[this.width][this.height];
+        for (int x = 0; x < this.width; x++) {
+            Arrays.fill(this.walkable[x], true);
+        }
+    }
+
+    public void initWalkability(BWMap bwMap) {
+        if (bwMap == null) return;
+        for (int tx = 0; tx < width; tx++) {
+            for (int ty = 0; ty < height; ty++) {
+                int walkableCount = 0;
+                for (int wx = 1; wx <= 2; wx++) {
+                    for (int wy = 1; wy <= 2; wy++) {
+                        if (bwMap.isWalkable(tx * 4 + wx, ty * 4 + wy)) {
+                            walkableCount++;
+                        }
+                    }
+                }
+                walkable[tx][ty] = walkableCount >= 3;
+            }
+        }
+    }
+
+    public void setWalkable(int tx, int ty, boolean isWalkable) {
+        if (inBounds(tx, ty)) {
+            walkable[tx][ty] = isWalkable;
+        }
+    }
+
+    public boolean isWalkable(int tx, int ty) {
+        return inBounds(tx, ty) && walkable[tx][ty];
+    }
+
+    public boolean inBounds(int tx, int ty) {
+        return tx >= 0 && ty >= 0 && tx < width && ty < height;
+    }
+
+    public void clearThreats() {
+        for (int x = 0; x < width; x++) {
+            Arrays.fill(airThreat[x], 0.0);
+            Arrays.fill(detectorGrid[x], false);
+            Arrays.fill(groundThreat[x], 0.0);
+            Arrays.fill(staticGroundThreat[x], 0.0);
+        }
+    }
+
+    public void updateIfNeeded(GameState gs) {
+        if (gs == null) return;
+        if (gs.frameCount - lastUpdateFrame < UPDATE_INTERVAL_FRAMES && lastUpdateFrame >= 0) {
+            return;
+        }
+        lastUpdateFrame = gs.frameCount;
+        clearThreats();
+
+        for (UnitInfo u : gs.unitStorage.getEnemyUnits().values()) {
+            if (u == null || u.unitType == null || u.unitType == UnitType.None) continue;
+            Position pos = u.visible && u.position != null ? u.position : u.lastPosition;
+            if (pos == null) continue;
+
+            boolean isBuilding = u.unitType.isBuilding();
+            if (isBuilding && !u.completed) continue;
+
+            double ageFactor = 1.0;
+            if (!isBuilding && !u.visible) {
+                int age = gs.frameCount - u.lastVisibleFrame;
+                if (age > MOBILE_MEMORY_FRAMES) continue;
+                ageFactor = Math.max(0.35, 1.0 - (double) age / MOBILE_MEMORY_FRAMES);
+            }
+
+            int cx = clamp(pos.getX() / 32, 0, width - 1);
+            int cy = clamp(pos.getY() / 32, 0, height - 1);
+
+            // Detector coverage
+            if (isDetectorType(u.unitType)) {
+                int detRangePx = getDetectorRangePx(u.unitType);
+                stampDetectorCircle(cx, cy, detRangePx + 48);
+            }
+
+            // Air threat
+            double airWeight = getAirThreatWeight(u.unitType) * ageFactor;
+            if (airWeight > 0.0) {
+                int rangePx = (u.airRange > 0 ? (int) u.airRange : getDefaultAirRangePx(u.unitType)) + 64;
+                stampAirThreat(cx, cy, rangePx, airWeight);
+            }
+
+            // Ground threat
+            double groundWeight = getGroundThreatWeight(u.unitType) * ageFactor;
+            if (groundWeight > 0.0) {
+                int rangePx = (u.groundRange > 0 ? (int) u.groundRange : getDefaultGroundRangePx(u.unitType)) + 64;
+                boolean isStaticOrTank = Util.isStaticDefense(u.unitType)
+                        || u.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
+                        || u.unitType == UnitType.Terran_Siege_Tank_Tank_Mode
+                        || u.unitType == UnitType.Zerg_Lurker;
+                stampGroundThreat(cx, cy, rangePx, groundWeight, isStaticOrTank);
+            }
+        }
+    }
+
+    public void stampAirThreat(int centerTx, int centerTy, int radiusPx, double weight) {
+        int rTiles = Math.max(1, (int) Math.ceil(radiusPx / 32.0));
+        double rSq = (double) radiusPx * radiusPx;
+        for (int tx = Math.max(0, centerTx - rTiles); tx <= Math.min(width - 1, centerTx + rTiles); tx++) {
+            for (int ty = Math.max(0, centerTy - rTiles); ty <= Math.min(height - 1, centerTy + rTiles); ty++) {
+                double dx = (tx - centerTx) * 32.0;
+                double dy = (ty - centerTy) * 32.0;
+                double distSq = dx * dx + dy * dy;
+                if (distSq <= rSq) {
+                    // Stronger weight near center, smooth falloff near outer margin
+                    double falloff = 1.0 - 0.35 * (distSq / Math.max(1.0, rSq));
+                    airThreat[tx][ty] += weight * falloff;
+                }
+            }
+        }
+    }
+
+    public void stampDetectorCircle(int centerTx, int centerTy, int radiusPx) {
+        int rTiles = Math.max(1, (int) Math.ceil(radiusPx / 32.0));
+        double rSq = (double) radiusPx * radiusPx;
+        for (int tx = Math.max(0, centerTx - rTiles); tx <= Math.min(width - 1, centerTx + rTiles); tx++) {
+            for (int ty = Math.max(0, centerTy - rTiles); ty <= Math.min(height - 1, centerTy + rTiles); ty++) {
+                double dx = (tx - centerTx) * 32.0;
+                double dy = (ty - centerTy) * 32.0;
+                if (dx * dx + dy * dy <= rSq) {
+                    detectorGrid[tx][ty] = true;
+                }
+            }
+        }
+    }
+
+    public void stampGroundThreat(int centerTx, int centerTy, int radiusPx, double weight, boolean isStaticOrTank) {
+        int rTiles = Math.max(1, (int) Math.ceil(radiusPx / 32.0));
+        double rSq = (double) radiusPx * radiusPx;
+        for (int tx = Math.max(0, centerTx - rTiles); tx <= Math.min(width - 1, centerTx + rTiles); tx++) {
+            for (int ty = Math.max(0, centerTy - rTiles); ty <= Math.min(height - 1, centerTy + rTiles); ty++) {
+                double dx = (tx - centerTx) * 32.0;
+                double dy = (ty - centerTy) * 32.0;
+                double distSq = dx * dx + dy * dy;
+                if (distSq <= rSq) {
+                    double falloff = 1.0 - 0.35 * (distSq / Math.max(1.0, rSq));
+                    double value = weight * falloff;
+                    groundThreat[tx][ty] += value;
+                    if (isStaticOrTank) {
+                        staticGroundThreat[tx][ty] += value;
+                    }
+                }
+            }
+        }
+    }
+
+    public double getAirThreat(int tx, int ty) {
+        return inBounds(tx, ty) ? airThreat[tx][ty] : 100.0;
+    }
+
+    public double getAirThreatAtPos(Position pos) {
+        if (pos == null) return 0.0;
+        return getAirThreat(pos.getX() / 32, pos.getY() / 32);
+    }
+
+    public boolean isDetected(int tx, int ty) {
+        return inBounds(tx, ty) && detectorGrid[tx][ty];
+    }
+
+    public boolean isDetectedAtPos(Position pos) {
+        if (pos == null) return false;
+        return isDetected(pos.getX() / 32, pos.getY() / 32);
+    }
+
+    public double getGroundThreat(int tx, int ty) {
+        return inBounds(tx, ty) ? groundThreat[tx][ty] : 100.0;
+    }
+
+    public double getGroundThreatAtPos(Position pos) {
+        if (pos == null) return 0.0;
+        return getGroundThreat(pos.getX() / 32, pos.getY() / 32);
+    }
+
+    public double getStaticGroundThreat(int tx, int ty) {
+        return inBounds(tx, ty) ? staticGroundThreat[tx][ty] : 100.0;
+    }
+
+    public double getStaticGroundThreatAtPos(Position pos) {
+        if (pos == null) return 0.0;
+        return getStaticGroundThreat(pos.getX() / 32, pos.getY() / 32);
+    }
+
+    /**
+     * Effective threat at tile (tx, ty) for either a flying unit (optionally safely cloaked) or ground unit.
+     */
+    public double getEffectiveThreat(int tx, int ty, boolean flying, boolean safelyCloaked) {
+        if (!inBounds(tx, ty)) return 100.0;
+        if (flying) {
+            if (safelyCloaked) {
+                return detectorGrid[tx][ty] ? (airThreat[tx][ty] + 12.0) : 0.0;
+            }
+            return airThreat[tx][ty];
+        }
+        return groundThreat[tx][ty];
+    }
+
+    /**
+     * Threat-aware 8-directional A* pathfinding on the tile grid.
+     * Routes Wraiths around anti-air circles and Vultures around static defenses / enemy chokes.
+     */
+    public SafePathResult findSafePath(
+            int startTx, int startTy,
+            int goalTx, int goalTy,
+            boolean flying,
+            boolean safelyCloaked,
+            double threatWeight) {
+        startTx = clamp(startTx, 0, width - 1);
+        startTy = clamp(startTy, 0, height - 1);
+        goalTx = clamp(goalTx, 0, width - 1);
+        goalTy = clamp(goalTy, 0, height - 1);
+
+        if (startTx == goalTx && startTy == goalTy) {
+            List<int[]> single = Collections.singletonList(new int[]{startTx, startTy});
+            double t = getEffectiveThreat(startTx, startTy, flying, safelyCloaked);
+            return new SafePathResult(true, single, t, t);
+        }
+
+        // If ground goal tile is slightly unwalkable (e.g. mineral patch), snap to nearest walkable neighbor
+        if (!flying && !walkable[goalTx][goalTy]) {
+            int[] snapped = findNearestWalkableTile(goalTx, goalTy, 4);
+            if (snapped == null) {
+                return new SafePathResult(false, Collections.emptyList(), Double.MAX_VALUE, Double.MAX_VALUE);
+            }
+            goalTx = snapped[0];
+            goalTy = snapped[1];
+        }
+
+        int totalCells = width * height;
+        double[] gScore = new double[totalCells];
+        Arrays.fill(gScore, Double.POSITIVE_INFINITY);
+        int[] parent = new int[totalCells];
+        Arrays.fill(parent, -1);
+        boolean[] closed = new boolean[totalCells];
+
+        int startIdx = startTy * width + startTx;
+        int goalIdx = goalTy * width + goalTx;
+        gScore[startIdx] = 0.0;
+
+        PriorityQueue<double[]> open = new PriorityQueue<>(Comparator.comparingDouble(a -> a[1]));
+        open.add(new double[]{startIdx, octileHeuristic(startTx, startTy, goalTx, goalTy)});
+
+        int expansions = 0;
+        int bestIdx = startIdx;
+        double bestH = octileHeuristic(startTx, startTy, goalTx, goalTy);
+
+        while (!open.isEmpty() && expansions < MAX_ASTAR_EXPANSIONS) {
+            double[] cur = open.poll();
+            int curIdx = (int) cur[0];
+            if (closed[curIdx]) continue;
+            closed[curIdx] = true;
+            expansions++;
+
+            int cx = curIdx % width;
+            int cy = curIdx / width;
+
+            double curH = octileHeuristic(cx, cy, goalTx, goalTy);
+            if (curH < bestH) {
+                bestH = curH;
+                bestIdx = curIdx;
+            }
+            if (curIdx == goalIdx) {
+                bestIdx = goalIdx;
+                break;
+            }
+
+            double curG = gScore[curIdx];
+            for (int d = 0; d < 8; d++) {
+                int nx = cx + DX[d];
+                int ny = cy + DY[d];
+                if (!inBounds(nx, ny)) continue;
+                int nIdx = ny * width + nx;
+                if (closed[nIdx]) continue;
+
+                if (!flying) {
+                    if (!walkable[nx][ny]) continue;
+                    // Avoid diagonal corner cutting through unwalkable tiles
+                    if (d >= 4 && (!walkable[cx + DX[d]][cy] || !walkable[cx][cy + DY[d]])) continue;
+                }
+
+                double tileThreat = getEffectiveThreat(nx, ny, flying, safelyCloaked);
+                double step = STEP_COST[d] + tileThreat * threatWeight;
+                double tentativeG = curG + step;
+                if (tentativeG < gScore[nIdx]) {
+                    gScore[nIdx] = tentativeG;
+                    parent[nIdx] = curIdx;
+                    double f = tentativeG + octileHeuristic(nx, ny, goalTx, goalTy);
+                    open.add(new double[]{nIdx, f});
+                }
+            }
+        }
+
+        boolean reached = (bestIdx == goalIdx) || (bestH <= 2.5);
+        if (!reached && bestIdx == startIdx) {
+            return new SafePathResult(false, Collections.emptyList(), Double.MAX_VALUE, Double.MAX_VALUE);
+        }
+
+        List<int[]> path = new ArrayList<>();
+        double sumThreat = 0.0;
+        double peakThreat = 0.0;
+        int trace = bestIdx;
+        while (trace != -1) {
+            int tx = trace % width;
+            int ty = trace / width;
+            path.add(new int[]{tx, ty});
+            if (trace != startIdx) {
+                double t = getEffectiveThreat(tx, ty, flying, safelyCloaked);
+                sumThreat += t;
+                if (t > peakThreat) peakThreat = t;
+            }
+            trace = parent[trace];
+        }
+        Collections.reverse(path);
+        return new SafePathResult(reached, path, sumThreat, peakThreat);
+    }
+
+    /**
+     * Evaluates 16 candidate directions around currentPos to evade multiple simultaneous
+     * threats while steering toward desiredGoal (or away from danger if desiredGoal is null).
+     */
+    public Position computeSafeSteering(
+            Position currentPos,
+            Position desiredGoal,
+            boolean flying,
+            boolean safelyCloaked,
+            double goalWeight,
+            int stepPixels) {
+        if (currentPos == null) return null;
+        int mapMaxX = width * 32 - 16;
+        int mapMaxY = height * 32 - 16;
+
+        Position bestPos = null;
+        double bestCost = Double.POSITIVE_INFINITY;
+
+        for (int i = 0; i < 16; i++) {
+            double angle = i * (Math.PI / 8.0);
+            int cx = (int) Math.round(currentPos.getX() + Math.cos(angle) * stepPixels);
+            int cy = (int) Math.round(currentPos.getY() + Math.sin(angle) * stepPixels);
+            if (cx < 16 || cy < 16 || cx > mapMaxX || cy > mapMaxY) continue;
+
+            int tx = cx / 32;
+            int ty = cy / 32;
+            if (!flying) {
+                if (!isWalkable(tx, ty)) continue;
+                int midTx = ((currentPos.getX() + cx) / 2) / 32;
+                int midTy = ((currentPos.getY() + cy) / 2) / 32;
+                if (!isWalkable(midTx, midTy)) continue;
+            }
+
+            double threat = getEffectiveThreat(tx, ty, flying, safelyCloaked);
+            // Sample slightly further ahead in the same direction to avoid walking into a wall of turrets/cannons
+            int lookX = clamp((int) Math.round(currentPos.getX() + Math.cos(angle) * (stepPixels * 1.75)) / 32, 0, width - 1);
+            int lookY = clamp((int) Math.round(currentPos.getY() + Math.sin(angle) * (stepPixels * 1.75)) / 32, 0, height - 1);
+            double lookThreat = getEffectiveThreat(lookX, lookY, flying, safelyCloaked);
+
+            double cost = threat * 45.0 + lookThreat * 20.0;
+            if (!flying && !isWalkable(lookX, lookY)) {
+                cost += 120.0; // discourage backing into dead-end walls/corners
+            }
+            if (desiredGoal != null) {
+                double dx = desiredGoal.getX() - cx;
+                double dy = desiredGoal.getY() - cy;
+                cost += Math.sqrt(dx * dx + dy * dy) * goalWeight;
+            }
+
+            if (cost < bestCost) {
+                bestCost = cost;
+                bestPos = new Position(cx, cy);
+            }
+        }
+        return bestPos;
+    }
+
+    /**
+     * Computes an optimal harassment point behind a base's mineral line (opposite the resource depot).
+     */
+    public Position getMineralLineRaidPoint(Base base) {
+        if (base == null) return null;
+        Position center = base.getCenter();
+        List<Mineral> minerals = base.getMinerals();
+        if (minerals == null || minerals.isEmpty()) return center;
+
+        double sumX = 0.0;
+        double sumY = 0.0;
+        int count = 0;
+        for (Mineral m : minerals) {
+            if (m == null || m.getCenter() == null) continue;
+            sumX += m.getCenter().getX();
+            sumY += m.getCenter().getY();
+            count++;
+        }
+        if (count == 0) return center;
+
+        double avgX = sumX / count;
+        double avgY = sumY / count;
+        double vx = avgX - center.getX();
+        double vy = avgY - center.getY();
+        double len = Math.sqrt(vx * vx + vy * vy);
+        int targetX = (int) Math.round(avgX);
+        int targetY = (int) Math.round(avgY);
+        if (len > 1.0) {
+            // Aim right in the worker strip between depot and minerals (slightly offset toward minerals)
+            targetX = (int) Math.round(center.getX() + vx * 0.85);
+            targetY = (int) Math.round(center.getY() + vy * 0.85);
+        }
+        targetX = clamp(targetX, 32, width * 32 - 32);
+        targetY = clamp(targetY, 32, height * 32 - 32);
+        return new Position(targetX, targetY);
+    }
+
+    private int[] findNearestWalkableTile(int gx, int gy, int maxRadius) {
+        for (int r = 1; r <= maxRadius; r++) {
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dy = -r; dy <= r; dy++) {
+                    if (Math.abs(dx) != r && Math.abs(dy) != r) continue;
+                    int nx = gx + dx;
+                    int ny = gy + dy;
+                    if (isWalkable(nx, ny)) return new int[]{nx, ny};
+                }
+            }
+        }
+        return null;
+    }
+
+    private static double octileHeuristic(int x1, int y1, int x2, int y2) {
+        int dx = Math.abs(x1 - x2);
+        int dy = Math.abs(y1 - y2);
+        return Math.max(dx, dy) + 0.414 * Math.min(dx, dy);
+    }
+
+    private static int clamp(int v, int lo, int hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    public static boolean isDetectorType(UnitType t) {
+        return t == UnitType.Terran_Missile_Turret
+                || t == UnitType.Protoss_Photon_Cannon
+                || t == UnitType.Zerg_Spore_Colony
+                || t == UnitType.Protoss_Observer
+                || t == UnitType.Zerg_Overlord
+                || t == UnitType.Terran_Science_Vessel;
+    }
+
+    public static int getDetectorRangePx(UnitType t) {
+        if (t == UnitType.Terran_Missile_Turret || t == UnitType.Protoss_Photon_Cannon || t == UnitType.Zerg_Spore_Colony) {
+            return 224; // 7 tiles sight/detection
+        }
+        if (t == UnitType.Protoss_Observer || t == UnitType.Zerg_Overlord || t == UnitType.Terran_Science_Vessel) {
+            return 288; // 9 tiles sight/detection
+        }
+        return 224;
+    }
+
+    public static double getAirThreatWeight(UnitType t) {
+        if (t == UnitType.Terran_Missile_Turret || t == UnitType.Protoss_Photon_Cannon || t == UnitType.Zerg_Spore_Colony) return 22.0;
+        if (t == UnitType.Terran_Bunker) return 24.0;
+        if (t == UnitType.Terran_Goliath || t == UnitType.Protoss_Corsair || t == UnitType.Terran_Valkyrie
+                || t == UnitType.Zerg_Scourge || t == UnitType.Zerg_Devourer || t == UnitType.Protoss_Carrier
+                || t == UnitType.Terran_Battlecruiser) return 18.0;
+        if (t == UnitType.Protoss_Dragoon || t == UnitType.Zerg_Hydralisk || t == UnitType.Zerg_Mutalisk
+                || t == UnitType.Terran_Wraith || t == UnitType.Protoss_Archon || t == UnitType.Protoss_Scout) return 12.0;
+        if (t == UnitType.Terran_Marine || t == UnitType.Terran_Ghost || t == UnitType.Protoss_High_Templar) return 8.0;
+        return 0.0;
+    }
+
+    public static int getDefaultAirRangePx(UnitType t) {
+        if (t == UnitType.Terran_Goliath) return 256;
+        if (t == UnitType.Terran_Missile_Turret || t == UnitType.Protoss_Photon_Cannon || t == UnitType.Zerg_Spore_Colony) return 224;
+        if (t == UnitType.Protoss_Dragoon || t == UnitType.Terran_Bunker || t == UnitType.Terran_Wraith) return 192;
+        if (t == UnitType.Zerg_Hydralisk || t == UnitType.Terran_Marine) return 160;
+        return 160;
+    }
+
+    public static double getGroundThreatWeight(UnitType t) {
+        if (t == UnitType.Protoss_Photon_Cannon || t == UnitType.Zerg_Sunken_Colony || t == UnitType.Terran_Bunker) return 26.0;
+        if (t == UnitType.Terran_Siege_Tank_Siege_Mode || t == UnitType.Zerg_Lurker || t == UnitType.Protoss_Reaver) return 24.0;
+        if (t == UnitType.Terran_Siege_Tank_Tank_Mode || t == UnitType.Protoss_Dragoon || t == UnitType.Protoss_Archon
+                || t == UnitType.Zerg_Ultralisk || t == UnitType.Terran_Goliath) return 14.0;
+        if (t == UnitType.Zerg_Hydralisk || t == UnitType.Terran_Marine || t == UnitType.Terran_Vulture
+                || t == UnitType.Terran_Firebat || t == UnitType.Zerg_Mutalisk) return 8.0;
+        if (t == UnitType.Protoss_Zealot || t == UnitType.Protoss_Dark_Templar || t == UnitType.Zerg_Zergling) return 4.0;
+        return 0.0;
+    }
+
+    public static int getDefaultGroundRangePx(UnitType t) {
+        if (t == UnitType.Terran_Siege_Tank_Siege_Mode) return 384;
+        if (t == UnitType.Protoss_Reaver) return 256;
+        if (t == UnitType.Protoss_Photon_Cannon || t == UnitType.Zerg_Sunken_Colony || t == UnitType.Terran_Siege_Tank_Tank_Mode) return 224;
+        if (t == UnitType.Protoss_Dragoon || t == UnitType.Terran_Bunker || t == UnitType.Zerg_Lurker || t == UnitType.Terran_Goliath) return 192;
+        if (t == UnitType.Zerg_Hydralisk || t == UnitType.Terran_Marine || t == UnitType.Terran_Vulture) return 160;
+        return 64;
+    }
+
+    public TilePosition toTile(Position pos) {
+        return new TilePosition(clamp(pos.getX() / 32, 0, width - 1), clamp(pos.getY() / 32, 0, height - 1));
+    }
+}

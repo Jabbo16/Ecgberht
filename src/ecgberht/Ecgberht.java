@@ -190,6 +190,7 @@ public class Ecgberht implements BWEventListener {
             gs.macro.invalidateCache();
             gs.chosenToBuild = UnitType.None;
             gs.cancelDyingThings();
+            if (gs.threatMap != null) gs.threatMap.updateIfNeeded(gs);
             gs.wizard.onFrameSpellManager();
             IntelligenceAgency.onFrame();
             gs.sim.onFrameSim();
@@ -544,6 +545,7 @@ public class Ecgberht implements BWEventListener {
             VultureAgent.designatedScout = null;
             Squad.resetStaticState();
             ecgberht.Util.UtilMicro.resetStaticState();
+            ecgberht.Util.TankMicro.resetStaticState();
             self = bw.getInteractionHandler().self();
             skycladObserver = new CameraModule(self.getStartLocation(), bw);
             ih = bw.getInteractionHandler();
@@ -615,6 +617,8 @@ public class Ecgberht implements BWEventListener {
             initBuildingLotTree();
             initMainTree();
             gs.silentCartographer = new Cartographer(bw.getBWMap().mapWidth(), bw.getBWMap().mapHeight());
+            gs.threatMap = new ecgberht.Util.ThreatMap(bw.getBWMap().mapWidth(), bw.getBWMap().mapHeight());
+            gs.threatMap.initWalkability(bw.getBWMap());
             ecgberht.bweb.BWEB.onStart(bwem);
             if (ConfigManager.getConfig().ecgConfig.enableSkyCladObserver) skycladObserver.toggle();
             cherryVisDumper = new CherryVisDumper(gs);

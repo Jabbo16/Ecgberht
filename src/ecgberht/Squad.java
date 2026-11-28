@@ -1,6 +1,7 @@
 package ecgberht;
 
 import ecgberht.Simulation.SimInfo;
+import ecgberht.Util.TankMicro;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
 import org.openbw.bwapi4j.Position;
@@ -375,164 +376,198 @@ public class Squad implements Comparable<Squad> {
 
     private void microTank(UnitInfo u) {
         SiegeTank st = (SiegeTank) u.unit;
-        if (st.isAttackFrame() || st.isStartingAttack() || st.isSieged() && u.currentOrder == Order.Unsieging)
-            return;
-        if (!st.isSieged() && u.currentOrder == Order.Sieging)
-            return;
-        if (u.currentOrder == Order.Unsieging || u.currentOrder == Order.Sieging)
-            return;
-        switch (status) {
-            case ATTACK:
-            case DEFENSE:
-                boolean found = false;
-                boolean close = false;
-                boolean dangerousMelee = false;
-                int threats = (int) squadSim.enemies.stream().filter(
-                        e -> e.visible && !((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected())
-                                && (e.unitType.canAttack() || e.unitType.isSpellcaster() || Util.isStaticDefense(e.unitType)))
-                        .count();
-                for (UnitInfo e : squadSim.enemies) {
-                    if (!e.visible || ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()))
-                        continue;
-                    if (e.flying || e.unit instanceof Worker || e.unit instanceof Medic
-                            || (e.unitType.isBuilding() && !Util.isStaticDefense(e))
-                            || (!e.unitType.isBuilding() && !e.unitType.canAttack() && !e.unitType.isSpellcaster()))
-                        continue;
-                    int distance = u.getDistance(e);
-                    if (distance < 128 && !e.unitType.isBuilding()
-                            && (e.unitType == UnitType.Protoss_Zealot || e.unitType == UnitType.Zerg_Zergling
-                                    || e.unitType == UnitType.Protoss_Dark_Templar || e.groundRange <= 32)) {
-                        dangerousMelee = true;
-                    }
-                    if (!found && distance <= UnitType.Terran_Siege_Tank_Siege_Mode.groundWeapon().maxRange() - 8
-                            && (e.health + e.shields >= 60 || threats > 2)) {
-                        found = true;
-                    }
+        int frame = getGs().frameCount;
+        TankMicro.TankState state = TankMicro.getOrCreateState(st.getId());
 
-                    int minR = UnitType.Terran_Siege_Tank_Siege_Mode.groundWeapon().minRange();
-                    if (!st.isSieged()) {
-                        if (e.groundRange <= 32 && distance < minR + 128)
-                            close = true;
-                        else if (distance < minR + 64)
-                            close = true;
+        TankMicro.TankDecisionContext ctx = new TankMicro.TankDecisionContext();
+        ctx.squadStatus = status;
+        ctx.frameCount = frame;
+        ctx.isSieged = st.isSieged();
+        ctx.isTransitioning = TankMicro.isTransitioning(st, u.currentOrder);
+        ctx.isAttackingFrame = st.isAttackFrame() || st.isStartingAttack();
+        ctx.siegeResearched = getGs().getPlayer().hasResearched(TechType.Tank_Siege_Mode);
+        ctx.defenseMatrixed = st.isDefenseMatrixed();
+        ctx.farFromFight = getGs().sim.farFromFight(u, squadSim, false);
+        ctx.globalDefense = getGs().mil.defense;
+        ctx.lastSiegeFrame = state.lastSiegeFrame;
+        ctx.lastUnsiegeFrame = state.lastUnsiegeFrame;
+        ctx.lastThreatSeenFrame = state.lastThreatSeenFrame;
+
+        if (ctx.isAttackingFrame || ctx.isTransitioning) {
+            return;
+        }
+
+        // Count nearby allied ground escorts (Marines, Vultures, Firebats, Goliaths, Bunkers) that can peel melee
+        int nearbyEscorts = 0;
+        for (UnitInfo ally : squadSim.allies) {
+            if (ally == null || ally == u || ally.flying || !ally.unit.exists()) continue;
+            if (ally.unit instanceof Marine || ally.unit instanceof Firebat || ally.unit instanceof Vulture
+                    || ally.unit instanceof Goliath || ally.unit instanceof Bunker) {
+                if (u.getDistance(ally) <= 192) {
+                    nearbyEscorts++;
+                }
+            }
+        }
+        ctx.nearbyAlliedEscorts = nearbyEscorts;
+
+        // Scan enemies in simulation cluster
+        int visibleThreats = 0;
+        for (UnitInfo e : squadSim.enemies) {
+            if (e == null || e.flying || !e.visible) continue;
+            if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) continue;
+            boolean isStaticDef = Util.isStaticDefense(e);
+            boolean isCombatThreat = isStaticDef
+                    || (!e.unitType.isBuilding() && (e.unitType.canAttack() || e.unitType.isSpellcaster()));
+            if (isCombatThreat) visibleThreats++;
+        }
+
+        for (UnitInfo e : squadSim.enemies) {
+            if (e == null || e.flying || !e.visible) continue;
+            if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) continue;
+            int distance = u.getDistance(e);
+            boolean isStaticDef = Util.isStaticDefense(e);
+            boolean isCombatThreat = isStaticDef
+                    || (!e.unitType.isBuilding() && (e.unitType.canAttack() || e.unitType.isSpellcaster()));
+
+            if (distance >= TankMicro.SIEGE_MIN_RANGE && distance <= TankMicro.SIEGE_MAX_RANGE) {
+                ctx.hasAnyValidSiegeTarget = true;
+                if (isCombatThreat) {
+                    ctx.hasCombatSiegeTarget = true;
+                }
+            }
+
+            if (!isCombatThreat) continue;
+
+            if (distance <= TankMicro.SIEGE_KEEP_RANGE) {
+                ctx.hasThreatInKeepRange = true;
+                TankMicro.recordThreatSeen(st.getId(), frame);
+                ctx.lastThreatSeenFrame = frame;
+            }
+
+            boolean isHighValueStaticOrSieged = isStaticDef
+                    || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
+                    || e.unitType == UnitType.Terran_Siege_Tank_Tank_Mode
+                    || e.unitType == UnitType.Zerg_Lurker;
+            int triggerRange = isHighValueStaticOrSieged ? TankMicro.SIEGE_STATIC_TRIGGER : TankMicro.SIEGE_TRIGGER_RANGE;
+            if (distance <= triggerRange && (e.health + e.shields >= 60 || visibleThreats > 2 || isHighValueStaticOrSieged)) {
+                ctx.hasSiegeWorthyThreatInTriggerRange = true;
+                if (isHighValueStaticOrSieged) {
+                    ctx.hasHighPriorityStaticOrSiegedTarget = true;
+                }
+            }
+
+            boolean isMeleeThreat = !e.unitType.isBuilding()
+                    && (e.unitType == UnitType.Protoss_Zealot || e.unitType == UnitType.Zerg_Zergling
+                    || e.unitType == UnitType.Protoss_Dark_Templar || e.groundRange <= 32);
+            if (isMeleeThreat && distance < TankMicro.SIEGE_MIN_RANGE + 16) {
+                ctx.hasDangerousMeleeInsideMinRange = true;
+                ctx.meleeInsideMinRangeCount++;
+            }
+
+            if (!ctx.isSieged) {
+                if (isMeleeThreat && distance < TankMicro.SIEGE_MIN_RANGE + 112) {
+                    ctx.hasEnemyCloseWhenUnsieged = true;
+                } else if (!isStaticDef && distance < TankMicro.SIEGE_MIN_RANGE + 48) {
+                    ctx.hasEnemyCloseWhenUnsieged = true;
+                }
+            }
+        }
+
+        // Check remembered enemy static defense or sieged tanks ahead during ADVANCE to avoid unsieging into fog
+        if (status == Status.ADVANCE && ctx.isSieged && !ctx.hasAnyValidSiegeTarget) {
+            for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+                if (e == null || e.flying || e.lastPosition == null) continue;
+                if (Util.isStaticDefense(e) || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode || e.unitType == UnitType.Zerg_Lurker) {
+                    if (u.position.getDistance(e.lastPosition) <= TankMicro.SIEGE_KEEP_RANGE) {
+                        ctx.hasRememberedThreatAhead = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Compute target position for IDLE / REGROUP / ADVANCE
+        Position moveTarget = null;
+        if (status == Status.IDLE) {
+            if (getGs().mil.defendPosition != null) {
+                moveTarget = getGs().mil.defendPosition;
+            } else if (!getGs().tech.DBs.isEmpty()) {
+                Unit bunker = getGs().tech.DBs.keySet().iterator().next();
+                if (Util.broodWarDistance(bunker.getPosition(), center) >= 180
+                        && getGs().getArmySize() < getGs().getStrat().armyForAttack
+                        && !getGs().getStrat().proxy) {
+                    moveTarget = bunker.getPosition();
+                }
+            } else if (getGs().mainChoke != null && !getGs().learningManager.isNaughty() && !getGs().getStrat().proxy) {
+                if (Util.broodWarDistance(getGs().mainChoke.getCenter().toPosition(), center) >= 200
+                        && getGs().getArmySize() < getGs().getStrat().armyForAttack) {
+                    moveTarget = getGs().mainChoke.getCenter().toPosition();
+                }
+            } else if (Util.broodWarDistance(u.position, center) >= 180) {
+                if (getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
+                    moveTarget = center;
+                }
+            }
+            if (moveTarget != null) {
+                ctx.hasMoveTarget = true;
+                ctx.distToMoveTarget = u.getDistance(moveTarget);
+                ctx.canStopHere = Util.shouldIStop(u.position);
+                boolean nearMainChoke = getGs().mainChoke != null
+                        && u.position.getDistance(getGs().mainChoke.getCenter().toPosition()) <= TankMicro.CHOKE_CLEARANCE;
+                boolean nearNatChoke = getGs().naturalChoke != null
+                        && u.position.getDistance(getGs().naturalChoke.getCenter().toPosition()) <= TankMicro.CHOKE_CLEARANCE;
+                ctx.blockingChoke = nearMainChoke || nearNatChoke;
+            }
+        }
+
+        // Splash-aware target selection when sieged
+        UnitInfo siegeTarget = ctx.isSieged ? TankMicro.selectBestSiegeTarget(u, squadSim.enemies, squadSim.allies) : null;
+        if (ctx.isSieged && siegeTarget == null) {
+            ctx.hasAnyValidSiegeTarget = false;
+        }
+
+        TankMicro.TankAction action = TankMicro.decideAction(ctx);
+        switch (action) {
+            case WAIT:
+                break;
+            case SIEGE:
+                UtilMicro.siege(st);
+                break;
+            case UNSIEGE:
+                UtilMicro.unsiege(st);
+                break;
+            case FIRE_SIEGED:
+                if (siegeTarget != null) {
+                    UtilMicro.attack(u, siegeTarget);
+                }
+                break;
+            case TANK_MODE_COMBAT:
+                executeRangedAttackLogic(u);
+                break;
+            case STOP:
+                UtilMicro.stop(st);
+                break;
+            case MOVE_TO_POSITION:
+                if (status == Status.IDLE && moveTarget != null) {
+                    if (ctx.blockingChoke) {
+                        Position retreatPos = getGs().getNearestCC(u.position, false);
+                        if (retreatPos != null) UtilMicro.move(st, retreatPos);
                     } else {
-                        if (distance < minR)
-                            close = true;
+                        UtilMicro.attack(st, moveTarget);
                     }
-                }
-                if (found && !close && !dangerousMelee) {
-                    if (!st.isSieged() && getGs().getPlayer().hasResearched(TechType.Tank_Siege_Mode)) {
-                        st.siege();
-                        return;
+                } else if (status == Status.REGROUP) {
+                    Position pos = getGs().getNearestCC(u.position, true);
+                    if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
+                    if (Util.broodWarDistance(pos, u.position) >= 400) {
+                        UtilMicro.move(st, pos);
                     }
-                }
-                if (status == Status.DEFENSE && st.isSieged() && getGs().mil.defendPosition != null) {
-                    double range = u.groundRange - 8;
-                    if (u.getDistance(getGs().mil.defendPosition) > range) {
-                        st.unsiege();
-                        return;
+                } else if (status == Status.ADVANCE) {
+                    double dist = Util.broodWarDistance(u.position, center);
+                    if (dist >= 300 && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
+                        UtilMicro.attack(st, center);
+                    } else if (attack != null) {
+                        UtilMicro.move(st, getFormationPosition(u, attack, true));
                     }
-                }
-                if (st.isSieged()) {
-                    Set<UnitInfo> tankTargets = squadSim.enemies.stream()
-                            .filter(e -> !e.flying && e.visible
-                                    && !((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()))
-                            .collect(Collectors.toSet());
-                    tankTargets.removeIf(
-                            e -> u.getDistance(e) > UnitType.Terran_Siege_Tank_Siege_Mode.groundWeapon().maxRange() - 8
-                                    || u.getDistance(e) < UnitType.Terran_Siege_Tank_Siege_Mode.groundWeapon()
-                                            .minRange()
-                                    || (e.unitType.isBuilding() && !Util.isStaticDefense(e))
-                                    || (!e.unitType.isBuilding() && !e.unitType.canAttack()
-                                            && !e.unitType.isSpellcaster()));
-                    if (tankTargets.isEmpty() || (close && dangerousMelee)) {
-                        st.unsiege();
-                        return;
-                    }
-                    UnitInfo target = Util.getTankTarget(u, tankTargets);
-                    if (target != null)
-                        UtilMicro.attack(u, target);
-                    else if (attack != null) {
-                        if (Math.random() * 10 <= 2.5)
-                            st.unsiege();
-                    }
-                } else {
-                    executeRangedAttackLogic(u);
-                }
-                break;
-            case IDLE:
-                Position move = null;
-                if (getGs().mil.defendPosition != null) {
-                    move = getGs().mil.defendPosition;
-                } else if (!getGs().tech.DBs.isEmpty()) {
-                    Unit bunker = getGs().tech.DBs.keySet().iterator().next();
-                    if (Util.broodWarDistance(bunker.getPosition(), center) >= 180 &&
-                            getGs().getArmySize() < getGs().getStrat().armyForAttack
-                            && !getGs().getStrat().name.equals("ProxyBBS")
-                            && !getGs().getStrat().name.equals("ProxyEightRax")) {
-                        if (u.currentOrder != Order.Move)
-                            move = bunker.getPosition();
-                    }
-                } else if (getGs().mainChoke != null && !getGs().learningManager.isNaughty()
-                        && !getGs().getStrat().name.equals("ProxyBBS")
-                        && !getGs().getStrat().name.equals("ProxyEightRax")) {
-                    if (Util.broodWarDistance(getGs().mainChoke.getCenter().toPosition(), center) >= 200 &&
-                            getGs().getArmySize() < getGs().getStrat().armyForAttack) {
-                        if (u.currentOrder != Order.Move)
-                            move = getGs().mainChoke.getCenter().toPosition();
-                    }
-                } else if (Util.broodWarDistance(u.position, center) >= 180 && u.currentOrder != Order.Move) {
-                    if (getGs().getGame().getBWMap().isWalkable(center.toWalkPosition()))
-                        move = center;
-                }
-                if (move != null) {
-                    WeaponType weapon = Util.getWeapon(u.unitType);
-                    int range = weapon.maxRange();
-                    if (u.getDistance(move) > range) {
-                        if (st.isSieged()) {
-                            if (!getGs().mil.defense) st.unsiege();
-                        } else {
-                            UtilMicro.attack(st, move);
-                        }
-                        return;
-                    } else if ((u.currentOrder == Order.AttackMove || u.currentOrder == Order.PlayerGuard
-                            || u.currentOrder == Order.Move)
-                            && u.getDistance(move) <= range
-                                    * ((double) (java.util.concurrent.ThreadLocalRandom.current().nextInt(4, 11))) / 10.0
-                            && Util.shouldIStop(u.position)) {
-                        if (!st.isSieged() && getGs().getPlayer().hasResearched(TechType.Tank_Siege_Mode)) {
-                            st.siege();
-                        } else if (!st.isSieged()) {
-                            UtilMicro.stop(st);
-                        }
-                        return;
-                    }
-                }
-                break;
-            case REGROUP:
-                if (st.isDefenseMatrixed() || getGs().sim.farFromFight(u, squadSim, false))
-                    return;
-                if (st.isSieged()) {
-                    st.unsiege();
-                    return;
-                }
-                Position pos = getGs().getNearestCC(u.position, true);
-                if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
-                if (Util.broodWarDistance(pos, u.position) >= 400)
-                    UtilMicro.move(st, pos);
-                break;
-            case ADVANCE:
-                if (st.isSieged()) {
-                    if (Math.random() * 10 <= 6)
-                        st.unsiege();
-                    return;
-                }
-                double dist = Util.broodWarDistance(u.position, center);
-                if (dist >= 300 && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
-                    UtilMicro.attack(st, center);
-                    return;
-                } else if (attack != null) {
-                    UtilMicro.move(st, getFormationPosition(u, attack, true));
                 }
                 break;
         }
@@ -719,9 +754,7 @@ public class Squad implements Comparable<Squad> {
         for (UnitInfo u : members) {
             PlayerUnit pU = u.unit;
             if (u.unitType == UnitType.Terran_Siege_Tank_Siege_Mode) {
-                if (pU.getOrder() != Order.Unsieging && frameCount != pU.getLastCommandFrame()) {
-                    ((SiegeTank) pU).unsiege();
-                }
+                UtilMicro.unsiege((SiegeTank) pU);
                 continue;
             }
             if (u.unitType == UnitType.Terran_Siege_Tank_Tank_Mode && pU.getOrder() == Order.Sieging)
