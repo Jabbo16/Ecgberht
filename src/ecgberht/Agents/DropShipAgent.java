@@ -1,13 +1,17 @@
 package ecgberht.Agents;
 
+import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
+import ecgberht.Util.UtilMicro;
 import org.openbw.bwapi4j.Position;
+import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.type.Order;
 import org.openbw.bwapi4j.unit.Dropship;
 import org.openbw.bwapi4j.unit.MobileUnit;
 import org.openbw.bwapi4j.unit.Unit;
 import org.openbw.bwapi4j.unit.Worker;
 
+import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
@@ -16,13 +20,25 @@ import static ecgberht.Ecgberht.getGs;
 
 public class DropShipAgent extends Agent implements Comparable<Unit> {
 
+    private static final int PATH_RECALC_FRAMES = 18;
+
+    public enum Role {
+        ISLAND_EXPANSION,
+        VULTURE_HARASS
+    }
+
     public Dropship unit;
+    public Role role = Role.ISLAND_EXPANSION;
     Status status = Status.IDLE;
     private Set<Unit> airAttackers = new TreeSet<>();
     private Set<Unit> cargoLoaded = new TreeSet<>();
     private Set<Unit> cargoWanted = new TreeSet<>();
     private Position target;
     private Unit pickingUp;
+    private int pickupStartFrame = -1;
+    private ThreatMap.SafePathResult cachedPath = null;
+    private Position cachedGoal = null;
+    private int lastPathFrame = -100;
 
     public DropShipAgent(Unit unit) {
         super(unit);
@@ -46,7 +62,11 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     }
 
     public void setCargo(Set<Unit> cargo) {
-        this.cargoWanted = cargo;
+        releaseWantedVultures();
+        this.role = Role.ISLAND_EXPANSION;
+        this.cargoWanted = new TreeSet<>(cargo);
+        this.pickupStartFrame = getGs().frameCount;
+        this.pickingUp = null;
         for (Unit u : this.cargoWanted) {
             if (u instanceof Worker && (((Worker) u).isCarryingMinerals() || ((Worker) u).isCarryingGas())) {
                 ((Worker) u).returnCargo();
@@ -55,11 +75,73 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         }
     }
 
+    public void assignVultureDrop(Set<VultureAgent> vultures, Position dropTarget) {
+        releaseWantedVultures();
+        this.role = Role.VULTURE_HARASS;
+        this.cargoWanted = new TreeSet<>();
+        this.cargoLoaded.clear();
+        this.pickingUp = null;
+        this.target = dropTarget;
+        this.pickupStartFrame = getGs().frameCount;
+        this.cachedPath = null;
+        this.cachedGoal = null;
+        for (VultureAgent va : vultures) {
+            if (va == null || va.unit == null || !va.unit.exists()) continue;
+            va.assignedDropShip = this;
+            this.cargoWanted.add(va.unit);
+            va.unit.rightClick(unit, false);
+        }
+    }
+
     public void setTarget(Position target) {
         this.target = target;
+        this.cachedPath = null;
+        this.cachedGoal = null;
+    }
+
+    public boolean isBusyWithVultureDrop() {
+        return role == Role.VULTURE_HARASS && status != Status.IDLE;
+    }
+
+    private void releaseWantedVultures() {
+        for (Unit u : new HashSet<>(cargoWanted)) {
+            releaseVultureControl(u);
+        }
+        for (Unit u : new HashSet<>(cargoLoaded)) {
+            releaseVultureControl(u);
+        }
+    }
+
+    private void releaseVultureControl(Unit u) {
+        if (u == null) return;
+        Agent ag = getGs().mil.agents.get(u);
+        if (ag instanceof VultureAgent) {
+            VultureAgent va = (VultureAgent) ag;
+            if (va.assignedDropShip == this) {
+                va.assignedDropShip = null;
+            }
+        }
+    }
+
+    private void syncLoadedCargo() {
+        // Track any cargo that entered this dropship automatically via rightClick
+        Set<Unit> newlyLoaded = new HashSet<>();
+        for (Unit u : cargoWanted) {
+            if (u == null || !u.exists()) continue;
+            Unit transport = ((MobileUnit) u).getTransport();
+            if (transport != null && transport.equals(unit)) {
+                newlyLoaded.add(u);
+            }
+        }
+        for (Unit u : newlyLoaded) {
+            cargoLoaded.add(u);
+            cargoWanted.remove(u);
+            if (u.equals(pickingUp)) pickingUp = null;
+        }
     }
 
     private void checkLoaded() {
+        syncLoadedCargo();
         if (pickingUp == null) return;
         if (!pickingUp.exists()) {
             cargoWanted.remove(pickingUp);
@@ -75,13 +157,25 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     }
 
     private void checkUnloaded() {
-        cargoLoaded.removeIf(u -> !u.exists() || ((MobileUnit) u).getTransport() == null);
+        Set<Unit> unloaded = new HashSet<>();
+        for (Unit u : cargoLoaded) {
+            if (u == null || !u.exists() || ((MobileUnit) u).getTransport() == null) {
+                unloaded.add(u);
+            }
+        }
+        for (Unit u : unloaded) {
+            cargoLoaded.remove(u);
+            releaseVultureControl(u);
+        }
     }
 
     @Override
     public boolean runAgent() {
         try {
-            if (!unit.exists() || unitInfo == null) return true;
+            if (!unit.exists() || unitInfo == null) {
+                releaseWantedVultures();
+                return true;
+            }
             cargoWanted.removeIf(u -> u == null || !u.exists());
             cargoLoaded.removeIf(u -> u == null || !u.exists());
             if (pickingUp != null && !pickingUp.exists()) pickingUp = null;
@@ -89,19 +183,37 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             frameLastOrder = unit.getLastCommandFrame();
             if (actualFrame == frameLastOrder) return false;
             airAttackers.clear();
+            if (status == Status.PICKING) {
+                syncLoadedCargo();
+            } else if (status == Status.DROP) {
+                checkUnloaded();
+            }
+
+            // Mid-flight survival abort for Vulture drops under heavy AA
+            ThreatMap threatMap = getGs().threatMap;
+            if (role == Role.VULTURE_HARASS && status == Status.MOVING) {
+                double airThreat = threatMap != null ? threatMap.getAirThreatAtPos(unit.getPosition()) : 0.0;
+                if (VultureDropTactics.shouldAbortDrop(unit.getHitPoints(), airThreat, !cargoLoaded.isEmpty())) {
+                    // Release any unboarded cargo and safely fly home to unload & repair
+                    for (Unit u : new HashSet<>(cargoWanted)) releaseVultureControl(u);
+                    cargoWanted.clear();
+                    status = Status.RETREAT;
+                }
+            }
+
             status = getNewStatus();
             switch (status) {
                 case PICKING:
                     picking();
                     break;
                 case MOVING:
-                    moving();
+                    moving(threatMap);
                     break;
                 case DROP:
                     drop();
                     break;
                 case RETREAT:
-                    retreat();
+                    retreat(threatMap);
                     break;
                 case IDLE:
                     idle();
@@ -123,14 +235,48 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         unit.unloadAll(target);
     }
 
-    private void moving() {
+    private void moving(ThreatMap threatMap) {
         if (target == null) return;
+        if (role == Role.VULTURE_HARASS && threatMap != null) {
+            navigateSafelyWithThreatMap(threatMap, target);
+            return;
+        }
         if (unit.getTargetPosition() != null && unit.getTargetPosition().equals(target)) return;
         unit.move(target);
     }
 
+    private void navigateSafelyWithThreatMap(ThreatMap threatMap, Position goal) {
+        Position myPos = unit.getPosition();
+        boolean goalChanged = cachedGoal == null || cachedGoal.getDistance(goal) > 160;
+        if (cachedPath == null || goalChanged || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
+            TilePosition s = threatMap.toTile(myPos);
+            TilePosition g = threatMap.toTile(goal);
+            cachedPath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), true, false, 5.5, true);
+            cachedGoal = goal;
+            lastPathFrame = actualFrame;
+        }
+        if (cachedPath != null && cachedPath.reachable) {
+            Position wp = cachedPath.getLookaheadWaypoint(5);
+            if (wp != null && wp.getDistance(myPos) > 48) {
+                UtilMicro.move(unit, wp);
+                return;
+            }
+        }
+        UtilMicro.move(unit, goal);
+    }
+
     private void picking() {
         if (cargoWanted.isEmpty()) return;
+        // Keep assigned Vultures moving to board the Dropship
+        for (Unit u : cargoWanted) {
+            if (u instanceof MobileUnit && u.exists()) {
+                MobileUnit mu = (MobileUnit) u;
+                if (mu.getTransport() == null && mu.getLastCommandFrame() != actualFrame
+                        && mu.getOrder() != Order.EnterTransport) {
+                    mu.rightClick(unit, false);
+                }
+            }
+        }
         if (pickingUp == null) {
             double distB = Double.MAX_VALUE;
             for (Unit u : cargoWanted) {
@@ -143,6 +289,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             }
             if (pickingUp != null) {
                 if (unit.getSpaceRemaining() < pickingUp.getType().spaceRequired()) {
+                    releaseVultureControl(pickingUp);
                     cargoWanted.remove(pickingUp);
                     pickingUp = null;
                     return;
@@ -161,13 +308,22 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     }
 
     private void idle() {
+        if (role == Role.VULTURE_HARASS && !cargoLoaded.isEmpty()) {
+            // Unload any aborted Vultures back safely at home base
+            unit.unloadAll(unit.getPosition());
+            checkUnloaded();
+        }
     }
 
-    protected void retreat() {
-        Position CC = getGs().getNearestCC(myUnit.getPosition(), false);
-        if (CC != null) target = CC;
+    protected void retreat(ThreatMap threatMap) {
+        Position cc = getGs().getNearestCC(myUnit.getPosition(), false);
+        if (cc != null) target = cc;
         else target = getGs().getPlayer().getStartLocation().toPosition();
-        ((MobileUnit) myUnit).move(target);
+        if (role == Role.VULTURE_HARASS && threatMap != null) {
+            navigateSafelyWithThreatMap(threatMap, target);
+        } else {
+            ((MobileUnit) myUnit).move(target);
+        }
     }
 
     private Status getNewStatus() {
@@ -176,12 +332,29 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             if (!cargoLoaded.isEmpty() && target != null) return Status.MOVING;
         }
         if (status == Status.PICKING) {
+            if (role == Role.VULTURE_HARASS) {
+                int elapsed = pickupStartFrame >= 0 ? (actualFrame - pickupStartFrame) : 0;
+                if (VultureDropTactics.shouldLaunchDrop(cargoLoaded.size(), cargoWanted.size(), elapsed) && target != null) {
+                    for (Unit u : new HashSet<>(cargoWanted)) releaseVultureControl(u);
+                    cargoWanted.clear();
+                    pickingUp = null;
+                    return Status.MOVING;
+                }
+                if (elapsed > 24 * 16 && cargoLoaded.isEmpty()) {
+                    // Timeout if pickup stalled -> release all Vultures cleanly
+                    releaseWantedVultures();
+                    cargoWanted.clear();
+                    pickingUp = null;
+                    return Status.IDLE;
+                }
+            }
             if (!cargoWanted.isEmpty() && unit.getSpaceRemaining() > 0) return Status.PICKING;
             else if (!cargoLoaded.isEmpty() && target != null) return Status.MOVING;
         }
         if (status == Status.MOVING) {
             if (target == null) return Status.IDLE;
-            if (Util.broodWarDistance(unit.getPosition(), target) < 200) return Status.DROP;
+            int dropDist = role == Role.VULTURE_HARASS ? 144 : 200;
+            if (Util.broodWarDistance(unit.getPosition(), target) < dropDist) return Status.DROP;
             return Status.MOVING;
         }
         if (status == Status.DROP) {
@@ -189,7 +362,13 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             else return Status.DROP;
         }
         if (status == Status.RETREAT) {
-            if (target != null && Util.broodWarDistance(unit.getPosition(), target) <= 64) return Status.IDLE;
+            if (target != null && Util.broodWarDistance(unit.getPosition(), target) <= 96) {
+                if (!cargoLoaded.isEmpty()) {
+                    unit.unloadAll(unit.getPosition());
+                    checkUnloaded();
+                }
+                return Status.IDLE;
+            }
             else return Status.RETREAT;
         }
         return Status.IDLE;
@@ -205,7 +384,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
 
     @Override
     public int hashCode() {
-        return Objects.hash(unit);
+        return Objects.hash(unit.getId());
     }
 
     @Override
@@ -215,7 +394,3 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
 
     enum Status {PICKING, MOVING, DROP, RETREAT, IDLE}
 }
-
-
-
-

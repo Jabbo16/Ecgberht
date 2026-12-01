@@ -534,6 +534,8 @@ public class MacroManager {
         if (gs.getStrat().techToResearch.contains(TechType.Cloaking_Field)) return true;
         if (gs.maxValkyries > 0) return true;
         if (IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar)) return true;
+        if (ecgberht.Agents.VultureDropTactics.supportsVultureDrops(gs.getStrat().name)
+                && Util.getNumberCCs() >= 2 && Util.countUnitTypeSelf(UnitType.Terran_Vulture) >= 3) return true;
         if (!gs.islandBases.isEmpty() && !gs.getStrat().name.equals("TwoPortWraith")) return true;
         if (Util.countBuildingAll(UnitType.Terran_Science_Facility) > 0) return true;
         for (ResearchingFacility rf : gs.tech.UBs) {

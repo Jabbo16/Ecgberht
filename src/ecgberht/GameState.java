@@ -7,6 +7,7 @@ import ecgberht.Agents.FloatingBarracksAgent;
 import ecgberht.Agents.FloatingBarracksTactics;
 import ecgberht.Agents.VesselAgent;
 import ecgberht.Agents.VultureAgent;
+import ecgberht.Agents.VultureDropTactics;
 import ecgberht.Agents.WraithAgent;
 import ecgberht.Simulation.SimulationTheory;
 import ecgberht.Util.BaseLocationComparator;
@@ -852,6 +853,7 @@ public class GameState {
 
     void runAgents() {
         manageFloatingBarracks();
+        manageVultureDrops();
         List<Agent> rem = new ArrayList<>();
         for (Agent ag : mil.agents.values()) {
             if (ag.runAgent()) rem.add(ag);
@@ -906,6 +908,97 @@ public class GameState {
             }
         }
         return false;
+    }
+
+    private void manageVultureDrops() {
+        if (getStrat() == null || !VultureDropTactics.supportsVultureDrops(getStrat().name)) return;
+        if (islandExpand || mil.defense || IntelligenceAgency.enemyIsRushing()) return;
+
+        // Find an idle, healthy Dropship not reserved for island expansion
+        DropShipAgent readyShip = null;
+        for (Agent ag : mil.agents.values()) {
+            if (ag instanceof DropShipAgent) {
+                DropShipAgent ds = (DropShipAgent) ag;
+                if (ds == mil.chosenDropShip || !ds.unit.exists()) continue;
+                if (ds.statusToString().equals("IDLE")
+                        && ds.unit.getHitPoints() >= VultureDropTactics.MIN_HEALTHY_LAUNCH_HP
+                        && ds.unit.getLoadedUnits().isEmpty()) {
+                    readyShip = ds;
+                    break;
+                }
+            }
+        }
+        if (readyShip == null) return;
+
+        // Gather 3-4 healthy, unassigned Vultures near our Dropship (excluding designated scout)
+        Position shipPos = readyShip.unit.getPosition();
+        List<VultureAgent> candidates = new ArrayList<>();
+        for (Agent ag : mil.agents.values()) {
+            if (ag instanceof VultureAgent) {
+                VultureAgent va = (VultureAgent) ag;
+                if (va == VultureAgent.designatedScout || va.assignedDropShip != null) continue;
+                if (va.unit == null || !va.unit.exists() || va.unit.getTransport() != null) continue;
+                if (va.unit.getHitPoints() < 55) continue;
+                candidates.add(va);
+            }
+        }
+        if (candidates.size() < 3) return;
+        candidates.sort(Comparator.comparingDouble(v -> v.unit.getPosition().getDistance(shipPos)));
+
+        Set<VultureAgent> selected = new HashSet<>();
+        for (int i = 0; i < Math.min(4, candidates.size()); i++) {
+            selected.add(candidates.get(i));
+        }
+
+        Position dropTarget = chooseBestVultureDropTarget(shipPos);
+        if (dropTarget != null) {
+            readyShip.assignVultureDrop(selected, dropTarget);
+        }
+    }
+
+    private Position chooseBestVultureDropTarget(Position shipPos) {
+        if (threatMap == null) return null;
+        List<Base> enemyCandidates = new ArrayList<>();
+        if (baseManager != null) {
+            for (BaseManager.Garrison g : baseManager.getEnemyBases()) {
+                if (g.base != null && !enemyCandidates.contains(g.base)) enemyCandidates.add(g.base);
+            }
+        }
+        if (enemyMainBase != null && !enemyCandidates.contains(enemyMainBase)) enemyCandidates.add(enemyMainBase);
+        if (enemyNaturalBase != null && !enemyCandidates.contains(enemyNaturalBase)) enemyCandidates.add(enemyNaturalBase);
+        if (enemyCandidates.isEmpty()) return null;
+
+        TilePosition startTile = threatMap.toTile(shipPos);
+        Position bestLanding = null;
+        double bestScore = -50.0; // avoid suicidal turreted drops
+
+        for (Base b : enemyCandidates) {
+            int workersNear = 0;
+            for (UnitInfo e : unitStorage.getEnemyUnits().values()) {
+                if (e != null && e.lastPosition != null && e.unitType.isWorker()
+                        && e.lastPosition.getDistance(b.getCenter()) <= 320) {
+                    workersNear++;
+                }
+            }
+            for (Position pt : threatMap.getMineralLineRaidPoints(b)) {
+                if (pt == null || !bw.getBWMap().isValidPosition(pt)
+                        || !bw.getBWMap().isWalkable(pt.toWalkPosition())) continue;
+                double airThreat = threatMap.getAirThreatAtPos(pt);
+                double staticThreat = threatMap.getStaticGroundThreatAtPos(pt);
+                TilePosition goalTile = threatMap.toTile(pt);
+                ThreatMap.SafePathResult path = threatMap.findSafePath(
+                        startTile.getX(), startTile.getY(), goalTile.getX(), goalTile.getY(),
+                        true, false, 5.5, true);
+                if (!path.reachable) continue;
+                double score = VultureDropTactics.scoreDropBase(
+                        workersNear, airThreat, staticThreat, path.totalThreat, shipPos.getDistance(pt));
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestLanding = pt;
+                }
+            }
+        }
+        return bestLanding;
     }
 
     void sendCustomMessage() {

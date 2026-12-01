@@ -33,6 +33,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
 
     public Vulture unit;
     public static VultureAgent designatedScout = null;
+    public DropShipAgent assignedDropShip = null;
 
     private int mines = 3;
     private UnitType type = UnitType.Terran_Vulture;
@@ -127,7 +128,22 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         try {
             if (!unit.exists() || unitInfo == null) {
                 if (designatedScout == this) designatedScout = null;
+                assignedDropShip = null;
                 return true;
+            }
+            // If currently embarked in a Dropship or boarding an active Vulture drop, defer control to DropShipAgent
+            if (unit.getTransport() != null) {
+                return false;
+            }
+            if (assignedDropShip != null) {
+                if (!assignedDropShip.unit.exists() || !assignedDropShip.isBusyWithVultureDrop()) {
+                    assignedDropShip = null;
+                } else {
+                    if (unit.getLastCommandFrame() != getGs().frameCount && unit.getOrder() != Order.EnterTransport) {
+                        unit.rightClick(assignedDropShip.unit, false);
+                    }
+                    return false;
+                }
             }
             if (getGs().getArmySize() > 5
                     && (designatedScout == null || !designatedScout.unit.exists() || !getGs().mil.agents.containsValue(designatedScout))) {

@@ -1,12 +1,15 @@
 package ecgberht.BehaviourTrees.Training;
 import ecgberht.brain.*;
 
+import ecgberht.Agents.VultureDropTactics;
 import ecgberht.GameState;
 import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
+import org.openbw.bwapi4j.type.TechType;
 import org.openbw.bwapi4j.type.UnitType;
+import org.openbw.bwapi4j.type.UpgradeType;
 import org.openbw.bwapi4j.unit.*;
 
 
@@ -19,19 +22,31 @@ public class ChooseSituationalUnit extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            // Testing dropships islands
-            boolean dropship = true;
-            if (!gameState.islandBases.isEmpty()) {
-                for (Unit u : gameState.getGame().getUnits(gameState.getPlayer())) {
-                    if (!u.exists()) continue;
-                    if (u instanceof Dropship) {
-                        dropship = false;
-                        break;
-                    }
-                }
-            } else dropship = false;
+            // Dropships for island expansions OR offensive Vulture drops in Mech/BioMech
+            int existingDropships = 0;
+            for (Unit u : gameState.getGame().getUnits(gameState.getPlayer())) {
+                if (!u.exists()) continue;
+                if (u instanceof Dropship) existingDropships++;
+            }
+            boolean wantIslandDropship = !gameState.islandBases.isEmpty() && existingDropships == 0;
+
+            VultureDropTactics.TrainDropContext dropCtx = new VultureDropTactics.TrainDropContext();
+            dropCtx.stratName = gameState.getStrat().name;
+            dropCtx.completedCCs = Util.getNumberCCs();
+            dropCtx.availableVultures = Util.countUnitTypeSelf(UnitType.Terran_Vulture);
+            dropCtx.existingDropships = existingDropships;
+            dropCtx.vesselCount = Util.countUnitTypeSelf(UnitType.Terran_Science_Vessel);
+            dropCtx.enemyHasDarkTemplar = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar);
+            dropCtx.underDefense = gameState.mil.defense;
+            dropCtx.enemyIsRushing = IntelligenceAgency.enemyIsRushing();
+            dropCtx.vultureSpeedOrMinesReady = gameState.getPlayer().getUpgradeLevel(UpgradeType.Ion_Thrusters) > 0
+                    || gameState.getPlayer().hasResearched(TechType.Spider_Mines);
+            boolean wantVultureDropship = VultureDropTactics.shouldTrainOffensiveDropship(dropCtx);
+
+            boolean dropship = wantIslandDropship || wantVultureDropship;
             boolean tower = false;
             if (dropship && !gameState.getStrat().name.equals("2PortWraith")
+                    && !gameState.getStrat().name.equals("TwoPortWraith")
                     && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Dropship)
                     && !gameState.macro.shouldSaveGasForCriticalTech(gameState)) {
                 for (ResearchingFacility u : gameState.tech.UBs) {
