@@ -161,20 +161,25 @@ public class IntelligenceAgency {
         if (type == UnitType.Zerg_Lurker_Egg) enemyTypes.get(player).add(UnitType.Zerg_Lurker);
             // Buildings
         else if (type.isBuilding()) {
-            // Protoss tech
-            if (type == UnitType.Protoss_Arbiter_Tribunal) enemyTypes.get(player).add(UnitType.Protoss_Arbiter);
-            else if (type == UnitType.Protoss_Templar_Archives) {
-                enemyTypes.get(player).add(UnitType.Protoss_Dark_Templar);
-                enemyTypes.get(player).add(UnitType.Protoss_High_Templar);
-            } else if (type == UnitType.Protoss_Fleet_Beacon) enemyTypes.get(player).add(UnitType.Protoss_Carrier);
-            else if (type == UnitType.Protoss_Robotics_Support_Bay) enemyTypes.get(player).add(UnitType.Protoss_Reaver);
-                // Zerg tech
-            else if (type == UnitType.Zerg_Spawning_Pool) enemyTypes.get(player).add(UnitType.Zerg_Zergling);
-            else if (type == UnitType.Zerg_Spire) enemyTypes.get(player).add(UnitType.Zerg_Mutalisk);
-            else if (type == UnitType.Zerg_Hydralisk_Den) enemyTypes.get(player).add(UnitType.Zerg_Hydralisk);
-            else if (type == UnitType.Zerg_Queens_Nest) enemyTypes.get(player).add(UnitType.Zerg_Queen);
-            else if (type == UnitType.Zerg_Defiler_Mound) enemyTypes.get(player).add(UnitType.Zerg_Defiler);
+            inferEnemyTechFromBuilding(player, type);
         }
+    }
+
+    private static void inferEnemyTechFromBuilding(Player player, UnitType type) {
+        if (player == null || !enemyTypes.containsKey(player)) return;
+        // Protoss tech
+        if (type == UnitType.Protoss_Arbiter_Tribunal) enemyTypes.get(player).add(UnitType.Protoss_Arbiter);
+        else if (type == UnitType.Protoss_Templar_Archives) {
+            enemyTypes.get(player).add(UnitType.Protoss_Dark_Templar);
+            enemyTypes.get(player).add(UnitType.Protoss_High_Templar);
+        } else if (type == UnitType.Protoss_Fleet_Beacon) enemyTypes.get(player).add(UnitType.Protoss_Carrier);
+        else if (type == UnitType.Protoss_Robotics_Support_Bay) enemyTypes.get(player).add(UnitType.Protoss_Reaver);
+            // Zerg tech
+        else if (type == UnitType.Zerg_Spawning_Pool) enemyTypes.get(player).add(UnitType.Zerg_Zergling);
+        else if (type == UnitType.Zerg_Spire) enemyTypes.get(player).add(UnitType.Zerg_Mutalisk);
+        else if (type == UnitType.Zerg_Hydralisk_Den) enemyTypes.get(player).add(UnitType.Zerg_Hydralisk);
+        else if (type == UnitType.Zerg_Queens_Nest) enemyTypes.get(player).add(UnitType.Zerg_Queen);
+        else if (type == UnitType.Zerg_Defiler_Mound) enemyTypes.get(player).add(UnitType.Zerg_Defiler);
     }
 
     static void onMorph(Unit unit, UnitType newType) {
@@ -199,6 +204,9 @@ public class IntelligenceAgency {
                 enemyTypes.get(player).add(UnitType.Zerg_Lurker);
             } else if (!(unit instanceof Egg)) {
                 enemyTypes.get(player).add(newType);
+                if (newType.isBuilding()) {
+                    inferEnemyTechFromBuilding(player, newType);
+                }
             }
         }
     }
@@ -416,10 +424,10 @@ public class IntelligenceAgency {
     }
 
     static void onFrame() {
+        updateMaxAmountTypes();
         if (getGs().enemyStartBase == null) return;
         detectEnemyStrategy();
         detectMidGameTransitions();
-        updateMaxAmountTypes();
     }
     
     private static void detectMidGameTransitions() {

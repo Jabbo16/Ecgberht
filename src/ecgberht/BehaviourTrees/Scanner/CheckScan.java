@@ -164,6 +164,7 @@ public class CheckScan extends BrainAction {
         }
 
         // Count allied combat units in squads that can attack this enemy and are within engagement distance
+        int rangeMargin = (enemy.unitType == UnitType.Zerg_Lurker && enemy.burrowed) ? 192 : 128;
         for (Squad s : gameState.sqManager.squads.values()) {
             if (s == null || s.members.isEmpty()) continue;
             // Don't waste scans for a squad running away outside our base
@@ -177,9 +178,21 @@ public class CheckScan extends BrainAction {
                     if (dist >= TankMicro.SIEGE_MIN_RANGE && dist <= TankMicro.SIEGE_MAX_RANGE) {
                         firepower += ScanLogic.getAllyFirepowerWeight(ally.unitType);
                     }
-                } else if (dist <= attackRange + 128) {
+                } else if (dist <= attackRange + rangeMargin) {
                     firepower += ScanLogic.getAllyFirepowerWeight(ally.unitType);
                 }
+            }
+        }
+
+        // Also count allied combat agents (Vultures, Wraiths) in range that are not retreating
+        for (ecgberht.Agents.Agent ag : gameState.mil.agents.values()) {
+            if (ag == null || ag.unitInfo == null || ag.myUnit == null || !ag.myUnit.exists()) continue;
+            if ("Retreat".equals(ag.statusToString()) && !Util.isInOurBases(enemy)) continue;
+            UnitInfo ally = ag.unitInfo;
+            if (!Util.canAttack(ally, enemy)) continue;
+            int attackRange = Math.max(128, Util.getAttackRange(ally, enemy));
+            if (ally.getDistance(ePos) <= attackRange + rangeMargin) {
+                firepower += ScanLogic.getAllyFirepowerWeight(ally.unitType);
             }
         }
         return firepower;
@@ -188,11 +201,12 @@ public class CheckScan extends BrainAction {
     private Position findHighGroundTankScanTarget(int frame, int maxEnergy, boolean enemyHasCloakedTech) {
         for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
             if (e == null || e.flying || e.visible || e.lastPosition == null || e.lastTileposition == null) continue;
-            boolean isGroundStaticOrTank = e.unitType == UnitType.Protoss_Photon_Cannon
+            boolean isGroundStatic = e.unitType == UnitType.Protoss_Photon_Cannon
                     || e.unitType == UnitType.Zerg_Sunken_Colony
-                    || e.unitType == UnitType.Terran_Bunker
-                    || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode;
-            if (!isGroundStaticOrTank) continue;
+                    || e.unitType == UnitType.Terran_Bunker;
+            boolean isFreshEnemyTank = e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
+                    && (frame - e.lastVisibleFrame <= 24 * 12);
+            if (!isGroundStatic && !isFreshEnemyTank) continue;
 
             int eHeight = gameState.getGame().getBWMap().getGroundHeight(e.lastTileposition);
             int siegedTanksReady = 0;

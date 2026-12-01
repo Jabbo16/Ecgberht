@@ -3,6 +3,7 @@ import ecgberht.brain.*;
 
 import ecgberht.Agents.WorkerScoutAgent;
 import ecgberht.GameState;
+import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
@@ -30,8 +31,9 @@ public class ChooseFactory extends BrainAction {
         try {
             String strat = gameState.getStrat().name;
             int totalFac = Util.countBuildingAll(UnitType.Terran_Factory);
+            boolean urgentDtFactory = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar) && totalFac == 0;
             if (urgentOnly) {
-                if (totalFac > 0 || !gameState.macro.isFactoryOpeningStrategy(strat)) {
+                if (!urgentDtFactory && (totalFac > 0 || !gameState.macro.isFactoryOpeningStrategy(strat))) {
                     return BrainStatus.FAILURE;
                 }
             }
@@ -42,9 +44,14 @@ public class ChooseFactory extends BrainAction {
                     return BrainStatus.FAILURE;
                 }
             }
-            if (gameState.tech.MBs.isEmpty() || gameState.getStrat().numRaxForFac > Util.countBuildingAll(UnitType.Terran_Barracks) ||
-                    (totalFac > 0 && gameState.getStrat().facPerCC == 0)) {
+            if (gameState.tech.MBs.isEmpty()
+                    || (!urgentDtFactory && gameState.getStrat().numRaxForFac > Util.countBuildingAll(UnitType.Terran_Barracks))
+                    || (totalFac > 0 && gameState.getStrat().facPerCC == 0)) {
                 return BrainStatus.FAILURE;
+            }
+            if (urgentDtFactory) {
+                gameState.chosenToBuild = UnitType.Terran_Factory;
+                return BrainStatus.SUCCESS;
             }
             if (totalFac == 0 && gameState.getStrat().facPerCC == 0) {
                 if (!urgentOnly && gameState.macro.shouldDelayNonEssentialTech(gameState.macro.buildContext(gameState))) {

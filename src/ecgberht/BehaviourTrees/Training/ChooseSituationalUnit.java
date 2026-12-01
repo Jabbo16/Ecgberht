@@ -28,7 +28,10 @@ public class ChooseSituationalUnit extends BrainAction {
                 if (!u.exists()) continue;
                 if (u instanceof Dropship) existingDropships++;
             }
-            boolean wantIslandDropship = !gameState.islandBases.isEmpty() && existingDropships == 0;
+            boolean dtThreatEarly = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar);
+            int vesselCountEarly = Util.countUnitTypeSelf(UnitType.Terran_Science_Vessel);
+            boolean urgentFirstVesselNeeded = dtThreatEarly && vesselCountEarly == 0;
+            boolean wantIslandDropship = !gameState.islandBases.isEmpty() && existingDropships == 0 && !urgentFirstVesselNeeded;
 
             VultureDropTactics.TrainDropContext dropCtx = new VultureDropTactics.TrainDropContext();
             dropCtx.stratName = gameState.getStrat().name;
