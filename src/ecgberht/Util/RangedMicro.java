@@ -31,16 +31,29 @@ public class RangedMicro {
         public boolean targetMovingAway = false;
         public boolean hasCloseMeleeThreat = false;
         public double closestMeleeDist = Double.MAX_VALUE;
+        public boolean nearUndetectedLurker = false;
+        public boolean targetIsBurrowedLurker = false;
+        public int nearbyAlliedAttackers = 0;
     }
 
     /**
      * Pure stutter-step decision function without artificial 10-frame command locks.
      * Fires immediately when weapon is ready; kites smoothly during the entire cooldown window
-     * against melee units (Zealots, Zerglings, DTs) and approaching enemies.
+     * against melee units (Zealots, Zerglings, DTs) and avoids suiciding into undetected Lurkers.
      */
     public static RangedAction decideRangedAction(RangedDecisionContext ctx) {
         if (ctx.isAttackFrame || ctx.isStartingAttack) {
             return RangedAction.WAIT_ATTACK_ANIMATION;
+        }
+
+        // Never walk clumped bio/ranged units into an undetected burrowed Lurker's spine line!
+        if (ctx.nearUndetectedLurker) {
+            return RangedAction.KITE_BACK;
+        }
+
+        // Do not trickle 1-3 isolated ranged units into a burrowed Lurker; wait for mass/tanks
+        if (ctx.targetIsBurrowedLurker && !ctx.isTankMode && ctx.nearbyAlliedAttackers > 0 && ctx.nearbyAlliedAttackers < 4) {
+            return RangedAction.KITE_BACK;
         }
 
         int effectiveCooldown = Math.max(0, ctx.weaponCooldown - Math.max(0, ctx.remainingLatencyFrames));
@@ -84,11 +97,40 @@ public class RangedMicro {
         }
 
         // Maintain range advantage against shorter-range enemies or kite back from approaching foes
+        if (ctx.targetIsBurrowedLurker && !ctx.isTankMode) {
+            return RangedAction.KITE_BACK;
+        }
         if (ctx.targetTopSpeed > 0.0 && (ctx.targetRange < ctx.myRange || ctx.distToTarget <= ctx.myRange - 16.0)) {
             return RangedAction.KITE_BACK;
         }
 
         return RangedAction.SHOOT_TARGET;
+    }
+
+    /**
+     * Computes a lateral anti-splash spread position perpendicular to the unit->Lurker line
+     * so Marines/Goliaths fan out in an arc rather than lining up for Lurker spines.
+     */
+    public static int[] computeLurkerSpreadOffset(
+            int unitX, int unitY, int lurkerX, int lurkerY, int unitId, int desiredDistPx) {
+        double dx = unitX - lurkerX;
+        double dy = unitY - lurkerY;
+        double len = Math.sqrt(dx * dx + dy * dy);
+        if (len < 1.0) {
+            dx = 1.0;
+            dy = 0.0;
+            len = 1.0;
+        }
+        double dirX = dx / len;
+        double dirY = dy / len;
+        double perpX = -dirY;
+        double perpY = dirX;
+        double lateralSign = (unitId % 2 == 0) ? 1.0 : -1.0;
+        double lateralStep = 48.0 * lateralSign;
+        double radialDist = Math.max(desiredDistPx, len);
+        int tx = (int) Math.round(lurkerX + dirX * radialDist + perpX * lateralStep);
+        int ty = (int) Math.round(lurkerY + dirY * radialDist + perpY * lateralStep);
+        return new int[]{tx, ty};
     }
 
     /**

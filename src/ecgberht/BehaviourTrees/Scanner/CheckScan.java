@@ -2,17 +2,24 @@ package ecgberht.BehaviourTrees.Scanner;
 
 import bwem.Base;
 import ecgberht.GameState;
+import ecgberht.IntelligenceAgency;
+import ecgberht.Squad;
 import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
+import ecgberht.Util.ScanLogic;
+import ecgberht.Util.TankMicro;
 import ecgberht.Util.Util;
+import ecgberht.brain.BrainAction;
 import ecgberht.brain.BrainStatus;
-import ecgberht.brain.*;
-import org.openbw.bwapi4j.unit.Attacker;
+import org.openbw.bwapi4j.Position;
+import org.openbw.bwapi4j.type.UnitType;
+import org.openbw.bwapi4j.unit.Bunker;
 import org.openbw.bwapi4j.unit.ComsatStation;
+import org.openbw.bwapi4j.unit.ScienceVessel;
+import org.openbw.bwapi4j.unit.SiegeTank;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 
 public class CheckScan extends BrainAction {
 
@@ -24,19 +31,90 @@ public class CheckScan extends BrainAction {
     public BrainStatus execute() {
         try {
             if (gameState.tech.CSs.isEmpty()) return BrainStatus.FAILURE;
-            if (gameState.frameCount - gameState.startCount > 40 + gameState.getIH().getLatency()) {
-                for (ComsatStation u : gameState.tech.CSs) {
-                    if (u.getEnergy() < 50) continue;
-                    for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
-                        if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) {
-                            if (gameState.sim.getSimulation(e, true).allies.stream().noneMatch(a -> Util.canAttack(a, e)))
-                                continue;
-                            gameState.checkScan = new MutablePair<>(u, e.lastPosition);
-                            return BrainStatus.SUCCESS;
-                        }
+
+            // Pick highest-energy ready Comsat and compute total scan reserve
+            ComsatStation bestComsat = null;
+            int maxEnergy = 0;
+            int totalAvailableScans = 0;
+            for (ComsatStation cs : gameState.tech.CSs) {
+                if (cs == null || !cs.exists()) continue;
+                int energy = cs.getEnergy();
+                totalAvailableScans += energy / 50;
+                if (energy >= 50 && energy > maxEnergy) {
+                    maxEnergy = energy;
+                    bestComsat = cs;
+                }
+            }
+            if (bestComsat == null) return BrainStatus.FAILURE;
+
+            int frame = gameState.frameCount;
+            boolean enemyHasCloakedTech = IntelligenceAgency.enemyHasType(
+                    UnitType.Protoss_Dark_Templar, UnitType.Zerg_Lurker,
+                    UnitType.Protoss_Arbiter, UnitType.Terran_Wraith, UnitType.Terran_Ghost);
+
+            // 1. Prioritize high-threat cloaked/burrowed enemies that our army can actually kill
+            if (frame - gameState.startCount > 12 + gameState.getIH().getLatency()) {
+                Position bestCloakedPos = null;
+                int bestCloakedScore = Integer.MIN_VALUE;
+
+                List<UnitInfo> undetectedCloaked = new ArrayList<>();
+                for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
+                    if (e == null || e.unit == null || e.lastPosition == null) continue;
+                    if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) {
+                        if (frame - e.lastVisibleFrame > 24 * 6) continue;
+                        undetectedCloaked.add(e);
                     }
                 }
 
+                for (UnitInfo e : undetectedCloaked) {
+                    Position ePos = e.lastPosition;
+                    boolean covered = ScanLogic.hasActiveScanNear(ePos, frame);
+                    boolean vesselNearby = hasNearbyFriendlyVessel(ePos, 260);
+                    int firepower = computeReadyFirepowerAgainst(e);
+                    int clusterCount = 0;
+                    long sumX = 0, sumY = 0;
+                    for (UnitInfo other : undetectedCloaked) {
+                        if (other.lastPosition != null && other.lastPosition.getDistance(ePos) <= 220) {
+                            clusterCount++;
+                            sumX += other.lastPosition.getX();
+                            sumY += other.lastPosition.getY();
+                        }
+                    }
+
+                    ScanLogic.CloakedScanContext ctx = new ScanLogic.CloakedScanContext();
+                    ctx.targetType = e.unitType;
+                    ctx.inOurBase = Util.isInOurBases(e);
+                    ctx.readyAlliedFirepower = firepower;
+                    ctx.nearbyCloakedCount = Math.max(1, clusterCount);
+                    ctx.hasNearbyAlliedVessel = vesselNearby;
+                    ctx.coveredByActiveScan = covered;
+                    ctx.totalAvailableScans = totalAvailableScans;
+
+                    int score = ScanLogic.scoreCloakedScanCandidate(ctx);
+                    if (score > bestCloakedScore) {
+                        bestCloakedScore = score;
+                        bestCloakedPos = clusterCount > 1
+                                ? new Position((int) (sumX / clusterCount), (int) (sumY / clusterCount))
+                                : ePos;
+                    }
+                }
+
+                if (bestCloakedPos != null) {
+                    gameState.checkScan = new MutablePair<>(bestComsat, bestCloakedPos);
+                    return BrainStatus.SUCCESS;
+                }
+
+                // 2. High-ground vision scan for sieged tanks blocked by fog on enemy static defenses / tanks
+                Position bestHighGroundPos = findHighGroundTankScanTarget(frame, maxEnergy, enemyHasCloakedTech);
+                if (bestHighGroundPos != null) {
+                    gameState.checkScan = new MutablePair<>(bestComsat, bestHighGroundPos);
+                    return BrainStatus.SUCCESS;
+                }
+            }
+
+            // 3. Surplus-energy scouting scan (always reserves detection energy if enemy has cloaked tech)
+            if (!ScanLogic.shouldScoutScan(maxEnergy, totalAvailableScans, enemyHasCloakedTech)) {
+                return BrainStatus.FAILURE;
             }
             List<Base> valid = new ArrayList<>();
             for (Base b : gameState.enemyBLs) {
@@ -49,24 +127,97 @@ public class CheckScan extends BrainAction {
                 valid.add(b);
             }
             if (valid.isEmpty()) return BrainStatus.FAILURE;
-            for (ComsatStation u : gameState.tech.CSs) {
-                if (u.getEnergy() == 200) {
-                    gameState.checkScan = new MutablePair<>(u,
-                            Util.getUnitCenterPosition(valid.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(valid.size())).getLocation().toPosition(), gameState.enemyRace.getCenter()));
-                    return BrainStatus.SUCCESS;
-                }
-            }
-            return BrainStatus.FAILURE;
+            Position scoutTarget = Util.getUnitCenterPosition(
+                    valid.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(valid.size())).getLocation().toPosition(),
+                    gameState.enemyRace.getCenter());
+            if (ScanLogic.hasActiveScanNear(scoutTarget, frame)) return BrainStatus.FAILURE;
+            gameState.checkScan = new MutablePair<>(bestComsat, scoutTarget);
+            return BrainStatus.SUCCESS;
         } catch (Exception e) {
             System.err.println(this.getClass().getSimpleName());
             e.printStackTrace();
             return BrainStatus.ERROR;
         }
     }
+
+    private boolean hasNearbyFriendlyVessel(Position targetPos, int radiusPx) {
+        for (UnitInfo ally : gameState.unitStorage.getAllyUnits().values()) {
+            if (ally != null && ally.unit instanceof ScienceVessel && ally.unit.exists()
+                    && ally.position != null && ally.position.getDistance(targetPos) <= radiusPx) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int computeReadyFirepowerAgainst(UnitInfo enemy) {
+        int firepower = 0;
+        Position ePos = enemy.lastPosition;
+        if (ePos == null) return 0;
+
+        // Include friendly Bunkers loaded with Marines in range
+        for (Bunker b : gameState.tech.DBs.keySet()) {
+            if (b != null && b.exists() && b.isCompleted() && !b.getLoadedUnits().isEmpty()
+                    && b.getPosition().getDistance(ePos) <= 224) {
+                firepower += ScanLogic.getAllyFirepowerWeight(UnitType.Terran_Bunker);
+            }
+        }
+
+        // Count allied combat units in squads that can attack this enemy and are within engagement distance
+        for (Squad s : gameState.sqManager.squads.values()) {
+            if (s == null || s.members.isEmpty()) continue;
+            // Don't waste scans for a squad running away outside our base
+            if (s.status == Squad.Status.REGROUP && !Util.isInOurBases(enemy)) continue;
+            for (UnitInfo ally : s.members) {
+                if (ally == null || ally.unit == null || !ally.unit.exists()) continue;
+                if (!Util.canAttack(ally, enemy)) continue;
+                int attackRange = Math.max(128, Util.getAttackRange(ally, enemy));
+                int dist = ally.getDistance(ePos);
+                if (ally.unit instanceof SiegeTank && ((SiegeTank) ally.unit).isSieged()) {
+                    if (dist >= TankMicro.SIEGE_MIN_RANGE && dist <= TankMicro.SIEGE_MAX_RANGE) {
+                        firepower += ScanLogic.getAllyFirepowerWeight(ally.unitType);
+                    }
+                } else if (dist <= attackRange + 128) {
+                    firepower += ScanLogic.getAllyFirepowerWeight(ally.unitType);
+                }
+            }
+        }
+        return firepower;
+    }
+
+    private Position findHighGroundTankScanTarget(int frame, int maxEnergy, boolean enemyHasCloakedTech) {
+        for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
+            if (e == null || e.flying || e.visible || e.lastPosition == null || e.lastTileposition == null) continue;
+            boolean isGroundStaticOrTank = e.unitType == UnitType.Protoss_Photon_Cannon
+                    || e.unitType == UnitType.Zerg_Sunken_Colony
+                    || e.unitType == UnitType.Terran_Bunker
+                    || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode;
+            if (!isGroundStaticOrTank) continue;
+
+            int eHeight = gameState.getGame().getBWMap().getGroundHeight(e.lastTileposition);
+            int siegedTanksReady = 0;
+            int minTankHeight = eHeight;
+            for (Squad s : gameState.sqManager.squads.values()) {
+                for (UnitInfo ally : s.members) {
+                    if (ally != null && ally.unit instanceof SiegeTank && ((SiegeTank) ally.unit).isSieged()
+                            && ally.tileposition != null) {
+                        int d = ally.getDistance(e.lastPosition);
+                        if (d >= TankMicro.SIEGE_MIN_RANGE && d <= TankMicro.SIEGE_MAX_RANGE) {
+                            int tHeight = gameState.getGame().getBWMap().getGroundHeight(ally.tileposition);
+                            if (tHeight < eHeight) {
+                                siegedTanksReady++;
+                                if (tHeight < minTankHeight) minTankHeight = tHeight;
+                            }
+                        }
+                    }
+                }
+            }
+            if (ScanLogic.shouldScanHighGroundForTanks(
+                    siegedTanksReady, eHeight, minTankHeight,
+                    ScanLogic.hasActiveScanNear(e.lastPosition, frame), maxEnergy, enemyHasCloakedTech)) {
+                return e.lastPosition;
+            }
+        }
+        return null;
+    }
 }
-
-
-
-
-
-

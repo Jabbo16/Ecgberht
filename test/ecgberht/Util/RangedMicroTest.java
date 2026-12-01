@@ -84,4 +84,28 @@ public class RangedMicroTest {
         assertTrue(RangedMicro.shouldGarrisonBunker(true, false, false, false));
         assertFalse(RangedMicro.shouldGarrisonBunker(false, false, false, false));
     }
+
+    @Test
+    void antiLurkerMicro_retreatsFromUndetectedOrSmallGroupsAndSpreadsLaterally() {
+        RangedDecisionContext undetected = marineVsZealotCtx(0, 160);
+        undetected.nearUndetectedLurker = true;
+        assertEquals(RangedAction.KITE_BACK, RangedMicro.decideRangedAction(undetected));
+
+        // Do not trickle 2 Marines into a burrowed Lurker
+        RangedDecisionContext smallBio = marineVsZealotCtx(0, 150);
+        smallBio.targetIsBurrowedLurker = true;
+        smallBio.nearbyAlliedAttackers = 2;
+        assertEquals(RangedAction.KITE_BACK, RangedMicro.decideRangedAction(smallBio));
+
+        // Mass bio (>= 4 attackers) with weapon ready shoots detected Lurker, spreads on cooldown
+        smallBio.nearbyAlliedAttackers = 6;
+        assertEquals(RangedAction.SHOOT_TARGET, RangedMicro.decideRangedAction(smallBio));
+        smallBio.weaponCooldown = 10;
+        assertEquals(RangedAction.KITE_BACK, RangedMicro.decideRangedAction(smallBio));
+
+        // Even and odd unit IDs fan to opposite sides perpendicular to the Lurker spine line
+        int[] left = RangedMicro.computeLurkerSpreadOffset(500, 500, 500, 350, 10, 160);
+        int[] right = RangedMicro.computeLurkerSpreadOffset(500, 500, 500, 350, 11, 160);
+        assertTrue((left[0] - 500) * (right[0] - 500) < 0, "Units must fan to opposite lateral sides of the Lurker");
+    }
 }

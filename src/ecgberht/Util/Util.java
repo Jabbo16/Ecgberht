@@ -638,6 +638,7 @@ public class Util {
         } else if (rangedType == UnitType.Terran_Goliath && target.flying)
             return targetType.isFlyingBuilding() ? 8 : 10;
         if (rangedType.isFlyer() && target.unit instanceof SiegeTank) return 10;
+        if (targetType == UnitType.Zerg_Lurker && target.unit != null && target.unit.isDetected()) return 13;
         if (targetType == UnitType.Protoss_High_Templar || targetType == UnitType.Zerg_Defiler) return 12;
         if (targetType == UnitType.Protoss_Reaver || targetType == UnitType.Protoss_Arbiter) return 11;
         if (isStaticDefense(target)) {

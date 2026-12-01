@@ -3,6 +3,7 @@ import ecgberht.brain.*;
 
 import ecgberht.GameState;
 import ecgberht.Util.MutablePair;
+import ecgberht.Util.ScanLogic;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
 import org.openbw.bwapi4j.Position;
@@ -22,6 +23,7 @@ public class Scan extends BrainAction {
             MutablePair<ComsatStation, Position> pair = gameState.checkScan;
             if (pair.first.getEnergy() >= 50 && pair.first.getOrder() != Order.CastScannerSweep && pair.first.scannerSweep(pair.second)) {
                 gameState.startCount = gameState.getIH().getFrameCount();
+                ScanLogic.recordScan(pair.second, gameState.frameCount);
                 gameState.playSound("uav.mp3");
                 gameState.checkScan = null;
                 return BrainStatus.SUCCESS;

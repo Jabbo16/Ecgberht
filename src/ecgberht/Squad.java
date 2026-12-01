@@ -431,6 +431,15 @@ public class Squad implements Comparable<Squad> {
                         return;
                     }
                 }
+                // Pull melee units (Firebats) away from undetected burrowed Lurkers instead of suiciding on spines
+                UnitInfo undetectedMeleeLurker = findNearbyUndetectedLurker(u, 250);
+                if (undetectedMeleeLurker != null) {
+                    Position away = UtilMicro.kiteAwayAlt(u.position, undetectedMeleeLurker.lastPosition);
+                    if (away != null) {
+                        UtilMicro.move((MobileUnit) u.unit, away);
+                        return;
+                    }
+                }
                 if (attack != null && !u.unit.isStartingAttack() && !u.unit.isAttacking()) {
                     UnitInfo target = Util.getRangedTarget(u, squadSim.enemies, attack);
                     if (target != null)
@@ -852,11 +861,32 @@ public class Squad implements Comparable<Squad> {
         return aux;
     }
 
+    private UnitInfo findNearbyUndetectedLurker(UnitInfo u, int dangerRadiusPx) {
+        int frame = getGs().frameCount;
+        for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+            if (e == null || e.unitType != UnitType.Zerg_Lurker || e.lastPosition == null) continue;
+            if (e.burrowed && !e.unit.isDetected() && frame - e.lastVisibleFrame <= 24 * 6) {
+                if (u.position.getDistance(e.lastPosition) <= dangerRadiusPx) {
+                    return e;
+                }
+            }
+        }
+        return null;
+    }
+
     private void executeRangedAttackLogic(UnitInfo u) {
         if (u.unit.isAttackFrame() || u.unit.isStartingAttack())
             return;
         if (getGs().frameCount == u.unit.getLastCommandFrame())
             return;
+        UnitInfo undetectedLurker = !u.flying ? findNearbyUndetectedLurker(u, 250) : null;
+        if (undetectedLurker != null && u.unitType != UnitType.Terran_Siege_Tank_Siege_Mode) {
+            Position safeBack = UtilMicro.kiteAwayAlt(u.position, undetectedLurker.lastPosition);
+            if (safeBack != null) {
+                UtilMicro.move((MobileUnit) u.unit, safeBack);
+                return;
+            }
+        }
         UnitInfo target = Util.getRangedTarget(u, squadSim.enemies, attack);
         if (target == null) {
             if (attack != null)
@@ -911,6 +941,19 @@ public class Squad implements Comparable<Squad> {
         ctx.targetMovingAway = targetMovingAway;
         ctx.hasCloseMeleeThreat = hasCloseMelee;
         ctx.closestMeleeDist = closestMeleeDist;
+        ctx.nearUndetectedLurker = undetectedLurker != null;
+        ctx.targetIsBurrowedLurker = target.unitType == UnitType.Zerg_Lurker && target.burrowed;
+        if (ctx.targetIsBurrowedLurker) {
+            int attackersNear = 0;
+            for (UnitInfo ally : members) {
+                if (ally != null && ally.unit != null && ally.unit.exists()
+                        && (ally.unit instanceof Marine || ally.unit instanceof Goliath || ally.unit instanceof Firebat || ally.unit instanceof SiegeTank)
+                        && ally.getDistance(target) <= 320) {
+                    attackersNear++;
+                }
+            }
+            ctx.nearbyAlliedAttackers = attackersNear;
+        }
 
         RangedMicro.RangedAction action = RangedMicro.decideRangedAction(ctx);
         switch (action) {
@@ -927,6 +970,18 @@ public class Squad implements Comparable<Squad> {
                 }
                 return;
             case KITE_BACK:
+                if (ctx.targetIsBurrowedLurker && ctx.nearbyAlliedAttackers >= 4 && target.lastPosition != null) {
+                    int[] spread = RangedMicro.computeLurkerSpreadOffset(
+                            u.position.getX(), u.position.getY(),
+                            target.lastPosition.getX(), target.lastPosition.getY(),
+                            u.unit.getId(), (int) Math.max(128.0, range - 8.0));
+                    Position spreadPos = Util.cropPosition(new Position(spread[0], spread[1]));
+                    if (getGs().getGame().getBWMap().isValidPosition(spreadPos)
+                            && getGs().getGame().getBWMap().isWalkable(spreadPos.toWalkPosition())) {
+                        UtilMicro.move((MobileUnit) u.unit, spreadPos);
+                        return;
+                    }
+                }
                 Position safeFallback = !getGs().tech.DBs.isEmpty()
                         ? getGs().tech.DBs.keySet().iterator().next().getPosition()
                         : getGs().getNearestCC(u.position, false);
