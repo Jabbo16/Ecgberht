@@ -3,6 +3,8 @@ package ecgberht;
 import bwem.*;
 import ecgberht.Agents.Agent;
 import ecgberht.Agents.DropShipAgent;
+import ecgberht.Agents.FloatingBarracksAgent;
+import ecgberht.Agents.FloatingBarracksTactics;
 import ecgberht.Agents.VesselAgent;
 import ecgberht.Agents.VultureAgent;
 import ecgberht.Agents.WraithAgent;
@@ -849,6 +851,7 @@ public class GameState {
     }
 
     void runAgents() {
+        manageFloatingBarracks();
         List<Agent> rem = new ArrayList<>();
         for (Agent ag : mil.agents.values()) {
             if (ag.runAgent()) rem.add(ag);
@@ -860,6 +863,49 @@ public class GameState {
             } else if (ag instanceof VesselAgent) ((VesselAgent) ag).follow = null;
             mil.agents.remove(ag.myUnit);
         }
+    }
+
+    private void manageFloatingBarracks() {
+        if (getStrat() == null || !FloatingBarracksTactics.isMechStrategy(getStrat().name)) return;
+        boolean alreadyFloating = mil.agents.values().stream()
+                .anyMatch(a -> a instanceof FloatingBarracksAgent && a.myUnit != null && a.myUnit.exists());
+        if (alreadyFloating || tech.MBs.isEmpty()) return;
+
+        int completedFactories = (int) tech.Fs.stream().filter(f -> f != null && f.exists() && f.isCompleted()).count();
+        int tankCount = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
+        int marineCount = Util.countUnitTypeSelf(UnitType.Terran_Marine);
+
+        for (Barracks b : tech.MBs) {
+            if (b == null || !b.exists()) continue;
+            FloatingBarracksTactics.LiftContext ctx = new FloatingBarracksTactics.LiftContext();
+            ctx.stratName = getStrat().name;
+            ctx.frameCount = frameCount;
+            ctx.enemyIsRushing = IntelligenceAgency.enemyIsRushing();
+            ctx.globalDefense = mil.defense;
+            ctx.completedFactories = completedFactories;
+            ctx.tankCount = tankCount;
+            ctx.marineCount = marineCount;
+            ctx.barracksCompleted = b.isCompleted();
+            ctx.barracksTraining = b.isTraining();
+            ctx.barracksFlying = b.isFlying();
+            ctx.alreadyHasFloatingBarracks = false;
+            ctx.isWallPiece = isBarracksPartOfWall(b);
+            if (FloatingBarracksTactics.shouldLiftBarracksForMech(ctx)) {
+                mil.agents.put(b, new FloatingBarracksAgent(b));
+                break;
+            }
+        }
+    }
+
+    private boolean isBarracksPartOfWall(Barracks b) {
+        if (b == null || !b.exists()) return false;
+        TilePosition tp = b.getTilePosition();
+        for (ecgberht.bweb.Wall w : ecgberht.bweb.Wall.Walls.getWalls()) {
+            if (w != null && w.getLargeDisplays() != null && w.getLargeDisplays().containsKey(tp)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void sendCustomMessage() {

@@ -124,7 +124,7 @@ public class MacroManager {
     public int countIdleBarracks(GameState gs) {
         int idle = 0;
         for (Barracks b : gs.tech.MBs) {
-            if (!b.isTraining()) idle++;
+            if (!b.isTraining() && !b.isFlying() && !gs.mil.agents.containsKey(b)) idle++;
         }
         return idle;
     }

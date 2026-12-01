@@ -173,6 +173,7 @@ public class CheckBuildingFlames extends BrainAction {
             }
             if (!gameState.getStrat().proxy) {
                 for (Barracks b : gameState.tech.MBs) {
+                    if (b.isFlying() || gameState.mil.agents.containsKey(b)) continue;
                     if (UnitType.Terran_Barracks.maxHitPoints() != b.getHitPoints()) {
                         isBeingRepaired = false;
                         for (Mechanical r : gameState.eco.repairerTask.values()) {

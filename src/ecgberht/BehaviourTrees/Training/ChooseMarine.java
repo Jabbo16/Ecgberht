@@ -44,7 +44,7 @@ public class ChooseMarine extends BrainAction {
                 if (strat.equals("JoyORush") && Util.countBuildingAll(UnitType.Terran_Factory) < 2)
                     return BrainStatus.FAILURE;
                 for (Barracks b : gameState.tech.MBs) {
-                    if (!b.isTraining()) {
+                    if (!b.isTraining() && !b.isFlying() && !gameState.mil.agents.containsKey(b)) {
                         gameState.chosenUnit = UnitType.Terran_Marine;
                         gameState.chosenTrainingFacility = b;
                         return BrainStatus.SUCCESS;
