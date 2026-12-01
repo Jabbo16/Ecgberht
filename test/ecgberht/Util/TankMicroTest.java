@@ -182,6 +182,52 @@ public class TankMicroTest {
     }
 
     @Test
+    void leapfrogPush_maintainsCoveringFireAndAdvancesAlternately() {
+        // 4 tanks entering push zone with 0 sieged -> rearguard anchors first, vanguard keeps advancing
+        TankDecisionContext rear = baseCombatCtx(false);
+        rear.squadStatus = Squad.Status.ADVANCE;
+        rear.inPushZone = true;
+        rear.totalSquadTanks = 4;
+        rear.siegedSquadTanks = 0;
+        rear.isVanguardTank = false;
+        assertEquals(TankAction.SIEGE, TankMicro.decideAction(rear));
+
+        TankDecisionContext vanguard = baseCombatCtx(false);
+        vanguard.squadStatus = Squad.Status.ADVANCE;
+        vanguard.inPushZone = true;
+        vanguard.totalSquadTanks = 4;
+        vanguard.siegedSquadTanks = 2;
+        vanguard.isVanguardTank = true;
+        vanguard.farAheadOfSiegeLine = false;
+        assertEquals(TankAction.MOVE_TO_POSITION, TankMicro.decideAction(vanguard));
+
+        // Once vanguard bounds >= 160px ahead of rear siege line -> vanguard sieges up!
+        vanguard.farAheadOfSiegeLine = true;
+        assertEquals(TankAction.SIEGE, TankMicro.decideAction(vanguard));
+
+        // Now all 4 tanks are sieged -> vanguard stays sieged covering, rearguard unsieges to bound forward
+        vanguard.isSieged = true;
+        vanguard.siegedSquadTanks = 4;
+        assertEquals(TankAction.WAIT, TankMicro.decideAction(vanguard));
+
+        rear.isSieged = true;
+        rear.siegedSquadTanks = 4;
+        assertEquals(TankAction.UNSIEGE, TankMicro.decideAction(rear));
+
+        // High-ground defense ahead -> unsieged tank sieges at base of ramp instead of walking blindly up
+        TankDecisionContext hg = baseCombatCtx(false);
+        hg.squadStatus = Squad.Status.ADVANCE;
+        hg.hasHighGroundDefenseAhead = true;
+        assertEquals(TankAction.SIEGE, TankMicro.decideAction(hg));
+
+        // Escort tether holds frontline units that push > 200px ahead of tanks without immediate close threat
+        assertTrue(TankMicro.shouldEscortHoldForTanks(240.0, true, false));
+        assertFalse(TankMicro.shouldEscortHoldForTanks(120.0, true, false));
+        assertFalse(TankMicro.shouldEscortHoldForTanks(240.0, true, true));
+        assertFalse(TankMicro.shouldEscortHoldForTanks(240.0, false, false));
+    }
+
+    @Test
     void advance_respectsGraceTimerAndRememberedThreatsBeforeUnsieging() {
         TankDecisionContext ctx = baseCombatCtx(true);
         ctx.squadStatus = Squad.Status.ADVANCE;

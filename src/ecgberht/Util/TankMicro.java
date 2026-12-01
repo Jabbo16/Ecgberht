@@ -28,6 +28,9 @@ public class TankMicro {
     public static final int CHOKE_CLEARANCE = 96;          // keep chokes passable when sieging in IDLE
     public static final int IDLE_SIEGE_MAX_DIST = 240;     // siege when within 240px of defend pos
     public static final int IDLE_UNSIEGE_MIN_DIST = 360;   // only unsiege in IDLE if > 360px away (hysteresis)
+    public static final int LEAPFROG_PUSH_ZONE_PX = 680;   // begin staggered leapfrog within 680px of threats
+    public static final int LEAPFROG_STEP_AHEAD_PX = 160;  // vanguard sieges once >= 160px ahead of rear siege line
+    public static final int ESCORT_MAX_LEAD_PX = 200;      // escorts hold near tank line instead of overextending
 
     public static final int MIN_SIEGE_HOLD_FRAMES = 84;        // ~3.5s minimum hold after sieging
     public static final int TARGET_LOST_GRACE_FRAMES = 42;     // ~1.75s grace against fog flicker
@@ -82,6 +85,14 @@ public class TankMicro {
         public boolean blockingChoke = false;
         public boolean canStopHere = true;
         public boolean hasMoveTarget = false;
+
+        // Leapfrog / coordinated army push state
+        public boolean inPushZone = false;
+        public boolean isVanguardTank = false;
+        public int totalSquadTanks = 1;
+        public int siegedSquadTanks = 0;
+        public boolean farAheadOfSiegeLine = false;
+        public boolean hasHighGroundDefenseAhead = false;
 
         // Per-tank history
         public int lastSiegeFrame = -1000;
@@ -183,6 +194,7 @@ public class TankMicro {
                 }
 
             case ADVANCE:
+                int minCoveringTanks = ctx.totalSquadTanks >= 2 ? Math.max(1, ctx.totalSquadTanks / 2) : 0;
                 if (ctx.isSieged) {
                     // Even during ADVANCE, if an enemy happens to be in siege range, shoot it!
                     if (ctx.hasAnyValidSiegeTarget) {
@@ -192,14 +204,41 @@ public class TankMicro {
                     if (recentlySawThreat || ctx.hasRememberedThreatAhead || holdLockActive) {
                         return TankAction.WAIT;
                     }
+                    // Staggered leapfrog: in a contested push zone with >= 2 tanks, vanguard stays sieged
+                    // to cover until enough tanks are sieged for the rearguard to bound forward
+                    if (ctx.inPushZone && ctx.totalSquadTanks >= 2) {
+                        if (ctx.isVanguardTank) {
+                            return TankAction.WAIT;
+                        }
+                        if (ctx.siegedSquadTanks <= minCoveringTanks) {
+                            return TankAction.WAIT;
+                        }
+                    }
                     return TankAction.UNSIEGE;
                 }
-                // Siege immediately when spotting static defense or sieged tanks while advancing
+                // Siege immediately when spotting static defense, sieged tanks, or high-ground defenses while advancing
                 if (ctx.siegeResearched
-                        && ctx.hasHighPriorityStaticOrSiegedTarget
+                        && (ctx.hasHighPriorityStaticOrSiegedTarget || ctx.hasHighGroundDefenseAhead)
                         && !ctx.hasEnemyCloseWhenUnsieged
                         && !ctx.hasDangerousMeleeInsideMinRange) {
                     return TankAction.SIEGE;
+                }
+                // Staggered leapfrog siege-up:
+                // 1) If nobody is covering yet in the push zone, rear tanks anchor first.
+                // 2) Once vanguard bounds >= LEAPFROG_STEP_AHEAD_PX ahead of the sieged line, vanguard sieges up.
+                if (ctx.siegeResearched
+                        && ctx.inPushZone
+                        && ctx.totalSquadTanks >= 2
+                        && !unsiegeCooldownActive
+                        && !ctx.blockingChoke
+                        && !ctx.hasEnemyCloseWhenUnsieged
+                        && !ctx.hasDangerousMeleeInsideMinRange) {
+                    if (ctx.siegedSquadTanks < minCoveringTanks && !ctx.isVanguardTank) {
+                        return TankAction.SIEGE;
+                    }
+                    if (ctx.isVanguardTank && ctx.farAheadOfSiegeLine) {
+                        return TankAction.SIEGE;
+                    }
                 }
                 return TankAction.MOVE_TO_POSITION;
 
@@ -357,5 +396,17 @@ public class TankMicro {
         if (currentOrder == Order.Sieging || currentOrder == Order.Unsieging) return true;
         Order liveOrder = st.getOrder();
         return liveOrder == Order.Sieging || liveOrder == Order.Unsieging;
+    }
+
+    /**
+     * Returns true if a frontline escort unit has pushed too far ahead of its squad's Siege Tank line
+     * along the push vector toward the attack target and should hold/screen near the tanks.
+     */
+    public static boolean shouldEscortHoldForTanks(
+            double escortForwardProjectionPx,
+            boolean squadHasSiegeCapableTanks,
+            boolean hasImmediateCloseThreat) {
+        if (!squadHasSiegeCapableTanks || hasImmediateCloseThreat) return false;
+        return escortForwardProjectionPx > ESCORT_MAX_LEAD_PX;
     }
 }
