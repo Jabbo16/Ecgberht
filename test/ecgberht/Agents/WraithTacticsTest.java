@@ -101,4 +101,24 @@ public class WraithTacticsTest {
         ctx.hp = 90;
         assertEquals(WraithAction.NAVIGATE_SAFE_PATH, WraithTactics.decideAction(ctx));
     }
+
+    @Test
+    void mineralLineFocus_ignoresEnRouteDistractionsAndPicksUncoveredFlank() {
+        // En route to mineral line -> reject Pylon & Zealot, still snipe Probe/Overlord!
+        double pylonEnRoute = WraithTactics.scoreWraithTarget(
+                UnitType.Protoss_Pylon, 300, 300, 120, 160, 0.0, false, false, true);
+        double zealotEnRoute = WraithTactics.scoreWraithTarget(
+                UnitType.Protoss_Zealot, 100, 100, 120, 160, 0.0, false, false, true);
+        double probeEnRoute = WraithTactics.scoreWraithTarget(
+                UnitType.Protoss_Probe, 20, 20, 120, 160, 0.0, false, false, true);
+        assertTrue(pylonEnRoute < -10.0);
+        assertTrue(zealotEnRoute < -10.0);
+        assertTrue(probeEnRoute > 30.0);
+
+        // Multi-point mineral line selection picks the uncovered right flank over turreted center/left
+        double[] threats = {22.0, 18.0, 0.0, 12.0};
+        boolean[] detected = {true, true, false, false};
+        double[] dists = {800.0, 820.0, 900.0, 850.0};
+        assertEquals(2, WraithTactics.selectBestRaidPointIndex(threats, detected, dists, false));
+    }
 }

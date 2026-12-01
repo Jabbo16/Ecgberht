@@ -86,4 +86,17 @@ public class ThreatMapTest {
         assertTrue(ThreatMap.getGroundThreatWeight(UnitType.Protoss_Photon_Cannon) > ThreatMap.getGroundThreatWeight(UnitType.Protoss_Zealot));
         assertEquals(0.0, ThreatMap.getAirThreatWeight(UnitType.Protoss_Zealot));
     }
+
+    @Test
+    void edgeHuggingAirPath_skirtsInferredCenterDangerTowardMapEdge() {
+        ThreatMap tm = new ThreatMap(40, 40);
+        // Stamp inferred enemy front/choke danger in the center along the direct line from (4, 4) to (4, 35)
+        tm.stampInferredAirDanger(12, 20, 256, 4.0);
+        tm.stampInferredAirDanger(20, 20, 256, 4.0);
+
+        ThreatMap.SafePathResult edgePath = tm.findSafePath(16, 4, 16, 35, true, false, 5.0, true);
+        assertTrue(edgePath.reachable);
+        boolean huggedEdge = edgePath.tiles.stream().anyMatch(t -> t[0] <= 6 || t[0] >= 33);
+        assertTrue(huggedEdge, "Edge-hugging Wraith path should route near map edges around inferred front danger");
+    }
 }

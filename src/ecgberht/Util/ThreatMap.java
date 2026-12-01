@@ -33,6 +33,7 @@ public class ThreatMap {
     public final int height;
 
     private final double[][] airThreat;
+    private final double[][] inferredAirDanger;
     private final boolean[][] detectorGrid;
     private final double[][] groundThreat;
     private final double[][] staticGroundThreat;
@@ -65,6 +66,7 @@ public class ThreatMap {
         this.width = Math.max(1, tileWidth);
         this.height = Math.max(1, tileHeight);
         this.airThreat = new double[this.width][this.height];
+        this.inferredAirDanger = new double[this.width][this.height];
         this.detectorGrid = new boolean[this.width][this.height];
         this.groundThreat = new double[this.width][this.height];
         this.staticGroundThreat = new double[this.width][this.height];
@@ -108,9 +110,26 @@ public class ThreatMap {
     public void clearThreats() {
         for (int x = 0; x < width; x++) {
             Arrays.fill(airThreat[x], 0.0);
+            Arrays.fill(inferredAirDanger[x], 0.0);
             Arrays.fill(detectorGrid[x], false);
             Arrays.fill(groundThreat[x], 0.0);
             Arrays.fill(staticGroundThreat[x], 0.0);
+        }
+    }
+
+    public void stampInferredAirDanger(int centerTx, int centerTy, int radiusPx, double weight) {
+        int rTiles = Math.max(1, (int) Math.ceil(radiusPx / 32.0));
+        double rSq = (double) radiusPx * radiusPx;
+        for (int tx = Math.max(0, centerTx - rTiles); tx <= Math.min(width - 1, centerTx + rTiles); tx++) {
+            for (int ty = Math.max(0, centerTy - rTiles); ty <= Math.min(height - 1, centerTy + rTiles); ty++) {
+                double dx = (tx - centerTx) * 32.0;
+                double dy = (ty - centerTy) * 32.0;
+                double distSq = dx * dx + dy * dy;
+                if (distSq <= rSq) {
+                    double falloff = 1.0 - 0.5 * (distSq / Math.max(1.0, rSq));
+                    inferredAirDanger[tx][ty] += weight * falloff;
+                }
+            }
         }
     }
 
@@ -163,6 +182,19 @@ public class ThreatMap {
                         || u.unitType == UnitType.Zerg_Lurker;
                 stampGroundThreat(cx, cy, rangePx, groundWeight, isStaticOrTank);
             }
+        }
+
+        // Stamp soft inferred air danger around enemy chokes and production front so Wraiths flank via map edges
+        if (gs.enemyChokes != null) {
+            for (bwem.ChokePoint cp : gs.enemyChokes) {
+                if (cp == null || cp.getCenter() == null) continue;
+                Position p = cp.getCenter().toPosition();
+                stampInferredAirDanger(clamp(p.getX() / 32, 0, width - 1), clamp(p.getY() / 32, 0, height - 1), 224, 3.5);
+            }
+        }
+        if (gs.enemyNaturalBase != null && gs.enemyNaturalBase.getCenter() != null) {
+            Position nat = gs.enemyNaturalBase.getCenter();
+            stampInferredAirDanger(clamp(nat.getX() / 32, 0, width - 1), clamp(nat.getY() / 32, 0, height - 1), 192, 2.5);
         }
     }
 
@@ -277,6 +309,21 @@ public class ThreatMap {
             boolean flying,
             boolean safelyCloaked,
             double threatWeight) {
+        return findSafePath(startTx, startTy, goalTx, goalTy, flying, safelyCloaked, threatWeight, false);
+    }
+
+    /**
+     * Threat-aware 8-directional A* pathfinding on the tile grid.
+     * When {@code preferMapEdges} is true for flying units, softly penalizes map interior
+     * and inferred enemy front/choke zones so air raiders hug map edges toward mineral lines.
+     */
+    public SafePathResult findSafePath(
+            int startTx, int startTy,
+            int goalTx, int goalTy,
+            boolean flying,
+            boolean safelyCloaked,
+            double threatWeight,
+            boolean preferMapEdges) {
         startTx = clamp(startTx, 0, width - 1);
         startTy = clamp(startTy, 0, height - 1);
         goalTx = clamp(goalTx, 0, width - 1);
@@ -351,7 +398,15 @@ public class ThreatMap {
                 }
 
                 double tileThreat = getEffectiveThreat(nx, ny, flying, safelyCloaked);
-                double step = STEP_COST[d] + tileThreat * threatWeight;
+                double edgeBias = 0.0;
+                if (flying && preferMapEdges) {
+                    int distToEdge = Math.min(Math.min(nx, width - 1 - nx), Math.min(ny, height - 1 - ny));
+                    edgeBias = Math.min(0.45, Math.max(0, distToEdge - 4) * 0.035);
+                    if (!safelyCloaked) {
+                        edgeBias += inferredAirDanger[nx][ny] * 0.65;
+                    }
+                }
+                double step = STEP_COST[d] + tileThreat * threatWeight + edgeBias;
                 double tentativeG = curG + step;
                 if (tentativeG < gScore[nIdx]) {
                     gScore[nIdx] = tentativeG;
@@ -441,6 +496,66 @@ public class ThreatMap {
             }
         }
         return bestPos;
+    }
+
+    /**
+     * Computes multiple candidate harassment points along the back arc of a base's mineral line
+     * (left flank, center back, right flank, and outer behind-minerals spots) so Wraiths can
+     * exploit whichever edge of the mineral line is uncovered by anti-air defenses.
+     */
+    public List<Position> getMineralLineRaidPoints(Base base) {
+        List<Position> points = new ArrayList<>();
+        if (base == null) return points;
+        Position center = base.getCenter();
+        List<Mineral> minerals = base.getMinerals();
+        if (minerals == null || minerals.isEmpty()) {
+            points.add(center);
+            return points;
+        }
+
+        double sumX = 0.0;
+        double sumY = 0.0;
+        int count = 0;
+        for (Mineral m : minerals) {
+            if (m == null || m.getCenter() == null) continue;
+            sumX += m.getCenter().getX();
+            sumY += m.getCenter().getY();
+            count++;
+        }
+        if (count == 0) {
+            points.add(center);
+            return points;
+        }
+
+        double avgX = sumX / count;
+        double avgY = sumY / count;
+        double vx = avgX - center.getX();
+        double vy = avgY - center.getY();
+        double len = Math.sqrt(vx * vx + vy * vy);
+        if (len <= 1.0) {
+            points.add(center);
+            return points;
+        }
+
+        double dirX = vx / len;
+        double dirY = vy / len;
+        double perpX = -dirY;
+        double perpY = dirX;
+
+        // 1. Center behind mineral strip (slightly behind minerals for air safety)
+        points.add(clampedPos(center.getX() + vx * 1.05, center.getY() + vy * 1.05));
+        // 2. Left flank behind minerals
+        points.add(clampedPos(avgX + dirX * 36.0 + perpX * 112.0, avgY + dirY * 36.0 + perpY * 112.0));
+        // 3. Right flank behind minerals
+        points.add(clampedPos(avgX + dirX * 36.0 - perpX * 112.0, avgY + dirY * 36.0 - perpY * 112.0));
+        // 4. Deep behind mineral line (safe hover over cliff/minerals at max Wraith range)
+        points.add(clampedPos(avgX + dirX * 88.0, avgY + dirY * 88.0));
+        return points;
+    }
+
+    private Position clampedPos(double x, double y) {
+        return new Position(clamp((int) Math.round(x), 32, width * 32 - 32),
+                clamp((int) Math.round(y), 32, height * 32 - 32));
     }
 
     /**

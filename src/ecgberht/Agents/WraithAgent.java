@@ -91,18 +91,19 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                 }
             }
 
-            // Choose best harass target using anti-air coverage & priority scoring
-            UnitInfo bestTarget = chooseBestTarget(candidates, threatMap, safelyCloaked);
+            // Choose best harass mineral-line raid point & target using anti-air coverage & priority scoring
             Position raidGoal = chooseBestHarassGoal(threatMap, safelyCloaked);
+            boolean enRouteToMineralRaid = raidGoal != null && myPos.getDistance(raidGoal) > 240;
+            UnitInfo bestTarget = chooseBestTarget(candidates, threatMap, safelyCloaked, enRouteToMineralRaid);
 
-            // Compute or reuse cached safe A* path to raidGoal
+            // Compute or reuse cached safe edge-hugging A* path to raidGoal
             if (threatMap != null && raidGoal != null) {
                 boolean goalChanged = cachedGoal == null || cachedGoal.getDistance(raidGoal) > 160;
                 if (cachedPath == null || goalChanged || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
                     TilePosition startTile = threatMap.toTile(myPos);
                     TilePosition goalTile = threatMap.toTile(raidGoal);
                     cachedPath = threatMap.findSafePath(startTile.getX(), startTile.getY(),
-                            goalTile.getX(), goalTile.getY(), true, safelyCloaked, 4.5);
+                            goalTile.getX(), goalTile.getY(), true, safelyCloaked, 5.0, true);
                     cachedGoal = raidGoal;
                     lastPathFrame = actualFrame;
                 }
@@ -173,6 +174,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                 case ATTACK_TARGET:
                     retreatingForRepair = false;
                     status = Status.COMBAT;
+                    attackUnit = bestTarget;
                     if (bestTarget != null) {
                         if (ctx.targetInWeaponRange || safelyCloaked || threatMap == null) {
                             UtilMicro.attack(unitInfo, bestTarget);
@@ -247,7 +249,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         if (threatMap != null) {
             TilePosition s = threatMap.toTile(unit.getPosition());
             TilePosition g = threatMap.toTile(home);
-            ThreatMap.SafePathResult p = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), true, safelyCloaked, 5.0);
+            ThreatMap.SafePathResult p = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), true, safelyCloaked, 5.5, true);
             Position wp = p.getLookaheadWaypoint(5);
             if (wp != null) {
                 UtilMicro.move(unit, wp);
@@ -308,19 +310,30 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             double bestScore = -Double.MAX_VALUE;
 
             for (Base b : candidateBases) {
-                Position raidPt = threatMap.getMineralLineRaidPoint(b);
-                if (raidPt == null) continue;
+                List<Position> raidPoints = threatMap.getMineralLineRaidPoints(b);
+                if (raidPoints.isEmpty()) continue;
+                double[] threats = new double[raidPoints.size()];
+                boolean[] detected = new boolean[raidPoints.size()];
+                double[] dists = new double[raidPoints.size()];
+                for (int i = 0; i < raidPoints.size(); i++) {
+                    Position pt = raidPoints.get(i);
+                    threats[i] = threatMap.getAirThreatAtPos(pt);
+                    detected[i] = threatMap.isDetectedAtPos(pt);
+                    dists[i] = myPos.getDistance(pt);
+                }
+                int bestPtIdx = WraithTactics.selectBestRaidPointIndex(threats, detected, dists, safelyCloaked);
+                Position raidPt = raidPoints.get(bestPtIdx);
                 int workersNear = countKnownEnemyWorkersNear(b.getCenter(), 320);
-                double mineralThreat = threatMap.getAirThreatAtPos(raidPt);
-                boolean mineralDetected = threatMap.isDetectedAtPos(raidPt);
+                double mineralThreat = threats[bestPtIdx];
+                boolean mineralDetected = detected[bestPtIdx];
                 TilePosition goalTile = threatMap.toTile(raidPt);
                 ThreatMap.SafePathResult path = threatMap.findSafePath(
                         startTile.getX(), startTile.getY(),
                         goalTile.getX(), goalTile.getY(),
-                        true, safelyCloaked, 4.5);
+                        true, safelyCloaked, 5.0, true);
                 double score = WraithTactics.scoreHarassBase(
                         workersNear, mineralThreat, path.totalThreat,
-                        myPos.getDistance(raidPt), safelyCloaked, mineralDetected);
+                        dists[bestPtIdx], safelyCloaked, mineralDetected);
                 if (score > bestScore) {
                     bestScore = score;
                     bestPoint = raidPt;
@@ -341,7 +354,16 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         return count;
     }
 
-    private UnitInfo chooseBestTarget(Set<UnitInfo> candidates, ThreatMap threatMap, boolean safelyCloaked) {
+    private UnitInfo chooseBestTarget(Set<UnitInfo> candidates, ThreatMap threatMap, boolean safelyCloaked, boolean enRouteToMineralRaid) {
+        // Check if nearby friendly Wraiths are already focusing a high-value target for 1-volley kills
+        Set<UnitInfo> allyFocusTargets = new HashSet<>();
+        Position myPos = unit.getPosition();
+        for (Agent ag : getGs().mil.agents.values()) {
+            if (ag instanceof WraithAgent && ag != this && ag.myUnit != null && ag.myUnit.exists()
+                    && ag.attackUnit != null && ag.myUnit.getPosition().getDistance(myPos) <= 224) {
+                allyFocusTargets.add(ag.attackUnit);
+            }
+        }
         UnitInfo chosen = null;
         double maxScore = -10.0; // reject strongly negative suicidal targets
         for (UnitInfo u : candidates) {
@@ -357,7 +379,10 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             boolean tileDetected = threatMap != null && threatMap.isDetectedAtPos(u.lastPosition);
             double score = WraithTactics.scoreWraithTarget(
                     u.unitType, u.health, u.unitType.maxHitPoints(),
-                    dist, weapon.maxRange(), tileThreat, tileDetected, safelyCloaked);
+                    dist, weapon.maxRange(), tileThreat, tileDetected, safelyCloaked, enRouteToMineralRaid);
+            if (score > 0.0 && allyFocusTargets.contains(u) && WraithTactics.isHighValueHarassType(u.unitType)) {
+                score += 8.0;
+            }
             if (score > maxScore) {
                 maxScore = score;
                 chosen = u;

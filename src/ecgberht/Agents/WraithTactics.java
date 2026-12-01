@@ -155,9 +155,33 @@ public class WraithTactics {
             double targetTileAirThreat,
             boolean targetTileDetected,
             boolean safelyCloaked) {
+        return scoreWraithTarget(type, health, maxHealth, distancePx, weaponRangePx,
+                targetTileAirThreat, targetTileDetected, safelyCloaked, false);
+    }
+
+    /**
+     * Scores an individual target for a Wraith, strongly prioritizing uncovered workers
+     * and high-value utility/tech targets while penalizing anti-air coverage.
+     * When {@code enRouteToMineralRaid} is true, low-value distractions (buildings, Zealots, Zerglings)
+     * are rejected so Wraiths reach enemy mineral lines directly instead of stopping en route.
+     */
+    public static double scoreWraithTarget(
+            UnitType type,
+            int health,
+            int maxHealth,
+            double distancePx,
+            int weaponRangePx,
+            double targetTileAirThreat,
+            boolean targetTileDetected,
+            boolean safelyCloaked,
+            boolean enRouteToMineralRaid) {
         if (type == null || type == UnitType.None) return -1e9;
         double baseValue = getTargetBaseValue(type);
         if (baseValue <= 0.0) return -1e9;
+
+        if (enRouteToMineralRaid && !isHighValueHarassType(type) && !type.isFlyer()) {
+            return -25.0; // skip low-value ground/building distractions while flying to enemy minerals
+        }
 
         int safeHp = Math.max(1, health);
         int safeMaxHp = Math.max(safeHp, maxHealth);
@@ -175,8 +199,32 @@ public class WraithTactics {
         return score;
     }
 
+    /**
+     * Selects the safest mineral-line flank point among candidate positions around a base.
+     */
+    public static int selectBestRaidPointIndex(
+            double[] pointAirThreats,
+            boolean[] pointDetected,
+            double[] pointDistances,
+            boolean safelyCloaked) {
+        if (pointAirThreats == null || pointAirThreats.length == 0) return -1;
+        int bestIdx = 0;
+        double bestScore = -Double.MAX_VALUE;
+        for (int i = 0; i < pointAirThreats.length; i++) {
+            boolean det = pointDetected != null && i < pointDetected.length && pointDetected[i];
+            double dist = pointDistances != null && i < pointDistances.length ? pointDistances[i] : 0.0;
+            double effThreat = (safelyCloaked && !det) ? 0.0 : pointAirThreats[i];
+            double score = -effThreat * 16.0 - dist * 0.02;
+            if (score > bestScore) {
+                bestScore = score;
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
+    }
+
     public static double getTargetBaseValue(UnitType type) {
-        if (type == UnitType.Terran_SCV || type == UnitType.Protoss_Probe || type == UnitType.Zerg_Drone) return 22.0;
+        if (type == UnitType.Terran_SCV || type == UnitType.Protoss_Probe || type == UnitType.Zerg_Drone) return 26.0;
         if (type == UnitType.Protoss_Shuttle || type == UnitType.Terran_Dropship || type == UnitType.Protoss_Reaver
                 || type == UnitType.Protoss_High_Templar || type == UnitType.Zerg_Defiler) return 20.0;
         if (type == UnitType.Zerg_Overlord) return 17.0;
