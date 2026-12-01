@@ -1,7 +1,10 @@
 package ecgberht;
 
+import bwem.CPPath;
+import bwem.ChokePoint;
 import ecgberht.Simulation.SimInfo;
 import ecgberht.Util.RangedMicro;
+import ecgberht.Util.SquadMovement;
 import ecgberht.Util.TankMicro;
 import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
@@ -34,6 +37,11 @@ public class Squad implements Comparable<Squad> {
     private SimInfo squadSim;
     private boolean medicOnly = false;
     boolean lose;
+    private Status previousStatus = Status.IDLE;
+    private int lastStatusChangeFrame = -1000;
+    private double squadMedianForwardProj = 0.0;
+    private Map<Integer, Integer> squadSlotIndex = new HashMap<>();
+    private Position cachedAdvanceWaypoint = null;
 
     // Per-frame cached tank push coordination state (computed in runSquad)
     private int squadTankCount = 0;
@@ -79,6 +87,33 @@ public class Squad implements Comparable<Squad> {
             return false;
         return u instanceof Marine || u instanceof Medic || u instanceof SiegeTank || u instanceof Firebat
                 || u instanceof Vulture || u instanceof Wraith || u instanceof Goliath || u instanceof Valkyrie;
+    }
+
+    public void inheritTemporalState(Squad prev) {
+        if (prev == null) return;
+        this.previousStatus = prev.status;
+        this.lastStatusChangeFrame = prev.lastStatusChangeFrame;
+        if (!getGs().mil.defense && prev.status != Status.DEFENSE) {
+            this.status = prev.status;
+        }
+        if (prev.attack != null && (this.status == Status.ATTACK || this.status == Status.ADVANCE)) {
+            this.attack = prev.attack;
+        }
+    }
+
+    private Position computeAdvanceWaypoint(Position from, Position to) {
+        if (from == null || to == null || getGs().bwem == null) return to;
+        if (from.getDistance(to) <= 320) return to;
+        CPPath path = getGs().bwem.getMap().getPath(from, to);
+        if (path == null || path.isEmpty()) return to;
+        for (ChokePoint cp : path) {
+            if (cp == null || cp.getCenter() == null) continue;
+            Position cpPos = cp.getCenter().toPosition();
+            if (from.getDistance(cpPos) > 192) {
+                return cpPos;
+            }
+        }
+        return to;
     }
 
     public Position getSquadCenter() {
@@ -151,7 +186,21 @@ public class Squad implements Comparable<Squad> {
                 offsetY = -150;
         }
 
-        Position targetFormation = new Position((int) targetX + offsetX, (int) targetY + offsetY);
+        Position targetFormation;
+        if (!allowRegroupToCenter && dist <= 480.0 && squadSlotIndex.containsKey(u.unit.getId())) {
+            int roleDepth = 0;
+            if (u.unit instanceof Firebat || u.unit instanceof Vulture) roleDepth = -40;
+            else if (u.unit instanceof Medic) roleDepth = 55;
+            else if (u.unit instanceof SiegeTank) roleDepth = 110;
+            int[] slot = SquadMovement.computeConcaveSlot(
+                    (int) targetX, (int) targetY,
+                    center.getX(), center.getY(),
+                    squadSlotIndex.get(u.unit.getId()), Math.max(1, squadSlotIndex.size()),
+                    (int) Math.min(240.0, Math.max(120.0, dist * 0.55)), roleDepth);
+            targetFormation = Util.cropPosition(new Position(slot[0], slot[1]));
+        } else {
+            targetFormation = new Position((int) targetX + offsetX, (int) targetY + offsetY);
+        }
 
         if (getGs().getGame().getBWMap().isValidPosition(targetFormation)
                 && (u.flying || getGs().getGame().getBWMap().isWalkable(targetFormation.toWalkPosition()))) {
@@ -179,24 +228,29 @@ public class Squad implements Comparable<Squad> {
 
     private void setSquadStatus() {
         medicOnly = members.stream().noneMatch(u -> u.unitType != UnitType.Terran_Medic);
-        if (status == Status.DEFENSE)
+        if (status == Status.DEFENSE) {
+            previousStatus = Status.DEFENSE;
             return;
+        }
+        Status desired = status;
         if (status != Status.IDLE && (squadSim.lose || medicOnly))
-            status = Status.REGROUP;
+            desired = Status.REGROUP;
         else if (status == Status.ATTACK && squadSim.enemies.isEmpty())
-            status = Status.ADVANCE;
+            desired = Status.ADVANCE;
         else if (status == Status.ADVANCE && !squadSim.enemies.isEmpty()) {
-            if (!squadSim.lose)
-                status = Status.ATTACK;
-            else
-                status = Status.REGROUP;
+            desired = !squadSim.lose ? Status.ATTACK : Status.REGROUP;
         } else if (status == Status.IDLE && !squadSim.enemies.isEmpty() && !IntelligenceAgency.enemyIsRushing()
                 && (getGs().mil.defendPosition == null || getGs().mil.defendPosition.getDistance(center) <= 350)) {
-            if (!squadSim.lose)
-                status = Status.ATTACK;
-            else
-                status = Status.REGROUP;
+            desired = !squadSim.lose ? Status.ATTACK : Status.REGROUP;
         }
+        int frame = getGs().frameCount;
+        Status resolved = SquadMovement.resolveStatusWithHysteresis(
+                previousStatus, desired, frame - lastStatusChangeFrame, getGs().mil.defense);
+        if (resolved != previousStatus) {
+            lastStatusChangeFrame = frame;
+            previousStatus = resolved;
+        }
+        status = resolved;
     }
 
     void updateSquad() {
@@ -209,6 +263,7 @@ public class Squad implements Comparable<Squad> {
 
     void runSquad() {
         computeTankPushState();
+        computeSquadMovementState();
         Set<Unit> marinesToHeal = new HashSet<>();
         for (UnitInfo u : members) {
             try {
@@ -294,6 +349,44 @@ public class Squad implements Comparable<Squad> {
                 }
             }
         }
+    }
+
+    private void computeSquadMovementState() {
+        squadSlotIndex.clear();
+        squadMedianForwardProj = 0.0;
+        cachedAdvanceWaypoint = attack;
+        if (center == null || attack == null || members.isEmpty()) return;
+
+        cachedAdvanceWaypoint = computeAdvanceWaypoint(center, attack);
+
+        double dx = attack.getX() - center.getX();
+        double dy = attack.getY() - center.getY();
+        double len = Math.sqrt(dx * dx + dy * dy);
+        List<Double> projs = new ArrayList<>();
+        int idx = 0;
+        for (UnitInfo m : members) {
+            if (m == null || m.unit == null || !m.unit.exists()) continue;
+            squadSlotIndex.put(m.unit.getId(), idx++);
+            if (len > 1.0 && !m.flying) {
+                double proj = ((m.position.getX() - center.getX()) * dx + (m.position.getY() - center.getY()) * dy) / len;
+                projs.add(proj);
+            }
+        }
+        if (!projs.isEmpty()) {
+            Collections.sort(projs);
+            squadMedianForwardProj = projs.get(projs.size() / 2);
+        }
+    }
+
+    private boolean isUnitOverextendedInAdvance(UnitInfo u) {
+        if (center == null || attack == null || u == null || u.flying) return false;
+        double dx = attack.getX() - center.getX();
+        double dy = attack.getY() - center.getY();
+        double len = Math.sqrt(dx * dx + dy * dy);
+        if (len <= 1.0) return false;
+        double proj = ((u.position.getX() - center.getX()) * dx + (u.position.getY() - center.getY()) * dy) / len;
+        boolean hasCloseEnemies = !squadSim.enemies.isEmpty();
+        return SquadMovement.shouldWaitForStragglers(proj, squadMedianForwardProj, hasCloseEnemies);
     }
 
     private Position getTankEscortHoldPosition(UnitInfo u) {
@@ -402,12 +495,16 @@ public class Squad implements Comparable<Squad> {
                     UtilMicro.attack((MobileUnit) u.unit, escortHold);
                     return;
                 }
+                if (isUnitOverextendedInAdvance(u) && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
+                    UtilMicro.attack((MobileUnit) u.unit, center);
+                    return;
+                }
                 double dist = Util.broodWarDistance(u.position, center);
                 if (dist >= 240 && (u.flying || getGs().getGame().getBWMap().isWalkable(center.toWalkPosition()))) {
                     UtilMicro.attack((MobileUnit) u.unit, center);
                     return;
-                } else if (attack != null) {
-                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, attack, true));
+                } else if (cachedAdvanceWaypoint != null) {
+                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, cachedAdvanceWaypoint, true));
                 }
                 break;
         }
@@ -499,12 +596,16 @@ public class Squad implements Comparable<Squad> {
                     UtilMicro.attack((MobileUnit) u.unit, meleeHold);
                     return;
                 }
+                if (isUnitOverextendedInAdvance(u) && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
+                    UtilMicro.attack((MobileUnit) u.unit, center);
+                    return;
+                }
                 double dist = Util.broodWarDistance(u.position, center);
                 if (dist >= 260 && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
                     UtilMicro.attack((MobileUnit) u.unit, center);
                     return;
-                } else if (attack != null) {
-                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, attack, true));
+                } else if (cachedAdvanceWaypoint != null) {
+                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, cachedAdvanceWaypoint, true));
                 }
                 break;
         }
@@ -759,8 +860,8 @@ public class Squad implements Comparable<Squad> {
                     double dist = Util.broodWarDistance(u.position, center);
                     if (dist >= 300 && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
                         UtilMicro.attack(st, center);
-                    } else if (attack != null) {
-                        UtilMicro.attack(st, getFormationPosition(u, attack, true));
+                    } else if (cachedAdvanceWaypoint != null) {
+                        UtilMicro.attack(st, getFormationPosition(u, cachedAdvanceWaypoint, true));
                     }
                 }
                 break;

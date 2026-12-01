@@ -2,6 +2,7 @@ package ecgberht;
 
 import ecgberht.Clustering.Cluster;
 import ecgberht.Simulation.SimInfo;
+import ecgberht.Util.SquadMovement;
 import org.openbw.bwapi4j.Position;
 import org.openbw.bwapi4j.unit.Bunker;
 import org.openbw.bwapi4j.unit.Marine;
@@ -18,10 +19,28 @@ public class SquadManager {
     public Map<Integer, Squad> squads = new TreeMap<>();
 
     public void createSquads(List<Cluster> friendly) {
+        Map<Integer, Squad> previousSquads = new TreeMap<>(squads);
         squads.clear();
         int counter = 0;
         for (Cluster c : friendly) {
             Squad s = new Squad(counter, new Position((int) c.modeX, (int) c.modeY), getGs().sim.getSimulation(c));
+            // Preserve previous squad state (status, hysteresis timestamp, attack target) via maximum member overlap
+            Squad bestPrev = null;
+            int bestOverlap = 0;
+            for (Squad prev : previousSquads.values()) {
+                if (prev == null || prev.members.isEmpty()) continue;
+                int overlap = 0;
+                for (UnitInfo m : s.members) {
+                    if (prev.members.contains(m)) overlap++;
+                }
+                if (overlap > bestOverlap) {
+                    bestOverlap = overlap;
+                    bestPrev = prev;
+                }
+            }
+            if (bestPrev != null) {
+                s.inheritTemporalState(bestPrev);
+            }
             squads.put(counter, s);
             counter++;
         }
@@ -79,6 +98,30 @@ public class SquadManager {
                     getGs().designatedBaseScout = new ecgberht.Agents.BaseScoutAgent(scoutInfo.unit);
                     getGs().mil.agents.put(scoutInfo.unit, getGs().designatedBaseScout);
                     getGs().mil.myArmy.remove(scoutInfo);
+                }
+            }
+        }
+
+        // Find the largest main combat squad so small newly-trained reinforcement groups rally to it first
+        Squad mainSquad = null;
+        int mainSquadPower = 0;
+        for (Squad s : squads.values()) {
+            if (s.members.isEmpty() || s.getSquadCenter() == null) continue;
+            int power = s.getSquadMembersCount();
+            if (power > mainSquadPower) {
+                mainSquadPower = power;
+                mainSquad = s;
+            }
+        }
+        boolean globalDefense = getGs().mil.defense;
+        boolean isProxy = getGs().getStrat() != null && getGs().getStrat().proxy;
+        for (Squad s : squads.values()) {
+            if (s.members.isEmpty()) continue;
+            if (mainSquad != null && s != mainSquad && s.getSquadCenter() != null && mainSquad.getSquadCenter() != null) {
+                double dist = s.getSquadCenter().getDistance(mainSquad.getSquadCenter());
+                if (SquadMovement.shouldMergeSmallSquad(s.getSquadMembersCount(), mainSquadPower, dist, globalDefense, isProxy)
+                        && (s.status == Squad.Status.ATTACK || s.status == Squad.Status.ADVANCE)) {
+                    s.giveAttackOrder(mainSquad.getSquadCenter());
                 }
             }
         }
