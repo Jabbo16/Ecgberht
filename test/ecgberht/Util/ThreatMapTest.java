@@ -98,5 +98,12 @@ public class ThreatMapTest {
         assertTrue(edgePath.reachable);
         boolean huggedEdge = edgePath.tiles.stream().anyMatch(t -> t[0] <= 6 || t[0] >= 33);
         assertTrue(huggedEdge, "Edge-hugging Wraith path should route near map edges around inferred front danger");
+
+        // Large 128x128 corner-to-corner edge-hugging path must succeed without exhausting A* expansions
+        ThreatMap bigMap = new ThreatMap(128, 128);
+        bigMap.stampAirThreat(64, 64, 320, 22.0);
+        ThreatMap.SafePathResult longEdge = bigMap.findSafePath(8, 8, 118, 118, true, false, 5.5, true);
+        assertTrue(longEdge.reachable, "128x128 corner-to-corner edge-hugging air path must remain reachable");
+        assertTrue(longEdge.maxTileThreat < 10.0);
     }
 }

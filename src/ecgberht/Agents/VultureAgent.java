@@ -29,7 +29,8 @@ import static ecgberht.Ecgberht.getGs;
 
 public class VultureAgent extends Agent implements Comparable<Unit> {
 
-    private static final int PATH_RECALC_FRAMES = 18;
+    private static final int PATH_RECALC_FRAMES = 24;
+    private static final int GOAL_RECALC_FRAMES = 36;
 
     public Vulture unit;
     public static VultureAgent designatedScout = null;
@@ -49,6 +50,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private Position cachedGoal = null;
     private double cachedPathPeakStatic = 0.0;
     private int lastPathFrame = -100;
+    private int lastGoalEvalFrame = -100;
+    private ThreatMap.SafePathResult cachedHomePath = null;
+    private int lastHomePathFrame = -100;
+    private ThreatMap.SafePathResult cachedScoutPath = null;
+    private Position cachedScoutGoal = null;
+    private int lastScoutPathFrame = -100;
     private SimInfo mySim;
 
     public VultureAgent(Unit unit) {
@@ -228,21 +235,39 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             // Select best Concussive target (during drop raids, laser-focus workers in mineral line!)
             UnitInfo bestTarget = chooseBestConcussiveTarget(nearbyEnemies, threatMap, inDropRaidMode);
 
-            // Choose best enemy mineral line & plan safe flanking A* route
-            Position raidGoal = inDropRaidMode ? dropRaidCenter : chooseBestRaidGoal(threatMap, nearbyAlliedVultures, speedResearched);
-            boolean hasViableRaidPath = false;
-            double pathTotalThreat = Double.MAX_VALUE;
-            double pathPeakStatic = Double.MAX_VALUE;
-            if (threatMap != null && raidGoal != null) {
-                boolean goalChanged = cachedGoal == null || cachedGoal.getDistance(raidGoal) > 160;
-                if (cachedPath == null || goalChanged || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
+            // Select best enemy mineral line & plan safe flanking A* route on a cadence (reusing winning A* path!)
+            Position raidGoal;
+            if (inDropRaidMode) {
+                raidGoal = dropRaidCenter;
+                if (threatMap != null && raidGoal != null) {
+                    boolean goalChanged = cachedGoal == null || cachedGoal.getDistance(raidGoal) > 160;
+                    if (cachedPath == null || goalChanged || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
+                        TilePosition s = threatMap.toTile(myPos);
+                        TilePosition g = threatMap.toTile(raidGoal);
+                        cachedPath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
+                        cachedGoal = raidGoal;
+                        cachedPathPeakStatic = computePathPeakStaticThreat(threatMap, cachedPath);
+                        lastPathFrame = actualFrame;
+                    }
+                }
+            } else {
+                if (cachedGoal == null || actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES) {
+                    refreshBestRaidGoalAndPath(threatMap, nearbyAlliedVultures, speedResearched);
+                    lastGoalEvalFrame = actualFrame;
+                } else if (threatMap != null && cachedGoal != null
+                        && (cachedPath == null || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES)) {
                     TilePosition s = threatMap.toTile(myPos);
-                    TilePosition g = threatMap.toTile(raidGoal);
+                    TilePosition g = threatMap.toTile(cachedGoal);
                     cachedPath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
-                    cachedGoal = raidGoal;
                     cachedPathPeakStatic = computePathPeakStaticThreat(threatMap, cachedPath);
                     lastPathFrame = actualFrame;
                 }
+                raidGoal = cachedGoal;
+            }
+            boolean hasViableRaidPath = false;
+            double pathTotalThreat = Double.MAX_VALUE;
+            double pathPeakStatic = Double.MAX_VALUE;
+            if (threatMap != null && raidGoal != null && cachedPath != null) {
                 pathTotalThreat = cachedPath.totalThreat;
                 pathPeakStatic = cachedPathPeakStatic;
                 hasViableRaidPath = VultureTactics.isRaidPathViable(
@@ -323,29 +348,28 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     retreatingForRepair = false;
                     status = Status.COMBAT;
                     if (bestTarget != null) {
-                        if (attackUnit == null || !attackUnit.equals(bestTarget)) {
-                            UtilMicro.attack(unitInfo, bestTarget);
-                            attackUnit = bestTarget;
-                        }
+                        UtilMicro.attack(unitInfo, bestTarget);
+                        attackUnit = bestTarget;
                     }
                     break;
 
                 case KITE_SAFE:
                     retreatingForRepair = false;
                     status = Status.KITE;
+                    attackUnit = null;
                     kiteSafe(threatMap, nearbyEnemies);
                     break;
 
                 case PATROL_SHOT:
                     retreatingForRepair = false;
                     status = Status.PATROL;
+                    attackUnit = null;
                     if (bestTarget != null && unit.getOrder() != Order.Patrol) {
                         Position patrolPos = Util.choosePatrolPositionVulture(unit, bestTarget);
                         if (patrolPos != null && getGs().getGame().getBWMap().isValidPosition(patrolPos)
                                 && (threatMap == null || threatMap.getStaticGroundThreatAtPos(patrolPos) < 14.0)) {
                             unit.patrol(patrolPos);
                             lastPatrolFrame = actualFrame;
-                            attackUnit = bestTarget;
                             return false;
                         }
                     }
@@ -407,7 +431,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         return peak;
     }
 
-    private Position chooseBestRaidGoal(ThreatMap threatMap, int nearbyVultures, boolean speedResearched) {
+    private void refreshBestRaidGoalAndPath(ThreatMap threatMap, int nearbyVultures, boolean speedResearched) {
         List<Base> candidateBases = new ArrayList<>();
         if (getGs().baseManager != null) {
             for (BaseManager.Garrison g : getGs().baseManager.getEnemyBases()) {
@@ -427,6 +451,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             Position myPos = unit.getPosition();
             TilePosition startTile = threatMap.toTile(myPos);
             Position bestGoal = null;
+            ThreatMap.SafePathResult bestPath = null;
+            double bestPeak = Double.MAX_VALUE;
             double bestScore = -Double.MAX_VALUE;
 
             for (Base b : candidateBases) {
@@ -454,11 +480,21 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 if (score > bestScore) {
                     bestScore = score;
                     bestGoal = raidPt;
+                    bestPath = path;
+                    bestPeak = peakStatic;
                 }
             }
-            if (bestGoal != null) return bestGoal;
+            if (bestGoal != null) {
+                cachedGoal = bestGoal;
+                cachedPath = bestPath;
+                cachedPathPeakStatic = bestPeak;
+                lastPathFrame = actualFrame;
+                return;
+            }
         }
-        return null;
+        cachedGoal = null;
+        cachedPath = null;
+        cachedPathPeakStatic = Double.MAX_VALUE;
     }
 
     private int countKnownEnemyWorkersNear(Position center, double radius) {
@@ -518,10 +554,13 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         atHomeRepairWaitStartFrame = -1;
         lastRepairCheckHp = -1;
         if (threatMap != null) {
-            TilePosition s = threatMap.toTile(unit.getPosition());
-            TilePosition g = threatMap.toTile(home);
-            ThreatMap.SafePathResult p = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 6.0);
-            Position wp = p.getLookaheadWaypoint(5);
+            if (cachedHomePath == null || actualFrame - lastHomePathFrame >= PATH_RECALC_FRAMES) {
+                TilePosition s = threatMap.toTile(unit.getPosition());
+                TilePosition g = threatMap.toTile(home);
+                cachedHomePath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 6.0);
+                lastHomePathFrame = actualFrame;
+            }
+            Position wp = cachedHomePath != null ? cachedHomePath.getLookaheadWaypoint(5) : null;
             if (wp != null) {
                 UtilMicro.move(unit, wp);
                 return;
@@ -627,10 +666,15 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         }
 
         if (threatMap != null) {
-            TilePosition s = threatMap.toTile(unit.getPosition());
-            TilePosition g = threatMap.toTile(targetPos);
-            ThreatMap.SafePathResult path = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
-            Position wp = path.getLookaheadWaypoint(5);
+            boolean scoutGoalChanged = cachedScoutGoal == null || cachedScoutGoal.getDistance(targetPos) > 160;
+            if (cachedScoutPath == null || scoutGoalChanged || actualFrame - lastScoutPathFrame >= PATH_RECALC_FRAMES) {
+                TilePosition s = threatMap.toTile(unit.getPosition());
+                TilePosition g = threatMap.toTile(targetPos);
+                cachedScoutPath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
+                cachedScoutGoal = targetPos;
+                lastScoutPathFrame = actualFrame;
+            }
+            Position wp = cachedScoutPath != null ? cachedScoutPath.getLookaheadWaypoint(5) : null;
             if (wp != null && wp.getDistance(unit.getPosition()) > 48) {
                 UtilMicro.move(unit, wp);
                 return;

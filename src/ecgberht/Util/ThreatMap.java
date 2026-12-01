@@ -24,7 +24,7 @@ public class ThreatMap {
 
     private static final int UPDATE_INTERVAL_FRAMES = 6;
     private static final int MOBILE_MEMORY_FRAMES = 24 * 12; // 12 seconds
-    private static final int MAX_ASTAR_EXPANSIONS = 4500;
+    private static final int MAX_ASTAR_EXPANSIONS = 6500;
     private static final int[] DX = {1, -1, 0, 0, 1, 1, -1, -1};
     private static final int[] DY = {0, 0, 1, -1, 1, -1, 1, -1};
     private static final double[] STEP_COST = {1.0, 1.0, 1.0, 1.0, 1.414, 1.414, 1.414, 1.414};
@@ -38,6 +38,11 @@ public class ThreatMap {
     private final double[][] groundThreat;
     private final double[][] staticGroundThreat;
     private final boolean[][] walkable;
+
+    // Reusable A* scratch buffers to avoid per-call heap allocations
+    private final double[] gScoreBuf;
+    private final int[] parentBuf;
+    private final boolean[] closedBuf;
 
     private int lastUpdateFrame = -100;
 
@@ -74,6 +79,10 @@ public class ThreatMap {
         for (int x = 0; x < this.width; x++) {
             Arrays.fill(this.walkable[x], true);
         }
+        int totalCells = this.width * this.height;
+        this.gScoreBuf = new double[totalCells];
+        this.parentBuf = new int[totalCells];
+        this.closedBuf = new boolean[totalCells];
     }
 
     public void initWalkability(BWMap bwMap) {
@@ -345,19 +354,22 @@ public class ThreatMap {
             goalTy = snapped[1];
         }
 
-        int totalCells = width * height;
-        double[] gScore = new double[totalCells];
+        double[] gScore = this.gScoreBuf;
         Arrays.fill(gScore, Double.POSITIVE_INFINITY);
-        int[] parent = new int[totalCells];
+        int[] parent = this.parentBuf;
         Arrays.fill(parent, -1);
-        boolean[] closed = new boolean[totalCells];
+        boolean[] closed = this.closedBuf;
+        Arrays.fill(closed, false);
 
         int startIdx = startTy * width + startTx;
         int goalIdx = goalTy * width + goalTx;
         gScore[startIdx] = 0.0;
 
+        // Weighted heuristic for edge-hugging air routes prevents exhausting expansions on 128x128 maps
+        double heuristicWeight = (flying && preferMapEdges) ? 1.25 : 1.0;
+
         PriorityQueue<double[]> open = new PriorityQueue<>(Comparator.comparingDouble(a -> a[1]));
-        open.add(new double[]{startIdx, octileHeuristic(startTx, startTy, goalTx, goalTy)});
+        open.add(new double[]{startIdx, heuristicWeight * octileHeuristic(startTx, startTy, goalTx, goalTy)});
 
         int expansions = 0;
         int bestIdx = startIdx;
@@ -411,7 +423,7 @@ public class ThreatMap {
                 if (tentativeG < gScore[nIdx]) {
                     gScore[nIdx] = tentativeG;
                     parent[nIdx] = curIdx;
-                    double f = tentativeG + octileHeuristic(nx, ny, goalTx, goalTy);
+                    double f = tentativeG + heuristicWeight * octileHeuristic(nx, ny, goalTx, goalTy);
                     open.add(new double[]{nIdx, f});
                 }
             }
