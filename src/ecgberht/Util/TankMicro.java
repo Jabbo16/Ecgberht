@@ -33,6 +33,7 @@ public class TankMicro {
     public static final int ESCORT_MAX_LEAD_PX = 200;      // escorts hold near tank line instead of overextending
 
     public static final int MIN_SIEGE_HOLD_FRAMES = 84;        // ~3.5s minimum hold after sieging
+    public static final int LEAPFROG_MAX_VANGUARD_HOLD_FRAMES = 24 * 6; // ~6s cap to prevent leapfrog deadlock
     public static final int TARGET_LOST_GRACE_FRAMES = 42;     // ~1.75s grace against fog flicker
     public static final int MIN_UNSIEGE_REENGAGE_FRAMES = 48;  // ~2.0s before re-sieging after unsieging
 
@@ -205,8 +206,9 @@ public class TankMicro {
                         return TankAction.WAIT;
                     }
                     // Staggered leapfrog: in a contested push zone with >= 2 tanks, vanguard stays sieged
-                    // to cover until enough tanks are sieged for the rearguard to bound forward
-                    if (ctx.inPushZone && ctx.totalSquadTanks >= 2) {
+                    // to cover until enough tanks are sieged for the rearguard to bound forward (bounded to avoid deadlock)
+                    if (ctx.inPushZone && ctx.totalSquadTanks >= 2
+                            && (ctx.frameCount - ctx.lastSiegeFrame) < LEAPFROG_MAX_VANGUARD_HOLD_FRAMES) {
                         if (ctx.isVanguardTank) {
                             return TankAction.WAIT;
                         }
@@ -218,7 +220,8 @@ public class TankMicro {
                 }
                 // Siege immediately when spotting static defense, sieged tanks, or high-ground defenses while advancing
                 if (ctx.siegeResearched
-                        && (ctx.hasHighPriorityStaticOrSiegedTarget || ctx.hasHighGroundDefenseAhead)
+                        && (ctx.hasHighPriorityStaticOrSiegedTarget
+                        || (ctx.hasHighGroundDefenseAhead && !unsiegeCooldownActive))
                         && !ctx.hasEnemyCloseWhenUnsieged
                         && !ctx.hasDangerousMeleeInsideMinRange) {
                     return TankAction.SIEGE;

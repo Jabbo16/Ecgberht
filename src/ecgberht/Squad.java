@@ -235,7 +235,9 @@ public class Squad implements Comparable<Squad> {
         Status desired = status;
         if (status != Status.IDLE && (squadSim.lose || medicOnly))
             desired = Status.REGROUP;
-        else if (status == Status.ATTACK && squadSim.enemies.isEmpty())
+        else if (status == Status.REGROUP && !squadSim.lose && !medicOnly) {
+            desired = squadSim.enemies.isEmpty() ? Status.IDLE : Status.ATTACK;
+        } else if (status == Status.ATTACK && squadSim.enemies.isEmpty())
             desired = Status.ADVANCE;
         else if (status == Status.ADVANCE && !squadSim.enemies.isEmpty()) {
             desired = !squadSim.lose ? Status.ATTACK : Status.REGROUP;
@@ -329,23 +331,31 @@ public class Squad implements Comparable<Squad> {
             for (int i = 0; i < vanguardSize && i < tanks.size(); i++) {
                 vanguardTankIds.add(tanks.get(i).unit.getId());
             }
-            // In push zone when within LEAPFROG_PUSH_ZONE_PX of known enemy ground threats or static defenses
+            int frame = getGs().frameCount;
+            double pushDx = attack.getX() - squadTankCenter.getX();
+            double pushDy = attack.getY() - squadTankCenter.getY();
+            double pushLen = Math.sqrt(pushDx * pushDx + pushDy * pushDy);
+            // In push zone only when still advancing toward attack (>260px away) and a fresh threat lies ahead
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
                 if (e == null || e.flying || e.lastPosition == null) continue;
                 boolean isGroundStatic = e.unitType == UnitType.Protoss_Photon_Cannon
                         || e.unitType == UnitType.Zerg_Sunken_Colony
                         || e.unitType == UnitType.Terran_Bunker;
-                boolean isThreat = isGroundStatic
-                        || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
+                boolean isFreshMobile = (e.visible || frame - e.lastVisibleFrame <= 24 * 10)
+                        && (e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
                         || e.unitType == UnitType.Zerg_Lurker
-                        || (!e.unitType.isBuilding() && e.unitType.canAttack() && e.visible);
-                if (!isThreat) continue;
+                        || (!e.unitType.isBuilding() && e.unitType.canAttack() && e.visible));
+                if (!isGroundStatic && !isFreshMobile) continue;
                 double d = squadTankCenter.getDistance(e.lastPosition);
-                if (d <= TankMicro.LEAPFROG_PUSH_ZONE_PX) {
-                    squadInPushZone = true;
-                }
                 if (isGroundStatic && d <= TankMicro.SIEGE_KEEP_RANGE && squadSiegedTankCount > 0) {
                     squadTanksShellingStaticDef = true;
+                }
+                if (pushLen > 260.0 && d <= TankMicro.LEAPFROG_PUSH_ZONE_PX) {
+                    double forwardDot = ((e.lastPosition.getX() - squadTankCenter.getX()) * pushDx
+                            + (e.lastPosition.getY() - squadTankCenter.getY()) * pushDy) / pushLen;
+                    if (forwardDot >= -64.0) {
+                        squadInPushZone = true;
+                    }
                 }
             }
         }
@@ -762,16 +772,19 @@ public class Squad implements Comparable<Squad> {
             }
         }
 
-        // Detect high-ground ground static defense / sieged tanks ahead while advancing unsieged so tanks don't walk blindly up ramps
-        if (status == Status.ADVANCE && !ctx.isSieged && u.tileposition != null) {
+        // Detect fresh high-ground ground static defense / sieged tanks ahead while advancing unsieged
+        // Guarded by a post-unsiege vision cooldown so tanks never loop SIEGE -> 84f -> UNSIEGE -> SIEGE without vision
+        if (status == Status.ADVANCE && !ctx.isSieged && u.tileposition != null
+                && (frame - state.lastUnsiegeFrame) >= 24 * 8) {
             int myHeight = getGs().getGame().getBWMap().getGroundHeight(u.tileposition);
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
                 if (e == null || e.flying || e.lastPosition == null || e.lastTileposition == null) continue;
-                boolean isGroundStaticOrTank = e.unitType == UnitType.Protoss_Photon_Cannon
+                boolean isGroundStatic = e.unitType == UnitType.Protoss_Photon_Cannon
                         || e.unitType == UnitType.Zerg_Sunken_Colony
-                        || e.unitType == UnitType.Terran_Bunker
-                        || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode;
-                if (!isGroundStaticOrTank) continue;
+                        || e.unitType == UnitType.Terran_Bunker;
+                boolean isFreshEnemyTank = e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
+                        && (e.visible || frame - e.lastVisibleFrame <= 24 * 12);
+                if (!isGroundStatic && !isFreshEnemyTank) continue;
                 int eHeight = getGs().getGame().getBWMap().getGroundHeight(e.lastTileposition);
                 double d = u.position.getDistance(e.lastPosition);
                 if (eHeight > myHeight && d >= 224 && d <= 360) {

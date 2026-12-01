@@ -910,9 +910,13 @@ public class GameState {
         return false;
     }
 
+    private int lastVultureDropSearchFrame = -100;
+
     private void manageVultureDrops() {
         if (getStrat() == null || !VultureDropTactics.supportsVultureDrops(getStrat().name)) return;
         if (islandExpand || mil.defense || IntelligenceAgency.enemyIsRushing()) return;
+        if (frameCount - lastVultureDropSearchFrame < 36) return;
+        lastVultureDropSearchFrame = frameCount;
 
         // Find an idle, healthy Dropship not reserved for island expansion
         DropShipAgent readyShip = null;
@@ -1156,8 +1160,12 @@ public class GameState {
             if (ConfigManager.getConfig().ecgConfig.debugDisableAttack) needToAttack = false;
             for (Squad u : sqManager.squads.values()) {
                 if (u.members.isEmpty()) continue;
-                if (!needToAttack && u.status != Squad.Status.ATTACK && u.status != Squad.Status.ADVANCE && (getStrat().proxy || !checkItWasAttacking(u)))
+                if (!needToAttack && (getStrat().proxy || !checkItWasAttacking(u))) {
+                    if (u.status == Squad.Status.ATTACK || u.status == Squad.Status.ADVANCE) {
+                        u.status = Squad.Status.IDLE;
+                    }
                     continue;
+                }
                 Position attackPos = Util.chooseAttackPosition(u.getSquadCenter(), false);
                 if (attackPos != null) {
                     if (!firstTerranCheese && (getStrat().name.equals("ProxyBBS") || getStrat().name.equals("ProxyEightRax"))) {

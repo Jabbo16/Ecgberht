@@ -205,20 +205,28 @@ public class TankMicroTest {
         vanguard.farAheadOfSiegeLine = true;
         assertEquals(TankAction.SIEGE, TankMicro.decideAction(vanguard));
 
-        // Now all 4 tanks are sieged -> vanguard stays sieged covering, rearguard unsieges to bound forward
+        // Now all 4 tanks are sieged -> vanguard stays sieged covering (within hold cap), rearguard unsieges
         vanguard.isSieged = true;
+        vanguard.lastSiegeFrame = vanguard.frameCount - 100; // > MIN_SIEGE_HOLD_FRAMES (84), < MAX_VANGUARD_HOLD (144)
         vanguard.siegedSquadTanks = 4;
         assertEquals(TankAction.WAIT, TankMicro.decideAction(vanguard));
+
+        // After LEAPFROG_MAX_VANGUARD_HOLD_FRAMES with no targets -> vanguard unsieges instead of deadlocking!
+        vanguard.lastSiegeFrame = vanguard.frameCount - TankMicro.LEAPFROG_MAX_VANGUARD_HOLD_FRAMES - 10;
+        assertEquals(TankAction.UNSIEGE, TankMicro.decideAction(vanguard));
 
         rear.isSieged = true;
         rear.siegedSquadTanks = 4;
         assertEquals(TankAction.UNSIEGE, TankMicro.decideAction(rear));
 
-        // High-ground defense ahead -> unsieged tank sieges at base of ramp instead of walking blindly up
+        // High-ground defense ahead -> unsieged tank sieges at base of ramp (respecting unsiege cooldown!)
         TankDecisionContext hg = baseCombatCtx(false);
         hg.squadStatus = Squad.Status.ADVANCE;
         hg.hasHighGroundDefenseAhead = true;
         assertEquals(TankAction.SIEGE, TankMicro.decideAction(hg));
+
+        hg.lastUnsiegeFrame = hg.frameCount - 10; // within unsiege cooldown -> must NOT infinitely re-siege!
+        assertEquals(TankAction.MOVE_TO_POSITION, TankMicro.decideAction(hg));
 
         // Escort tether holds frontline units that push > 200px ahead of tanks without immediate close threat
         assertTrue(TankMicro.shouldEscortHoldForTanks(240.0, true, false));
