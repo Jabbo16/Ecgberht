@@ -279,6 +279,7 @@ public class Ecgberht implements BWEventListener {
         ChooseBay cBayUrg = new ChooseBay("Choose Urgent Bay", gs, true);
         ChooseFactory cFarUrg = new ChooseFactory("Choose Urgent Factory", gs, true);
         ChoosePort cPorUrg = new ChoosePort("Choose Urgent Star Port", gs, true);
+        ChooseScience cSciUrg = new ChooseScience("Choose Urgent Science Facility", gs, true);
         ChooseBarracks cBarUrg = new ChooseBarracks("Choose Urgent Barracks", gs, true);
 
         BrainSelector chooseUrgentBuilding = new BrainSelector("Choose Urgent Building", cSup, cBun, cTurUrg);
@@ -289,6 +290,7 @@ public class Ecgberht implements BWEventListener {
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Academy)) chooseUrgentBuilding.addSubNode(cAcaUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Factory)) chooseUrgentBuilding.addSubNode(cFarUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Starport)) chooseUrgentBuilding.addSubNode(cPorUrg);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Science_Facility)) chooseUrgentBuilding.addSubNode(cSciUrg);
         chooseUrgentBuilding.addSubNode(cBarUrg);
 
         ChoosePosition cpUrg = new ChoosePosition("Choose Position Urgent", gs);
@@ -1120,6 +1122,7 @@ public class Ecgberht implements BWEventListener {
             UnitType type = arg0.getType();
             if (arg0 instanceof PlayerUnit && ((PlayerUnit) arg0).getPlayer().isEnemy()) {
                 gs.unitStorage.onUnitMorph(arg0);
+                IntelligenceAgency.onMorph(arg0, type);
                 if (arg0 instanceof ResourceDepot) gs.baseManager.onCreate((ResourceDepot) arg0);
                 if (!type.isBuilding() && (type.canAttack() || type.isSpellcaster() || type.spaceProvided() > 0)) {
                     gs.enemyCombatUnitMemory.add(arg0);

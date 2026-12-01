@@ -46,10 +46,23 @@ public class ChoosePosition extends BrainAction {
             } else if (gameState.chosenToBuild == UnitType.Terran_Command_Center) {
                 if (!gameState.islandBases.isEmpty() && gameState.islandCCs.size() < gameState.islandBases.size()) {
                     if (gameState.islandExpand) return BrainStatus.FAILURE;
-                    for (Agent u : gameState.mil.agents.values()) {
-                        if (u instanceof DropShipAgent && u.statusToString().equals("IDLE")) {
+                    Base unbuiltIsland = null;
+                    for (Base b : gameState.islandBases) {
+                        if (!gameState.hasPendingIslandCC(b)) {
+                            unbuiltIsland = b;
+                            break;
+                        }
+                    }
+                    if (unbuiltIsland != null) {
+                        if (gameState.findAvailableWorkerOnIsland(unbuiltIsland) != null) {
                             gameState.islandExpand = true;
                             return BrainStatus.FAILURE;
+                        }
+                        for (Agent u : gameState.mil.agents.values()) {
+                            if (u instanceof DropShipAgent && u.statusToString().equals("IDLE")) {
+                                gameState.islandExpand = true;
+                                return BrainStatus.FAILURE;
+                            }
                         }
                     }
                 }

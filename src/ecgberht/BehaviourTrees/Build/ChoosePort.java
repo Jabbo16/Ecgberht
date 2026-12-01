@@ -2,6 +2,7 @@ package ecgberht.BehaviourTrees.Build;
 import ecgberht.brain.*;
 
 import ecgberht.GameState;
+import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
@@ -29,12 +30,13 @@ public class ChoosePort extends BrainAction {
         try {
             String strat = gameState.getStrat().name;
             int totalPort = Util.countBuildingAll(UnitType.Terran_Starport);
+            boolean urgentDtPort = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar) && totalPort == 0;
             if (urgentOnly) {
-                if (!gameState.macro.isAirOpeningStrategy(strat) || totalPort >= 2) {
+                if (!urgentDtPort && (!gameState.macro.isAirOpeningStrategy(strat) || totalPort >= 2)) {
                     return BrainStatus.FAILURE;
                 }
             }
-            if (strat.equals("FullMech") || strat.equals("MechGreedyFE")) {
+            if (!urgentDtPort && (strat.equals("FullMech") || strat.equals("MechGreedyFE"))) {
                 if (Util.getNumberCCs() < 2) return BrainStatus.FAILURE;
                 Player self = gameState.getPlayer();
                 if (totalPort >= 1 &&
@@ -43,14 +45,19 @@ public class ChoosePort extends BrainAction {
                 }
             }
             if (gameState.tech.MBs.isEmpty()
-                    || gameState.tech.Fs.size() < Math.max(1, gameState.getStrat().numFacForPort)
-                    || gameState.getStrat().numCCForPort > Util.getNumberCCs()
+                    || gameState.tech.Fs.isEmpty()
+                    || (!urgentDtPort && (gameState.tech.Fs.size() < Math.max(1, gameState.getStrat().numFacForPort)
+                    || gameState.getStrat().numCCForPort > Util.getNumberCCs()))
                     || (totalPort > 0 && gameState.getStrat().portPerCC == 0)) {
                 return BrainStatus.FAILURE;
             }
             MacroManager.MacroContext ctx = gameState.macro.buildContext(gameState);
-            if (!urgentOnly && gameState.macro.shouldDelayNonEssentialTech(ctx)) {
+            if (!urgentOnly && !urgentDtPort && gameState.macro.shouldDelayNonEssentialTech(ctx)) {
                 return BrainStatus.FAILURE;
+            }
+            if (urgentDtPort) {
+                gameState.chosenToBuild = UnitType.Terran_Starport;
+                return BrainStatus.SUCCESS;
             }
             if (totalPort == 0 && gameState.getStrat().portPerCC == 0) {
                 gameState.chosenToBuild = UnitType.Terran_Starport;

@@ -2,6 +2,7 @@ package ecgberht.BehaviourTrees.AddonBuild;
 import ecgberht.brain.*;
 
 import ecgberht.GameState;
+import ecgberht.IntelligenceAgency;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
 import org.openbw.bwapi4j.type.UnitType;
@@ -31,7 +32,10 @@ public class ChooseTower extends BrainAction {
                     return BrainStatus.FAILURE;
                 }
             }
-            if (gameState.macro.needsControlTower(gameState) && !gameState.macro.shouldSaveGasForCriticalTech(gameState)) {
+            boolean urgentDtTower = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar)
+                    && gameState.tech.Ps.stream().noneMatch(p -> p.getAddon() != null || p.isBuildingAddon());
+            if (gameState.macro.needsControlTower(gameState)
+                    && (urgentDtTower || !gameState.macro.shouldSaveGasForCriticalTech(gameState))) {
                 for (Starport c : gameState.tech.Ps) {
                     if (!c.isTraining() && !c.isBuildingAddon() && c.getAddon() == null) {
                         gameState.tech.chosenBuildingAddon = c;

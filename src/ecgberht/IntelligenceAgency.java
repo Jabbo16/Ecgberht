@@ -28,6 +28,7 @@ public class IntelligenceAgency {
     private static String startStrat = null;
     private static boolean exploredMinerals = false;
     private static Map<UnitType, Integer> mainEnemyUnitTypeAmount;
+    private static Map<Unit, UnitType> trackedMainEnemyUnits;
     private static boolean cloakedThreats = false;
 
     private static int getNumEnemyWorkers() {
@@ -53,6 +54,7 @@ public class IntelligenceAgency {
         startStrat = null;
         exploredMinerals = false;
         mainEnemyUnitTypeAmount = new HashMap<>();
+        trackedMainEnemyUnits = new HashMap<>();
         cloakedThreats = false;
     }
 
@@ -123,11 +125,21 @@ public class IntelligenceAgency {
     }
 
     static void onShow(Unit unit, UnitType type) {
-        Integer value = mainEnemyUnitTypeAmount.get(type);
-        if (value != null) mainEnemyUnitTypeAmount.put(type, value + 1);
-        else mainEnemyUnitTypeAmount.put(type, 0);
-
         Player player = ((PlayerUnit) unit).getPlayer();
+        if (player != null && player.equals(mainEnemy)) {
+            UnitType previousType = trackedMainEnemyUnits.get(unit);
+            if (previousType == null) {
+                trackedMainEnemyUnits.put(unit, type);
+                mainEnemyUnitTypeAmount.merge(type, 1, Integer::sum);
+            } else if (previousType != type) {
+                Integer prevCount = mainEnemyUnitTypeAmount.get(previousType);
+                if (prevCount != null) {
+                    mainEnemyUnitTypeAmount.put(previousType, Math.max(0, prevCount - 1));
+                }
+                trackedMainEnemyUnits.put(unit, type);
+                mainEnemyUnitTypeAmount.merge(type, 1, Integer::sum);
+            }
+        }
         if (unit instanceof Worker) enemyWorkers.add(unit);
         // Bases
         if (type.isResourceDepot()) {
@@ -165,11 +177,41 @@ public class IntelligenceAgency {
         }
     }
 
-    static void onDestroy(Unit unit, UnitType type) {
-        Integer value = mainEnemyUnitTypeAmount.get(type);
-        if (value != null) mainEnemyUnitTypeAmount.put(type, value - 1);
-        else mainEnemyUnitTypeAmount.put(type, 0);
+    static void onMorph(Unit unit, UnitType newType) {
+        if (unit == null || newType == null) return;
         Player player = ((PlayerUnit) unit).getPlayer();
+        if (player != null && player.equals(mainEnemy)) {
+            UnitType previousType = trackedMainEnemyUnits.get(unit);
+            if (previousType != null && previousType != newType) {
+                Integer prevCount = mainEnemyUnitTypeAmount.get(previousType);
+                if (prevCount != null) {
+                    mainEnemyUnitTypeAmount.put(previousType, Math.max(0, prevCount - 1));
+                }
+                trackedMainEnemyUnits.put(unit, newType);
+                mainEnemyUnitTypeAmount.merge(newType, 1, Integer::sum);
+            } else if (previousType == null) {
+                trackedMainEnemyUnits.put(unit, newType);
+                mainEnemyUnitTypeAmount.merge(newType, 1, Integer::sum);
+            }
+        }
+        if (enemyTypes.containsKey(player)) {
+            if (newType == UnitType.Zerg_Lurker_Egg || newType == UnitType.Zerg_Lurker) {
+                enemyTypes.get(player).add(UnitType.Zerg_Lurker);
+            } else if (!(unit instanceof Egg)) {
+                enemyTypes.get(player).add(newType);
+            }
+        }
+    }
+
+    static void onDestroy(Unit unit, UnitType type) {
+        Player player = ((PlayerUnit) unit).getPlayer();
+        if (player != null && player.equals(mainEnemy)) {
+            UnitType tracked = trackedMainEnemyUnits.remove(unit);
+            if (tracked != null) {
+                Integer value = mainEnemyUnitTypeAmount.get(tracked);
+                if (value != null) mainEnemyUnitTypeAmount.put(tracked, Math.max(0, value - 1));
+            }
+        }
         if (type.isResourceDepot() && enemyBases.containsKey(player))
             enemyBases.get(player).remove(getGs().unitStorage.getEnemyUnits().get(unit));
         if (getGs().enemyRace == Race.Zerg && unit instanceof Drone) enemyWorkers.remove(unit);
@@ -448,6 +490,10 @@ public class IntelligenceAgency {
     private static int updateVessels() {
         Strategy strat = getGs().getStrat();
         String stratName = strat.name.toLowerCase();
+        boolean dtThreat = getGs().enemyRace == Race.Protoss && enemyHasType(UnitType.Protoss_Dark_Templar);
+        if (dtThreat) {
+            return enemyHasType(UnitType.Protoss_Arbiter) ? 4 : 2;
+        }
         if (getGs().getArmySize() <= 12) return 0;
         if (getGs().enemyRace == Race.Zerg) {
             if (stratName.contains("bio")) {
@@ -459,8 +505,20 @@ public class IntelligenceAgency {
         return getGs().enemyRace == Race.Protoss && enemyHasType(UnitType.Protoss_Arbiter) ? 4 : 2;
     }
 
+    public static int computeDesiredFirebats(int enemyZerglings, int myMarines, boolean enemyEarlyPool) {
+        if (myMarines < 4) return 0;
+        if (enemyZerglings <= 0 && !enemyEarlyPool) return 0;
+        int lingTarget = enemyEarlyPool
+                ? Math.max(2, (int) Math.ceil(enemyZerglings / 6.0))
+                : Math.max(1, (int) Math.ceil(enemyZerglings / 8.0));
+        int marineCap = Math.max(1, myMarines / 4);
+        return Math.min(6, Math.min(lingTarget, marineCap));
+    }
+
     private static int updateFirebats() {
-        return (int) Math.min(Math.max(3, Math.exp(((double) getNumberEnemyType(UnitType.Zerg_Zergling) - 3) / 20.0)), 15);
+        int myMarines = Util.countUnitTypeSelf(UnitType.Terran_Marine);
+        boolean earlyPool = enemyStrat == EnemyStrats.EarlyPool || enemyStrat == EnemyStrats.NinePool;
+        return computeDesiredFirebats(getNumberEnemyType(UnitType.Zerg_Zergling), myMarines, earlyPool);
     }
 
     private static boolean canTrainVessels() {

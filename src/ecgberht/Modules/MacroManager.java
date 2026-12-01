@@ -533,6 +533,7 @@ public class MacroManager {
     public boolean needsControlTower(GameState gs) {
         if (gs.getStrat().techToResearch.contains(TechType.Cloaking_Field)) return true;
         if (gs.maxValkyries > 0) return true;
+        if (IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar)) return true;
         if (!gs.islandBases.isEmpty() && !gs.getStrat().name.equals("TwoPortWraith")) return true;
         if (Util.countBuildingAll(UnitType.Terran_Science_Facility) > 0) return true;
         for (ResearchingFacility rf : gs.tech.UBs) {

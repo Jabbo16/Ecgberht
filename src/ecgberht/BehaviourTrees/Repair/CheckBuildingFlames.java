@@ -4,6 +4,7 @@ import ecgberht.brain.*;
 
 import bwem.Area;
 import bwem.Base;
+import ecgberht.Agents.Agent;
 import ecgberht.GameState;
 import ecgberht.IntelligenceAgency;
 import ecgberht.Squad;
@@ -11,6 +12,7 @@ import ecgberht.UnitInfo;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
+import org.openbw.bwapi4j.Position;
 import org.openbw.bwapi4j.type.Order;
 import org.openbw.bwapi4j.type.UnitType;
 import org.openbw.bwapi4j.unit.*;
@@ -21,8 +23,35 @@ import java.util.Map.Entry;
 
 public class CheckBuildingFlames extends BrainAction {
 
+    private static final int BASE_REPAIR_RADIUS_PX = 450;
+    private static final int MOBILE_REPAIR_RELEASE_RADIUS_PX = 580;
+
     public CheckBuildingFlames(String name, GameState gh) {
         super(name, gh);
+    }
+
+    private boolean isNearOwnBase(Mechanical target, int maxRadiusPx) {
+        if (target == null || !target.exists()) return false;
+        Position pos = target.getPosition();
+        Area unitArea = gameState.bwem.getMap().getArea(target.getTilePosition());
+        for (Entry<Base, CommandCenter> entry : gameState.CCs.entrySet()) {
+            Base b = entry.getKey();
+            CommandCenter cc = entry.getValue();
+            if (unitArea != null && b.getArea() != null && b.getArea().equals(unitArea)) {
+                return true;
+            }
+            if (cc != null && cc.exists() && cc.getPosition().getDistance(pos) <= maxRadiusPx) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isAlreadyBeingRepaired(Mechanical target) {
+        for (Mechanical r : gameState.eco.repairerTask.values()) {
+            if (target.equals(r)) return true;
+        }
+        return false;
     }
 
     @Override
@@ -32,6 +61,24 @@ public class CheckBuildingFlames extends BrainAction {
             for (Entry<SCV, Mechanical> u : gameState.eco.repairerTask.entrySet()) {
                 SCV repairer = u.getKey();
                 Mechanical target = u.getValue();
+                if (repairer == null || !repairer.exists()) {
+                    toRemove.add(repairer);
+                    continue;
+                }
+                if (target == null || !target.exists()) {
+                    repairer.stop(false);
+                    gameState.workerIdle.add(repairer);
+                    toRemove.add(repairer);
+                    continue;
+                }
+                boolean mobileLeftBase = target instanceof MobileUnit && !isNearOwnBase(target, MOBILE_REPAIR_RELEASE_RADIUS_PX);
+                boolean outOfMinerals = gameState.getPlayer().minerals() < 2 && !(target instanceof Bunker);
+                if (mobileLeftBase || outOfMinerals) {
+                    repairer.stop(false);
+                    gameState.workerIdle.add(repairer);
+                    toRemove.add(repairer);
+                    continue;
+                }
                 if (target.maxHitPoints() != target.getHitPoints()) {
                     if (repairer.getDistance(target) > 128
                             && ecgberht.Util.UtilMicro.shouldMineralWalkNow(repairer, target.getPosition())) {
@@ -84,6 +131,19 @@ public class CheckBuildingFlames extends BrainAction {
                     }
                     if (!isBeingRepaired) {
                         gameState.chosenUnitRepair = b;
+                        return BrainStatus.SUCCESS;
+                    }
+                }
+            }
+            if (gameState.getPlayer().minerals() >= 5) {
+                for (Agent agent : gameState.mil.agents.values()) {
+                    if (agent == null || agent.myUnit == null || !agent.myUnit.exists()) continue;
+                    if (!(agent.myUnit instanceof Mechanical)) continue;
+                    Mechanical mech = (Mechanical) agent.myUnit;
+                    if (mech.getHitPoints() >= mech.maxHitPoints()) continue;
+                    if (!isNearOwnBase(mech, BASE_REPAIR_RADIUS_PX)) continue;
+                    if (!isAlreadyBeingRepaired(mech)) {
+                        gameState.chosenUnitRepair = mech;
                         return BrainStatus.SUCCESS;
                     }
                 }

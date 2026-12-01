@@ -39,6 +39,9 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private int lastPatrolFrame = 0;
     private int lastMineCancelFrame = -100;
     private boolean retreatingForRepair = false;
+    private int atHomeRepairWaitStartFrame = -1;
+    private int lastRepairCheckHp = -1;
+    private int repairRetryBlockUntilFrame = -1000;
     private ThreatMap.SafePathResult cachedPath = null;
     private Position cachedGoal = null;
     private double cachedPathPeakStatic = 0.0;
@@ -250,6 +253,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             ctx.raidPathPeakStaticThreat = pathPeakStatic;
 
             VultureTactics.VultureAction action = VultureTactics.decideAction(ctx);
+            if (action == VultureTactics.VultureAction.RETREAT_REPAIR && actualFrame < repairRetryBlockUntilFrame) {
+                retreatingForRepair = false;
+                action = ctx.hasViableRaidPath
+                        ? VultureTactics.VultureAction.RAID_SAFE_PATH
+                        : VultureTactics.VultureAction.MAP_CONTROL_SCOUT;
+            }
 
             // Opportunistic Spider Mine laying when safe & useful
             boolean underLethalFire = ctx.currentTileStaticThreat >= 16.0 || (!onlyKiteableMelees && ctx.closestThreatDist < 220);
@@ -452,12 +461,28 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private void navigateSafelyToHome(ThreatMap threatMap) {
         Position home = getHomeRepairPosition();
         if (home == null) return;
-        if (unit.getPosition().getDistance(home) <= 160) {
-            if (unit.getHitPoints() >= VultureTactics.REPAIRED_RESUME_THRESHOLD) {
+        if (unit.getPosition().getDistance(home) <= 180) {
+            int hp = unit.getHitPoints();
+            if (hp >= VultureTactics.REPAIRED_RESUME_THRESHOLD) {
                 retreatingForRepair = false;
+                atHomeRepairWaitStartFrame = -1;
+                lastRepairCheckHp = -1;
+                return;
+            }
+            if (atHomeRepairWaitStartFrame < 0 || hp > lastRepairCheckHp) {
+                atHomeRepairWaitStartFrame = actualFrame;
+                lastRepairCheckHp = hp;
+            } else if (actualFrame - atHomeRepairWaitStartFrame >= 24 * 10) {
+                // Failsafe: if no SCV/minerals could repair us for 10s, resume map control instead of softlocking
+                retreatingForRepair = false;
+                atHomeRepairWaitStartFrame = -1;
+                lastRepairCheckHp = -1;
+                repairRetryBlockUntilFrame = actualFrame + 24 * 15;
             }
             return;
         }
+        atHomeRepairWaitStartFrame = -1;
+        lastRepairCheckHp = -1;
         if (threatMap != null) {
             TilePosition s = threatMap.toTile(unit.getPosition());
             TilePosition g = threatMap.toTile(home);
@@ -472,6 +497,26 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     }
 
     private Position getHomeRepairPosition() {
+        Position bestCCWithSCVs = null;
+        double bestDist = Double.MAX_VALUE;
+        Position myPos = unit.getPosition();
+        for (org.openbw.bwapi4j.unit.CommandCenter cc : getGs().CCs.values()) {
+            if (cc == null || !cc.exists()) continue;
+            Position ccPos = cc.getPosition();
+            if (Util.getGroundDistance(myPos, ccPos) == Integer.MAX_VALUE) continue;
+            boolean hasNearbySCV = getGs().eco.workerMining.keySet().stream()
+                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getDistance(ccPos) <= 400)
+                    || getGs().workerIdle.stream()
+                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getDistance(ccPos) <= 400);
+            if (hasNearbySCV) {
+                double d = myPos.getDistance(ccPos);
+                if (d < bestDist) {
+                    bestDist = d;
+                    bestCCWithSCVs = ccPos;
+                }
+            }
+        }
+        if (bestCCWithSCVs != null) return bestCCWithSCVs;
         MutablePair<Base, Unit> cc = getGs().mainCC;
         if (cc != null && cc.second != null && cc.second.exists()) {
             return cc.second.getPosition();

@@ -69,6 +69,21 @@ public class BotLogicTest {
     }
 
     @Test
+    void intelligenceAgency_firebatCountScalesSensiblyAndNeverOverbuilds() {
+        // Fewer than 4 marines -> 0 firebats
+        assertEquals(0, IntelligenceAgency.computeDesiredFirebats(20, 3, false));
+        // 0 zerglings and no early pool -> 0 firebats (no wasted gas vs pure Hydra/Muta)
+        assertEquals(0, IntelligenceAgency.computeDesiredFirebats(0, 12, false));
+        // Early pool -> at least 2 when marines allow, capped by marine ratio (marines / 4)
+        assertEquals(1, IntelligenceAgency.computeDesiredFirebats(6, 4, true));
+        assertEquals(2, IntelligenceAgency.computeDesiredFirebats(6, 10, true));
+        // Normal scaling: ~1 per 8 zerglings, bounded by marine ratio and hard cap of 6
+        assertEquals(2, IntelligenceAgency.computeDesiredFirebats(16, 12, false));
+        assertEquals(3, IntelligenceAgency.computeDesiredFirebats(24, 16, false));
+        assertEquals(6, IntelligenceAgency.computeDesiredFirebats(120, 40, false));
+    }
+
+    @Test
     void util_raceToStringPositionsAndTileMathWork() {
         assertEquals("Zerg", Util.raceToString(Race.Zerg));
         assertEquals("Terran", Util.raceToString(Race.Terran));

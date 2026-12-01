@@ -169,6 +169,14 @@ public class TankMicro {
                     return TankAction.UNSIEGE;
                 } else {
                     if (ctx.defenseMatrixed || ctx.farFromFight) {
+                        // Safe outside enemy range while regrouping (e.g. ASS marks unsieged tanks as losing vs Cannons/Sunkens/Bunkers):
+                        // siege up and shell static defense / sieged tanks from out of range!
+                        if (ctx.siegeResearched
+                                && ctx.hasHighPriorityStaticOrSiegedTarget
+                                && !ctx.hasEnemyCloseWhenUnsieged
+                                && !ctx.hasDangerousMeleeInsideMinRange) {
+                            return TankAction.SIEGE;
+                        }
                         return TankAction.WAIT;
                     }
                     return TankAction.MOVE_TO_POSITION;
@@ -185,6 +193,13 @@ public class TankMicro {
                         return TankAction.WAIT;
                     }
                     return TankAction.UNSIEGE;
+                }
+                // Siege immediately when spotting static defense or sieged tanks while advancing
+                if (ctx.siegeResearched
+                        && ctx.hasHighPriorityStaticOrSiegedTarget
+                        && !ctx.hasEnemyCloseWhenUnsieged
+                        && !ctx.hasDangerousMeleeInsideMinRange) {
+                    return TankAction.SIEGE;
                 }
                 return TankAction.MOVE_TO_POSITION;
 
@@ -300,7 +315,7 @@ public class TankMicro {
             if (nearbyFriendlies >= 2 && nearbyEnemies < 2) {
                 continue;
             }
-            if (nearbyLowHpFriendlies >= 1 && nearbyEnemies == 0) {
+            if (!isStaticDef && nearbyLowHpFriendlies >= 1 && nearbyEnemies == 0) {
                 continue;
             }
 

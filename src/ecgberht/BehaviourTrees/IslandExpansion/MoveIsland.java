@@ -22,10 +22,12 @@ public class MoveIsland extends BrainAction {
     public BrainStatus execute() {
         try {
             Worker chosen = gameState.chosenWorkerDrop;
+            if (chosen == null || !chosen.exists() || gameState.chosenIsland == null) return BrainStatus.FAILURE;
             UnitType chosenType = UnitType.Terran_Command_Center;
             TilePosition chosenTile = gameState.chosenIsland.getLocation();
             Position realEnd = Util.getUnitCenterPosition(chosenTile.toPosition(), chosenType);
-            if (chosen.move(realEnd)) {
+            boolean movedOrNear = chosen.getDistance(realEnd) <= 96 || chosen.move(realEnd);
+            if (movedOrNear) {
                 gameState.eco.workerBuild.put((SCV) chosen, new MutablePair<>(chosenType, chosenTile));
                 gameState.eco.deltaCash.first += chosenType.mineralPrice();
                 gameState.eco.deltaCash.second += chosenType.gasPrice();

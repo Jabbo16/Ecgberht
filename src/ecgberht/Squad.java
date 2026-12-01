@@ -424,9 +424,24 @@ public class Squad implements Comparable<Squad> {
         }
         ctx.nearbyAlliedEscorts = nearbyEscorts;
 
-        // Scan enemies in simulation cluster
+        // Combine simulation enemies with any visible nearby static defenses / sieged tanks / lurkers
+        // so tanks siege and fire reliably even during ADVANCE or across split enemy clusters
+        Set<UnitInfo> tankEnemies = new HashSet<>(squadSim.enemies);
+        for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+            if (e == null || e.flying || !e.visible) continue;
+            if (Util.isStaticDefense(e)
+                    || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
+                    || e.unitType == UnitType.Terran_Siege_Tank_Tank_Mode
+                    || e.unitType == UnitType.Zerg_Lurker) {
+                if (u.getDistance(e) <= TankMicro.SIEGE_KEEP_RANGE) {
+                    tankEnemies.add(e);
+                }
+            }
+        }
+
+        // Scan enemies in simulation cluster + nearby static defenses
         int visibleThreats = 0;
-        for (UnitInfo e : squadSim.enemies) {
+        for (UnitInfo e : tankEnemies) {
             if (e == null || e.flying || !e.visible) continue;
             if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) continue;
             boolean isStaticDef = Util.isStaticDefense(e);
@@ -435,11 +450,14 @@ public class Squad implements Comparable<Squad> {
             if (isCombatThreat) visibleThreats++;
         }
 
-        for (UnitInfo e : squadSim.enemies) {
+        for (UnitInfo e : tankEnemies) {
             if (e == null || e.flying || !e.visible) continue;
             if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) continue;
             int distance = u.getDistance(e);
             boolean isStaticDef = Util.isStaticDefense(e);
+            boolean isGroundStaticDef = e.unitType == UnitType.Protoss_Photon_Cannon
+                    || e.unitType == UnitType.Zerg_Sunken_Colony
+                    || e.unitType == UnitType.Terran_Bunker;
             boolean isCombatThreat = isStaticDef
                     || (!e.unitType.isBuilding() && (e.unitType.canAttack() || e.unitType.isSpellcaster()));
 
@@ -452,18 +470,21 @@ public class Squad implements Comparable<Squad> {
 
             if (!isCombatThreat) continue;
 
-            if (distance <= TankMicro.SIEGE_KEEP_RANGE) {
+            int keepRange = isStaticDef ? TankMicro.SIEGE_MAX_RANGE : TankMicro.SIEGE_KEEP_RANGE;
+            if (distance <= keepRange) {
                 ctx.hasThreatInKeepRange = true;
                 TankMicro.recordThreatSeen(st.getId(), frame);
                 ctx.lastThreatSeenFrame = frame;
             }
 
-            boolean isHighValueStaticOrSieged = isStaticDef
+            boolean isHighValueStaticOrSieged = isGroundStaticDef
                     || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
                     || e.unitType == UnitType.Terran_Siege_Tank_Tank_Mode
                     || e.unitType == UnitType.Zerg_Lurker;
-            int triggerRange = isHighValueStaticOrSieged ? TankMicro.SIEGE_STATIC_TRIGGER : TankMicro.SIEGE_TRIGGER_RANGE;
-            if (distance <= triggerRange && (e.health + e.shields >= 60 || visibleThreats > 2 || isHighValueStaticOrSieged)) {
+            int triggerRange = (isHighValueStaticOrSieged || isStaticDef)
+                    ? TankMicro.SIEGE_STATIC_TRIGGER : TankMicro.SIEGE_TRIGGER_RANGE;
+            if (distance >= TankMicro.SIEGE_MIN_RANGE && distance <= triggerRange
+                    && (e.health + e.shields >= 60 || visibleThreats > 2 || isHighValueStaticOrSieged || isStaticDef)) {
                 ctx.hasSiegeWorthyThreatInTriggerRange = true;
                 if (isHighValueStaticOrSieged) {
                     ctx.hasHighPriorityStaticOrSiegedTarget = true;
@@ -487,12 +508,16 @@ public class Squad implements Comparable<Squad> {
             }
         }
 
-        // Check remembered enemy static defense or sieged tanks ahead during ADVANCE to avoid unsieging into fog
+        // Check recently-seen enemy static defense or sieged tanks ahead during ADVANCE to avoid unsieging on brief fog flicker
+        // (Bounded by age and SIEGE_MAX_RANGE for static defense so tanks never deadlock permanently out of range or in fog)
         if (status == Status.ADVANCE && ctx.isSieged && !ctx.hasAnyValidSiegeTarget) {
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
                 if (e == null || e.flying || e.lastPosition == null) continue;
-                if (Util.isStaticDefense(e) || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode || e.unitType == UnitType.Zerg_Lurker) {
-                    if (u.position.getDistance(e.lastPosition) <= TankMicro.SIEGE_KEEP_RANGE) {
+                boolean isStatic = Util.isStaticDefense(e);
+                if (isStatic || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode || e.unitType == UnitType.Zerg_Lurker) {
+                    int maxDist = isStatic ? TankMicro.SIEGE_MAX_RANGE : TankMicro.SIEGE_KEEP_RANGE;
+                    if (frame - e.lastVisibleFrame <= TankMicro.TARGET_LOST_GRACE_FRAMES * 2
+                            && u.position.getDistance(e.lastPosition) <= maxDist) {
                         ctx.hasRememberedThreatAhead = true;
                         break;
                     }
@@ -535,7 +560,7 @@ public class Squad implements Comparable<Squad> {
         }
 
         // Splash-aware target selection when sieged
-        UnitInfo siegeTarget = ctx.isSieged ? TankMicro.selectBestSiegeTarget(u, squadSim.enemies, squadSim.allies) : null;
+        UnitInfo siegeTarget = ctx.isSieged ? TankMicro.selectBestSiegeTarget(u, tankEnemies, squadSim.allies) : null;
         if (ctx.isSieged && siegeTarget == null) {
             ctx.hasAnyValidSiegeTarget = false;
         }

@@ -424,14 +424,31 @@ public class GameState {
 
         List<Unit> aux3 = new ArrayList<>();
         for (Entry<SCV, MutablePair<UnitType, TilePosition>> u : eco.workerBuild.entrySet()) {
-            boolean mineralWalking = ecgberht.Util.UtilMicro.isMineralWalking(u.getKey())
-                    || (bw.getBWMap().mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1") && u.getKey().isGatheringMinerals());
-            if (!mineralWalking && (u.getKey().isIdle() || u.getKey().isGatheringGas() || u.getKey().isGatheringMinerals()) &&
-                    Util.broodWarDistance(u.getKey().getPosition(), u.getValue().second.toPosition()) > 100) {
-                aux3.add(u.getKey());
-                eco.deltaCash.first -= u.getValue().first.mineralPrice();
-                eco.deltaCash.second -= u.getValue().first.gasPrice();
-                workerIdle.add(u.getKey());
+            SCV builder = u.getKey();
+            UnitType bType = u.getValue().first;
+            TilePosition bTile = u.getValue().second;
+            boolean mineralWalking = ecgberht.Util.UtilMicro.isMineralWalking(builder)
+                    || (bw.getBWMap().mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1") && builder.isGatheringMinerals());
+            boolean isIslandCCOnIsland = false;
+            if (bType == UnitType.Terran_Command_Center && !islandBases.isEmpty()) {
+                Area builderArea = bwem.getMap().getArea(builder.getTilePosition());
+                for (Base island : islandBases) {
+                    if (island.getLocation().equals(bTile)
+                            && builderArea != null && island.getArea() != null
+                            && builderArea.equals(island.getArea())) {
+                        isIslandCCOnIsland = true;
+                        break;
+                    }
+                }
+            }
+            Position bCenter = Util.getUnitCenterPosition(bTile.toPosition(), bType);
+            if (!mineralWalking && !isIslandCCOnIsland
+                    && (builder.isIdle() || builder.isGatheringGas() || builder.isGatheringMinerals())
+                    && Util.broodWarDistance(builder.getPosition(), bCenter) > 160) {
+                aux3.add(builder);
+                eco.deltaCash.first -= bType.mineralPrice();
+                eco.deltaCash.second -= bType.gasPrice();
+                workerIdle.add(builder);
             }
         }
         for (Unit u : aux3) eco.workerBuild.remove(u);
@@ -1179,6 +1196,44 @@ public class GameState {
 
     public boolean isGoingToExpand() {
         return eco.workerBuild.values().stream().anyMatch(u -> u.first == UnitType.Terran_Command_Center);
+    }
+
+    public boolean hasPendingIslandCC(Base island) {
+        if (island == null) return false;
+        if (islandCCs.containsKey(island)) return true;
+        TilePosition loc = island.getLocation();
+        for (MutablePair<UnitType, TilePosition> w : eco.workerBuild.values()) {
+            if (w.first == UnitType.Terran_Command_Center && loc.equals(w.second)) return true;
+        }
+        for (Building b : eco.workerTask.values()) {
+            if (b instanceof CommandCenter && b.exists() && loc.equals(b.getTilePosition())) return true;
+        }
+        for (Building b : tech.buildingLot) {
+            if (b instanceof CommandCenter && b.exists() && loc.equals(b.getTilePosition())) return true;
+        }
+        return false;
+    }
+
+    public Worker findAvailableWorkerOnIsland(Base island) {
+        if (island == null || island.getArea() == null) return null;
+        Area islandArea = island.getArea();
+        for (Worker w : workerIdle) {
+            if (w == null || !w.exists() || w.getTransport() != null) continue;
+            Area wArea = bwem.getMap().getArea(w.getTilePosition());
+            if (wArea != null && wArea.equals(islandArea)) return w;
+        }
+        for (Unit u : bw.getUnits(self)) {
+            if (!(u instanceof SCV) || !u.exists()) continue;
+            SCV scv = (SCV) u;
+            if (scv.getTransport() != null) continue;
+            if (eco.workerBuild.containsKey(scv) || eco.workerTask.containsKey(scv)
+                    || eco.workerMining.containsKey(scv) || eco.workerGas.containsKey(scv)
+                    || eco.repairerTask.containsKey(scv) || eco.workerDefenders.containsKey(scv)) continue;
+            if (scv.equals(chosenScout) || scv.equals(chosenWorkerDrop)) continue;
+            Area wArea = bwem.getMap().getArea(scv.getTilePosition());
+            if (wArea != null && wArea.equals(islandArea)) return scv;
+        }
+        return null;
     }
 
     public void initMineralWalkPatches() {

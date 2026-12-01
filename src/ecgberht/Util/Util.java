@@ -320,7 +320,7 @@ public class Util {
         return cropped;
     }
 
-    static Position cropPosition(Position pos) {
+    public static Position cropPosition(Position pos) {
         MutablePair<Integer, Integer> cropped = new MutablePair<>(pos.getX(), pos.getY());
         int sizeX = getGs().getGame().getBWMap().mapWidth() * 32;
         int sizeY = getGs().getGame().getBWMap().mapHeight() * 32;

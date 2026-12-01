@@ -2,6 +2,7 @@ package ecgberht.BehaviourTrees.Training;
 import ecgberht.brain.*;
 
 import ecgberht.GameState;
+import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
@@ -89,12 +90,16 @@ public class ChooseSituationalUnit extends BrainAction {
             }
             
             // Testing vessels
-            if (Util.countUnitTypeSelf(UnitType.Terran_Science_Vessel) > gameState.maxVessels || gameState.eco.workerMining.isEmpty())
+            boolean dtThreat = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar);
+            int vesselCount = Util.countUnitTypeSelf(UnitType.Terran_Science_Vessel);
+            int targetMaxVessels = dtThreat ? Math.max(2, gameState.maxVessels) : gameState.maxVessels;
+            if (vesselCount >= targetMaxVessels || gameState.eco.workerMining.isEmpty())
                 return BrainStatus.FAILURE;
-            if (Util.countUnitTypeSelf(UnitType.Terran_Science_Vessel) > 0 && !gameState.needToAttack())
+            if (!dtThreat && vesselCount > 0 && !gameState.needToAttack())
                 return BrainStatus.FAILURE;
             String strat = gameState.getStrat().name;
-            if (strat.equals("FullMech") || strat.equals("MechGreedyFE") && Util.getNumberCCs() + (int) gameState.eco.workerTask.values().stream().filter(u -> u instanceof CommandCenter).count() < 3)
+            if (!dtThreat && (strat.equals("FullMech") || strat.equals("MechGreedyFE"))
+                    && Util.getNumberCCs() + (int) gameState.eco.workerTask.values().stream().filter(u -> u instanceof CommandCenter).count() < 3)
                 return BrainStatus.FAILURE;
             tower = false;
             boolean science = false;
@@ -103,7 +108,9 @@ public class ChooseSituationalUnit extends BrainAction {
                 else if (u instanceof ScienceFacility) science = true;
                 if (science && tower) break;
             }
-            if (!tower || !science || gameState.macro.shouldSaveGasForCriticalTech(gameState)) return BrainStatus.FAILURE;
+            if (!tower || !science) return BrainStatus.FAILURE;
+            if (!(dtThreat && vesselCount == 0) && gameState.macro.shouldSaveGasForCriticalTech(gameState))
+                return BrainStatus.FAILURE;
             for (Starport s : gameState.tech.Ps) {
                 if (s.getAddon() != null && s.getAddon().isCompleted() && !s.isTraining()) {
                     if (!gameState.macro.canAffordUnit(gameState, UnitType.Terran_Science_Vessel)) {

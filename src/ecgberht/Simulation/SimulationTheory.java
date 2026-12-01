@@ -265,13 +265,16 @@ public class SimulationTheory {
                     simulator.addAgentA(jU);
                     s.stateBefore.first.add(jU);
                 }
+                boolean hasAllyDetector = s.allies.stream().anyMatch(a -> a.unit instanceof ScienceVessel);
                 for (UnitInfo u : s.enemies) {
                     if (u.unitType.isWorker() && u.visible && !u.unit.isAttacking()) continue;
                     if (u.unitType.isBuilding() && !u.completed) continue;
                     if (u.unitType == UnitType.Zerg_Creep_Colony || (!Util.isStaticDefense(u) && !u.unitType.canAttack()))
                         continue;
                     if (!u.unit.isDetected() && (u.unit instanceof DarkTemplar || u.burrowed)) {
-                        if (simScans >= 1) simScans -= 1;
+                        if (hasAllyDetector) {
+                            // Friendly Science Vessel in cluster provides live detection
+                        } else if (simScans >= 1) simScans -= 1;
                         else {
                             s.lose = true;
                             break;

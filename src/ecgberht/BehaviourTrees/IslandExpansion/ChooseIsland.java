@@ -22,7 +22,7 @@ public class ChooseIsland extends BrainAction {
             double distMax = Double.MAX_VALUE;
             Position drop = gameState.mil.chosenDropShip.unit.getPosition();
             for (Base b : gameState.islandBases) {
-                if (gameState.islandCCs.containsKey(b)) continue;
+                if (gameState.hasPendingIslandCC(b)) continue;
                 double dist = Util.broodWarDistance(b.getLocation().toPosition(), drop);
                 if (dist < distMax) {
                     distMax = dist;

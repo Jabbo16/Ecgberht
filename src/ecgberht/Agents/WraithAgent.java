@@ -34,6 +34,9 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
 
     private int lastCloakFrame = -1000;
     private boolean retreatingForRepair = false;
+    private int atHomeRepairWaitStartFrame = -1;
+    private int lastRepairCheckHp = -1;
+    private int repairRetryBlockUntilFrame = -1000;
     private ThreatMap.SafePathResult cachedPath = null;
     private Position cachedGoal = null;
     private int lastPathFrame = -100;
@@ -131,6 +134,12 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             }
 
             WraithTactics.WraithAction action = WraithTactics.decideAction(ctx);
+            if (action == WraithTactics.WraithAction.RETREAT_REPAIR && actualFrame < repairRetryBlockUntilFrame) {
+                retreatingForRepair = false;
+                action = (bestTarget != null && (safelyCloaked || ctx.targetTileAirThreat < 12.0))
+                        ? WraithTactics.WraithAction.ATTACK_TARGET
+                        : WraithTactics.WraithAction.NAVIGATE_SAFE_PATH;
+            }
             switch (action) {
                 case RETREAT_REPAIR:
                     retreatingForRepair = true;
@@ -213,12 +222,28 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
     private void navigateSafelyToHome(ThreatMap threatMap, boolean safelyCloaked) {
         Position home = getHomeRepairPosition();
         if (home == null) return;
-        if (unit.getPosition().getDistance(home) <= 160) {
-            if (unit.getHitPoints() >= WraithTactics.REPAIRED_RESUME_THRESHOLD) {
+        if (unit.getPosition().getDistance(home) <= 180) {
+            int hp = unit.getHitPoints();
+            if (hp >= WraithTactics.REPAIRED_RESUME_THRESHOLD) {
                 retreatingForRepair = false;
+                atHomeRepairWaitStartFrame = -1;
+                lastRepairCheckHp = -1;
+                return;
+            }
+            if (atHomeRepairWaitStartFrame < 0 || hp > lastRepairCheckHp) {
+                atHomeRepairWaitStartFrame = actualFrame;
+                lastRepairCheckHp = hp;
+            } else if (actualFrame - atHomeRepairWaitStartFrame >= 24 * 10) {
+                // Failsafe: if no SCV/minerals could repair us for 10s, resume operating instead of softlocking
+                retreatingForRepair = false;
+                atHomeRepairWaitStartFrame = -1;
+                lastRepairCheckHp = -1;
+                repairRetryBlockUntilFrame = actualFrame + 24 * 15;
             }
             return;
         }
+        atHomeRepairWaitStartFrame = -1;
+        lastRepairCheckHp = -1;
         if (threatMap != null) {
             TilePosition s = threatMap.toTile(unit.getPosition());
             TilePosition g = threatMap.toTile(home);
@@ -233,6 +258,26 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
     }
 
     private Position getHomeRepairPosition() {
+        // Prefer a Command Center that actually has SCVs nearby to repair us
+        Position bestCCWithSCVs = null;
+        double bestDist = Double.MAX_VALUE;
+        Position myPos = unit.getPosition();
+        for (org.openbw.bwapi4j.unit.CommandCenter cc : getGs().CCs.values()) {
+            if (cc == null || !cc.exists()) continue;
+            Position ccPos = cc.getPosition();
+            boolean hasNearbySCV = getGs().eco.workerMining.keySet().stream()
+                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getDistance(ccPos) <= 400)
+                    || getGs().workerIdle.stream()
+                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getDistance(ccPos) <= 400);
+            if (hasNearbySCV) {
+                double d = myPos.getDistance(ccPos);
+                if (d < bestDist) {
+                    bestDist = d;
+                    bestCCWithSCVs = ccPos;
+                }
+            }
+        }
+        if (bestCCWithSCVs != null) return bestCCWithSCVs;
         MutablePair<Base, Unit> mainCC = getGs().mainCC;
         if (mainCC != null && mainCC.second != null && mainCC.second.exists()) {
             return mainCC.second.getPosition();

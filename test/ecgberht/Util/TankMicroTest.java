@@ -158,6 +158,30 @@ public class TankMicroTest {
     }
 
     @Test
+    void regroupAndAdvance_unsiegedTankSiegesAgainstStaticDefense() {
+        // Unsieged tank in REGROUP, safely outside static defense range -> SIEGE instead of idling!
+        TankDecisionContext regroupCtx = baseCombatCtx(false);
+        regroupCtx.squadStatus = Squad.Status.REGROUP;
+        regroupCtx.farFromFight = true;
+        regroupCtx.hasHighPriorityStaticOrSiegedTarget = true;
+        assertEquals(TankAction.SIEGE, TankMicro.decideAction(regroupCtx));
+
+        // If enemy is actively hitting us in REGROUP (!farFromFight) -> retreat instead of sieging
+        regroupCtx.farFromFight = false;
+        assertEquals(TankAction.MOVE_TO_POSITION, TankMicro.decideAction(regroupCtx));
+
+        // Unsieged tank in ADVANCE spotting static defense -> SIEGE at max range instead of walking in!
+        TankDecisionContext advanceCtx = baseCombatCtx(false);
+        advanceCtx.squadStatus = Squad.Status.ADVANCE;
+        advanceCtx.hasHighPriorityStaticOrSiegedTarget = true;
+        assertEquals(TankAction.SIEGE, TankMicro.decideAction(advanceCtx));
+
+        // No static defense in ADVANCE -> keep advancing
+        advanceCtx.hasHighPriorityStaticOrSiegedTarget = false;
+        assertEquals(TankAction.MOVE_TO_POSITION, TankMicro.decideAction(advanceCtx));
+    }
+
+    @Test
     void advance_respectsGraceTimerAndRememberedThreatsBeforeUnsieging() {
         TankDecisionContext ctx = baseCombatCtx(true);
         ctx.squadStatus = Squad.Status.ADVANCE;
