@@ -45,11 +45,13 @@ public class VultureTactics {
 
         // Target & raid path
         public boolean hasGoodTarget = false;
+        public boolean hasWorkerTarget = false;
         public boolean targetInRange = false;
         public boolean canPatrolShot = false;
         public boolean hasViableRaidPath = false;
         public double raidPathTotalThreat = 0.0;
         public double raidPathPeakStaticThreat = 0.0;
+        public boolean inDropRaidMode = false;
     }
 
     /**
@@ -87,6 +89,17 @@ public class VultureTactics {
      * Pure tactical decision function for a Vulture.
      */
     public static VultureAction decideAction(VultureDecisionContext ctx) {
+        // 0. Post-drop mineral-line assassination mode: prioritize slaughtering workers over retreating out of enemy main
+        if (ctx.inDropRaidMode && ctx.hasWorkerTarget) {
+            if (ctx.weaponCooldown == 0) {
+                return VultureAction.ATTACK_TARGET;
+            }
+            if (ctx.canPatrolShot && ctx.onlyKiteableMelees) {
+                return VultureAction.PATROL_SHOT;
+            }
+            return VultureAction.KITE_SAFE;
+        }
+
         // 1. Self-preservation: damaged Vultures retreat safely to our base for repair (never suicide!)
         if (ctx.retreatingForRepair) {
             if (ctx.hp < REPAIRED_RESUME_THRESHOLD) {
@@ -181,6 +194,23 @@ public class VultureTactics {
             double distancePx,
             double targetTileStaticThreat,
             double targetTileGroundThreat) {
+        return scoreVultureTarget(type, health, maxHealth, distancePx, targetTileStaticThreat, targetTileGroundThreat, false);
+    }
+
+    /**
+     * Scores a ground target exploiting Vulture's Concussive damage profile
+     * (100% vs Small, 50% vs Medium, 25% vs Large). When {@code inDropRaidMode} is true
+     * (just unloaded by a Dropship behind enemy minerals), workers receive overwhelming priority
+     * over defenders/buildings while still preferring workers outside static defense fire first.
+     */
+    public static double scoreVultureTarget(
+            UnitType type,
+            int health,
+            int maxHealth,
+            double distancePx,
+            double targetTileStaticThreat,
+            double targetTileGroundThreat,
+            boolean inDropRaidMode) {
         if (type == null || type == UnitType.None) return -1e9;
         double baseValue = getConcussiveTargetValue(type);
         if (baseValue <= 0.0) return -1e9;
@@ -189,6 +219,15 @@ public class VultureTactics {
         int safeMaxHp = Math.max(safeHp, maxHealth);
         double killBonus = Math.min(2.2, (double) safeMaxHp / safeHp);
         double rangeFactor = distancePx <= 160.0 ? 1.4 : Math.max(0.45, 1.1 - distancePx / 650.0);
+
+        if (inDropRaidMode) {
+            boolean isWorker = type == UnitType.Terran_SCV || type == UnitType.Protoss_Probe || type == UnitType.Zerg_Drone;
+            if (isWorker) {
+                return (baseValue + 45.0) * killBonus * rangeFactor - targetTileStaticThreat * 0.8;
+            }
+            // Strongly deprioritize non-workers during a mineral-line drop so Vultures focus workers
+            return baseValue * killBonus * rangeFactor - 20.0 - targetTileStaticThreat * 2.5;
+        }
 
         double score = baseValue * killBonus * rangeFactor
                 - targetTileStaticThreat * 2.8

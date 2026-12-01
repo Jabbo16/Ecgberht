@@ -112,15 +112,23 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         }
     }
 
-    private void releaseVultureControl(Unit u) {
+    private void releaseVultureControl(Unit u, boolean droppedAtEnemy) {
         if (u == null) return;
         Agent ag = getGs().mil.agents.get(u);
         if (ag instanceof VultureAgent) {
             VultureAgent va = (VultureAgent) ag;
             if (va.assignedDropShip == this) {
-                va.assignedDropShip = null;
+                if (droppedAtEnemy && target != null) {
+                    va.onDroppedAtEnemyBase(target, getGs().frameCount);
+                } else {
+                    va.assignedDropShip = null;
+                }
             }
         }
+    }
+
+    private void releaseVultureControl(Unit u) {
+        releaseVultureControl(u, false);
     }
 
     private void syncLoadedCargo() {
@@ -156,7 +164,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         }
     }
 
-    private void checkUnloaded() {
+    private void checkUnloaded(boolean droppedAtEnemy) {
         Set<Unit> unloaded = new HashSet<>();
         for (Unit u : cargoLoaded) {
             if (u == null || !u.exists() || ((MobileUnit) u).getTransport() == null) {
@@ -165,8 +173,12 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         }
         for (Unit u : unloaded) {
             cargoLoaded.remove(u);
-            releaseVultureControl(u);
+            releaseVultureControl(u, droppedAtEnemy);
         }
+    }
+
+    private void checkUnloaded() {
+        checkUnloaded(false);
     }
 
     @Override
@@ -186,7 +198,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             if (status == Status.PICKING) {
                 syncLoadedCargo();
             } else if (status == Status.DROP) {
-                checkUnloaded();
+                checkUnloaded(role == Role.VULTURE_HARASS);
             }
 
             // Mid-flight survival abort for Vulture drops under heavy AA
@@ -229,7 +241,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
 
     private void drop() {
         if (target == null) return;
-        checkUnloaded();
+        checkUnloaded(role == Role.VULTURE_HARASS);
         if (cargoLoaded.isEmpty()) return;
         if (unit.getOrder() == Order.MoveUnload || unit.getOrder() == Order.Unload) return;
         unit.unloadAll(target);

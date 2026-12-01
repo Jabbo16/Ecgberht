@@ -39,6 +39,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private UnitType type = UnitType.Terran_Vulture;
     private int lastPatrolFrame = 0;
     private int lastMineCancelFrame = -100;
+    private int dropRaidUntilFrame = -1000;
+    private Position dropRaidCenter = null;
     private boolean retreatingForRepair = false;
     private int atHomeRepairWaitStartFrame = -1;
     private int lastRepairCheckHp = -1;
@@ -121,6 +123,13 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
 
     public void placeMine(Position pos) {
         if (mines > 0) unit.spiderMine(pos);
+    }
+
+    public void onDroppedAtEnemyBase(Position dropPos, int frame) {
+        this.assignedDropShip = null;
+        this.retreatingForRepair = false;
+        this.dropRaidCenter = dropPos;
+        this.dropRaidUntilFrame = frame + 24 * 25;
     }
 
     @Override
@@ -209,11 +218,18 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 }
             }
 
-            // Select best Concussive target (workers / small units outside static defense)
-            UnitInfo bestTarget = chooseBestConcussiveTarget(nearbyEnemies, threatMap);
+            boolean inDropRaidMode = actualFrame <= dropRaidUntilFrame
+                    && dropRaidCenter != null
+                    && myPos.getDistance(dropRaidCenter) <= 520;
+            if (actualFrame > dropRaidUntilFrame) {
+                dropRaidCenter = null;
+            }
+
+            // Select best Concussive target (during drop raids, laser-focus workers in mineral line!)
+            UnitInfo bestTarget = chooseBestConcussiveTarget(nearbyEnemies, threatMap, inDropRaidMode);
 
             // Choose best enemy mineral line & plan safe flanking A* route
-            Position raidGoal = chooseBestRaidGoal(threatMap, nearbyAlliedVultures, speedResearched);
+            Position raidGoal = inDropRaidMode ? dropRaidCenter : chooseBestRaidGoal(threatMap, nearbyAlliedVultures, speedResearched);
             boolean hasViableRaidPath = false;
             double pathTotalThreat = Double.MAX_VALUE;
             double pathPeakStatic = Double.MAX_VALUE;
@@ -262,6 +278,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             ctx.closestThreatDist = closestThreatDist;
             ctx.myGroundRange = myRange;
             ctx.hasGoodTarget = bestTarget != null;
+            ctx.hasWorkerTarget = bestTarget != null && bestTarget.unitType.isWorker();
+            ctx.inDropRaidMode = inDropRaidMode;
             ctx.targetInRange = bestTarget != null && unitInfo.getDistance(bestTarget) <= myRange + 16;
             ctx.canPatrolShot = canPatrolShot;
             ctx.hasViableRaidPath = hasViableRaidPath;
@@ -452,7 +470,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         return count;
     }
 
-    private UnitInfo chooseBestConcussiveTarget(Set<UnitInfo> enemies, ThreatMap threatMap) {
+    private UnitInfo chooseBestConcussiveTarget(Set<UnitInfo> enemies, ThreatMap threatMap, boolean inDropRaidMode) {
         UnitInfo chosen = null;
         double bestScore = 0.0; // reject negative-value targets (Dragoons, Tanks, Cannons, Bunkers)
         for (UnitInfo e : enemies) {
@@ -465,7 +483,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             double groundThreat = threatMap != null ? threatMap.getGroundThreatAtPos(e.lastPosition) : 0.0;
             double score = VultureTactics.scoreVultureTarget(
                     e.unitType, e.health, e.unitType.maxHitPoints(),
-                    dist, staticThreat, groundThreat);
+                    dist, staticThreat, groundThreat, inDropRaidMode);
             if (score > bestScore) {
                 bestScore = score;
                 chosen = e;

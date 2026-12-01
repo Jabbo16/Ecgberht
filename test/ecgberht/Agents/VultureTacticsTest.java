@@ -102,4 +102,29 @@ public class VultureTacticsTest {
         ctx.canPatrolShot = false;
         assertEquals(VultureAction.KITE_SAFE, VultureTactics.decideAction(ctx));
     }
+
+    @Test
+    void droppedVultures_laserFocusMineralLineWorkersEvenUnderDefenderPressure() {
+        // In drop-raid mode, workers overwhelmingly outscore Marines/Zealots and even stay positive near static defense
+        double openProbe = VultureTactics.scoreVultureTarget(UnitType.Protoss_Probe, 20, 20, 140, 0.0, 0.0, true);
+        double cannonProbe = VultureTactics.scoreVultureTarget(UnitType.Protoss_Probe, 20, 20, 140, 20.0, 20.0, true);
+        double zealot = VultureTactics.scoreVultureTarget(UnitType.Protoss_Zealot, 100, 100, 100, 0.0, 8.0, true);
+        assertTrue(openProbe > cannonProbe, "Still prefer uncovered worker over cannon-covered worker");
+        assertTrue(cannonProbe > zealot, "Dropped Vultures must prioritize mineral-line workers over Zealots/defenders");
+        assertTrue(cannonProbe > 40.0);
+
+        // Even at low HP or losing sim against responding Dragoons, keep killing workers instead of driving home
+        VultureDecisionContext dropCtx = new VultureDecisionContext();
+        dropCtx.inDropRaidMode = true;
+        dropCtx.hasWorkerTarget = true;
+        dropCtx.hasGoodTarget = true;
+        dropCtx.hasEnemiesNearby = true;
+        dropCtx.simLose = true;
+        dropCtx.hp = 24;
+        dropCtx.weaponCooldown = 0;
+        assertEquals(VultureAction.ATTACK_TARGET, VultureTactics.decideAction(dropCtx));
+
+        dropCtx.weaponCooldown = 12;
+        assertEquals(VultureAction.KITE_SAFE, VultureTactics.decideAction(dropCtx));
+    }
 }
