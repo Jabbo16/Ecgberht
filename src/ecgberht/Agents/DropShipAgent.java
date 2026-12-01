@@ -91,6 +91,9 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             this.cargoWanted.add(va.unit);
             va.unit.rightClick(unit, false);
         }
+        if (!this.cargoWanted.isEmpty()) {
+            this.status = Status.PICKING;
+        }
     }
 
     public void setTarget(Position target) {
@@ -100,7 +103,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     }
 
     public boolean isBusyWithVultureDrop() {
-        return role == Role.VULTURE_HARASS && status != Status.IDLE;
+        return role == Role.VULTURE_HARASS
+                && (status != Status.IDLE || !cargoWanted.isEmpty() || !cargoLoaded.isEmpty());
     }
 
     private void releaseWantedVultures() {
@@ -375,10 +379,16 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         }
         if (status == Status.RETREAT) {
             if (target != null && Util.broodWarDistance(unit.getPosition(), target) <= 96) {
-                if (!cargoLoaded.isEmpty()) {
-                    unit.unloadAll(unit.getPosition());
-                    checkUnloaded();
+                checkUnloaded(false);
+                if (!cargoLoaded.isEmpty() || !unit.getLoadedUnits().isEmpty()) {
+                    if (unit.getOrder() != Order.Unload && unit.getOrder() != Order.MoveUnload) {
+                        unit.unloadAll(unit.getPosition());
+                    }
+                    return Status.RETREAT;
                 }
+                target = null;
+                cachedPath = null;
+                cachedGoal = null;
                 return Status.IDLE;
             }
             else return Status.RETREAT;

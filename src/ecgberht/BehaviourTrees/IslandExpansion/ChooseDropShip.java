@@ -18,7 +18,8 @@ public class ChooseDropShip extends BrainAction {
     public BrainStatus execute() {
         try {
             for (Agent u : gameState.mil.agents.values()) {
-                if (u instanceof DropShipAgent && u.statusToString().equals("IDLE")) {
+                if (u instanceof DropShipAgent && u.statusToString().equals("IDLE")
+                        && ((DropShipAgent) u).unit.getLoadedUnits().isEmpty()) {
                     gameState.mil.chosenDropShip = (DropShipAgent) u;
                     return BrainStatus.SUCCESS;
                 }
