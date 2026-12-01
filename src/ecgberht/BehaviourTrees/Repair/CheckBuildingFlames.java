@@ -71,7 +71,9 @@ public class CheckBuildingFlames extends BrainAction {
                     toRemove.add(repairer);
                     continue;
                 }
-                boolean mobileLeftBase = target instanceof MobileUnit && !isNearOwnBase(target, MOBILE_REPAIR_RELEASE_RADIUS_PX);
+                boolean mobileLeftBase = (target instanceof MobileUnit
+                        || (target instanceof Building && ((Building) target).isFlying()))
+                        && !isNearOwnBase(target, MOBILE_REPAIR_RELEASE_RADIUS_PX);
                 boolean outOfMinerals = gameState.getPlayer().minerals() < 2 && !(target instanceof Bunker);
                 if (mobileLeftBase || outOfMinerals) {
                     repairer.stop(false);
@@ -139,6 +141,7 @@ public class CheckBuildingFlames extends BrainAction {
                 for (Agent agent : gameState.mil.agents.values()) {
                     if (agent == null || agent.myUnit == null || !agent.myUnit.exists()) continue;
                     if (!(agent.myUnit instanceof Mechanical)) continue;
+                    if (agent.myUnit instanceof MobileUnit && ((MobileUnit) agent.myUnit).getTransport() != null) continue;
                     Mechanical mech = (Mechanical) agent.myUnit;
                     if (mech.getHitPoints() >= mech.maxHitPoints()) continue;
                     if (!isNearOwnBase(mech, BASE_REPAIR_RADIUS_PX)) continue;

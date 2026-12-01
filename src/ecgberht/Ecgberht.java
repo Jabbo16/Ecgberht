@@ -986,14 +986,17 @@ public class Ecgberht implements BWEventListener {
                             gs.eco.workerBuild.remove(arg0);
                         }
                     } else if (type.isBuilding()) {
-                        if (type != UnitType.Terran_Command_Center) {
+                        boolean wasFlyingBuilding = ((Building) arg0).isFlying()
+                                || gs.mil.agents.get(arg0) instanceof ecgberht.Agents.FloatingBarracksAgent;
+                        if (type != UnitType.Terran_Command_Center && !wasFlyingBuilding) {
                             gs.map.updateMap(arg0.getTilePosition(), type, true);
                         }
-                        for (Entry<SCV, Mechanical> r : gs.eco.repairerTask.entrySet()) {
+                        java.util.Iterator<Entry<SCV, Mechanical>> repIt = gs.eco.repairerTask.entrySet().iterator();
+                        while (repIt.hasNext()) {
+                            Entry<SCV, Mechanical> r = repIt.next();
                             if (r.getValue().equals(arg0)) {
                                 gs.workerIdle.add(r.getKey());
-                                gs.eco.repairerTask.remove(r.getKey());
-                                break;
+                                repIt.remove();
                             }
                         }
                         if (arg0.equals(gs.proxyBuilding)) gs.proxyBuilding = null;

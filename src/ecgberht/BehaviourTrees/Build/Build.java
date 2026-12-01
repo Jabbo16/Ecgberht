@@ -75,6 +75,7 @@ public class Build extends BrainAction {
                         if (ally.unit.equals(chosen) || ally.unitType.isBuilding()
                                 || ally.unitType == UnitType.Terran_Vulture_Spider_Mine) continue;
                         if (!(ally.unit instanceof org.openbw.bwapi4j.unit.MobileUnit)) continue;
+                        if (((org.openbw.bwapi4j.unit.MobileUnit) ally.unit).getTransport() != null) continue;
                         if (ally.unit instanceof org.openbw.bwapi4j.unit.SiegeTank
                                 && ((org.openbw.bwapi4j.unit.SiegeTank) ally.unit).isSieged()) continue;
                         Position aPos = ally.unit.getPosition();
@@ -107,13 +108,11 @@ public class Build extends BrainAction {
                         }
                     } else if (chosen.getOrder() == Order.PlayerGuard) {
                         if (!chosen.build(tp, type)) {
-                            Position nudge = ecgberht.Util.Util.cropPosition(new Position(realEnd.getX() + 64, realEnd.getY() + 32));
-                            chosen.move(nudge);
+                            nudgeBuilderWalkable(chosen, realEnd, type);
                         }
                     } else if (!chosen.build(tp, type)) {
                         if (chosen.getDistance(realEnd) <= 96 && chosen.getLastCommandFrame() != gameState.frameCount) {
-                            Position nudge = ecgberht.Util.Util.cropPosition(new Position(realEnd.getX() + 64, realEnd.getY()));
-                            chosen.move(nudge);
+                            nudgeBuilderWalkable(chosen, realEnd, type);
                         }
                     }
                 }
@@ -124,6 +123,21 @@ public class Build extends BrainAction {
             System.err.println(this.getClass().getSimpleName());
             e.printStackTrace();
             return BrainStatus.ERROR;
+        }
+    }
+
+    private void nudgeBuilderWalkable(SCV chosen, Position realEnd, UnitType type) {
+        int[] dirsX = {1, -1, 0, 0, 1, -1, 1, -1};
+        int[] dirsY = {0, 0, 1, -1, 1, 1, -1, -1};
+        for (int d = 0; d < dirsX.length; d++) {
+            Position nudge = ecgberht.Util.Util.cropPosition(new Position(
+                    realEnd.getX() + dirsX[d] * (type.tileWidth() * 16 + 32),
+                    realEnd.getY() + dirsY[d] * (type.tileHeight() * 16 + 32)));
+            if (gameState.getGame().getBWMap().isValidPosition(nudge)
+                    && gameState.getGame().getBWMap().isWalkable(nudge.toWalkPosition())) {
+                chosen.move(nudge);
+                return;
+            }
         }
     }
 }
