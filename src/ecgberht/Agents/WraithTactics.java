@@ -29,6 +29,7 @@ public class WraithTactics {
         public int hp = 120;
         public int energy = 50;
         public boolean retreatingForRepair = false;
+        public boolean allowRepairRetreat = true;
         public boolean cloakResearched = false;
         public boolean isCloaked = false;
         public boolean isDetected = false;
@@ -56,12 +57,14 @@ public class WraithTactics {
                 && ctx.energy > CLOAK_LOW_ENERGY_RETREAT;
 
         // 1. Low-HP survival retreat to friendly base for SCV repair
-        if (ctx.retreatingForRepair) {
-            if (ctx.hp < REPAIRED_RESUME_THRESHOLD) {
+        if (ctx.allowRepairRetreat) {
+            if (ctx.retreatingForRepair) {
+                if (ctx.hp < REPAIRED_RESUME_THRESHOLD) {
+                    return WraithAction.RETREAT_REPAIR;
+                }
+            } else if (ctx.hp <= LOW_HP_RETREAT_THRESHOLD && (ctx.currentTileAirThreat > 0.0 || ctx.isDetected)) {
                 return WraithAction.RETREAT_REPAIR;
             }
-        } else if (ctx.hp <= LOW_HP_RETREAT_THRESHOLD && (ctx.currentTileAirThreat > 0.0 || ctx.isDetected)) {
-            return WraithAction.RETREAT_REPAIR;
         }
 
         // 2. Cloak management: activate cloak when facing non-detector AA (Marines/Hydras/Dragoons)
@@ -108,7 +111,9 @@ public class WraithTactics {
 
         // 4. Attack safe high-priority target (or any target over non-detector AA while safely cloaked!)
         if (ctx.hasValidTarget) {
-            boolean targetSafe = safelyCloaked || ctx.targetTileAirThreat < 12.0;
+            // Allow healthy uncloaked Wraiths to engage a single medium AA unit (weight 12.0: Dragoon/Hydra/Muta/Wraith)
+            boolean targetSafe = safelyCloaked || ctx.targetTileAirThreat < 12.0
+                    || (ctx.targetTileAirThreat <= 12.0 && ctx.hp > 70);
             if (targetSafe) {
                 if (ctx.targetInWeaponRange || !ctx.hasSafeRaidPath) {
                     return WraithAction.ATTACK_TARGET;

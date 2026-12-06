@@ -136,25 +136,14 @@ public class CheckPerimeter extends BrainAction {
             for (Worker u : gameState.eco.workerDefenders.keySet()) {
                 if (u.getLastCommandFrame() == cFrame)
                     continue;
-                Position closestDefense;
-                if (gameState.learningManager.isNaughty()) {
-                    if (!gameState.tech.DBs.isEmpty()) {
-                        closestDefense = gameState.tech.DBs.keySet().iterator().next().getPosition();
-                        ecgberht.Util.UtilMicro.moveSCV(u, closestDefense);
-                        toDelete.add(u);
-                        continue;
-                    }
-                }
-                closestDefense = gameState.getNearestCC(u.getPosition(), false);
-                if (closestDefense != null) {
-                    ecgberht.Util.UtilMicro.moveSCV(u, closestDefense);
-                    toDelete.add(u);
-                }
+                toDelete.add(u);
             }
             for (Worker u : toDelete) {
-                u.stop(false);
                 gameState.eco.workerDefenders.remove(u);
-                gameState.workerIdle.add(u);
+                if (u.exists()) {
+                    u.stop(false);
+                    gameState.workerIdle.add(u);
+                }
             }
             for (Squad u : gameState.sqManager.squads.values()) {
                 if (u.status == Status.DEFENSE) {

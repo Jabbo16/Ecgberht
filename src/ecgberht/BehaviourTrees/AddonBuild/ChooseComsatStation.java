@@ -45,7 +45,11 @@ public class ChooseComsatStation extends BrainAction {
             }
             if (!gameState.CCs.isEmpty()) {
                 for (CommandCenter c : gameState.CCs.values()) {
-                    if (!c.isTraining() && !c.isBuildingAddon() && c.getAddon() == null) {
+                    if (c.exists() && !c.isFlying() && !c.isTraining() && !c.isBuildingAddon() && c.getAddon() == null) {
+                        org.openbw.bwapi4j.TilePosition addonTile = new org.openbw.bwapi4j.TilePosition(
+                                c.getTilePosition().getX() + c.getType().tileWidth(),
+                                c.getTilePosition().getY() + c.getType().tileHeight() - 2);
+                        if (!gameState.getGame().canBuildHere(addonTile, UnitType.Terran_Comsat_Station)) continue;
                         for (ResearchingFacility u : gameState.tech.UBs) {
                             if (u instanceof Academy) {
                                 gameState.tech.chosenBuildingAddon = c;

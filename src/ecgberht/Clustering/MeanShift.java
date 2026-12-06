@@ -32,42 +32,60 @@ public class MeanShift {
     public List<Cluster> run(int iterations) {
         try {
             time = System.currentTimeMillis();
+            int n = points.size();
+            if (n == 0) {
+                time = System.currentTimeMillis() - time;
+                return new ArrayList<>();
+            }
             double bandwidth = Math.sqrt(radius) / 2.0;
             if (bandwidth < 10) bandwidth = 10;
-            for (int iter = 0; iter < iterations; iter++) {
-                //System.out.println("-----Iter " + iter + "------");
-                for (int i = 0; i < points.size(); i++) {
-                    UnitPos aux = points.get(i);
-                    double initialX = aux.x;
-                    double initialY = aux.y;
-                    List<double[]> neighbours = getNeighbours(aux.unit, initialX, initialY);
-                    double numeratorX = 0;
-                    double numeratorY = 0;
-                    double denominator = 0;
-                    for (double[] neighbour : neighbours) {
-                        double distanceSquared = euclideanDistanceSquared(neighbour[0], neighbour[1], initialX, initialY);
-                        double weight = gaussianKernel2(distanceSquared, bandwidth);
-                        numeratorX += weight * neighbour[0];
-                        numeratorY += weight * neighbour[1];
-                        denominator += weight;
-                    }
-                    double newPointX = numeratorX / denominator;
-                    double newPointY = numeratorY / denominator;
-                    if (neighbours.isEmpty()) {
-                        newPointX = initialX;
-                        newPointY = initialY;
-                    }
-                    if (Double.isInfinite(newPointX) || Double.isNaN(newPointX)) newPointX = initialX;  // HACK
-                    if (Double.isInfinite(newPointY) || Double.isNaN(newPointY)) newPointY = initialY; // HACK
-                    //System.out.println("Original Point : " + initial + " , shifted point: " + newPoint);
-                    points.set(i, new UnitPos(aux.unit, newPointX, newPointY));
-                }
+            double invTwoBwSq = -0.5 / (bandwidth * bandwidth);
+            double[] curX = new double[n];
+            double[] curY = new double[n];
+            double[] nextX = new double[n];
+            double[] nextY = new double[n];
+            for (int i = 0; i < n; i++) {
+                curX[i] = points.get(i).x;
+                curY[i] = points.get(i).y;
             }
+            for (int iter = 0; iter < iterations; iter++) {
+                for (int i = 0; i < n; i++) {
+                    double ix = curX[i];
+                    double iy = curY[i];
+                    // Include self (dist = 0 -> weight = 1.0) so singleton/edge points stay well-conditioned
+                    double numeratorX = ix;
+                    double numeratorY = iy;
+                    double denominator = 1.0;
+                    for (int j = 0; j < n; j++) {
+                        if (j == i) continue;
+                        double dx = curX[j] - ix;
+                        double dy = curY[j] - iy;
+                        double distSq = dx * dx + dy * dy;
+                        if (distSq <= radius) {
+                            double weight = Math.exp(distSq * invTwoBwSq);
+                            numeratorX += weight * curX[j];
+                            numeratorY += weight * curY[j];
+                            denominator += weight;
+                        }
+                    }
+                    double nx = numeratorX / denominator;
+                    double ny = numeratorY / denominator;
+                    nextX[i] = (Double.isFinite(nx)) ? nx : ix;
+                    nextY[i] = (Double.isFinite(ny)) ? ny : iy;
+                }
+                System.arraycopy(nextX, 0, curX, 0, n);
+                System.arraycopy(nextY, 0, curY, 0, n);
+            }
+            for (int i = 0; i < n; i++) {
+                points.get(i).x = curX[i];
+                points.get(i).y = curY[i];
+            }
+            double mergeRadiusSq = Math.min(400.0 * 400.0, radius);
             List<Cluster> clusters = new ArrayList<>();
             for (UnitPos i : points) {
                 int c = 0;
                 for (Cluster cluster : clusters) {
-                    if (euclideanDistanceSquared(i.x, i.y, cluster.modeX, cluster.modeY) <= 400 * 400) break;
+                    if (euclideanDistanceSquared(i.x, i.y, cluster.modeX, cluster.modeY) <= mergeRadiusSq) break;
                     c++;
                 }
                 if (c == clusters.size()) {
@@ -89,22 +107,10 @@ public class MeanShift {
         }
     }
 
-    private double gaussianKernel2(double distanceSquared, double bandwidth) {
-        return Math.exp(-1.0 / 2.0 * distanceSquared / (bandwidth * bandwidth));
-    }
-
-    private List<double[]> getNeighbours(UnitInfo unit, double pointX, double pointY) {
-        List<double[]> neighbours = new ArrayList<>();
-        for (UnitPos u : this.points) {
-            if (unit.equals(u.unit)) continue;
-            double dist = euclideanDistanceSquared(pointX, pointY, u.x, u.y);
-            if (dist <= radius) neighbours.add(new double[]{u.x, u.y});
-        }
-        return neighbours;
-    }
-
     private double euclideanDistanceSquared(double point1X, double point1Y, double point2X, double point2Y) {
-        return Math.pow(point1X - point2X, 2) + Math.pow(point1Y - point2Y, 2);
+        double dx = point1X - point2X;
+        double dy = point1Y - point2Y;
+        return dx * dx + dy * dy;
     }
 
     static class UnitPos {

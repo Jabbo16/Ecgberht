@@ -116,6 +116,15 @@ public class StrategyManager {
         }
     }
 
+    public static double computeUCB(int wins, int losses, int totalGamesPlayed, double c) {
+        int sGamesPlayed = wins + losses;
+        if (sGamesPlayed <= 0) return 0.85;
+        double sWinRate = (double) wins / (double) sGamesPlayed;
+        double ratio = Math.max(1.0, (double) Math.max(totalGamesPlayed, sGamesPlayed) / (double) sGamesPlayed);
+        double ucbVal = c * Math.sqrt(Math.log(ratio));
+        return sWinRate + ucbVal;
+    }
+
     void choose14CCTransition() {
         double C = 0.75;
         int totalGamesPlayed = getGs().learningManager.getEnemyInfo().wins + getGs().learningManager.getEnemyInfo().losses;
@@ -128,22 +137,24 @@ public class StrategyManager {
             case Protoss:
                 validTransitions.addAll(Arrays.asList(FM.name, bMGFE.name, bGFE.name));
                 break;
+            default:
+                validTransitions.addAll(Arrays.asList(bGFE.name, bMGFE.name, FM.name));
+                break;
         }
         String bestUCBStrategy = null;
-        double bestUCBStrategyVal = Double.MIN_VALUE;
+        double bestUCBStrategyVal = Double.NEGATIVE_INFINITY;
         for (Map.Entry<String, MutablePair<Integer, Integer>> strat : strategies.entrySet()) {
             if (!validTransitions.contains(strat.getKey())) continue;
-            int sGamesPlayed = strat.getValue().first + strat.getValue().second;
-            double sWinRate = sGamesPlayed > 0 ? (strat.getValue().first / (double) (sGamesPlayed)) : 0;
-            double ucbVal = sGamesPlayed == 0 ? 0.85 : C * Math.sqrt(Math.log(((double) totalGamesPlayed / (double) sGamesPlayed)));
-            double val = sWinRate + ucbVal;
+            double val = computeUCB(strat.getValue().first, strat.getValue().second, totalGamesPlayed, C);
             if (val > bestUCBStrategyVal) {
                 bestUCBStrategy = strat.getKey();
                 bestUCBStrategyVal = val;
             }
         }
-        Util.sendText("Transitioning from 14CC to " + bestUCBStrategy + " with UCB: " + bestUCBStrategyVal);
-        strat = nameStrat.get(bestUCBStrategy);
+        Strategy chosen = bestUCBStrategy != null ? nameStrat.get(bestUCBStrategy) : null;
+        if (chosen == null) chosen = bGFE;
+        Util.sendText("Transitioning from 14CC to " + chosen.name + " with UCB: " + bestUCBStrategyVal);
+        strat = chosen;
         getGs().configureWalling(strat);
         if (getGs().naturalChoke != null) getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
     }
@@ -154,30 +165,33 @@ public class StrategyManager {
         List<String> validTransitions = new ArrayList<>(Arrays.asList(b.name, bMFE.name, FM.name));
         if (getGs().enemyRace == Race.Zerg) validTransitions.add(tPW.name);
         String bestUCBStrategy = null;
-        double bestUCBStrategyVal = Double.MIN_VALUE;
+        double bestUCBStrategyVal = Double.NEGATIVE_INFINITY;
         for (Map.Entry<String, MutablePair<Integer, Integer>> strat : strategies.entrySet()) {
             if (!validTransitions.contains(strat.getKey())) continue;
-            int sGamesPlayed = strat.getValue().first + strat.getValue().second;
-            double sWinRate = sGamesPlayed > 0 ? (strat.getValue().first / (double) (sGamesPlayed)) : 0;
-            double ucbVal = sGamesPlayed == 0 ? 0.85 : C * Math.sqrt(Math.log(((double) totalGamesPlayed / (double) sGamesPlayed)));
-            double val = sWinRate + ucbVal;
+            double val = computeUCB(strat.getValue().first, strat.getValue().second, totalGamesPlayed, C);
             if (val > bestUCBStrategyVal) {
                 bestUCBStrategy = strat.getKey();
                 bestUCBStrategyVal = val;
             }
         }
-        Util.sendText("Transitioning from Proxy to " + bestUCBStrategy + " with UCB: " + bestUCBStrategyVal);
-        strat = nameStrat.get(bestUCBStrategy);
+        Strategy chosen = bestUCBStrategy != null ? nameStrat.get(bestUCBStrategy) : null;
+        if (chosen == null) chosen = b;
+        Util.sendText("Transitioning from Proxy to " + chosen.name + " with UCB: " + bestUCBStrategyVal);
+        strat = chosen;
         getGs().configureWalling(strat);
         if (getGs().naturalChoke != null) getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
     }
 
-    // TODO delete this (useless)?
     void updateStrat() {
-        if (strat.trainUnits.contains(UnitType.Terran_Firebat) && getGs().enemyRace == Race.Zerg) getGs().maxBats = 3;
-        else getGs().maxBats = 0;
-        if (strat.trainUnits.contains(UnitType.Terran_Goliath)) getGs().maxGoliaths = 0;
+        if (strat.trainUnits.contains(UnitType.Terran_Firebat) && getGs().enemyRace == Race.Zerg) {
+            if (getGs().maxBats < 3) getGs().maxBats = 3;
+        } else {
+            getGs().maxBats = 0;
+        }
+        syncUnitTech();
+    }
 
+    void syncUnitTech() {
         boolean hasVultures = strat.trainUnits.contains(UnitType.Terran_Vulture) || getGs().unitStorage.getAllyUnits().values().stream().anyMatch(u -> u.unitType == UnitType.Terran_Vulture);
         if (hasVultures) {
             strat.techToResearch.add(org.openbw.bwapi4j.type.TechType.Spider_Mines);
@@ -268,23 +282,22 @@ public class StrategyManager {
             }
             double C = 0.7;
             String bestUCBStrategy = null;
-            double bestUCBStrategyVal = Double.MIN_VALUE;
+            double bestUCBStrategyVal = Double.NEGATIVE_INFINITY;
             for (Map.Entry<String, MutablePair<Integer, Integer>> strat : strategies.entrySet()) {
-                int sGamesPlayed = strat.getValue().first + strat.getValue().second;
-                double sWinRate = sGamesPlayed > 0 ? (strat.getValue().first / (double) (sGamesPlayed)) : 0;
-                double ucbVal = sGamesPlayed == 0 ? 0.85 : C * Math.sqrt(Math.log(((double) totalGamesPlayed / (double) sGamesPlayed)));
-                if (totalGamesPlayed > 0 && nameStrat.get(strat.getKey()).proxy && getGs().mapSize == 2) ucbVal += 0.03;
-                if (totalGamesPlayed > 0 && strat.getKey().equals("14CC") && getGs().mapSize == 4) ucbVal += 0.03;
-                double val = sWinRate + ucbVal;
+                double val = computeUCB(strat.getValue().first, strat.getValue().second, totalGamesPlayed, C);
+                if (totalGamesPlayed > 0 && nameStrat.get(strat.getKey()).proxy && getGs().mapSize == 2) val += 0.03;
+                if (totalGamesPlayed > 0 && strat.getKey().equals("14CC") && getGs().mapSize == 4) val += 0.03;
                 if (val > bestUCBStrategyVal) {
                     bestUCBStrategy = strat.getKey();
                     bestUCBStrategyVal = val;
                 }
             }
+            Strategy chosen = bestUCBStrategy != null ? nameStrat.get(bestUCBStrategy) : null;
+            if (chosen == null) chosen = b;
             if (totalGamesPlayed < 1)
-                Util.sendText("I dont know you that well yet, lets pick " + bestUCBStrategy);
-            else Util.sendText("Chose: " + bestUCBStrategy + " with UCB: " + bestUCBStrategyVal);
-            return nameStrat.get(bestUCBStrategy);
+                Util.sendText("I dont know you that well yet, lets pick " + chosen.name);
+            else Util.sendText("Chose: " + chosen.name + " with UCB: " + bestUCBStrategyVal);
+            return chosen;
         } catch (Exception e) {
             System.err.println("Error initStrat, using default strategy");
             e.printStackTrace();

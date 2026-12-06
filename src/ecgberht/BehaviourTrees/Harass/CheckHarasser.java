@@ -15,8 +15,8 @@ public class CheckHarasser extends BrainAction {
         try {
             if (gameState.chosenHarasser == null) return BrainStatus.FAILURE;
             else {
-                if (gameState.chosenHarasser.isIdle() || !gameState.chosenHarasser.isMoving() ||
-                        !gameState.chosenHarasser.isAttacking()) {
+                if (gameState.chosenHarasser.isIdle() || (!gameState.chosenHarasser.isMoving()
+                        && !gameState.chosenHarasser.isAttacking())) {
                     gameState.chosenUnitToHarass = null;
                 }
                 return BrainStatus.SUCCESS;

@@ -265,7 +265,9 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     }
                 }
             } else {
-                if (cachedGoal == null || actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES) {
+                int staggerOffset = Math.abs(unit.getId()) % GOAL_RECALC_FRAMES;
+                if (cachedGoal == null || (actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES
+                        && (actualFrame % GOAL_RECALC_FRAMES == staggerOffset || actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES * 2))) {
                     refreshBestRaidGoalAndPath(threatMap, nearbyAlliedVultures, speedResearched);
                     lastGoalEvalFrame = actualFrame;
                 } else if (threatMap != null && cachedGoal != null
@@ -301,8 +303,11 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             }
 
             VultureTactics.VultureDecisionContext ctx = new VultureTactics.VultureDecisionContext();
+            boolean canRepairAtHome = !ecgberht.Util.ScenarioDetector.shouldDisableRepairRetreat(
+                    Util.countUnitTypeSelf(UnitType.Terran_SCV));
             ctx.hp = unit.getHitPoints();
             ctx.retreatingForRepair = retreatingForRepair;
+            ctx.allowRepairRetreat = canRepairAtHome && actualFrame >= repairRetryBlockUntilFrame;
             ctx.isDesignatedScout = (this == designatedScout);
             ctx.speedResearched = speedResearched;
             ctx.nearbyAlliedVultures = nearbyAlliedVultures;
@@ -335,19 +340,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             ctx.raidPathPeakStaticThreat = pathPeakStatic;
 
             VultureTactics.VultureAction action = VultureTactics.decideAction(ctx);
-            boolean canRepairAtHome = !ecgberht.Util.ScenarioDetector.shouldDisableRepairRetreat(
-                    Util.countUnitTypeSelf(UnitType.Terran_SCV));
-            if (action == VultureTactics.VultureAction.RETREAT_REPAIR
-                    && (!canRepairAtHome || actualFrame < repairRetryBlockUntilFrame)) {
-                retreatingForRepair = false;
-                if (bestTarget != null && ctx.weaponCooldown == 0) {
-                    action = VultureTactics.VultureAction.ATTACK_TARGET;
-                } else {
-                    action = ctx.hasViableRaidPath
-                            ? VultureTactics.VultureAction.RAID_SAFE_PATH
-                            : VultureTactics.VultureAction.MAP_CONTROL_SCOUT;
-                }
-            }
+            if (!ctx.allowRepairRetreat) retreatingForRepair = false;
 
             // Opportunistic Spider Mine laying when safe & useful
             boolean underLethalFire = ctx.currentTileStaticThreat >= 16.0 || (!onlyKiteableMelees && ctx.closestThreatDist < 220);

@@ -20,15 +20,18 @@ public class ChooseRepairer extends BrainAction {
         try {
             SCV closestWorker = null;
             Position chosen = gameState.chosenUnitRepair.getPosition();
+            org.openbw.bwapi4j.TilePosition chosenTile = gameState.chosenUnitRepair.getTilePosition();
             int frame = gameState.frameCount;
             for (Worker u : gameState.workerIdle) {
                 if (u.getLastCommandFrame() == frame) continue;
+                if (!ecgberht.Util.Util.isConnected(u.getTilePosition(), chosenTile)) continue;
                 if ((closestWorker == null || u.getDistance(chosen) < closestWorker.getDistance(chosen))) {
                     closestWorker = (SCV) u;
                 }
             }
             for (Worker u : gameState.eco.workerMining.keySet()) {
                 if (u.getLastCommandFrame() == frame) continue;
+                if (!ecgberht.Util.Util.isConnected(u.getTilePosition(), chosenTile)) continue;
                 if ((closestWorker == null || u.getDistance(chosen) < closestWorker.getDistance(chosen)) && !u.isCarryingMinerals()) {
                     closestWorker = (SCV) u;
                 }

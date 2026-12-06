@@ -21,7 +21,9 @@ public class Repair extends BrainAction {
         try {
             boolean cheesed = IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush && gameState.frameCount >= 24 * 60 * 2.2;
             boolean fastExpanding = gameState.getStrat().name.contains("GreedyFE") && Util.countBuildingAll(UnitType.Terran_Command_Center) == 2 && gameState.CCs.size() < 2 && gameState.firstExpand;
-            if (cheesed || fastExpanding
+            boolean bunkerPrePosition = (cheesed || fastExpanding)
+                    && gameState.chosenUnitRepair instanceof org.openbw.bwapi4j.unit.Bunker;
+            if (bunkerPrePosition
                     || (gameState.chosenRepairer.getDistance(gameState.chosenUnitRepair) > 128
                     && ecgberht.Util.UtilMicro.shouldMineralWalkNow(gameState.chosenRepairer, gameState.chosenUnitRepair.getPosition()))) {
                 if (ecgberht.Util.UtilMicro.moveSCV(gameState.chosenRepairer, gameState.chosenUnitRepair.getPosition())) {

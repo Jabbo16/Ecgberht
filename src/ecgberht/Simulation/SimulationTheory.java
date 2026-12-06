@@ -37,6 +37,9 @@ public class SimulationTheory {
     private int simFrames = 500;
     private int iterations = 10;
 
+    private int lastSimFrame = -100;
+    private static final int SIM_CACHE_INTERVAL_FRAMES = 3;
+
     public SimulationTheory(BW bw) {
         simulator = new Simulator.Builder().build();
         evaluator = new Evaluator();
@@ -45,7 +48,10 @@ public class SimulationTheory {
             simFrames = 300;
             iterations = 0;
         }
-        switch (bw.getInteractionHandler().enemy().getRace()) {
+        Race enemyRace = bw.getInteractionHandler().enemy() != null
+                ? bw.getInteractionHandler().enemy().getRace()
+                : Race.Unknown;
+        switch (enemyRace) {
             case Zerg:
                 radius = UnitType.Zerg_Sunken_Colony.groundWeapon().maxRange();
                 break;
@@ -158,16 +164,33 @@ public class SimulationTheory {
      */
     public void onFrameSim() {
         time = System.currentTimeMillis();
+        int frame = getGs().frameCount;
+        boolean canReuseCache = !friendly.isEmpty()
+                && frame - lastSimFrame < SIM_CACHE_INTERVAL_FRAMES
+                && frame > 0;
+        if (canReuseCache) {
+            // Prune destroyed units from cached clusters/simulations
+            friendly.forEach(c -> c.units.removeIf(u -> u == null || u.unit == null || !u.unit.exists()));
+            friendly.removeIf(c -> c.units.isEmpty());
+            enemies.forEach(c -> c.units.removeIf(u -> u == null || u.unit == null || !u.unit.exists()));
+            enemies.removeIf(c -> c.units.isEmpty());
+            simulations.forEach(s -> {
+                s.allies.removeIf(u -> u == null || u.unit == null || !u.unit.exists());
+                s.enemies.removeIf(u -> u == null || u.unit == null || !u.unit.exists());
+            });
+            if (!friendly.isEmpty()) {
+                getGs().sqManager.createSquads(friendly);
+                time = System.currentTimeMillis() - time;
+                return;
+            }
+        }
+        lastSimFrame = frame;
         updateRadius();
         reset();
         createClusters();
         if (!friendly.isEmpty()) {
-            //getGs().sqManager.createSquads(friendly);
             createSimInfos();
-            //if (!noNeedForSim()) {
-            //doSimJFAP();
             doSimASS();
-            //}
             getGs().sqManager.createSquads(friendly);
         } else {
             getGs().sqManager.squads.clear();
@@ -223,9 +246,16 @@ public class SimulationTheory {
             boolean emptyGround = ground.allies.isEmpty();
             if (emptyAir && emptyGround) continue;
             for (UnitInfo u : s.enemies) {
-                if (u.unit instanceof AirAttacker || u.unitType == UnitType.Terran_Bunker) air.enemies.add(u);
-                if (u.unit instanceof GroundAttacker || u.unitType == UnitType.Terran_Bunker || u.unitType == UnitType.Zerg_Creep_Colony)
+                if (u.unit instanceof AirAttacker || u.unitType == UnitType.Terran_Bunker
+                        || u.unitType == UnitType.Protoss_Carrier) {
+                    air.enemies.add(u);
+                }
+                if (u.unit instanceof GroundAttacker || u.unitType == UnitType.Terran_Bunker
+                        || u.unitType == UnitType.Zerg_Creep_Colony
+                        || u.unitType == UnitType.Protoss_Carrier
+                        || u.unitType == UnitType.Protoss_Reaver) {
                     ground.enemies.add(u);
+                }
             }
             air.type = SimInfo.SimType.AIR;
             newSims.add(air);
@@ -266,18 +296,36 @@ public class SimulationTheory {
                     s.stateBefore.first.add(jU);
                 }
                 boolean hasAllyDetector = s.allies.stream().anyMatch(a -> a.unit instanceof ScienceVessel);
+                List<Position> coveredScanCenters = new ArrayList<>();
                 for (UnitInfo u : s.enemies) {
                     if (u.unitType.isWorker() && u.visible && !u.unit.isAttacking()) continue;
                     if (u.unitType.isBuilding() && !u.completed) continue;
-                    if (u.unitType == UnitType.Zerg_Creep_Colony || (!Util.isStaticDefense(u) && !u.unitType.canAttack()))
+                    boolean canFight = Util.isStaticDefense(u) || u.unitType.canAttack()
+                            || u.unitType == UnitType.Protoss_Carrier || u.unitType == UnitType.Protoss_Reaver;
+                    if (u.unitType == UnitType.Zerg_Creep_Colony || !canFight)
                         continue;
                     if (!u.unit.isDetected() && (u.unit instanceof DarkTemplar || u.burrowed)) {
                         if (hasAllyDetector) {
                             // Friendly Science Vessel in cluster provides live detection
-                        } else if (simScans >= 1) simScans -= 1;
-                        else {
-                            s.lose = true;
-                            break;
+                        } else {
+                            boolean coveredByExistingScan = false;
+                            if (u.lastPosition != null) {
+                                for (Position sc : coveredScanCenters) {
+                                    if (sc.getDistance(u.lastPosition) <= 300) {
+                                        coveredByExistingScan = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (!coveredByExistingScan) {
+                                if (simScans >= 1) {
+                                    simScans -= 1;
+                                    if (u.lastPosition != null) coveredScanCenters.add(u.lastPosition);
+                                } else {
+                                    s.lose = true;
+                                    break;
+                                }
+                            }
                         }
                     }
                     Agent jU = factory.of(u.unit);
@@ -301,15 +349,14 @@ public class SimulationTheory {
                     s.lose = true;
                     continue;
                 }
-                if (enemyLosses > ourLosses * 1.35) continue;
+                if (enemyLosses > ourLosses * 1.15) continue;
                 simulator.simulate(simFrames);
                 s.postSimScore = scores();
                 s.stateAfter = new MutablePair<>(simulator.getAgentsA(), simulator.getAgentsB());
-                //Bad lose sim logic, testing
                 if (s.stateAfter.first.isEmpty()) s.lose = true;
-                else if (getGs().getStrat().name.equals("ProxyBBS")) s.lose = !scoreCalcASS(s, 1.2);
-                else if (getGs().getStrat().name.equals("ProxyEightRax")) s.lose = !scoreCalcASS(s, 1.35);
-                else s.lose = !scoreCalcASS(s, 2);
+                else if (getGs().getStrat().name.equals("ProxyBBS")) s.lose = !scoreCalcASS(s, 1.05);
+                else if (getGs().getStrat().name.equals("ProxyEightRax")) s.lose = !scoreCalcASS(s, 1.15);
+                else s.lose = !scoreCalcASS(s, 1.35);
             } catch (Exception e) {
                 System.err.println("Simulator ASS exception");
                 e.printStackTrace();

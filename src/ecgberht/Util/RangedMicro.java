@@ -132,7 +132,9 @@ public class RangedMicro {
         if (ctx.targetIsBurrowedLurker && !ctx.isTankMode) {
             return RangedAction.KITE_BACK;
         }
-        if (ctx.targetTopSpeed > 0.0 && (ctx.targetRange < ctx.myRange || ctx.distToTarget <= ctx.myRange - 16.0)) {
+        // Maintain range advantage against shorter-range enemies (never kite backward against a strictly longer-range foe)
+        if (ctx.targetTopSpeed > 0.0 && ctx.targetRange <= ctx.myRange
+                && (ctx.targetRange < ctx.myRange || ctx.distToTarget <= ctx.myRange - 16.0)) {
             return RangedAction.KITE_BACK;
         }
 

@@ -30,7 +30,8 @@ public class SendDefenders extends BrainAction {
             boolean air_only = true;
             boolean cannon_rush = false;
             for (Unit u : gameState.enemyInBase) {
-                if (u.isFlying() || ((PlayerUnit) u).isCloaked())
+                if (u.isFlying() || ((PlayerUnit) u).isCloaked()
+                        || (u instanceof Burrowable && ((Burrowable) u).isBurrowed()))
                     continue;
                 if (!cannon_rush && (u instanceof Pylon || u instanceof PhotonCannon))
                     cannon_rush = true;
@@ -152,13 +153,33 @@ public class SendDefenders extends BrainAction {
             if ((air_only || defenders != 1)
                     && !gameState.getStrat().name.equals("ProxyBBS")
                     && !gameState.getStrat().name.equals("ProxyEightRax")) {
-                for (Entry<Integer, Squad> u : gameState.sqManager.squads.entrySet()) {
-                    if (gameState.mil.attackPosition != null) {
-                        u.getValue().giveAttackOrder(gameState.mil.attackPosition);
-                        u.getValue().status = Status.DEFENSE;
-                    } else {
-                        u.getValue().status = Status.IDLE;
-                        u.getValue().attack = null;
+                if (gameState.mil.attackPosition != null) {
+                    boolean smallIncursion = gameState.enemyInBase.size() <= 2 && !cannon_rush;
+                    int assignedDefenseSquads = 0;
+                    Squad closestSquad = null;
+                    double closestDist = Double.MAX_VALUE;
+                    for (Squad sq : gameState.sqManager.squads.values()) {
+                        if (sq == null || sq.members.isEmpty()) continue;
+                        Position sc = sq.getSquadCenter();
+                        double d = sc != null ? sc.getDistance(gameState.mil.attackPosition) : Double.MAX_VALUE;
+                        if (d < closestDist) {
+                            closestDist = d;
+                            closestSquad = sq;
+                        }
+                        if (!smallIncursion || d <= 1400) {
+                            sq.giveAttackOrder(gameState.mil.attackPosition);
+                            sq.status = Status.DEFENSE;
+                            assignedDefenseSquads++;
+                        }
+                    }
+                    if (assignedDefenseSquads == 0 && closestSquad != null) {
+                        closestSquad.giveAttackOrder(gameState.mil.attackPosition);
+                        closestSquad.status = Status.DEFENSE;
+                    }
+                } else {
+                    for (Squad sq : gameState.sqManager.squads.values()) {
+                        sq.status = Status.IDLE;
+                        sq.attack = null;
                     }
                 }
             }

@@ -149,7 +149,12 @@ public class SquadManager {
 
             boolean hasApproachingEnemies = false;
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-                if (e == null || e.lastPosition == null || e.unitType.isBuilding()) continue;
+                if (e == null || e.lastPosition == null || e.unitType.isBuilding() || e.unitType.isWorker()) continue;
+                if (!e.visible && frame - e.lastVisibleFrame > 24 * 6) continue;
+                boolean isThreat = e.unitType.canAttack() || e.unitType.isSpellcaster()
+                        || e.unitType == org.openbw.bwapi4j.type.UnitType.Protoss_Carrier
+                        || e.unitType == org.openbw.bwapi4j.type.UnitType.Protoss_Reaver;
+                if (!isThreat) continue;
                 if (bunker.getPosition().getDistance(e.lastPosition) <= 480) {
                     hasApproachingEnemies = true;
                     break;
@@ -183,8 +188,9 @@ public class SquadManager {
                         if (m.getTransport() != null) continue;
                         boolean alreadyAssignedSomewhere = getGs().tech.DBs.values().stream().anyMatch(s -> s.contains(u));
                         if (alreadyAssignedSomewhere) continue;
+                        double maxPullDist = getGs().mil.defense ? 1100 : 750;
                         double dist = m.getDistance(bunker);
-                        if (dist <= 1400 && dist < bestDist) {
+                        if (dist <= maxPullDist && dist < bestDist) {
                             bestDist = dist;
                             bestMarine = u;
                         }

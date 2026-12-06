@@ -122,6 +122,7 @@ public class WorkerScoutAgent extends Agent {
                     break;
                 case PROXYING:
                     proxy();
+                    break;
                 case IDLE:
                     break;
             }
@@ -143,6 +144,10 @@ public class WorkerScoutAgent extends Agent {
     }
 
     private void proxy() {
+        if (proxyTile == null) {
+            ableToProxy = false;
+            return;
+        }
         if (proxier == null) {
             if (unit.getBuildUnit() != null) {
                 proxier = (Building) unit.getBuildUnit();
@@ -150,6 +155,11 @@ public class WorkerScoutAgent extends Agent {
             }
             if (unit.getOrder() != Order.PlaceBuilding) {
                 if (proxyTile.getDistance(unitInfo.tileposition) <= 3) {
+                    if (!getGs().getGame().canBuildHere(proxyTile, UnitType.Terran_Factory)) {
+                        ableToProxy = false;
+                        proxyTile = null;
+                        return;
+                    }
                     if (getGs().frameCount - unit.getLastCommandFrame() >= 8) {
                         unit.build(proxyTile, UnitType.Terran_Factory);
                     }
@@ -159,13 +169,23 @@ public class WorkerScoutAgent extends Agent {
     }
 
     private void disrupt() {
+        if (getGs().enemyNaturalBase == null) {
+            finishedDisrupting = true;
+            return;
+        }
         if (disrupter == null) {
             if (unit.getBuildUnit() != null) {
                 disrupter = (Building) unit.getBuildUnit();
                 return;
             }
+            TilePosition natLoc = getGs().enemyNaturalBase.getLocation();
+            if (unitInfo.tileposition.getDistance(natLoc) <= 4
+                    && !getGs().getGame().canBuildHere(natLoc, UnitType.Terran_Engineering_Bay)) {
+                finishedDisrupting = true;
+                return;
+            }
             if (unit.getOrder() != Order.PlaceBuilding && getGs().frameCount - unit.getLastCommandFrame() >= 8) {
-                unit.build(getGs().enemyNaturalBase.getLocation(), UnitType.Terran_Engineering_Bay);
+                unit.build(natLoc, UnitType.Terran_Engineering_Bay);
             }
         } else if (disrupter.getRemainingBuildTime() <= 25) {
             unit.haltConstruction();
@@ -327,10 +347,13 @@ public class WorkerScoutAgent extends Agent {
     }
 
     private void updateBorders() {
+        if (enemyBase == null) return;
         final Area enemyRegion = enemyBase.getArea();
         if (enemyRegion == null) return;
+        Set<TilePosition> areaTiles = BuildingMap.tilesArea.get(enemyRegion);
+        if (areaTiles == null || areaTiles.isEmpty()) return;
         final Position enemyCenter = enemyBase.getLocation().toPosition().add(new Position(64, 48));
-        final List<TilePosition> closestTobase = new ArrayList<>(BuildingMap.tilesArea.get(enemyRegion));
+        final List<TilePosition> closestTobase = new ArrayList<>(areaTiles);
         List<Position> unsortedVertices = new ArrayList<>();
         for (TilePosition tp : closestTobase) {
             if (getGs().bwem.getMap().getArea(tp) != enemyRegion) continue;
@@ -361,6 +384,7 @@ public class WorkerScoutAgent extends Agent {
                     unsortedVertices.add(vertex);
             }
         }
+        if (unsortedVertices.isEmpty()) return;
         List<Position> sortedVertices = new ArrayList<>();
         Position current = unsortedVertices.get(0);
         enemyBaseBorders.add(current);

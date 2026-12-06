@@ -36,6 +36,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private Position target;
     private Unit pickingUp;
     private int pickupStartFrame = -1;
+    private int dropStartFrame = -1;
     private ThreatMap.SafePathResult cachedPath = null;
     private Position cachedGoal = null;
     private int lastPathFrame = -100;
@@ -205,14 +206,19 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 checkUnloaded(role == Role.VULTURE_HARASS);
             }
 
-            // Mid-flight survival abort for Vulture drops under heavy AA
+            // Mid-flight / drop survival abort for Vulture drops under heavy AA
             ThreatMap threatMap = getGs().threatMap;
-            if (role == Role.VULTURE_HARASS && status == Status.MOVING) {
+            if (role == Role.VULTURE_HARASS && (status == Status.MOVING || status == Status.DROP)) {
                 double airThreat = threatMap != null ? threatMap.getAirThreatAtPos(unit.getPosition()) : 0.0;
                 if (VultureDropTactics.shouldAbortDrop(unit.getHitPoints(), airThreat, !cargoLoaded.isEmpty())) {
-                    // Release any unboarded cargo and safely fly home to unload & repair
+                    // Release any unboarded cargo and immediately redirect home so we never unload into AA fire
                     for (Unit u : new HashSet<>(cargoWanted)) releaseVultureControl(u);
                     cargoWanted.clear();
+                    Position home = getGs().getNearestCC(myUnit.getPosition(), false);
+                    target = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
+                    cachedPath = null;
+                    cachedGoal = null;
+                    dropStartFrame = -1;
                     status = Status.RETREAT;
                 }
             }
@@ -322,6 +328,11 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             }
             if (unit.getOrderTarget() != null && unit.getOrderTarget().equals(pickingUp)) return;
             checkLoaded();
+            if (pickingUp != null && cargoWanted.contains(pickingUp)
+                    && unit.getOrder() != Order.PickupTransport
+                    && actualFrame - unit.getLastCommandFrame() >= 8) {
+                unit.load((MobileUnit) pickingUp);
+            }
         }
     }
 
@@ -375,12 +386,29 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         if (status == Status.MOVING) {
             if (target == null) return Status.IDLE;
             int dropDist = role == Role.VULTURE_HARASS ? 144 : 200;
-            if (Util.broodWarDistance(unit.getPosition(), target) < dropDist) return Status.DROP;
+            if (Util.broodWarDistance(unit.getPosition(), target) < dropDist) {
+                dropStartFrame = actualFrame;
+                return Status.DROP;
+            }
             return Status.MOVING;
         }
         if (status == Status.DROP) {
-            if (cargoLoaded.isEmpty()) return Status.RETREAT;
-            else return Status.DROP;
+            if (cargoLoaded.isEmpty()) {
+                dropStartFrame = -1;
+                Position home = getGs().getNearestCC(myUnit.getPosition(), false);
+                target = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
+                return Status.RETREAT;
+            }
+            if (dropStartFrame >= 0 && actualFrame - dropStartFrame > 24 * 6) {
+                // Drop timed out (e.g., over un-droppable terrain) -> abort safely home
+                dropStartFrame = -1;
+                Position home = getGs().getNearestCC(myUnit.getPosition(), false);
+                target = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
+                cachedPath = null;
+                cachedGoal = null;
+                return Status.RETREAT;
+            }
+            return Status.DROP;
         }
         if (status == Status.RETREAT) {
             if (target != null && Util.broodWarDistance(unit.getPosition(), target) <= 96) {

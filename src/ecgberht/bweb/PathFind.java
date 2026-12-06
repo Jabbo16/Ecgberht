@@ -35,7 +35,7 @@ public class PathFind {
 
     private static int currentId = 0;
     private static TileData[] tileData = new TileData[65536];
-    private static Map<Integer, Set<TilePosition>> notReachable = new HashMap<>();
+    private static Map<Integer, Set<Long>> notReachable = new HashMap<>();
 
     public static void reset() {
         currentId = 0;
@@ -79,11 +79,19 @@ public class PathFind {
             return (tile.getY() * ecgberht.Ecgberht.getGs().getGame().getBWMap().mapWidth()) + tile.getX();
         }
 
+        private long pairKey(TilePosition a, TilePosition b) {
+            int ia = oneDim(a);
+            int ib = oneDim(b);
+            int lo = Math.min(ia, ib);
+            int hi = Math.max(ia, ib);
+            return (((long) lo) << 20) | (hi & 0xFFFFFL);
+        }
+
         private boolean expectReachable(TilePosition src, TilePosition tgt) {
             if (!cached) return true;
             int frame = ecgberht.Ecgberht.getGs().frameCount;
-            Set<TilePosition> nr = notReachable.getOrDefault(frame, Collections.emptySet());
-            return !nr.contains(src) && !nr.contains(tgt);
+            Set<Long> nr = notReachable.getOrDefault(frame, Collections.emptySet());
+            return !nr.contains(pairKey(src, tgt));
         }
 
         public void generateAS(Function<TilePosition, Double> heuristic, Function<TilePosition, Boolean> isWalkable) {
@@ -176,8 +184,8 @@ public class PathFind {
 
             if (cached) {
                 int frame = ecgberht.Ecgberht.getGs().frameCount;
-                notReachable.clear();
-                notReachable.put(frame, new HashSet<>(Arrays.asList(source, target)));
+                notReachable.keySet().removeIf(f -> f != frame);
+                notReachable.computeIfAbsent(frame, k -> new HashSet<>()).add(pairKey(source, target));
             }
         }
 

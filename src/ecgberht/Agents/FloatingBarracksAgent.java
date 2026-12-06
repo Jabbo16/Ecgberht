@@ -68,23 +68,18 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
             Position scoutTarget = tankSpotTarget == null ? findScoutPosition() : null;
 
             FloatingBarracksTactics.FloatingContext ctx = new FloatingBarracksTactics.FloatingContext();
+            boolean canRepairAtHome = !ecgberht.Util.ScenarioDetector.shouldDisableRepairRetreat(
+                    Util.countUnitTypeSelf(UnitType.Terran_SCV));
             ctx.isFlying = flying;
             ctx.hp = unit.getHitPoints();
             ctx.retreatingForRepair = retreatingForRepair;
+            ctx.allowRepairRetreat = canRepairAtHome && actualFrame >= repairBlockUntilFrame;
             ctx.currentTileAirThreat = threatMap != null ? threatMap.getAirThreatAtPos(myPos) : 0.0;
             ctx.hasTankPushToSpot = tankSpotTarget != null;
             ctx.hasScoutTarget = scoutTarget != null;
 
             FloatingBarracksTactics.FloatingAction action = FloatingBarracksTactics.decideAction(ctx);
-            boolean canRepairAtHome = !ecgberht.Util.ScenarioDetector.shouldDisableRepairRetreat(
-                    Util.countUnitTypeSelf(UnitType.Terran_SCV));
-            if (action == FloatingBarracksTactics.FloatingAction.RETREAT_REPAIR
-                    && (!canRepairAtHome || actualFrame < repairBlockUntilFrame)) {
-                retreatingForRepair = false;
-                action = tankSpotTarget != null
-                        ? FloatingBarracksTactics.FloatingAction.SPOT_FOR_TANKS
-                        : (scoutTarget != null ? FloatingBarracksTactics.FloatingAction.SCOUT_ENEMY : FloatingBarracksTactics.FloatingAction.HOLD_HOME);
-            }
+            if (!ctx.allowRepairRetreat) retreatingForRepair = false;
 
             switch (action) {
                 case LIFT_OFF:

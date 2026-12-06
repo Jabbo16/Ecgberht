@@ -209,7 +209,7 @@ public class Ecgberht implements BWEventListener {
             gs.sqManager.updateSquadOrderAndMicro();
             gs.checkMainEnemyBase();
             if (gs.frameCount > 10 && gs.frameCount % 5 == 0) gs.mineralLocking();
-            gs.scipio.updateStrat();
+            gs.scipio.syncUnitTech();
             return BrainStatus.SUCCESS;
         });
 
@@ -348,9 +348,9 @@ public class Ecgberht implements BWEventListener {
         ChooseSiegeMode cSM = new ChooseSiegeMode("Choose Siege Mode", gs);
         ResearchUpgrade rUUrg = new ResearchUpgrade("Research Urgent Upgrade", gs);
         BrainSelector chooseUrgentUp = new BrainSelector("Choose Urgent Upgrade");
-        chooseUrgentUp.addSubNode(new BrainSequence("Check SU", new BrainCondition("Want SU", () -> gs.getStrat().techToResearch.contains(TechType.Stim_Packs)), cSU));
-        chooseUrgentUp.addSubNode(new BrainSequence("Check SM", new BrainCondition("Want SM", () -> gs.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode)), cSM));
-        BrainSequence urgentUpgrader = new BrainSequence("Urgent Upgrader", chooseUrgentUp, cRUUrg, rUUrg);
+        chooseUrgentUp.addSubNode(new BrainSequence("Check SU", new BrainCondition("Want SU", () -> gs.getStrat().techToResearch.contains(TechType.Stim_Packs)), cSU, cRUUrg));
+        chooseUrgentUp.addSubNode(new BrainSequence("Check SM", new BrainCondition("Want SM", () -> gs.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode)), cSM, cRUUrg));
+        BrainSequence urgentUpgrader = new BrainSequence("Urgent Upgrader", chooseUrgentUp, rUUrg);
         urgentUpgradeTree = new BrainTree("Urgent Technology");
         urgentUpgradeTree.addSubNode(urgentUpgrader);
 
@@ -370,18 +370,18 @@ public class Ecgberht implements BWEventListener {
         ResearchUpgrade rU = new ResearchUpgrade("Research Upgrade", gs);
         BrainCondition allowSecondaryTech = new BrainCondition("Allow Secondary Upgrades", () -> !gs.macro.shouldDelayNonEssentialTech(gs.macro.buildContext(gs)));
         BrainSelector ChooseUP = new BrainSelector("Choose Upgrade");
-        ChooseUP.addSubNode(cI);
-        ChooseUP.addSubNode(cEMP);
-        ChooseUP.addSubNode(new BrainSequence("Check WIU", new BrainCondition("Want WIU", () -> gs.getStrat().upgradesToResearch.contains(org.openbw.bwapi4j.type.UpgradeType.Terran_Infantry_Weapons)), cWIU));
-        ChooseUP.addSubNode(new BrainSequence("Check AIU", new BrainCondition("Want AIU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Infantry_Armor)), cAIU));
-        ChooseUP.addSubNode(new BrainSequence("Check VM", new BrainCondition("Want VM", () -> gs.getStrat().techToResearch.contains(TechType.Spider_Mines)), cVM));
-        ChooseUP.addSubNode(new BrainSequence("Check WC", new BrainCondition("Want WC", () -> gs.getStrat().techToResearch.contains(TechType.Cloaking_Field)), cWC));
-        ChooseUP.addSubNode(new BrainSequence("Check MR", new BrainCondition("Want MR", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.U_238_Shells)), cMR));
-        ChooseUP.addSubNode(new BrainSequence("Check VS", new BrainCondition("Want VS", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Ion_Thrusters)), cVS));
-        ChooseUP.addSubNode(new BrainSequence("Check CB", new BrainCondition("Want CB", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Charon_Boosters)), cCB));
-        ChooseUP.addSubNode(new BrainSequence("Check WMU", new BrainCondition("Want WMU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Vehicle_Weapons)), cWMU));
-        ChooseUP.addSubNode(new BrainSequence("Check AMU", new BrainCondition("Want AMU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Vehicle_Plating)), cAMU));
-        BrainSequence Upgrader = new BrainSequence("Upgrader", allowSecondaryTech, ChooseUP, cRU, rU);
+        ChooseUP.addSubNode(new BrainSequence("Try Irr", cI, cRU));
+        ChooseUP.addSubNode(new BrainSequence("Try EMP", cEMP, cRU));
+        ChooseUP.addSubNode(new BrainSequence("Check WIU", new BrainCondition("Want WIU", () -> gs.getStrat().upgradesToResearch.contains(org.openbw.bwapi4j.type.UpgradeType.Terran_Infantry_Weapons)), cWIU, cRU));
+        ChooseUP.addSubNode(new BrainSequence("Check AIU", new BrainCondition("Want AIU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Infantry_Armor)), cAIU, cRU));
+        ChooseUP.addSubNode(new BrainSequence("Check VM", new BrainCondition("Want VM", () -> gs.getStrat().techToResearch.contains(TechType.Spider_Mines)), cVM, cRU));
+        ChooseUP.addSubNode(new BrainSequence("Check WC", new BrainCondition("Want WC", () -> gs.getStrat().techToResearch.contains(TechType.Cloaking_Field)), cWC, cRU));
+        ChooseUP.addSubNode(new BrainSequence("Check MR", new BrainCondition("Want MR", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.U_238_Shells)), cMR, cRU));
+        ChooseUP.addSubNode(new BrainSequence("Check VS", new BrainCondition("Want VS", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Ion_Thrusters)), cVS, cRU));
+        ChooseUP.addSubNode(new BrainSequence("Check CB", new BrainCondition("Want CB", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Charon_Boosters)), cCB, cRU));
+        ChooseUP.addSubNode(new BrainSequence("Check WMU", new BrainCondition("Want WMU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Vehicle_Weapons)), cWMU, cRU));
+        ChooseUP.addSubNode(new BrainSequence("Check AMU", new BrainCondition("Want AMU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Vehicle_Plating)), cAMU, cRU));
+        BrainSequence Upgrader = new BrainSequence("Upgrader", allowSecondaryTech, ChooseUP, rU);
         upgradeTree = new BrainTree("Technology");
         upgradeTree.addSubNode(Upgrader);
     }
@@ -394,10 +394,13 @@ public class Ecgberht implements BWEventListener {
         ChooseMachineShop cMSUrg = new ChooseMachineShop("Choose Urgent Machine Shop", gs, true);
         ChooseTower cTUrg = new ChooseTower("Choose Urgent Control Tower", gs, true);
         BrainSelector chooseUrgentAddon = new BrainSelector("Choose Urgent Addon");
-        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Machine_Shop)) chooseUrgentAddon.addSubNode(cMSUrg);
-        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Comsat_Station)) chooseUrgentAddon.addSubNode(cCSUrg);
-        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Control_Tower)) chooseUrgentAddon.addSubNode(cTUrg);
-        BrainSequence urgentAddon = new BrainSequence("Urgent Addon", chooseUrgentAddon, cRAUrg, bAUrg);
+        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Machine_Shop))
+            chooseUrgentAddon.addSubNode(new BrainSequence("Try Urg MS", cMSUrg, cRAUrg));
+        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Comsat_Station))
+            chooseUrgentAddon.addSubNode(new BrainSequence("Try Urg CS", cCSUrg, cRAUrg));
+        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Control_Tower))
+            chooseUrgentAddon.addSubNode(new BrainSequence("Try Urg CT", cTUrg, cRAUrg));
+        BrainSequence urgentAddon = new BrainSequence("Urgent Addon", chooseUrgentAddon, bAUrg);
         urgentAddonTree = new BrainTree("Urgent Addon Build Tree");
         urgentAddonTree.addSubNode(urgentAddon);
 
@@ -408,10 +411,13 @@ public class Ecgberht implements BWEventListener {
         ChooseMachineShop cMS = new ChooseMachineShop("Choose Machine Shop", gs, false);
         ChooseTower cT = new ChooseTower("Choose Control Tower", gs, false);
         BrainSelector ChooseAddon = new BrainSelector("Choose Addon");
-        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Machine_Shop)) ChooseAddon.addSubNode(cMS);
-        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Comsat_Station)) ChooseAddon.addSubNode(cCS);
-        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Control_Tower)) ChooseAddon.addSubNode(cT);
-        BrainSequence Addon = new BrainSequence("Addon", ChooseAddon, cRA, bA);
+        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Machine_Shop))
+            ChooseAddon.addSubNode(new BrainSequence("Try MS", cMS, cRA));
+        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Comsat_Station))
+            ChooseAddon.addSubNode(new BrainSequence("Try CS", cCS, cRA));
+        if (gs.getStrat().buildAddons.contains(UnitType.Terran_Control_Tower))
+            ChooseAddon.addSubNode(new BrainSequence("Try CT", cT, cRA));
+        BrainSequence Addon = new BrainSequence("Addon", ChooseAddon, bA);
         addonBuildTree = new BrainTree("Addon Build Tree");
         addonBuildTree.addSubNode(Addon);
     }
@@ -837,14 +843,16 @@ public class Ecgberht implements BWEventListener {
                                 break;
                             }
                         }
+                        boolean assignedWorker = false;
                         for (Entry<SCV, Building> u : gs.eco.workerTask.entrySet()) {
                             if (u.getValue().equals(arg0)) {
                                 gs.eco.workerGas.put(u.getKey(), (GasMiningFacility) arg0);
                                 gs.eco.workerTask.remove(u.getKey());
+                                assignedWorker = true;
                                 break;
                             }
                         }
-                        gs.eco.refineriesAssigned.put((GasMiningFacility) arg0, 1);
+                        gs.eco.refineriesAssigned.put((GasMiningFacility) arg0, assignedWorker ? 1 : 0);
                         gs.tech.builtRefinery++;
                     } else {
                         if (type == UnitType.Terran_Command_Center) {
@@ -910,6 +918,9 @@ public class Ecgberht implements BWEventListener {
                     if (!gs.getStrat().name.equals("PlasmaWraithHell")) {
                         String name = gs.pickShipName();
                         gs.mil.agents.put(arg0, new WraithAgent(arg0, name));
+                    } else {
+                        UnitInfo wraithInfo = gs.unitStorage.getAllyUnits().get(arg0);
+                        if (wraithInfo != null) gs.mil.myArmy.add(wraithInfo);
                     }
                 } else if (type != UnitType.Terran_Vulture_Spider_Mine) {
                     gs.mil.myArmy.add(gs.unitStorage.getAllyUnits().get(arg0));
@@ -946,6 +957,7 @@ public class Ecgberht implements BWEventListener {
                     }
                     for (Unit u : aux) gs.eco.workerMining.remove(u);
                     gs.eco.mineralsAssigned.remove(arg0);
+                    gs.eco.mining = gs.eco.workerMining.size();
                 }
             }
             if (!type.isBuilding() && !type.isRefinery() && type != UnitType.Resource_Vespene_Geyser
@@ -1153,7 +1165,21 @@ public class Ecgberht implements BWEventListener {
                     }
                     if (gs.mil.chosenDropShip != null && arg0.equals(gs.mil.chosenDropShip.myUnit)) {
                         gs.mil.chosenDropShip = null;
-                        gs.islandExpand = false;
+                        if (gs.chosenWorkerDrop != null) {
+                            boolean onIsland = gs.chosenIsland != null && bwem != null && bwem.getMap() != null
+                                    && gs.chosenIsland.getArea() != null
+                                    && gs.chosenWorkerDrop.exists()
+                                    && gs.chosenIsland.getArea().equals(bwem.getMap().getArea(gs.chosenWorkerDrop.getTilePosition()));
+                            if (!onIsland) {
+                                if (gs.chosenWorkerDrop.exists()) gs.workerIdle.add(gs.chosenWorkerDrop);
+                                gs.chosenWorkerDrop = null;
+                                gs.chosenIsland = null;
+                                gs.islandExpand = false;
+                            }
+                        } else {
+                            gs.chosenIsland = null;
+                            gs.islandExpand = false;
+                        }
                     }
                     UnitInfo ally = gs.unitStorage.getAllyUnits().get(arg0);
                     if (ally != null) gs.mil.myArmy.remove(ally);
@@ -1246,6 +1272,7 @@ public class Ecgberht implements BWEventListener {
             UnitType type = arg0.getType();
             Player p = ((PlayerUnit) arg0).getPlayer();
             if (p != null && p.isEnemy()) {
+                boolean isNewEnemy = !gs.unitStorage.getEnemyUnits().containsKey(arg0);
                 gs.unitStorage.onUnitShow(arg0);
                 if (arg0 instanceof ResourceDepot) gs.baseManager.onCreate((ResourceDepot) arg0);
                 IntelligenceAgency.onShow(arg0, type);
@@ -1257,7 +1284,7 @@ public class Ecgberht implements BWEventListener {
                 if (!type.isBuilding() && (type.canAttack() || type.isSpellcaster() || type.spaceProvided() > 0)) {
                     gs.enemyCombatUnitMemory.add(arg0);
                 }
-                if (type.isBuilding() && !gs.unitStorage.getEnemyUnits().containsKey(arg0)) {
+                if (type.isBuilding() && isNewEnemy) {
                     gs.map.updateMap(arg0.getTilePosition(), type, false);
                 }
             }

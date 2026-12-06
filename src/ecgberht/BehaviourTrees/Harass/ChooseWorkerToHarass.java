@@ -23,7 +23,7 @@ public class ChooseWorkerToHarass extends BrainAction {
                 if (gameState.enemyMainBase != null && u instanceof Worker && !((Worker) u).isGatheringGas() && u.exists()) {
                     if (((Worker) u).getOrder() != Order.Move && ((Worker) u).getOrder() != Order.PlaceBuilding)
                         continue;
-                    if (Util.broodWarDistance(gameState.enemyMainBase.getLocation().toPosition(), gameState.chosenHarasser.getPosition()) <= 700) {
+                    if (Util.broodWarDistance(gameState.enemyMainBase.getLocation().toPosition(), u.getPosition()) <= 700) {
                         gameState.chosenUnitToHarass = u;
                         return BrainStatus.SUCCESS;
                     }

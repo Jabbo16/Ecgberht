@@ -21,8 +21,10 @@ public class ChooseBlotWorker extends BrainAction {
         try {
             Worker closestWorker = null;
             Position chosen = gameState.tech.chosenBuildingLot.getPosition();
+            org.openbw.bwapi4j.TilePosition chosenTile = gameState.tech.chosenBuildingLot.getTilePosition();
             if (!gameState.workerIdle.isEmpty()) {
                 for (Worker u : gameState.workerIdle) {
+                    if (!ecgberht.Util.Util.isConnected(u.getTilePosition(), chosenTile)) continue;
                     if ((closestWorker == null || u.getDistance(chosen) < closestWorker.getDistance(chosen))) {
                         closestWorker = u;
                     }
@@ -30,6 +32,7 @@ public class ChooseBlotWorker extends BrainAction {
             }
             if (!gameState.eco.workerMining.isEmpty()) {
                 for (Entry<Worker, MineralPatch> u : gameState.eco.workerMining.entrySet()) {
+                    if (!ecgberht.Util.Util.isConnected(u.getKey().getTilePosition(), chosenTile)) continue;
                     if ((closestWorker == null || u.getKey().getDistance(chosen) < closestWorker.getDistance(chosen)) && !u.getKey().isCarryingMinerals()) {
                         closestWorker = u.getKey();
                     }

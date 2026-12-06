@@ -344,7 +344,15 @@ public class ThreatMap {
             return new SafePathResult(true, single, t, t);
         }
 
-        // If ground goal tile is slightly unwalkable (e.g. mineral patch), snap to nearest walkable neighbor
+        // If ground start or goal tile is slightly unwalkable (e.g. ramp edge or mineral patch), snap to nearest walkable neighbor
+        if (!flying && !walkable[startTx][startTy]) {
+            int[] snappedStart = findNearestWalkableTile(startTx, startTy, 4);
+            if (snappedStart == null) {
+                return new SafePathResult(false, Collections.emptyList(), Double.MAX_VALUE, Double.MAX_VALUE);
+            }
+            startTx = snappedStart[0];
+            startTy = snappedStart[1];
+        }
         if (!flying && !walkable[goalTx][goalTy]) {
             int[] snapped = findNearestWalkableTile(goalTx, goalTy, 4);
             if (snapped == null) {
@@ -672,21 +680,28 @@ public class ThreatMap {
 
     public static double getGroundThreatWeight(UnitType t) {
         if (t == UnitType.Protoss_Photon_Cannon || t == UnitType.Zerg_Sunken_Colony || t == UnitType.Terran_Bunker) return 26.0;
-        if (t == UnitType.Terran_Siege_Tank_Siege_Mode || t == UnitType.Zerg_Lurker || t == UnitType.Protoss_Reaver) return 24.0;
+        if (t == UnitType.Terran_Siege_Tank_Siege_Mode || t == UnitType.Zerg_Lurker || t == UnitType.Protoss_Reaver
+                || t == UnitType.Protoss_Carrier) return 24.0;
+        if (t == UnitType.Protoss_High_Templar || t == UnitType.Zerg_Guardian || t == UnitType.Terran_Battlecruiser) return 18.0;
         if (t == UnitType.Terran_Siege_Tank_Tank_Mode || t == UnitType.Protoss_Dragoon || t == UnitType.Protoss_Archon
                 || t == UnitType.Zerg_Ultralisk || t == UnitType.Terran_Goliath) return 14.0;
+        if (t == UnitType.Terran_Ghost) return 10.0;
         if (t == UnitType.Zerg_Hydralisk || t == UnitType.Terran_Marine || t == UnitType.Terran_Vulture
-                || t == UnitType.Terran_Firebat || t == UnitType.Zerg_Mutalisk) return 8.0;
+                || t == UnitType.Terran_Firebat || t == UnitType.Zerg_Mutalisk || t == UnitType.Terran_Wraith) return 8.0;
         if (t == UnitType.Protoss_Zealot || t == UnitType.Protoss_Dark_Templar || t == UnitType.Zerg_Zergling) return 4.0;
         return 0.0;
     }
 
     public static int getDefaultGroundRangePx(UnitType t) {
         if (t == UnitType.Terran_Siege_Tank_Siege_Mode) return 384;
-        if (t == UnitType.Protoss_Reaver) return 256;
-        if (t == UnitType.Protoss_Photon_Cannon || t == UnitType.Zerg_Sunken_Colony || t == UnitType.Terran_Siege_Tank_Tank_Mode) return 224;
-        if (t == UnitType.Protoss_Dragoon || t == UnitType.Terran_Bunker || t == UnitType.Zerg_Lurker || t == UnitType.Terran_Goliath) return 192;
-        if (t == UnitType.Zerg_Hydralisk || t == UnitType.Terran_Marine || t == UnitType.Terran_Vulture) return 160;
+        if (t == UnitType.Protoss_High_Templar) return 288;
+        if (t == UnitType.Protoss_Reaver || t == UnitType.Zerg_Guardian || t == UnitType.Protoss_Carrier) return 256;
+        if (t == UnitType.Protoss_Photon_Cannon || t == UnitType.Zerg_Sunken_Colony
+                || t == UnitType.Terran_Siege_Tank_Tank_Mode || t == UnitType.Terran_Ghost) return 224;
+        if (t == UnitType.Protoss_Dragoon || t == UnitType.Terran_Bunker || t == UnitType.Zerg_Lurker
+                || t == UnitType.Terran_Goliath || t == UnitType.Terran_Battlecruiser) return 192;
+        if (t == UnitType.Zerg_Hydralisk || t == UnitType.Terran_Marine || t == UnitType.Terran_Vulture
+                || t == UnitType.Terran_Wraith) return 160;
         return 64;
     }
 

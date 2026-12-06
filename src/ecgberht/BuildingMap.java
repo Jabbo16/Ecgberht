@@ -260,78 +260,60 @@ public class BuildingMap implements Cloneable {
         TilePosition buildingSize = building.tileSize();
         int tamY = buildingSize.getY();
         int tamX = buildingSize.getX();
-        //Updates the map with the next building to be built
-        for (int i = position.getY() - 1; i < position.getY() + tamY + 1; i++) {
-            for (int j = position.getX() - 1; j < position.getX() + tamX + 1; j++) {
+        // Updates only the building's own footprint (never corrupting perimeter M/V/E/0/B tiles)
+        for (int i = position.getY(); i < position.getY() + tamY; i++) {
+            for (int j = position.getX(); j < position.getX() + tamX; j++) {
                 if (i < 0 || i >= height || j < 0 || j >= width) continue;
                 if (destroyed) {
-                    if (i == position.getY() - 1 || i == position.getY() + tamY || j == position.getX() - 1
-                            || j == position.getX() + tamX) {
-                        if (!map[i][j].equals("0")) map[i][j] = "6";
-                    } else if (!map[i][j].equals("V")) map[i][j] = "6";
-                } else if (i != position.getY() - 1 && i != position.getY() + tamY && j != position.getX() - 1
-                        && j != position.getX() + tamX) {
-                    if (!map[i][j].equals("M") && !map[i][j].equals("V") && !map[i][j].equals("0")
-                            && !map[i][j].equals("E") && !map[i][j].equals("B")) {
-                        if (building == UnitType.Terran_Bunker) map[i][j] = "0";
-                        else map[i][j] = "E";
+                    if (map[i][j].equals("E") || (building == UnitType.Terran_Bunker && map[i][j].equals("0"))) {
+                        map[i][j] = "6";
                     }
+                } else if (!map[i][j].equals("M") && !map[i][j].equals("V") && !map[i][j].equals("0")
+                        && !map[i][j].equals("E") && !map[i][j].equals("B")) {
+                    if (building == UnitType.Terran_Bunker) map[i][j] = "0";
+                    else map[i][j] = "E";
                 }
             }
         }
         if (building.canBuildAddon()) {
-            for (int i = position.getY() + tamY; i > position.getY() + tamY - 4; i--) {
-                for (int j = position.getX() + tamX - 1; j < position.getX() + tamX + 3; j++) {
+            for (int i = position.getY() + tamY - 2; i < position.getY() + tamY; i++) {
+                for (int j = position.getX() + tamX; j < position.getX() + tamX + 2; j++) {
                     if (i < 0 || i >= height || j < 0 || j >= width) continue;
                     if (destroyed) {
-                        if (i == position.getY() + tamY - 3 || i == position.getY() + tamY
-                                || j == position.getX() + tamX + 2 || j == position.getX() + tamX - 1) {
-                            if (!map[i][j].equals("0")) map[i][j] = "6";
-                        } else if (!map[i][j].equals("V")) map[i][j] = "6";
-                    } else if (i != position.getY() + tamY - 3 && i != position.getY() + tamY
-                            && j != position.getX() + tamX + 2 && j != position.getX() + tamX - 1) {
-                        if (!map[i][j].equals("M") && !map[i][j].equals("V") && !map[i][j].equals("0")
-                                && !map[i][j].equals("E") && !map[i][j].equals("B")) {
-                            map[i][j] = "E";
-                        }
+                        if (map[i][j].equals("E")) map[i][j] = "6";
+                    } else if (!map[i][j].equals("M") && !map[i][j].equals("V") && !map[i][j].equals("0")
+                            && !map[i][j].equals("E") && !map[i][j].equals("B")) {
+                        map[i][j] = "E";
                     }
                 }
             }
         }
-        // Finds the corners around the building
-        int init_i = 0;
-        if (position.getY() - height > 0) init_i = position.getY() - height;
-        int end_i = height;
-        if (position.getY() + tamY + height < height) end_i = position.getY() + tamY + height;
-        int init_j = 0;
-        if (position.getX() - width > 0) init_j = position.getX() - width;
-        int fin_j = width;
-        if (position.getX() + tamX + width < width) fin_j = position.getX() + tamX + width;
-        // Generates a submatrix as a portion of the map delimited by the corners and resets the 1,2,3 values for 4
-        String[][] submap = new String[end_i - init_i][fin_j - init_j];
-        int i = 0;
-        int j;
-        for (int ii = init_i; ii < end_i; ii++) {
-            j = 0;
-            for (int jj = init_j; jj < fin_j; jj++) {
-                if (map[ii][jj].equals("M") || map[ii][jj].equals("V") || map[ii][jj].equals("0")
-                        || map[ii][jj].equals("E") || map[ii][jj].equals("B")) {
-                    submap[i][j] = map[ii][jj];
-                } else submap[i][j] = "6";
-                j++;
+        // Only recompute the affected local window (with +6 bottom/right context margin so fillMap matches full-map output)
+        int addonExtraX = building.canBuildAddon() ? 2 : 0;
+        int writeInitI = Math.max(0, position.getY() - 5);
+        int writeEndI = Math.min(height, position.getY() + tamY + 1);
+        int writeInitJ = Math.max(0, position.getX() - 5);
+        int writeEndJ = Math.min(width, position.getX() + tamX + addonExtraX + 1);
+        int subEndI = Math.min(height, writeEndI + 5);
+        int subEndJ = Math.min(width, writeEndJ + 5);
+        if (subEndI <= writeInitI || subEndJ <= writeInitJ) return;
+        String[][] submap = new String[subEndI - writeInitI][subEndJ - writeInitJ];
+        for (int ii = writeInitI; ii < subEndI; ii++) {
+            for (int jj = writeInitJ; jj < subEndJ; jj++) {
+                String cell = map[ii][jj];
+                if (cell.equals("M") || cell.equals("V") || cell.equals("0")
+                        || cell.equals("E") || cell.equals("B")) {
+                    submap[ii - writeInitI][jj - writeInitJ] = cell;
+                } else {
+                    submap[ii - writeInitI][jj - writeInitJ] = "6";
+                }
             }
-            i++;
         }
         submap = fillMap(submap);
-        // Updates the map using the submatrix
-        i = 0;
-        for (int ii = init_i; ii < end_i; ii++) {
-            j = 0;
-            for (int jj = init_j; jj < fin_j; jj++) {
-                map[ii][jj] = submap[i][j];
-                j++;
+        for (int ii = writeInitI; ii < writeEndI; ii++) {
+            for (int jj = writeInitJ; jj < writeEndJ; jj++) {
+                map[ii][jj] = submap[ii - writeInitI][jj - writeInitJ];
             }
-            i++;
         }
     }
 
@@ -592,9 +574,11 @@ public class BuildingMap implements Cloneable {
         @Override
         public int compare(TilePosition o1, TilePosition o2) {
             if (o1.equals(o2)) return 0;
-            double dist1 = o1.getDistance(center);
-            double dist2 = o2.getDistance(center);
-            return dist1 < dist2 ? -1 : 1;
+            int cmp = Double.compare(o1.getDistance(center), o2.getDistance(center));
+            if (cmp != 0) return cmp;
+            cmp = Integer.compare(o1.getX(), o2.getX());
+            if (cmp != 0) return cmp;
+            return Integer.compare(o1.getY(), o2.getY());
         }
     }
 }

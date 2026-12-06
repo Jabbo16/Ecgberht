@@ -380,15 +380,26 @@ public class Squad implements Comparable<Squad> {
         double dx = attack.getX() - center.getX();
         double dy = attack.getY() - center.getY();
         double len = Math.sqrt(dx * dx + dy * dy);
+        List<UnitInfo> activeMembers = new ArrayList<>();
         List<Double> projs = new ArrayList<>();
-        int idx = 0;
         for (UnitInfo m : members) {
             if (m == null || m.unit == null || !m.unit.exists()) continue;
-            squadSlotIndex.put(m.unit.getId(), idx++);
+            activeMembers.add(m);
             if (len > 1.0 && !m.flying) {
                 double proj = ((m.position.getX() - center.getX()) * dx + (m.position.getY() - center.getY()) * dy) / len;
                 projs.add(proj);
             }
+        }
+        // Sort concave slots by lateral projection perpendicular to center->attack so units don't cross paths
+        if (len > 1.0) {
+            double perpX = -dy / len;
+            double perpY = dx / len;
+            activeMembers.sort(Comparator.comparingDouble(m ->
+                    (m.position.getX() - center.getX()) * perpX + (m.position.getY() - center.getY()) * perpY));
+        }
+        int idx = 0;
+        for (UnitInfo m : activeMembers) {
+            squadSlotIndex.put(m.unit.getId(), idx++);
         }
         if (!projs.isEmpty()) {
             Collections.sort(projs);
@@ -802,9 +813,17 @@ public class Squad implements Comparable<Squad> {
             }
         }
 
+        // Always compute choke-blocking status (both IDLE and ADVANCE) so tanks never siege blocking a choke
+        boolean nearMainChoke = getGs().mainChoke != null
+                && u.position.getDistance(getGs().mainChoke.getCenter().toPosition()) <= TankMicro.CHOKE_CLEARANCE;
+        boolean nearNatChoke = getGs().naturalChoke != null
+                && u.position.getDistance(getGs().naturalChoke.getCenter().toPosition()) <= TankMicro.CHOKE_CLEARANCE;
+        ctx.blockingChoke = nearMainChoke || nearNatChoke;
+
         // Compute target position for IDLE / REGROUP / ADVANCE
         Position moveTarget = null;
         if (status == Status.IDLE) {
+            ctx.canStopHere = Util.shouldIStop(u.position);
             if (getGs().mil.defendPosition != null) {
                 moveTarget = getGs().mil.defendPosition;
             } else if (!getGs().tech.DBs.isEmpty()) {
@@ -827,12 +846,6 @@ public class Squad implements Comparable<Squad> {
             if (moveTarget != null) {
                 ctx.hasMoveTarget = true;
                 ctx.distToMoveTarget = u.getDistance(moveTarget);
-                ctx.canStopHere = Util.shouldIStop(u.position);
-                boolean nearMainChoke = getGs().mainChoke != null
-                        && u.position.getDistance(getGs().mainChoke.getCenter().toPosition()) <= TankMicro.CHOKE_CLEARANCE;
-                boolean nearNatChoke = getGs().naturalChoke != null
-                        && u.position.getDistance(getGs().naturalChoke.getCenter().toPosition()) <= TankMicro.CHOKE_CLEARANCE;
-                ctx.blockingChoke = nearMainChoke || nearNatChoke;
             }
         }
 
@@ -928,10 +941,12 @@ public class Squad implements Comparable<Squad> {
             if (Util.broodWarDistance(pos, u.getPosition()) >= 400)
                 UtilMicro.heal(u, pos);
         } else if (status == Status.ADVANCE && attack != null) {
-            UtilMicro.move(u, getFormationPosition(uInfo, attack, true));
+            UtilMicro.heal(u, getFormationPosition(uInfo, cachedAdvanceWaypoint != null ? cachedAdvanceWaypoint : attack, true));
+        } else if ((status == Status.ATTACK || status == Status.DEFENSE) && attack != null) {
+            UtilMicro.heal(u, center != null && center.getDistance(u.getPosition()) > 32 * 4 ? center : attack);
         } else if (center != null && center.getDistance(u.getPosition()) > 32 * 6
                 && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
-            UtilMicro.move(u, center);
+            UtilMicro.heal(u, center);
         }
     }
 
@@ -961,12 +976,16 @@ public class Squad implements Comparable<Squad> {
     }
 
     private PlayerUnit getHealTarget(final Unit u, final Set<Unit> marinesToHeal) {
-        Set<PlayerUnit> healables = getHealable();
+        Set<PlayerUnit> healables = getHealable(u);
         PlayerUnit chosen = null;
         double dist = Double.MAX_VALUE;
         for (PlayerUnit m : healables) {
-            if (m.getHitPoints() == m.getType().maxHitPoints() || marinesToHeal.contains(m))
-                continue;
+            int maxHp = m.getType().maxHitPoints();
+            int hp = m.getHitPoints();
+            if (hp >= maxHp) continue;
+            // Allow double-healing critically injured (<50% HP) units under focus fire
+            boolean critical = maxHp > 0 && hp * 2 < maxHp;
+            if (!critical && marinesToHeal.contains(m)) continue;
             double distA = m.getDistance(u);
             if (chosen == null || distA < dist) {
                 chosen = m;
@@ -976,11 +995,23 @@ public class Squad implements Comparable<Squad> {
         return chosen;
     }
 
-    private Set<PlayerUnit> getHealable() {
+    private Set<PlayerUnit> getHealable(final Unit medic) {
         Set<PlayerUnit> aux = new HashSet<>();
         for (UnitInfo u : this.members) {
             if (u.unit instanceof Marine || u.unit instanceof Firebat)
                 aux.add(u.unit);
+        }
+        // Also allow healing injured friendly infantry from neighboring squads within 256px
+        if (getGs() != null && getGs().sqManager != null) {
+            for (Squad other : getGs().sqManager.squads.values()) {
+                if (other == this || other == null) continue;
+                for (UnitInfo u : other.members) {
+                    if ((u.unit instanceof Marine || u.unit instanceof Firebat)
+                            && u.unit.exists() && u.unit.getDistance(medic) <= 256) {
+                        aux.add(u.unit);
+                    }
+                }
+            }
         }
         return aux;
     }

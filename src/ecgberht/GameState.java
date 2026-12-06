@@ -295,6 +295,7 @@ public class GameState {
             }
 
         }
+        eco.mining = eco.workerMining.size();
         for (Geyser g : gas) {
             VespeneGeyser geyser = (VespeneGeyser) g.getUnit();
             vespeneGeysers.remove(geyser);
@@ -424,9 +425,12 @@ public class GameState {
         }
         for (Worker u : removeTask) {
             eco.workerTask.remove(u);
-            u.stop(false);
-            workerIdle.add(u);
+            if (u.exists()) {
+                u.stop(false);
+                workerIdle.add(u);
+            }
         }
+        eco.mining = eco.workerMining.size();
 
         if (!getStrat().name.equals("PlasmaWraithHell")) {
             if (chosenScout != null && ((Worker) chosenScout).isIdle()) {
@@ -668,10 +672,12 @@ public class GameState {
         return rate;
     }
 
-    //TODO Real maths
     public int getMineralsWhenReaching(TilePosition start, TilePosition end) {
         double rate = getMineralRate();
         double distance = Util.getGroundDistance(start.toPosition(), end.toPosition());
+        if (distance < 0 || distance >= Integer.MAX_VALUE / 2.0) {
+            distance = Util.broodWarDistance(start.toPosition(), end.toPosition());
+        }
         double frames = distance / 2.55;
         return (int) (rate * frames);
     }
@@ -816,13 +822,17 @@ public class GameState {
     private double mineralGatherRateNeeded(final List<UnitType> units) {
         double mineralsRequired = 0.0;
         double m2f = (4.53 / 100.0) / 65.0;
-        double SaturationX2_Slope = -1.5;
-        double SaturationX1 = m2f * 65.0;
-        double SaturationX2_B = m2f * 77.5;
-        for (UnitType unit : units) mineralsRequired += (((double) unit.mineralPrice()) / unit.buildTime()) / 1.0;
-        double workersRequired = mineralsRequired / SaturationX1;
-        if (workersRequired > eco.mineralsAssigned.size())
-            return Math.ceil((mineralsRequired - SaturationX2_B / 1.0) / SaturationX2_Slope);
+        double saturationX1 = m2f * 65.0;
+        double saturationX2 = m2f * 55.0;
+        for (UnitType unit : units) {
+            if (unit.buildTime() > 0) mineralsRequired += ((double) unit.mineralPrice()) / unit.buildTime();
+        }
+        double workersRequired = mineralsRequired / saturationX1;
+        int patches = Math.max(1, eco.mineralsAssigned.size());
+        if (workersRequired > patches) {
+            double remaining = Math.max(0.0, mineralsRequired - (patches * saturationX1));
+            return patches + Math.ceil(remaining / saturationX2);
+        }
         return Math.ceil(workersRequired);
     }
 

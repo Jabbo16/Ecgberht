@@ -47,6 +47,7 @@ public class FloatingBarracksTactics {
         public boolean isFlying = true;
         public int hp = 1000;
         public boolean retreatingForRepair = false;
+        public boolean allowRepairRetreat = true;
         public double currentTileAirThreat = 0.0;
         public boolean hasTankPushToSpot = false;
         public boolean hasScoutTarget = false;
@@ -84,12 +85,14 @@ public class FloatingBarracksTactics {
         }
 
         // 1. Repair hysteresis: survive with 1000 HP buffer and get repaired cleanly at base
-        if (ctx.retreatingForRepair) {
-            if (ctx.hp < REPAIRED_RESUME_THRESHOLD) {
+        if (ctx.allowRepairRetreat) {
+            if (ctx.retreatingForRepair) {
+                if (ctx.hp < REPAIRED_RESUME_THRESHOLD) {
+                    return FloatingAction.RETREAT_REPAIR;
+                }
+            } else if (ctx.hp <= LOW_HP_RETREAT_THRESHOLD) {
                 return FloatingAction.RETREAT_REPAIR;
             }
-        } else if (ctx.hp <= LOW_HP_RETREAT_THRESHOLD) {
-            return FloatingAction.RETREAT_REPAIR;
         }
 
         // 2. Evade lethal concentrated AA (Goliaths/Dragoons/Turrets/Hydras)

@@ -308,6 +308,16 @@ public class WallSolver {
                 } else if (xOverlap && b.getY() + tb.tileHeight() == a.getY()) {
                     int gap = downPad(tb) + upPad(ta);
                     if (gap > maxGap) maxGap = gap;
+                } else if (tileDistance(a, ta, b, tb) == 0) {
+                    // Diagonal corner touch leaves a passable corner gap for small units
+                    int hGap = (a.getX() + ta.tileWidth() == b.getX())
+                            ? (rightPad(ta) + leftPad(tb))
+                            : (rightPad(tb) + leftPad(ta));
+                    int vGap = (a.getY() + ta.tileHeight() == b.getY())
+                            ? (downPad(ta) + upPad(tb))
+                            : (downPad(tb) + upPad(ta));
+                    int diagGap = hGap + vGap;
+                    if (diagGap > maxGap) maxGap = diagGap;
                 }
             }
         }

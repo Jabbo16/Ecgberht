@@ -22,7 +22,7 @@ public class ChooseEMP extends BrainAction {
             boolean found = false;
             ScienceFacility chosen = null;
             for (ResearchingFacility r : gameState.tech.UBs) {
-                if (r instanceof ScienceFacility && !r.isResearching()) {
+                if (r instanceof ScienceFacility && r.exists() && !((ScienceFacility) r).isFlying() && !r.isResearching()) {
                     found = true;
                     chosen = (ScienceFacility) r;
                     break;

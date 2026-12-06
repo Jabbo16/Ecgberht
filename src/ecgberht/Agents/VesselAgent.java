@@ -243,11 +243,19 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
                 if (chasenByScourge && sporeColony) break;
             }
         }
+        if ((chasenByScourge || sporeColony) && !unit.isDefenseMatrixed()) {
+            status = Status.KITE;
+            return;
+        }
         if (!mySimMix.enemies.isEmpty()) {
             // Irradiate
             Set<UnitInfo> irradiateTargets = new TreeSet<>(mySimMix.enemies);
             for (UnitInfo t : mySimMix.allies) {
-                if (t.unit instanceof SiegeTank) irradiateTargets.add(t);
+                if (t.unit instanceof SiegeTank) {
+                    boolean nearFriendlyBio = mySimMix.allies.stream().anyMatch(ally ->
+                            ally != t && ally.unit instanceof Organic && t.getDistance(ally) <= 64);
+                    if (!nearFriendlyBio) irradiateTargets.add(t);
+                }
             }
             if (!irradiateTargets.isEmpty() && getGs().getPlayer().hasResearched(TechType.Irradiate) && unit.getEnergy() >= TechType.Irradiate.energyCost()) {
                 for (UnitInfo u : irradiateTargets) {

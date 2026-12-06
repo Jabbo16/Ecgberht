@@ -34,7 +34,11 @@ public class ChooseMachineShop extends BrainAction {
             }
             if (!gameState.tech.Fs.isEmpty() && gameState.macro.shouldBuildMachineShop(gameState.macro.buildContext(gameState))) {
                 for (Factory c : gameState.tech.Fs) {
-                    if (!c.isTraining() && !c.isBuildingAddon() && c.getAddon() == null) {
+                    if (c.exists() && !c.isFlying() && !c.isTraining() && !c.isBuildingAddon() && c.getAddon() == null) {
+                        org.openbw.bwapi4j.TilePosition addonTile = new org.openbw.bwapi4j.TilePosition(
+                                c.getTilePosition().getX() + c.getType().tileWidth(),
+                                c.getTilePosition().getY() + c.getType().tileHeight() - 2);
+                        if (!gameState.getGame().canBuildHere(addonTile, UnitType.Terran_Machine_Shop)) continue;
                         gameState.tech.chosenBuildingAddon = c;
                         gameState.chosenAddon = UnitType.Terran_Machine_Shop;
                         return BrainStatus.SUCCESS;

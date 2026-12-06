@@ -37,7 +37,11 @@ public class ChooseTower extends BrainAction {
             if (gameState.macro.needsControlTower(gameState)
                     && (urgentDtTower || !gameState.macro.shouldSaveGasForCriticalTech(gameState))) {
                 for (Starport c : gameState.tech.Ps) {
-                    if (!c.isTraining() && !c.isBuildingAddon() && c.getAddon() == null) {
+                    if (c.exists() && !c.isFlying() && !c.isTraining() && !c.isBuildingAddon() && c.getAddon() == null) {
+                        org.openbw.bwapi4j.TilePosition addonTile = new org.openbw.bwapi4j.TilePosition(
+                                c.getTilePosition().getX() + c.getType().tileWidth(),
+                                c.getTilePosition().getY() + c.getType().tileHeight() - 2);
+                        if (!gameState.getGame().canBuildHere(addonTile, UnitType.Terran_Control_Tower)) continue;
                         gameState.tech.chosenBuildingAddon = c;
                         gameState.chosenAddon = UnitType.Terran_Control_Tower;
                         return BrainStatus.SUCCESS;

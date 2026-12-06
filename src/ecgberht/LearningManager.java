@@ -25,23 +25,28 @@ public class LearningManager {
         enemyInfo = new EnemyInfo(name, race);
     }
 
+    public static String sanitizeFileName(String name) {
+        if (name == null || name.trim().isEmpty()) return "Unknown";
+        return name.replaceAll("[^a-zA-Z0-9._-]", "_");
+    }
+
     private void readOpponentHistory(String opponentName) {
         Gson enemyHistoryJSON = new Gson();
-        String filename = opponentName + "_" + enemyInfo.race + "-History.json";
-        String path = "bwapi-data/read/" + filename;
+        String filename = sanitizeFileName(opponentName) + "_" + enemyInfo.race + "-History.json";
+        String[] paths = {"bwapi-data/read/" + filename, "bwapi-data/write/" + filename, "bwapi-data/AI/" + filename};
         try {
-            if (Files.exists(Paths.get(path))) {
-                enemyHistory = enemyHistoryJSON.fromJson(new FileReader(path), EnemyHistory.class);
-                return;
+            for (String path : paths) {
+                if (Files.exists(Paths.get(path))) {
+                    try (FileReader reader = new FileReader(path)) {
+                        EnemyHistory loaded = enemyHistoryJSON.fromJson(reader, EnemyHistory.class);
+                        if (loaded != null) {
+                            if (loaded.history == null) loaded.history = new LinkedList<>();
+                            enemyHistory = loaded;
+                        }
+                    }
+                    return;
+                }
             }
-            path = "bwapi-data/write/" + filename;
-            if (Files.exists(Paths.get(path))) {
-                enemyHistory = enemyHistoryJSON.fromJson(new FileReader(path), EnemyHistory.class);
-                return;
-            }
-            path = "bwapi-data/AI/" + filename;
-            if (Files.exists(Paths.get(path)))
-                enemyHistory = enemyHistoryJSON.fromJson(new FileReader(path), EnemyHistory.class);
         } catch (Exception e) {
             System.err.println("readOpponentHistory");
             e.printStackTrace();
@@ -51,7 +56,7 @@ public class LearningManager {
     private void writeJSON(Object content, String path) {
         Gson aux = new GsonBuilder().setPrettyPrinting().create();
         File directory = new File(dir);
-        if (!directory.exists()) directory.mkdir();
+        if (!directory.exists()) directory.mkdirs();
         try (FileWriter writer = new FileWriter(path)) {
             aux.toJson(content, writer);
         } catch (IOException e) {
@@ -62,36 +67,34 @@ public class LearningManager {
 
     private void writeOpponentInfo(String name, boolean enemyIsRandom) {
         if (enemyIsRandom && enemyInfo.naughty) enemyInfo.naughty = false;
-        String path = dir + name + "_" + enemyInfo.race + ".json";
+        String path = dir + sanitizeFileName(name) + "_" + enemyInfo.race + ".json";
         Util.sendText("Writing result to: " + path);
         writeJSON(enemyInfo, path);
     }
 
     private void writeOpponentHistory(String name) {
-        String path = dir + name + "_" + enemyInfo.race + "-History.json";
+        String path = dir + sanitizeFileName(name) + "_" + enemyInfo.race + "-History.json";
         Util.sendText("Writing history to: " + path);
         writeJSON(enemyHistory, path);
     }
 
     private void readOpponentInfo(String opponentName) {
         Gson enemyInfoJSON = new Gson();
-        String filename = opponentName + "_" + enemyInfo.race + ".json";
-        String path = "bwapi-data/read/" + filename;
+        String filename = sanitizeFileName(opponentName) + "_" + enemyInfo.race + ".json";
+        String[] paths = {"bwapi-data/read/" + filename, "bwapi-data/write/" + filename, "bwapi-data/AI/" + filename};
         try {
-            if (Files.exists(Paths.get(path))) {
-                enemyInfo = enemyInfoJSON.fromJson(new FileReader(path), EnemyInfo.class);
-                return;
+            for (String path : paths) {
+                if (Files.exists(Paths.get(path))) {
+                    try (FileReader reader = new FileReader(path)) {
+                        EnemyInfo loaded = enemyInfoJSON.fromJson(reader, EnemyInfo.class);
+                        if (loaded != null) {
+                            if (loaded.history == null) loaded.history = new ArrayList<>();
+                            enemyInfo = loaded;
+                        }
+                    }
+                    return;
+                }
             }
-            path = "bwapi-data/write/" + filename;
-            if (Files.exists(Paths.get(path))) {
-                enemyInfo = enemyInfoJSON.fromJson(new FileReader(path), EnemyInfo.class);
-                return;
-            }
-            path = "bwapi-data/AI/" + filename;
-            if (Files.exists(Paths.get(path))) {
-                enemyInfo = enemyInfoJSON.fromJson(new FileReader(path), EnemyInfo.class);
-            }
-
         } catch (Exception e) {
             System.err.println("readOpponentInfo");
             e.printStackTrace();

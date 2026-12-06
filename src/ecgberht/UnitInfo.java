@@ -28,6 +28,8 @@ public class UnitInfo implements Comparable<UnitInfo> {
     public int lastVisibleFrame = 0;
     public int shields = 0;
     public int health = 0;
+    private int lastSeenShields = 0;
+    private int lastSeenHealth = 0;
     public double percentHealth = 0.0;
     public double percentShield = 0.0;
     public int energy = 0;
@@ -58,17 +60,32 @@ public class UnitInfo implements Comparable<UnitInfo> {
     }
 
     // Credits to N00byEdge
-    private int expectedHealth() {
-        if (unitType.getRace() == Race.Zerg && unitType.regeneratesHP())
-            return Math.min(((getGs().frameCount - lastVisibleFrame) * ZERGREGEN >> 8) + health, unitType.maxHitPoints());
-        return health;
+    public static int computeExpectedHealth(boolean regeneratesHp, int maxHp, int baseHealth, int elapsedFrames) {
+        if (regeneratesHp && elapsedFrames > 0)
+            return Math.min(((elapsedFrames * ZERGREGEN) >> 8) + baseHealth, maxHp);
+        return baseHealth;
     }
 
-    // Credits to N00byEdge
+    public static int computeExpectedShields(boolean hasProtossShields, int maxShields, int baseShields, int elapsedFrames) {
+        if (hasProtossShields && elapsedFrames > 0)
+            return Math.min(((elapsedFrames * PROTOSSSHIELDREGEN) >> 8) + baseShields, maxShields);
+        return baseShields;
+    }
+
+    private int expectedHealth() {
+        return computeExpectedHealth(
+                unitType.getRace() == Race.Zerg && unitType.regeneratesHP(),
+                unitType.maxHitPoints(),
+                lastSeenHealth,
+                Math.max(0, getGs().frameCount - lastVisibleFrame));
+    }
+
     private int expectedShields() {
-        if (unitType.getRace() == Race.Protoss)
-            return Math.min(((getGs().frameCount - lastVisibleFrame) * PROTOSSSHIELDREGEN >> 8) + shields, unitType.maxShields());
-        return shields;
+        return computeExpectedShields(
+                unitType.getRace() == Race.Protoss,
+                unitType.maxShields(),
+                lastSeenShields,
+                Math.max(0, getGs().frameCount - lastVisibleFrame));
     }
 
     // TODO completion frames
@@ -77,18 +94,30 @@ public class UnitInfo implements Comparable<UnitInfo> {
         unitType = unit.getType();
         visible = unit.isVisible();
         position = visible ? unit.getPosition() : position;
-        currentOrder = unit.getOrder();
+        currentOrder = visible ? unit.getOrder() : currentOrder;
         completed = !completed && visible ? unit.isCompleted() : completed;
         tileposition = visible ? unit.getTilePosition() : tileposition;
-        if (!unitType.isBuilding()) walkposition = new Position(unit.getLeft(), unit.getTop()).toWalkPosition();
-        else walkposition = tileposition.toWalkPosition();
         if (visible) {
+            if (!unitType.isBuilding()) walkposition = new Position(unit.getLeft(), unit.getTop()).toWalkPosition();
+            else walkposition = tileposition.toWalkPosition();
             lastPosition = position;
             lastTileposition = tileposition;
             lastWalkposition = walkposition;
+            lastVisibleFrame = getGs().frameCount;
+            if (unit.isStartingAttack()) lastAttackFrame = getGs().frameCount;
+            lastSeenHealth = unit.getHitPoints();
+            lastSeenShields = unit.getShields();
+            health = lastSeenHealth;
+            shields = lastSeenShields;
+            if (unit instanceof SpellCaster) energy = ((SpellCaster) unit).getEnergy();
+            if (unit instanceof Burrowable) burrowed = ((Burrowable) unit).isBurrowed();
+            flying = unit.isFlying();
+            target = unit instanceof Attacker ? ((Attacker) unit).getTargetUnit() : unit.getOrderTarget();
+        } else {
+            health = expectedHealth();
+            shields = expectedShields();
+            target = null;
         }
-        lastVisibleFrame = visible ? getGs().frameCount : lastVisibleFrame;
-        lastAttackFrame = unit.isStartingAttack() ? getGs().frameCount : lastVisibleFrame;
         if (unit instanceof GroundAttacker)
             groundRange = player.getUnitStatCalculator().weaponMaxRange(unitType.groundWeapon());
         if (unit instanceof AirAttacker)
@@ -97,15 +126,9 @@ public class UnitInfo implements Comparable<UnitInfo> {
             airRange = 5 * 32;
             groundRange = 5 * 32;
         }
-        health = visible ? unit.getHitPoints() : expectedHealth();
-        shields = visible ? unit.getShields() : expectedShields();
-        if (unit instanceof SpellCaster) energy = ((SpellCaster) unit).getEnergy();
         percentHealth = unitType.maxHitPoints() > 0 ? (double) health / (double) unitType.maxHitPoints() : 1.0;
         percentShield = unitType.maxShields() > 0 ? (double) shields / (double) unitType.maxShields() : 1.0;
-        if (unit instanceof Burrowable && visible) burrowed = ((Burrowable) unit).isBurrowed();
-        if (visible) flying = unit.isFlying();
         speed = Util.getSpeed(this);
-        target = unit instanceof Attacker ? ((Attacker) unit).getTargetUnit() : unit.getOrderTarget();
         attackers.clear();
     }
 

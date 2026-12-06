@@ -28,6 +28,7 @@ public class VultureTactics {
     public static class VultureDecisionContext {
         public int hp = 80;
         public boolean retreatingForRepair = false;
+        public boolean allowRepairRetreat = true;
         public boolean isDesignatedScout = false;
         public boolean speedResearched = false;
         public int nearbyAlliedVultures = 1;
@@ -108,12 +109,14 @@ public class VultureTactics {
         }
 
         // 1. Self-preservation: damaged Vultures retreat safely to our base for repair (never suicide!)
-        if (ctx.retreatingForRepair) {
-            if (ctx.hp < REPAIRED_RESUME_THRESHOLD) {
+        if (ctx.allowRepairRetreat) {
+            if (ctx.retreatingForRepair) {
+                if (ctx.hp < REPAIRED_RESUME_THRESHOLD) {
+                    return VultureAction.RETREAT_REPAIR;
+                }
+            } else if (ctx.hp <= LOW_HP_RETREAT_THRESHOLD) {
                 return VultureAction.RETREAT_REPAIR;
             }
-        } else if (ctx.hp <= LOW_HP_RETREAT_THRESHOLD) {
-            return VultureAction.RETREAT_REPAIR;
         }
 
         // 2. Active enemies nearby

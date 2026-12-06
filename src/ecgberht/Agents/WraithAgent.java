@@ -108,10 +108,16 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     }
                 }
             }
-            boolean aaThreatActivelyEngaging = !(sawAnyVisibleAA && hasVisibleFleeingAAOnly);
+            double curAirThreat = threatMap != null ? threatMap.getAirThreatAtPos(myPos) : 0.0;
+            // Don't trigger ghost DODGE_AA from stale mobile ThreatMap memory when we have vision and see no AA
+            boolean aaThreatActivelyEngaging = sawAnyVisibleAA
+                    ? !hasVisibleFleeingAAOnly
+                    : (curAirThreat >= 18.0);
 
-            // Evaluate best harass mineral-line raid point on a cadence (reusing its winning A* path to save CPU!)
-            if (cachedGoal == null || actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES) {
+            // Evaluate best harass mineral-line raid point on a staggered cadence per unit ID to avoid CPU spikes
+            int staggerOffset = Math.abs(unit.getId()) % GOAL_RECALC_FRAMES;
+            if (cachedGoal == null || (actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES
+                    && (actualFrame % GOAL_RECALC_FRAMES == staggerOffset || actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES * 2))) {
                 refreshBestHarassGoalAndPath(threatMap, safelyCloaked);
                 lastGoalEvalFrame = actualFrame;
             } else if (threatMap != null && cachedGoal != null
@@ -128,16 +134,19 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
 
             // Build decision context
             WraithTactics.WraithDecisionContext ctx = new WraithTactics.WraithDecisionContext();
+            boolean canRepairAtHome = !ecgberht.Util.ScenarioDetector.shouldDisableRepairRetreat(
+                    Util.countUnitTypeSelf(UnitType.Terran_SCV));
             ctx.frameCount = actualFrame;
             ctx.hp = unit.getHitPoints();
             ctx.energy = unit.getEnergy();
             ctx.retreatingForRepair = retreatingForRepair;
+            ctx.allowRepairRetreat = canRepairAtHome && actualFrame >= repairRetryBlockUntilFrame;
             ctx.cloakResearched = cloakResearched;
             ctx.isCloaked = isCloaked;
             ctx.isDetected = isDetected;
             ctx.inDetectorGrid = inDetectorGrid;
             ctx.lastCloakFrame = lastCloakFrame;
-            ctx.currentTileAirThreat = threatMap != null ? threatMap.getAirThreatAtPos(myPos) : 0.0;
+            ctx.currentTileAirThreat = curAirThreat;
             ctx.hasNonDetectorAirThreatNearby = hasNonDetectorAA;
             ctx.aaThreatActivelyEngaging = aaThreatActivelyEngaging;
             ctx.hasSafeRaidPath = cachedPath != null && cachedPath.reachable;
@@ -153,15 +162,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             }
 
             WraithTactics.WraithAction action = WraithTactics.decideAction(ctx);
-            boolean canRepairAtHome = !ecgberht.Util.ScenarioDetector.shouldDisableRepairRetreat(
-                    Util.countUnitTypeSelf(UnitType.Terran_SCV));
-            if (action == WraithTactics.WraithAction.RETREAT_REPAIR
-                    && (!canRepairAtHome || actualFrame < repairRetryBlockUntilFrame)) {
-                retreatingForRepair = false;
-                action = (bestTarget != null && (safelyCloaked || ctx.targetTileAirThreat < 12.0))
-                        ? WraithTactics.WraithAction.ATTACK_TARGET
-                        : WraithTactics.WraithAction.NAVIGATE_SAFE_PATH;
-            }
+            if (!ctx.allowRepairRetreat) retreatingForRepair = false;
             switch (action) {
                 case RETREAT_REPAIR:
                     retreatingForRepair = true;

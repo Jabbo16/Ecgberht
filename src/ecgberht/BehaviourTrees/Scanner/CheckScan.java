@@ -167,8 +167,10 @@ public class CheckScan extends BrainAction {
         int rangeMargin = (enemy.unitType == UnitType.Zerg_Lurker && enemy.burrowed) ? 192 : 128;
         for (Squad s : gameState.sqManager.squads.values()) {
             if (s == null || s.members.isEmpty()) continue;
-            // Don't waste scans for a squad running away outside our base
-            if (s.status == Squad.Status.REGROUP && !Util.isInOurBases(enemy)) continue;
+            // Allow scanning for REGROUP squads if they are actually facing Lurkers/DTs (breaks Scan/Regroup deadlock)
+            boolean isLethalCloaked = enemy.unitType == UnitType.Zerg_Lurker
+                    || enemy.unitType == UnitType.Protoss_Dark_Templar;
+            if (s.status == Squad.Status.REGROUP && !Util.isInOurBases(enemy) && !isLethalCloaked) continue;
             for (UnitInfo ally : s.members) {
                 if (ally == null || ally.unit == null || !ally.unit.exists()) continue;
                 if (!Util.canAttack(ally, enemy)) continue;

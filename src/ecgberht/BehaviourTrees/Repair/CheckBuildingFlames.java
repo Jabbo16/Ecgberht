@@ -87,7 +87,7 @@ public class CheckBuildingFlames extends BrainAction {
                         ecgberht.Util.UtilMicro.moveSCV(repairer, target.getPosition());
                     } else if (repairer.getOrder() != Order.Follow && repairer.getOrder() != Order.Repair
                             && gameState.frameCount - repairer.getLastCommandFrame() >= 8) {
-                        repairer.rightClick(target, false);
+                        repairer.repair(target);
                     }
                 } else if (Util.countBuildingAll(UnitType.Terran_Command_Center) < 2 && target instanceof Bunker &&
                         IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush && gameState.frameCount >= 24 * 60 * 2.2) {
@@ -122,6 +122,10 @@ public class CheckBuildingFlames extends BrainAction {
                         return BrainStatus.SUCCESS;
                     }
                 }
+            }
+            // Do not assign new non-Bunker repair tasks when minerals are too low (prevents release/reassign thrashing)
+            if (gameState.getPlayer().minerals() < 5) {
+                return BrainStatus.FAILURE;
             }
             for (MissileTurret b : gameState.tech.Ts) {
                 if (UnitType.Terran_Missile_Turret.maxHitPoints() != b.getHitPoints()) {

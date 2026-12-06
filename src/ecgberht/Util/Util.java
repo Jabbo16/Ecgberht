@@ -227,6 +227,12 @@ public class Util {
     }
 
     public static boolean isConnected(TilePosition start, TilePosition end) {
+        if (start == null || end == null) return false;
+        if (getGs() == null || getGs().bwem == null || getGs().bwem.getMap() == null) return true;
+        Area a1 = getGs().bwem.getMap().getArea(start);
+        Area a2 = getGs().bwem.getMap().getArea(end);
+        if (a1 == null || a2 == null) return true;
+        if (a1.equals(a2)) return true;
         return !getGs().bwem.getMap().getPath(start.toPosition(), end.toPosition()).isEmpty();
     }
 

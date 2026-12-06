@@ -185,7 +185,13 @@ public class BWEB {
             TilePosition oldTile = entry.getValue();
             UnitType oldType = trackedBuildingTypes.get(u);
             if (u == null || !u.exists()) {
-                if (oldTile != null && oldType != null) {
+                boolean foggedEnemy = u instanceof org.openbw.bwapi4j.unit.PlayerUnit
+                        && ((org.openbw.bwapi4j.unit.PlayerUnit) u).getPlayer() != null
+                        && ((org.openbw.bwapi4j.unit.PlayerUnit) u).getPlayer().isEnemy()
+                        && oldTile != null
+                        && !getGs().getGame().getBWMap().isVisible(oldTile);
+                if (foggedEnemy) continue;
+                if (oldTile != null && oldType != null && !oldType.isRefinery()) {
                     removeUsed(oldTile, oldType.tileWidth(), oldType.tileHeight());
                 }
                 it.remove();
@@ -249,8 +255,11 @@ public class BWEB {
                 || trackedTile != null;
 
         if (okayToRemove) {
-            removeUsed(tile, type.tileWidth(), type.tileHeight());
+            if (!type.isRefinery()) {
+                removeUsed(tile, type.tileWidth(), type.tileHeight());
+            }
             if (type.isMineralField()) {
+                removeReserve(tile, type.tileWidth(), type.tileHeight());
                 BWMap bwMap = getGs().getGame().getBWMap();
                 for (int x = tile.getX(); x < tile.getX() + type.tileWidth(); x++) {
                     for (int y = tile.getY(); y < tile.getY() + type.tileHeight(); y++) {

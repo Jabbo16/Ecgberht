@@ -19,12 +19,35 @@ public class CheckDropped extends BrainAction {
         try {
             Worker scv = gameState.chosenWorkerDrop;
             DropShipAgent ship = gameState.mil.chosenDropShip;
-            if (ship == null) return BrainStatus.SUCCESS;
-            if (scv != null && ship.statusToString().equals("RETREAT")) {
+            if (scv == null || !scv.exists()) {
+                gameState.chosenWorkerDrop = null;
+                gameState.mil.chosenDropShip = null;
+                gameState.chosenIsland = null;
+                gameState.islandExpand = false;
+                return BrainStatus.FAILURE;
+            }
+            boolean onIsland = gameState.chosenIsland != null
+                    && gameState.bwem != null && gameState.bwem.getMap() != null
+                    && gameState.chosenIsland.getArea() != null
+                    && gameState.chosenIsland.getArea().equals(gameState.bwem.getMap().getArea(scv.getTilePosition()));
+            if (ship == null) {
+                if (onIsland) return BrainStatus.SUCCESS;
+                gameState.workerIdle.add(scv);
+                gameState.chosenWorkerDrop = null;
+                gameState.chosenIsland = null;
+                gameState.islandExpand = false;
+                return BrainStatus.FAILURE;
+            }
+            if (ship.statusToString().equals("RETREAT")) {
                 Unit transport = scv.getTransport();
                 if (transport == null) {
                     gameState.mil.chosenDropShip = null;
-                    return BrainStatus.SUCCESS;
+                    if (onIsland) return BrainStatus.SUCCESS;
+                    gameState.workerIdle.add(scv);
+                    gameState.chosenWorkerDrop = null;
+                    gameState.chosenIsland = null;
+                    gameState.islandExpand = false;
+                    return BrainStatus.FAILURE;
                 }
             }
             return BrainStatus.FAILURE;
