@@ -37,7 +37,9 @@ public class ChoosePosition extends BrainAction {
             if (gameState.chosenToBuild.isRefinery()) {
                 if (!gameState.vespeneGeysers.isEmpty()) {
                     for (Entry<VespeneGeyser, Boolean> g : gameState.vespeneGeysers.entrySet()) {
-                        if (!g.getValue()) {
+                        if (!g.getValue()
+                                && !ecgberht.BuildingMap.isPlacementBlacklisted(
+                                        g.getKey().getTilePosition(), gameState.chosenToBuild, gameState.frameCount)) {
                             gameState.chosenPosition = g.getKey().getTilePosition();
                             return BrainStatus.SUCCESS;
                         }
@@ -85,7 +87,12 @@ public class ChoosePosition extends BrainAction {
                     }
                 }
                 for (Base b : gameState.BLs) {
-                    if (!gameState.CCs.containsKey(b) && Util.isConnected(b.getLocation(), main)) valid.add(b);
+                    if (!gameState.CCs.containsKey(b)
+                            && !ecgberht.BuildingMap.isPlacementBlacklisted(
+                                    b.getLocation(), UnitType.Terran_Command_Center, gameState.frameCount)
+                            && Util.isConnected(b.getLocation(), main)) {
+                        valid.add(b);
+                    }
                 }
                 List<Base> remove = new ArrayList<>();
                 for (Base b : valid) {
@@ -205,10 +212,11 @@ public class ChoosePosition extends BrainAction {
                     }
 
                     origin = chokeOrigin; // fallback/default
+                    int turretsPerBaseTarget = ecgberht.IntelligenceAgency.enemyHasAirOrCloakedThreats() ? 3 : 2;
                     if (getTurretsNear(chokeOrigin) >= 1) {
                         for (BaseManager.Garrison b : gameState.baseManager.getMyBases()) {
                             TilePosition basePos = b.tile;
-                            if (getTurretsNear(basePos) < 2) {
+                            if (getTurretsNear(basePos) < turretsPerBaseTarget) {
                                 ecgberht.bweb.Station st = ecgberht.bweb.Station.Stations.getStation(b.base);
                                 if (st != null && st.getDefenses() != null) {
                                     for (TilePosition def : st.getDefenses()) {

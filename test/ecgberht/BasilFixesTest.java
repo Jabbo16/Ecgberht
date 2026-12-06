@@ -1,0 +1,86 @@
+package ecgberht;
+
+import ecgberht.BehaviourTrees.Build.Build;
+import ecgberht.BehaviourTrees.Build.ChooseArmory;
+import ecgberht.BehaviourTrees.Build.ChooseBay;
+import ecgberht.BehaviourTrees.Build.ChooseTurret;
+import ecgberht.BehaviourTrees.Training.ChooseFireBat;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.openbw.bwapi4j.TilePosition;
+import org.openbw.bwapi4j.type.Race;
+import org.openbw.bwapi4j.type.UnitType;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+public class BasilFixesTest {
+
+    @AfterEach
+    void cleanup() {
+        BuildingMap.resetStaticState();
+    }
+
+    @Test
+    void buildAbortAndTileBlacklist_stopInfiniteRetryLoopsAndExpireCleanly() {
+        assertFalse(Build.shouldAbortBuild(1, 24, 64.0, false));
+        assertFalse(Build.shouldAbortBuild(3, 120, 64.0, false));
+        // 4 attempts always aborts even when BWAPI build() returned true
+        assertTrue(Build.shouldAbortBuild(4, 120, 64.0, false));
+        // Stuck near build site for 25s aborts even with few attempts
+        assertTrue(Build.shouldAbortBuild(1, 24 * 25, 120.0, false));
+        // Unreachable for 60s aborts regardless of distance
+        assertTrue(Build.shouldAbortBuild(0, 24 * 60, 800.0, false));
+
+        TilePosition badTile = new TilePosition(104, 121);
+        BuildingMap.blacklistPlacement(badTile, UnitType.Terran_Supply_Depot, 5000);
+        assertTrue(BuildingMap.isPlacementBlacklisted(badTile, UnitType.Terran_Supply_Depot, 4999));
+        // Different building type at same tile is tracked independently
+        assertFalse(BuildingMap.isPlacementBlacklisted(badTile, UnitType.Terran_Factory, 4999));
+        // Expires cleanly at/after untilFrame
+        assertFalse(BuildingMap.isPlacementBlacklisted(badTile, UnitType.Terran_Supply_Depot, 5000));
+    }
+
+    @Test
+    void proxyTransition_exitsEarlyWhenHeldOrPastFiveMinutes() {
+        // Early game (2:30): stay in proxy even if opponent has bunkers/sunkens
+        assertFalse(StrategyManager.shouldExitProxyEarly(24 * 150, 2, false));
+        // 3:30 with 2+ Sunkens/Cannons -> exit proxy immediately
+        assertTrue(StrategyManager.shouldExitProxyEarly(24 * 210, 2, false));
+        // 3:30 with Lair/Spire/Robotics -> exit proxy immediately
+        assertTrue(StrategyManager.shouldExitProxyEarly(24 * 210, 0, true));
+        // 3:30 with no static defense and no tier 2 -> continue pressure
+        assertFalse(StrategyManager.shouldExitProxyEarly(24 * 210, 1, false));
+        // 5:00 hard cap -> always exit proxy
+        assertTrue(StrategyManager.shouldExitProxyEarly(24 * 300, 0, false));
+    }
+
+    @Test
+    void tvZAntiMuta_proactiveBayTurretsAndFirebatSkipWorkTogether() {
+        // Non-proxy TvZ starts Bay proactively on Lair, Academy@3:30, or 4:00
+        assertFalse(ChooseBay.needsProactiveTvZBay(Race.Zerg, true, 24 * 300, true, true));
+        assertFalse(ChooseBay.needsProactiveTvZBay(Race.Protoss, false, 24 * 300, true, true));
+        assertTrue(ChooseBay.needsProactiveTvZBay(Race.Zerg, false, 24 * 180, false, true));
+        assertTrue(ChooseBay.needsProactiveTvZBay(Race.Zerg, false, 24 * 210, true, false));
+        assertTrue(ChooseBay.needsProactiveTvZBay(Race.Zerg, false, 24 * 240, false, false));
+
+        // Confirmed air (Spire/Mutas/Carriers) demands 3 turrets/base; cloak/Lurker demands 2/base
+        assertEquals(3, ChooseTurret.computeRequiredTurrets(1, true, true, false));
+        assertEquals(6, ChooseTurret.computeRequiredTurrets(2, true, true, false));
+        assertEquals(4, ChooseTurret.computeRequiredTurrets(2, true, false, false));
+        assertEquals(1, ChooseTurret.computeRequiredTurrets(2, false, false, true));
+        assertEquals(0, ChooseTurret.computeRequiredTurrets(2, false, false, false));
+
+        // Skip Firebats when Zerg goes Mutas with few Zerglings
+        assertTrue(ChooseFireBat.shouldSkipFirebatsAgainstAir(true, 2));
+        assertFalse(ChooseFireBat.shouldSkipFirebatsAgainstAir(true, 12));
+        assertFalse(ChooseFireBat.shouldSkipFirebatsAgainstAir(false, 2));
+    }
+
+    @Test
+    void urgentArmory_triggersAgainstAirWithOneFactory() {
+        assertTrue(ChooseArmory.needsUrgentAirArmory(true, 1, 0));
+        assertFalse(ChooseArmory.needsUrgentAirArmory(true, 0, 0));
+        assertFalse(ChooseArmory.needsUrgentAirArmory(true, 2, 1));
+        assertFalse(ChooseArmory.needsUrgentAirArmory(false, 2, 0));
+    }
+}

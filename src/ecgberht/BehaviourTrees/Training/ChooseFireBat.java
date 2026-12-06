@@ -17,6 +17,10 @@ public class ChooseFireBat extends BrainAction {
         super(name, gh);
     }
 
+    public static boolean shouldSkipFirebatsAgainstAir(boolean enemyHasMutasOrSpire, int enemyZerglings) {
+        return enemyHasMutasOrSpire && enemyZerglings < 8;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -24,6 +28,10 @@ public class ChooseFireBat extends BrainAction {
                     || gameState.maxBats <= 0
                     || !gameState.macro.canAffordUnit(gameState, UnitType.Terran_Firebat)
                     || gameState.macro.shouldSaveGasForCriticalTech(gameState)) return BrainStatus.FAILURE;
+            boolean enemyMutasOrSpire = ecgberht.IntelligenceAgency.enemyHasType(
+                    UnitType.Zerg_Mutalisk, UnitType.Zerg_Spire);
+            int enemyLings = ecgberht.IntelligenceAgency.getNumberEnemyType(UnitType.Zerg_Zergling);
+            if (shouldSkipFirebatsAgainstAir(enemyMutasOrSpire, enemyLings)) return BrainStatus.FAILURE;
             int latencyGuard = Math.max(4, gameState.getIH().getRemainingLatencyFrames() + 2);
             if (gameState.frameCount - lastQueuedFrame < latencyGuard) return BrainStatus.FAILURE;
             int marines = Util.countUnitTypeSelf(UnitType.Terran_Marine);

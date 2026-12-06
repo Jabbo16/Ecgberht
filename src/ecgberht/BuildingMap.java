@@ -21,9 +21,36 @@ import static ecgberht.Ecgberht.getGs;
 public class BuildingMap implements Cloneable {
 
     public final static Map<Area, Set<TilePosition>> tilesArea = new HashMap<>();
+    private final static Map<String, Integer> failedPlacements = new HashMap<>();
 
     public static void resetStaticState() {
         tilesArea.clear();
+        failedPlacements.clear();
+    }
+
+    public static void blacklistPlacement(TilePosition tp, UnitType type, int untilFrame) {
+        if (tp == null || type == null) return;
+        failedPlacements.put(placementKey(tp, type), untilFrame);
+    }
+
+    public static boolean isPlacementBlacklisted(TilePosition tp, UnitType type, int currentFrame) {
+        if (tp == null || type == null || failedPlacements.isEmpty()) return false;
+        String key = placementKey(tp, type);
+        Integer until = failedPlacements.get(key);
+        if (until == null) return false;
+        if (currentFrame >= until) {
+            failedPlacements.remove(key);
+            return false;
+        }
+        return true;
+    }
+
+    private static String placementKey(TilePosition tp, UnitType type) {
+        return tp.getX() + "," + tp.getY() + ":" + type.getId();
+    }
+
+    private static int currentFrameSafe() {
+        return getGs() != null ? getGs().frameCount : 0;
     }
     private Player self;
     private int height;
@@ -327,7 +354,9 @@ public class BuildingMap implements Cloneable {
             int ii = t.getY();
             int jj = t.getX();
             if (!map[ii][jj].equals("M") && !map[ii][jj].equals("V") && !map[ii][jj].equals("E") && !map[ii][jj].equals("B")
-                    && Integer.parseInt(map[ii][jj]) >= size && checkUnitsChosenBuildingGrid(t, buildingType)) {
+                    && Integer.parseInt(map[ii][jj]) >= size
+                    && !isPlacementBlacklisted(t, buildingType, currentFrameSafe())
+                    && checkUnitsChosenBuildingGrid(t, buildingType)) {
                 return t;
             }
         }
@@ -379,12 +408,14 @@ public class BuildingMap implements Cloneable {
                         if ((ii >= 0 && ii < height) && (jj >= 0 && jj < width) && (!map[ii][jj].equals("M")
                                 && !map[ii][jj].equals("V") && !map[ii][jj].equals("E") && !map[ii][jj].equals("B"))
                                 && Integer.parseInt(map[ii][jj]) >= size) {
+                            TilePosition cand = new TilePosition(jj, ii);
                             if (enforceArea) {
-                                Area bunk = bwem.getMap().getArea(new TilePosition(jj, ii));
+                                Area bunk = bwem.getMap().getArea(cand);
                                 if (bunk != null && !bunk.equals(preferredBunkerArea)) continue;
                             }
-                            if (checkUnitsChosenBuildingGrid(new TilePosition(jj, ii), buildingType)) {
-                                return new TilePosition(jj, ii);
+                            if (!isPlacementBlacklisted(cand, buildingType, currentFrameSafe())
+                                    && checkUnitsChosenBuildingGrid(cand, buildingType)) {
+                                return cand;
                             }
                         }
                     }
@@ -406,6 +437,7 @@ public class BuildingMap implements Cloneable {
 
     public boolean tileBuildableExact(TilePosition pos, UnitType type) {
         if (pos == null || type == null) return false;
+        if (isPlacementBlacklisted(pos, type, currentFrameSafe())) return false;
         int startX = pos.getX();
         int startY = pos.getY();
         int endX = startX + type.tileWidth();
@@ -429,6 +461,9 @@ public class BuildingMap implements Cloneable {
                 for (int x = addonX; x < addonX + 2; x++) {
                     if (y < 0 || y >= map.length || x < 0 || x >= map[0].length) return false;
                     if (map[y][x].equals("M") || map[y][x].equals("V") || map[y][x].equals("E") || map[y][x].equals("0")) {
+                        return false;
+                    }
+                    if (!bw.getBWMap().isBuildable(x, y, true)) {
                         return false;
                     }
                 }
@@ -464,8 +499,10 @@ public class BuildingMap implements Cloneable {
                         Area area = bwem.getMap().getArea(new TilePosition(jj, ii));
                         if (area != null && area.equals(getGs().naturalArea) && !expandBunker) continue;
                         if (area != null && !area.equals(getGs().naturalArea) && expandBunker) continue;
-                        if (checkUnitsChosenBuildingGrid(new TilePosition(jj, ii), UnitType.Terran_Bunker)) {
-                            TilePosition newPosition = new TilePosition(jj, ii);
+                        TilePosition candBunk = new TilePosition(jj, ii);
+                        if (!isPlacementBlacklisted(candBunk, UnitType.Terran_Bunker, currentFrameSafe())
+                                && checkUnitsChosenBuildingGrid(candBunk, UnitType.Terran_Bunker)) {
+                            TilePosition newPosition = candBunk;
                             Position centerBunker = Util.getUnitCenterPosition(newPosition.toPosition(), UnitType.Terran_Bunker);
                             if (chokeWidth <= 64.0 && Util.broodWarDistance(choke.getCenter().toPosition(), centerBunker) <= 64)
                                 continue;
@@ -521,8 +558,10 @@ public class BuildingMap implements Cloneable {
                             && !map[ii][jj].equals("B")) && Integer.parseInt(map[ii][jj]) >= size) {
                         Area tileArea = bwem != null && bwem.getMap() != null ? bwem.getMap().getArea(new TilePosition(jj, ii)) : null;
                         if (tileArea != null && tileArea.equals(getGs().naturalArea)) continue;
-                        if (checkUnitsChosenBuildingGrid(new TilePosition(jj, ii), UnitType.Terran_Bunker)) {
-                            TilePosition newPosition = new TilePosition(jj, ii);
+                        TilePosition candBunk = new TilePosition(jj, ii);
+                        if (!isPlacementBlacklisted(candBunk, UnitType.Terran_Bunker, currentFrameSafe())
+                                && checkUnitsChosenBuildingGrid(candBunk, UnitType.Terran_Bunker)) {
+                            TilePosition newPosition = candBunk;
                             double newDist = Util.broodWarDistance(Util.getUnitCenterPosition(newPosition.toPosition(), UnitType.Terran_Bunker), choke.getCenter().toPosition());
                             if (bunkerPlace == null || newDist < dist) {
                                 bunkerPlace = newPosition;

@@ -1,6 +1,7 @@
 package ecgberht.BehaviourTrees.Build;
 import ecgberht.brain.*;
 
+import ecgberht.BuildingMap;
 import ecgberht.GameState;
 import ecgberht.Util.MutablePair;
 import ecgberht.brain.BrainStatus;
@@ -12,33 +13,68 @@ import org.openbw.bwapi4j.type.UnitType;
 import org.openbw.bwapi4j.unit.SCV;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Map.Entry;
 
 public class Build extends BrainAction {
 
-    private final java.util.Map<Integer, Integer> buildFailCount = new java.util.HashMap<>();
+    public static final int PLACEMENT_BLACKLIST_FRAMES = 24 * 90; // 90 seconds
+    private static final int MAX_BUILD_ATTEMPTS = 4;
+    private static final int MAX_UNBUILDABLE_ATTEMPTS = 3;
+    private static final int MAX_NEAR_SITE_FRAMES = 24 * 25;
+    private static final int MAX_TOTAL_ASSIGNMENT_FRAMES = 24 * 60;
+
+    private final Map<Integer, Integer> buildAttemptCount = new HashMap<>();
+    private final Map<Integer, Integer> buildAssignFrame = new HashMap<>();
 
     public Build(String name, GameState gh) {
         super(name, gh);
     }
 
+    /**
+     * Decide whether a pending worker build assignment is stuck/unbuildable and must be aborted + blacklisted.
+     * Note: BWAPI's Unit.build() returns true even when StarCraft rejects placement 3 frames later,
+     * so attempts MUST be counted across all retries rather than reset when build() returns true.
+     */
+    public static boolean shouldAbortBuild(
+            int attempts,
+            int elapsedFrames,
+            double distancePx,
+            boolean visibleAndUnbuildable) {
+        if (visibleAndUnbuildable && attempts >= MAX_UNBUILDABLE_ATTEMPTS) return true;
+        if (attempts >= MAX_BUILD_ATTEMPTS) return true;
+        if (elapsedFrames >= MAX_NEAR_SITE_FRAMES && distancePx <= 160.0) return true;
+        return elapsedFrames >= MAX_TOTAL_ASSIGNMENT_FRAMES;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
-            buildFailCount.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
+            buildAttemptCount.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
+            buildAssignFrame.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
             List<SCV> toRemove = new ArrayList<>();
             for (Entry<SCV, MutablePair<UnitType, TilePosition>> u : gameState.eco.workerBuild.entrySet()) {
                 SCV chosen = u.getKey();
                 TilePosition tp = u.getValue().second;
                 UnitType type = u.getValue().first;
+                int scvId = chosen.getId();
+                int startFrame = buildAssignFrame.computeIfAbsent(scvId, k -> gameState.frameCount);
+                int elapsed = Math.max(0, gameState.frameCount - startFrame);
                 Position realEnd = ecgberht.Util.Util.getUnitCenterPosition(tp.toPosition(), type);
+                double distToSite = chosen.getDistance(realEnd);
                 boolean specialCCWalk = type == UnitType.Terran_Command_Center
                         && (!gameState.walkingMinerals.isEmpty() || gameState.fortressSpecialBLsTiles.contains(tp));
                 boolean isVisible = gameState.getGame().getBWMap().isVisible(tp);
                 boolean canAfford = gameState.canAfford(type);
 
-                if (!specialCCWalk && chosen.getDistance(realEnd) > 128) {
+                if (elapsed >= MAX_TOTAL_ASSIGNMENT_FRAMES && chosen.getOrder() != Order.PlaceBuilding) {
+                    abortAndBlacklist(chosen, tp, type, toRemove);
+                    continue;
+                }
+
+                if (!specialCCWalk && distToSite > 128) {
                     if (!isVisible || !canAfford || chosen.getOrder() == Order.PlayerGuard
                             || ecgberht.Util.UtilMicro.shouldMineralWalkNow(chosen, realEnd)) {
                         ecgberht.Util.UtilMicro.moveSCV(chosen, realEnd);
@@ -67,7 +103,7 @@ public class Build extends BrainAction {
                     }
                     if (mineBlocking) continue;
 
-                    // Clear any other friendly movable ground unit standing inside the building footprint (e.g. stranded SCV on an island)
+                    // Clear any other friendly movable ground unit standing inside the building footprint
                     boolean allyBlocking = false;
                     int leftPx = tp.getX() * 32 - 8;
                     int topPx = tp.getY() * 32 - 8;
@@ -101,46 +137,28 @@ public class Build extends BrainAction {
                     }
                     if (allyBlocking) continue;
 
-                    if (gameState.frameCount - chosen.getLastCommandFrame() < 8) {
+                    if (gameState.frameCount - chosen.getLastCommandFrame() < 14) {
                         continue;
                     }
+
+                    int attempts = buildAttemptCount.merge(scvId, 1, Integer::sum);
+
+                    if (shouldAbortBuild(attempts, elapsed, distToSite, false)) {
+                        abortAndBlacklist(chosen, tp, type, toRemove);
+                        continue;
+                    }
+
                     if (type == UnitType.Terran_Bunker) {
                         if (!chosen.build(tp, type)) {
-                            toRemove.add(chosen);
-                            chosen.stop(false);
-                            gameState.workerIdle.add(chosen);
-                            buildFailCount.remove(chosen.getId());
-                        } else {
-                            buildFailCount.remove(chosen.getId());
-                        }
-                    } else if (chosen.getOrder() == Order.PlayerGuard) {
-                        if (!chosen.build(tp, type)) {
-                            int fails = buildFailCount.merge(chosen.getId(), 1, Integer::sum);
-                            if (fails >= 6) {
-                                toRemove.add(chosen);
-                                chosen.stop(false);
-                                gameState.workerIdle.add(chosen);
-                                buildFailCount.remove(chosen.getId());
-                            } else {
-                                nudgeBuilderWalkable(chosen, realEnd, type);
-                            }
-                        } else {
-                            buildFailCount.remove(chosen.getId());
+                            abortAndBlacklist(chosen, tp, type, toRemove);
                         }
                     } else if (!chosen.build(tp, type)) {
-                        if (chosen.getDistance(realEnd) <= 96) {
-                            int fails = buildFailCount.merge(chosen.getId(), 1, Integer::sum);
-                            if (fails >= 6) {
-                                toRemove.add(chosen);
-                                chosen.stop(false);
-                                gameState.workerIdle.add(chosen);
-                                buildFailCount.remove(chosen.getId());
-                            } else {
-                                nudgeBuilderWalkable(chosen, realEnd, type);
-                            }
+                        if (distToSite <= 128) {
+                            nudgeBuilderWalkable(chosen, realEnd, type);
                         }
-                    } else {
-                        buildFailCount.remove(chosen.getId());
+                    } else if (attempts >= 2 && distToSite <= 128) {
+                        // Nudge SCV slightly on retry in case SCV's own body/pathing blocked placement
+                        nudgeBuilderWalkable(chosen, realEnd, type);
                     }
                 }
             }
@@ -152,6 +170,18 @@ public class Build extends BrainAction {
             e.printStackTrace();
             return BrainStatus.ERROR;
         }
+    }
+
+    private void abortAndBlacklist(SCV chosen, TilePosition tp, UnitType type, List<SCV> toRemove) {
+        toRemove.add(chosen);
+        chosen.stop(false);
+        gameState.workerIdle.add(chosen);
+        buildAttemptCount.remove(chosen.getId());
+        buildAssignFrame.remove(chosen.getId());
+        int blacklistDuration = (type == UnitType.Terran_Refinery || type == UnitType.Terran_Command_Center)
+                ? 24 * 30
+                : PLACEMENT_BLACKLIST_FRAMES;
+        BuildingMap.blacklistPlacement(tp, type, gameState.frameCount + blacklistDuration);
     }
 
     private void nudgeBuilderWalkable(SCV chosen, Position realEnd, UnitType type) {
@@ -169,9 +199,3 @@ public class Build extends BrainAction {
         }
     }
 }
-
-
-
-
-
-

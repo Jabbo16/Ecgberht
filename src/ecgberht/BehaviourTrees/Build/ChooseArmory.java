@@ -2,10 +2,11 @@ package ecgberht.BehaviourTrees.Build;
 import ecgberht.brain.*;
 
 import ecgberht.GameState;
+import ecgberht.IntelligenceAgency;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
-import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
+import ecgberht.brain.BrainStatus;
 import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.type.TechType;
 import org.openbw.bwapi4j.type.UnitType;
@@ -14,18 +15,47 @@ import org.openbw.bwapi4j.unit.Building;
 
 public class ChooseArmory extends BrainAction {
 
+    private final boolean urgentOnly;
+
     public ChooseArmory(String name, GameState gh) {
+        this(name, gh, false);
+    }
+
+    public ChooseArmory(String name, GameState gh, boolean urgentOnly) {
         super(name, gh);
+        this.urgentOnly = urgentOnly;
+    }
+
+    /**
+     * Against confirmed air threats (Mutalisks, Carriers, Scouts, Wraiths, Stargate), Armory is essential
+     * to unlock Goliaths and Charon Boosters rather than optional late-game tech.
+     */
+    public static boolean needsUrgentAirArmory(boolean enemyHasAirThreat, int factoryCount, int existingArmories) {
+        return enemyHasAirThreat && factoryCount >= 1 && existingArmories == 0;
     }
 
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.tech.Fs.isEmpty() || !gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode))
+            boolean enemyAir = IntelligenceAgency.enemyHasType(
+                    UnitType.Zerg_Spire, UnitType.Zerg_Mutalisk, UnitType.Zerg_Guardian,
+                    UnitType.Protoss_Stargate, UnitType.Protoss_Carrier, UnitType.Protoss_Scout, UnitType.Protoss_Shuttle,
+                    UnitType.Terran_Starport, UnitType.Terran_Wraith, UnitType.Terran_Battlecruiser);
+            int existingArmories = Util.countBuildingAll(UnitType.Terran_Armory);
+            boolean urgentAir = needsUrgentAirArmory(enemyAir, gameState.tech.Fs.size(), existingArmories);
+
+            if (urgentOnly && !urgentAir) {
                 return BrainStatus.FAILURE;
-            if (gameState.macro.shouldDelayNonEssentialTech(gameState.macro.buildContext(gameState)))
-                return BrainStatus.FAILURE;
-            if (gameState.tech.Fs.size() < gameState.getStrat().facForArmory) return BrainStatus.FAILURE;
+            }
+            if (!urgentAir) {
+                if (gameState.tech.Fs.isEmpty() || !gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode)) {
+                    return BrainStatus.FAILURE;
+                }
+                if (gameState.macro.shouldDelayNonEssentialTech(gameState.macro.buildContext(gameState))) {
+                    return BrainStatus.FAILURE;
+                }
+                if (gameState.tech.Fs.size() < gameState.getStrat().facForArmory) return BrainStatus.FAILURE;
+            }
             if (Util.countUnitTypeSelf(UnitType.Terran_Armory) < gameState.getStrat().numArmories) {
                 for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
                     if (w.first == UnitType.Terran_Armory) return BrainStatus.FAILURE;
@@ -44,9 +74,3 @@ public class ChooseArmory extends BrainAction {
         }
     }
 }
-
-
-
-
-
-

@@ -118,16 +118,24 @@ public class Ecgberht implements BWEventListener {
                 gs.setStrat(new FullMech());
                 transition();
             }
-            if (gs.frameCount == 24 * 60 * 8 && gs.getStrat().proxy) {
-                gs.scipio.chooseProxyTransition();
-                List<UnitInfo> workersToDelete = new ArrayList<>();
-                for (UnitInfo u : gs.mil.myArmy) {
-                    if (!(u.unit instanceof Worker)) continue;
-                    workersToDelete.add(u);
+            if (gs.getStrat().proxy) {
+                int enemyStaticDef = IntelligenceAgency.getNumberEnemyType(UnitType.Zerg_Sunken_Colony)
+                        + IntelligenceAgency.getNumberEnemyType(UnitType.Protoss_Photon_Cannon)
+                        + IntelligenceAgency.getNumberEnemyType(UnitType.Terran_Bunker);
+                boolean enemyTier2 = IntelligenceAgency.enemyHasType(
+                        UnitType.Zerg_Lair, UnitType.Zerg_Spire, UnitType.Zerg_Hydralisk_Den,
+                        UnitType.Protoss_Robotics_Facility, UnitType.Protoss_Stargate, UnitType.Terran_Factory);
+                if (StrategyManager.shouldExitProxyEarly(gs.frameCount, enemyStaticDef, enemyTier2)) {
+                    gs.scipio.chooseProxyTransition();
+                    List<UnitInfo> workersToDelete = new ArrayList<>();
+                    for (UnitInfo u : gs.mil.myArmy) {
+                        if (!(u.unit instanceof Worker)) continue;
+                        workersToDelete.add(u);
+                    }
+                    gs.mil.myArmy.removeAll(workersToDelete);
+                    workersToDelete.forEach(u -> gs.workerIdle.add((Worker) u.unit));
+                    transition();
                 }
-                gs.mil.myArmy.removeAll(workersToDelete);
-                workersToDelete.forEach(u -> gs.workerIdle.add((Worker) u.unit));
-                transition();
             }
             if (bw.getBWMap().mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67") && 
                     gs.getStrat().name.equals("PlasmaWraithHell") && gs.frameCount == 24 * 700) {
@@ -279,6 +287,7 @@ public class Ecgberht implements BWEventListener {
         ChooseAcademy cAcaUrg = new ChooseAcademy("Choose Urgent Academy", gs, true);
         ChooseBay cBayUrg = new ChooseBay("Choose Urgent Bay", gs, true);
         ChooseFactory cFarUrg = new ChooseFactory("Choose Urgent Factory", gs, true);
+        ChooseArmory cArmUrg = new ChooseArmory("Choose Urgent Armory", gs, true);
         ChoosePort cPorUrg = new ChoosePort("Choose Urgent Star Port", gs, true);
         ChooseScience cSciUrg = new ChooseScience("Choose Urgent Science Facility", gs, true);
         ChooseBarracks cBarUrg = new ChooseBarracks("Choose Urgent Barracks", gs, true);
@@ -290,6 +299,7 @@ public class Ecgberht implements BWEventListener {
         chooseUrgentBuilding.addSubNode(cNB);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Academy)) chooseUrgentBuilding.addSubNode(cAcaUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Factory)) chooseUrgentBuilding.addSubNode(cFarUrg);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Armory)) chooseUrgentBuilding.addSubNode(cArmUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Starport)) chooseUrgentBuilding.addSubNode(cPorUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Science_Facility)) chooseUrgentBuilding.addSubNode(cSciUrg);
         chooseUrgentBuilding.addSubNode(cBarUrg);

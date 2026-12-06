@@ -4,8 +4,8 @@ import ecgberht.brain.*;
 import ecgberht.GameState;
 import ecgberht.IntelligenceAgency;
 import ecgberht.Util.MutablePair;
-import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
+import ecgberht.brain.BrainStatus;
 import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.type.UnitType;
 import org.openbw.bwapi4j.unit.Building;
@@ -26,21 +26,40 @@ public class ChooseTurret extends BrainAction {
         this.urgentOnly = urgentOnly;
     }
 
+    public static int computeRequiredTurrets(
+            int numBases,
+            boolean hasAirOrCloakThreat,
+            boolean hasConfirmedAirThreat,
+            boolean reachedArmyForTurret) {
+        int bases = Math.max(1, numBases);
+        if (hasConfirmedAirThreat) {
+            return Math.max(3, bases * 3);
+        }
+        if (hasAirOrCloakThreat) {
+            return Math.max(2, bases * 2);
+        }
+        return reachedArmyForTurret ? 1 : 0;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
-            int requiredTurrets = 0;
-            boolean hasThreat = IntelligenceAgency.enemyHasAirOrCloakedThreats() ||
-                                IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker, UnitType.Protoss_Dark_Templar);
+            boolean hasConfirmedAir = IntelligenceAgency.enemyHasType(
+                    UnitType.Zerg_Spire, UnitType.Zerg_Mutalisk, UnitType.Zerg_Guardian,
+                    UnitType.Terran_Starport, UnitType.Terran_Wraith, UnitType.Terran_Battlecruiser,
+                    UnitType.Protoss_Stargate, UnitType.Protoss_Carrier, UnitType.Protoss_Scout, UnitType.Protoss_Arbiter);
+            boolean hasThreat = hasConfirmedAir
+                    || IntelligenceAgency.enemyHasAirOrCloakedThreats()
+                    || IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker, UnitType.Protoss_Dark_Templar);
 
             if (urgentOnly && !hasThreat) {
                 return BrainStatus.FAILURE;
             }
-            if (hasThreat) {
-                requiredTurrets = Math.max(2, gameState.baseManager.getMyBases().size() * 2);
-            } else if (gameState.getArmySize() >= gameState.getStrat().armyForTurret) {
-                requiredTurrets = 1;
-            }
+            int requiredTurrets = computeRequiredTurrets(
+                    gameState.baseManager.getMyBases().size(),
+                    hasThreat,
+                    hasConfirmedAir,
+                    gameState.getArmySize() >= gameState.getStrat().armyForTurret);
 
             if (requiredTurrets == 0) {
                 return BrainStatus.FAILURE;
@@ -79,9 +98,3 @@ public class ChooseTurret extends BrainAction {
         }
     }
 }
-
-
-
-
-
-

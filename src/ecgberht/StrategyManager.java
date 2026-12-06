@@ -125,6 +125,15 @@ public class StrategyManager {
         return sWinRate + ucbVal;
     }
 
+    /**
+     * Decide when a proxy rush (ProxyBBS / ProxyEightRax) has stalled and should transition to standard macro
+     * instead of staying trapped without gas/tech/expansions until 08:00.
+     */
+    public static boolean shouldExitProxyEarly(int frameCount, int enemyStaticDefenses, boolean enemyHasTier2Tech) {
+        if (frameCount >= 24 * 60 * 5) return true; // 5:00 hard cap
+        return frameCount >= 24 * 210 && (enemyStaticDefenses >= 2 || enemyHasTier2Tech);
+    }
+
     void choose14CCTransition() {
         double C = 0.75;
         int totalGamesPlayed = getGs().learningManager.getEnemyInfo().wins + getGs().learningManager.getEnemyInfo().losses;
