@@ -28,9 +28,12 @@ public class ChooseSituationalUnit extends BrainAction {
                 if (!u.exists()) continue;
                 if (u instanceof Dropship) existingDropships++;
             }
-            boolean dtThreatEarly = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar);
+            boolean cloakOrSpellThreatEarly = IntelligenceAgency.enemyHasType(
+                    UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives,
+                    UnitType.Protoss_Arbiter, UnitType.Protoss_Arbiter_Tribunal,
+                    UnitType.Zerg_Lurker, UnitType.Zerg_Defiler);
             int vesselCountEarly = Util.countUnitTypeSelf(UnitType.Terran_Science_Vessel);
-            boolean urgentFirstVesselNeeded = dtThreatEarly && vesselCountEarly == 0;
+            boolean urgentFirstVesselNeeded = cloakOrSpellThreatEarly && vesselCountEarly == 0;
             boolean wantIslandDropship = !gameState.islandBases.isEmpty() && existingDropships == 0 && !urgentFirstVesselNeeded;
 
             VultureDropTactics.TrainDropContext dropCtx = new VultureDropTactics.TrainDropContext();
@@ -109,16 +112,19 @@ public class ChooseSituationalUnit extends BrainAction {
                 }
             }
             
-            // Testing vessels
-            boolean dtThreat = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar);
+            // Science Vessels: urgent detection & spell counter against DTs, Lurkers, Arbiters, and Defilers
+            boolean urgentDetectionOrSpellThreat = IntelligenceAgency.enemyHasType(
+                    UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives,
+                    UnitType.Protoss_Arbiter, UnitType.Protoss_Arbiter_Tribunal,
+                    UnitType.Zerg_Lurker, UnitType.Zerg_Defiler);
             int vesselCount = Util.countUnitTypeSelf(UnitType.Terran_Science_Vessel);
-            int targetMaxVessels = dtThreat ? Math.max(2, gameState.maxVessels) : gameState.maxVessels;
+            int targetMaxVessels = urgentDetectionOrSpellThreat ? Math.max(2, gameState.maxVessels) : gameState.maxVessels;
             if (vesselCount >= targetMaxVessels || gameState.eco.workerMining.isEmpty())
                 return BrainStatus.FAILURE;
-            if (!dtThreat && vesselCount > 0 && !gameState.needToAttack())
+            if (!urgentDetectionOrSpellThreat && vesselCount > 0 && !gameState.needToAttack())
                 return BrainStatus.FAILURE;
             String strat = gameState.getStrat().name;
-            if (!dtThreat && (strat.equals("FullMech") || strat.equals("MechGreedyFE"))
+            if (!urgentDetectionOrSpellThreat && (strat.equals("FullMech") || strat.equals("MechGreedyFE"))
                     && Util.getNumberCCs() + (int) gameState.eco.workerTask.values().stream().filter(u -> u instanceof CommandCenter).count() < 3)
                 return BrainStatus.FAILURE;
             tower = false;
@@ -129,7 +135,7 @@ public class ChooseSituationalUnit extends BrainAction {
                 if (science && tower) break;
             }
             if (!tower || !science) return BrainStatus.FAILURE;
-            if (!(dtThreat && vesselCount == 0) && gameState.macro.shouldSaveGasForCriticalTech(gameState))
+            if (!(urgentDetectionOrSpellThreat && vesselCount == 0) && gameState.macro.shouldSaveGasForCriticalTech(gameState))
                 return BrainStatus.FAILURE;
             for (Starport s : gameState.tech.Ps) {
                 if (s.getAddon() != null && s.getAddon().isCompleted()

@@ -549,13 +549,9 @@ public class Squad implements Comparable<Squad> {
                     UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, attack));
                     return;
                 }
-                // Experimental storm dodging?
-                if (((MobileUnit) u.unit).isUnderStorm()) {
-                    Position closestCC = getGs().getNearestCC(u.position, true);
-                    if (closestCC != null) {
-                        UtilMicro.move((MobileUnit) u.unit, closestCC);
-                        return;
-                    }
+                // Dodge Psionic Storm immediately by stepping radially outside its AoE
+                if (dodgePsionicStorm(u)) {
+                    return;
                 }
                 // Pull melee units (Firebats) away from undetected burrowed Lurkers instead of suiciding on spines
                 UnitInfo undetectedMeleeLurker = findNearbyUndetectedLurker(u, 250);
@@ -904,6 +900,9 @@ public class Squad implements Comparable<Squad> {
 
     private void microMedic(UnitInfo uInfo, Set<Unit> marinesToHeal) {
         Medic u = (Medic) uInfo.unit;
+        if (dodgePsionicStorm(uInfo)) {
+            return;
+        }
         PlayerUnit healTarget = u.getEnergy() >= 1 ? getHealTarget(u, marinesToHeal) : null;
         if (healTarget != null) {
             UtilMicro.heal(u, healTarget);
@@ -1029,10 +1028,52 @@ public class Squad implements Comparable<Squad> {
         return null;
     }
 
+    private boolean dodgePsionicStorm(UnitInfo u) {
+        if (u == null || u.position == null || !(u.unit instanceof MobileUnit)) return false;
+        if (u.unitType == UnitType.Terran_Siege_Tank_Siege_Mode) return false;
+        MobileUnit mu = (MobileUnit) u.unit;
+        Position stormCenter = null;
+        double closestStorm = 104.0;
+        if (getGs().getGame() != null && getGs().getGame().getBullets() != null) {
+            for (org.openbw.bwapi4j.Bullet b : getGs().getGame().getBullets()) {
+                if (b == null || !b.isExists() || b.getType() != org.openbw.bwapi4j.type.BulletType.Psionic_Storm) {
+                    continue;
+                }
+                Position bp = b.getPosition();
+                if (bp != null) {
+                    double d = u.position.getDistance(bp);
+                    if (d < closestStorm) {
+                        closestStorm = d;
+                        stormCenter = bp;
+                    }
+                }
+            }
+        }
+        if (!mu.isUnderStorm() && stormCenter == null) return false;
+        if (stormCenter != null) {
+            int[] esc = RangedMicro.computeStormEscapePosition(
+                    u.position.getX(), u.position.getY(), stormCenter.getX(), stormCenter.getY(), 128);
+            Position safePos = Util.cropPosition(new Position(esc[0], esc[1]));
+            if (getGs().getGame().getBWMap().isValidPosition(safePos)
+                    && (u.flying || getGs().getGame().getBWMap().isWalkable(safePos.toWalkPosition()))) {
+                UtilMicro.move(mu, safePos);
+                return true;
+            }
+        }
+        Position closestCC = getGs().getNearestCC(u.position, true);
+        if (closestCC != null) {
+            UtilMicro.move(mu, closestCC);
+            return true;
+        }
+        return false;
+    }
+
     private void executeRangedAttackLogic(UnitInfo u) {
         if (u.unit.isAttackFrame() || u.unit.isStartingAttack())
             return;
         if (getGs().frameCount == u.unit.getLastCommandFrame())
+            return;
+        if (dodgePsionicStorm(u))
             return;
         UnitInfo undetectedLurker = !u.flying ? findNearbyUndetectedLurker(u, 250) : null;
         if (undetectedLurker != null && u.unitType != UnitType.Terran_Siege_Tank_Siege_Mode) {

@@ -25,6 +25,61 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
     private Position center;
     private Unit target;
     private Unit oldTarget;
+    private int lastSpellCastFrame = -100;
+    private static final int SPELL_CAST_COOLDOWN = 16;
+
+    /**
+     * Pure scoring helper for Irradiate targets (adds high priority for Defilers & Ultralisks!).
+     */
+    public static double scoreIrradiateTarget(UnitType type, boolean burrowed, double percentHealth, int closeOrganicCount) {
+        double base = 1.0;
+        if (type == UnitType.Zerg_Defiler) base = 24.0;
+        else if (type == UnitType.Zerg_Lurker) base = burrowed ? 20.0 : 18.0;
+        else if (type == UnitType.Zerg_Ultralisk) base = 14.0;
+        else if (type == UnitType.Zerg_Mutalisk) base = 8.0;
+        else if (type == UnitType.Zerg_Guardian) base = 10.0;
+        else if (type == UnitType.Zerg_Hydralisk) base = 5.0;
+        else if (type == UnitType.Zerg_Zergling) base = 2.0;
+        double score = base * Math.max(0.2, percentHealth);
+        double multiplier = (type == UnitType.Terran_Siege_Tank_Tank_Mode || type == UnitType.Terran_Siege_Tank_Siege_Mode) ? 3.75
+                : type == UnitType.Zerg_Lurker ? 2.5
+                : type == UnitType.Zerg_Mutalisk ? 2.0 : 1.0;
+        return score + multiplier * closeOrganicCount;
+    }
+
+    /**
+     * Pure scoring helper for EMP targets: prioritizes High Templar & Arbiter ENERGY (Storm/Stasis/Recall)
+     * as well as Archon / cluster shields, preventing low-shield HTs with full energy from being ignored.
+     */
+    public static double scoreEmpTarget(UnitType type, int energy, int shields, double percentShield, double splashShieldValue) {
+        if (type == UnitType.Protoss_High_Templar) {
+            if (energy >= 50) return 20.0 + energy * 0.2 + splashShieldValue;
+            return 2.0 + splashShieldValue * 0.5;
+        }
+        if (type == UnitType.Protoss_Arbiter) {
+            return (energy >= 75 ? 18.0 + energy * 0.15 : 8.0 * percentShield) + splashShieldValue;
+        }
+        if (type == UnitType.Protoss_Archon || type == UnitType.Protoss_Dark_Archon) {
+            return (shields >= 80 ? 12.0 * percentShield : 3.0) + splashShieldValue;
+        }
+        return (shields >= 40 ? 2.0 * percentShield : 0.0) + splashShieldValue;
+    }
+
+    /**
+     * Pure helper for Defensive Matrix eligibility: works even between shots (when BWAPI isUnderAttack flickers false)
+     * if the unit is damaged or has enemies actively in weapon range.
+     */
+    public static double scoreDefensiveMatrixTarget(
+            UnitType type, int hp, int maxHp, boolean isUnderAttack, boolean enemiesInRange) {
+        if (maxHp <= 0 || (!isUnderAttack && !enemiesInRange && hp >= maxHp)) return 0.0;
+        double base = 1.0;
+        if (type == UnitType.Terran_Siege_Tank_Siege_Mode || type == UnitType.Terran_Siege_Tank_Tank_Mode) base = 10.0;
+        else if (type == UnitType.Terran_Science_Vessel) base = 9.0;
+        else if (type.isMechanical()) base = 8.0;
+        else if (type == UnitType.Terran_Marine || type == UnitType.Terran_Firebat) base = 3.0;
+        double dmgFactor = (double) maxHp / (double) Math.max(1, hp);
+        return base * dmgFactor * (isUnderAttack ? 1.4 : 1.0);
+    }
 
     public VesselAgent(Unit unit) {
         super(unit);
@@ -160,48 +215,61 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
     }
 
     private void emp() {
+        if (actualFrame - lastSpellCastFrame < SPELL_CAST_COOLDOWN) return;
         if (unitInfo.currentOrder == Order.CastEMPShockwave) {
             if (target != null && oldTarget != null && !target.equals(oldTarget)) {
                 UtilMicro.emp(unit, target.getPosition());
                 getGs().wizard.addEMPed(unit, (PlayerUnit) target);
                 oldTarget = target;
+                lastSpellCastFrame = actualFrame;
             }
         } else if (target != null && target.exists() && unitInfo.currentOrder != Order.CastEMPShockwave) {
             UtilMicro.emp(unit, target.getPosition());
             getGs().wizard.addEMPed(unit, (PlayerUnit) target);
             oldTarget = target;
+            lastSpellCastFrame = actualFrame;
         }
-        if (oldTarget != null && (!oldTarget.exists() || ((PlayerUnit) oldTarget).getShields() <= 1)) oldTarget = null;
-        if (target != null && (!target.exists() || ((PlayerUnit) target).getShields() <= 1)) target = null;
+        if (oldTarget != null && (!oldTarget.exists() || (((PlayerUnit) oldTarget).getShields() <= 1
+                && (!(oldTarget instanceof SpellCaster) || ((SpellCaster) oldTarget).getEnergy() < 50))))
+            oldTarget = null;
+        if (target != null && (!target.exists() || (((PlayerUnit) target).getShields() <= 1
+                && (!(target instanceof SpellCaster) || ((SpellCaster) target).getEnergy() < 50))))
+            target = null;
     }
 
     private void irradiate() {
+        if (actualFrame - lastSpellCastFrame < SPELL_CAST_COOLDOWN) return;
         if (unitInfo.currentOrder == Order.CastIrradiate) {
             if (target != null && oldTarget != null && !target.equals(oldTarget)) {
                 UtilMicro.irradiate(unit, (PlayerUnit) target);
                 getGs().wizard.addIrradiated(unit, (PlayerUnit) target);
                 oldTarget = target;
+                lastSpellCastFrame = actualFrame;
             }
         } else if (target != null && target.exists() && unitInfo.currentOrder != Order.CastIrradiate) {
             UtilMicro.irradiate(unit, (PlayerUnit) target);
             getGs().wizard.addIrradiated(unit, (PlayerUnit) target);
             oldTarget = target;
+            lastSpellCastFrame = actualFrame;
         }
         if (oldTarget != null && (!oldTarget.exists() || ((PlayerUnit) oldTarget).isIrradiated())) oldTarget = null;
         if (target != null && (!target.exists() || ((PlayerUnit) target).isIrradiated())) target = null;
     }
 
     private void dMatrix() {
+        if (actualFrame - lastSpellCastFrame < SPELL_CAST_COOLDOWN) return;
         if (unitInfo.currentOrder == Order.CastDefensiveMatrix) {
             if (target != null && oldTarget != null && !target.equals(oldTarget)) {
                 UtilMicro.defenseMatrix(unit, (MobileUnit) target);
                 getGs().wizard.addDefenseMatrixed(unit, (MobileUnit) target);
                 oldTarget = target;
+                lastSpellCastFrame = actualFrame;
             }
         } else if (target != null && target.exists() && unitInfo.currentOrder != Order.CastDefensiveMatrix) {
             UtilMicro.defenseMatrix(unit, (MobileUnit) target);
             getGs().wizard.addDefenseMatrixed(unit, (MobileUnit) target);
             oldTarget = target;
+            lastSpellCastFrame = actualFrame;
         }
         if (oldTarget != null && (!oldTarget.exists() || ((MobileUnit) oldTarget).isDefenseMatrixed()))
             oldTarget = null;
@@ -265,19 +333,12 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
                     if (u.unit instanceof MobileUnit && (u.unit.isIrradiated() || ((MobileUnit) u.unit).isStasised()))
                         continue;
                     if (getGs().wizard.isUnitIrradiated(u.unit)) continue;
-                    double score = 1;
                     int closeUnits = 0;
                     for (UnitInfo close : irradiateTargets) {
                         if (u.equals(close) || !(close.unit instanceof Organic) || close.burrowed) continue;
                         if (u.getDistance(close) <= 32) closeUnits++;
                     }
-                    if (u.unitType == UnitType.Zerg_Lurker) score = u.burrowed ? 20 : 18; // Kill it with fire!!
-                    else if (u.unitType == UnitType.Zerg_Mutalisk) score = 8;
-                    else if (u.unitType == UnitType.Zerg_Hydralisk) score = 5;
-                    else if (u.unitType == UnitType.Zerg_Zergling) score = 2;
-                    score *= u.percentHealth; //Prefer healthy units
-                    double multiplier = u.unit instanceof SiegeTank ? 3.75 : u.unitType == UnitType.Zerg_Lurker ? 2.5 : u.unitType == UnitType.Zerg_Mutalisk ? 2 : 1;
-                    score += multiplier * closeUnits;
+                    double score = scoreIrradiateTarget(u.unitType, u.burrowed, u.percentHealth, closeUnits);
                     if (chosen == null || score > maxScore) {
                         chosen = u.unit;
                         maxScore = score;
@@ -295,30 +356,24 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             // EMP
             Set<UnitInfo> empTargets = new TreeSet<>(mySimMix.enemies);
             if (!empTargets.isEmpty() && getGs().getPlayer().hasResearched(TechType.EMP_Shockwave) && unit.getEnergy() >= TechType.EMP_Shockwave.energyCost()) {
-                for (UnitInfo u : empTargets) { // TODO Change to rectangle to choose best Position and track emped positions
-                    if (!u.visible || u.unit instanceof Building || u.unit instanceof Worker || u.unit instanceof MobileUnit && (u.unit.isIrradiated() || ((MobileUnit) u.unit).isStasised()))
+                for (UnitInfo u : empTargets) {
+                    if (!u.visible || u.unit instanceof Building || u.unit instanceof Worker
+                            || (u.unit instanceof MobileUnit && (u.unit.isIrradiated() || ((MobileUnit) u.unit).isStasised())))
                         continue;
                     if (getGs().wizard.isUnitEMPed(u.unit)) continue;
-                    double score = 1;
-                    double closeUnits = 0;
+                    double closeShieldScore = 0;
                     for (UnitInfo close : empTargets) {
                         if (u.equals(close)) continue;
                         if (close.lastPosition.getDistance(u.lastPosition) <= WeaponType.EMP_Shockwave.innerSplashRadius())
-                            closeUnits += close.shields * 0.6;
+                            closeShieldScore += close.shields * 0.15;
                     }
-                    if (u.unitType == UnitType.Protoss_High_Templar) score = 10;
-                    else if (u.unitType == UnitType.Protoss_Arbiter) score = 7;
-                    else if (u.unitType == UnitType.Protoss_Archon || u.unitType == UnitType.Protoss_Dark_Archon)
-                        score = 5;
-                    score *= u.percentShield; //Prefer healthy units(shield)
-                    double multiplier = u.unitType == UnitType.Protoss_High_Templar ? 6 : 1;
-                    score += multiplier * closeUnits;
+                    double score = scoreEmpTarget(u.unitType, u.energy, u.shields, u.percentShield, closeShieldScore);
                     if (chosen == null || score > maxScore) {
                         chosen = u.unit;
                         maxScore = score;
                     }
                 }
-                if (maxScore >= 6) {
+                if (maxScore >= 12) {
                     status = Status.EMP;
                     target = chosen;
                     return;
@@ -327,25 +382,29 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             chosen = null;
             maxScore = 0;
         }
-        if (!mySimMix.allies.isEmpty()) {
-            // mil.defense Matrix
+        if (!mySimMix.allies.isEmpty() && !mySimMix.enemies.isEmpty()) {
+            // Defensive Matrix (works even between shots when isUnderAttack flickers false!)
             Set<UnitInfo> matrixTargets = new TreeSet<>(mySimMix.allies);
             if (!matrixTargets.isEmpty() && unit.getEnergy() >= TechType.Defensive_Matrix.energyCost()) {
                 for (UnitInfo u : matrixTargets) {
                     if (!(u.unit instanceof MobileUnit)) continue;
-                    if (getGs().wizard.isDefenseMatrixed((MobileUnit) u.unit)) continue;
-                    double score = 1;
-                    if (!u.unit.isUnderAttack() || ((MobileUnit) u.unit).isDefenseMatrixed()) continue;
-                    if (u.unitType.isMechanical()) score = 8;
-                    if (u.unitType == UnitType.Terran_Marine || u.unitType == UnitType.Terran_Firebat) score = 3;
-                    if (u.unitType == UnitType.Terran_SCV || u.unitType == UnitType.Terran_Medic) score = 1;
-                    score *= (double) u.unitType.maxHitPoints() / (double) Math.max(1, u.health);
+                    if (((MobileUnit) u.unit).isDefenseMatrixed() || getGs().wizard.isDefenseMatrixed((MobileUnit) u.unit))
+                        continue;
+                    boolean enemyInRange = false;
+                    for (UnitInfo e : mySimMix.enemies) {
+                        if (e != null && Util.canAttack(e, u) && u.getDistance(e) <= Util.getAttackRange(e, u) + 64) {
+                            enemyInRange = true;
+                            break;
+                        }
+                    }
+                    double score = scoreDefensiveMatrixTarget(
+                            u.unitType, u.health, u.unitType.maxHitPoints(), u.unit.isUnderAttack(), enemyInRange);
                     if (chosen == null || score > maxScore) {
                         chosen = u.unit;
                         maxScore = score;
                     }
                 }
-                if (maxScore >= 2) {
+                if (maxScore >= 8.0) {
                     status = Status.DMATRIX;
                     target = chosen;
                     return;

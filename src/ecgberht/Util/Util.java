@@ -603,6 +603,17 @@ public class Util {
         return bestScore > 0 ? bestTarget : null;
     }
 
+    /**
+     * Direct-fire ranged units deal 0 damage to ground units standing under Dark Swarm;
+     * only Firebats and Siege Tank splash damage can hurt enemies inside Dark Swarm.
+     */
+    public static boolean isIneffectiveUnderDarkSwarm(
+            UnitType attackerType, boolean targetFlying, boolean targetUnderDarkSwarm) {
+        if (!targetUnderDarkSwarm || targetFlying || attackerType == null) return false;
+        return attackerType != UnitType.Terran_Firebat
+                && attackerType != UnitType.Terran_Siege_Tank_Siege_Mode;
+    }
+
     // Credits to SH
     public static UnitInfo getRangedTarget(UnitInfo rangedUnit, Set<UnitInfo> enemies) {
         int bestScore = -999999;
@@ -613,6 +624,8 @@ public class Util {
                 continue;
             if (enemy.flying && !(rangedUnit.unit instanceof AirAttacker)) continue;
             if (!enemy.flying && !(rangedUnit.unit instanceof GroundAttacker)) continue;
+            boolean underSwarm = enemy.unit instanceof MobileUnit && ((MobileUnit) enemy.unit).isUnderDarkSwarm();
+            if (isIneffectiveUnderDarkSwarm(rangedUnit.unitType, enemy.flying, underSwarm)) continue;
             int priority = getRangedAttackPriority(rangedUnit, enemy);
             int distance = rangedUnit.getDistance(enemy);
             if (distance >= 13 * 32) continue;
@@ -665,6 +678,12 @@ public class Util {
         } else if (targetType == UnitType.Terran_Vulture_Spider_Mine && !target.burrowed ||
                 targetType == UnitType.Zerg_Infested_Terran) {
             return 12;
+        }
+        if (targetType == UnitType.Protoss_Carrier) {
+            return 13;
+        }
+        if (targetType == UnitType.Protoss_Interceptor) {
+            return 6;
         }
         if (rangedType == UnitType.Terran_Wraith) {
             if (target.flying) return targetType.isFlyingBuilding() ? 5 : 11;

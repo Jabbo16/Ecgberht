@@ -24,7 +24,10 @@ public class ChooseScience extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            boolean urgentDtScience = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar);
+            boolean urgentDtScience = IntelligenceAgency.enemyHasType(
+                    UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives,
+                    UnitType.Protoss_Arbiter, UnitType.Protoss_Arbiter_Tribunal,
+                    UnitType.Zerg_Lurker, UnitType.Zerg_Defiler);
             if (urgentOnly && !urgentDtScience) {
                 return BrainStatus.FAILURE;
             }

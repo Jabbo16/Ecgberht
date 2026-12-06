@@ -177,6 +177,15 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             ThreatMap threatMap = getGs().threatMap;
             Position myPos = unit.getPosition();
 
+            // Dodge active Psionic Storm immediately
+            if (unit.isUnderStorm()) {
+                Position retreatHome = getGs().getNearestCC(myPos, true);
+                if (retreatHome == null) retreatHome = getGs().getPlayer().getStartLocation().toPosition();
+                UtilMicro.move(unit, retreatHome);
+                status = Status.RETREAT;
+                return false;
+            }
+
             // Cancel mine placement if an enemy gets dangerously close
             if (unit.getOrder() == Order.PlaceMine) {
                 if (!mySim.enemies.isEmpty() && (mySim.lose

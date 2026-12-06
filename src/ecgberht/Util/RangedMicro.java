@@ -196,4 +196,22 @@ public class RangedMicro {
             boolean hasEnemiesApproachingBunker) {
         return hasEnemiesNearBunker || enemyIsRushing || globalDefense || hasEnemiesApproachingBunker;
     }
+
+    /**
+     * Compute a direct radial escape position out of a Psionic Storm AoE (radius ~96px).
+     */
+    public static int[] computeStormEscapePosition(int unitX, int unitY, int stormX, int stormY, int escapeDistPx) {
+        double dx = unitX - stormX;
+        double dy = unitY - stormY;
+        double len = Math.hypot(dx, dy);
+        if (len < 1.0) {
+            dx = 1.0;
+            dy = 0.0;
+            len = 1.0;
+        }
+        int step = Math.max(96, escapeDistPx);
+        int tx = (int) Math.round(stormX + (dx / len) * step);
+        int ty = (int) Math.round(stormY + (dy / len) * step);
+        return new int[]{tx, ty};
+    }
 }

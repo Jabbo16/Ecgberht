@@ -1,19 +1,23 @@
 package ecgberht.BehaviourTrees.Build;
 import ecgberht.brain.*;
 
+import bwem.Base;
 import ecgberht.GameState;
+import ecgberht.IntelligenceAgency;
+import ecgberht.Modules.MacroManager;
+import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
-import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
+import ecgberht.brain.BrainStatus;
 import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.type.TechType;
 import org.openbw.bwapi4j.type.UnitType;
+import org.openbw.bwapi4j.unit.Attacker;
 import org.openbw.bwapi4j.unit.Building;
 import org.openbw.bwapi4j.unit.CommandCenter;
 import org.openbw.bwapi4j.unit.SiegeTank;
-
-import ecgberht.Modules.MacroManager;
+import org.openbw.bwapi4j.unit.Worker;
 
 public class ChooseExpand extends BrainAction {
 
@@ -28,14 +32,59 @@ public class ChooseExpand extends BrainAction {
         this.urgentOnly = urgentOnly;
     }
 
+    /**
+     * Safety-gated early natural expansion check for non-FE strategies (FullMech, FullBio, BioMech).
+     * Never expands early if under attack, facing a detected rush, enemies threaten the natural, or combat sim is losing.
+     */
+    public static boolean isSafeToTakeEarlyNatural(
+            String stratName,
+            int completedCCs,
+            int armySize,
+            int availableMinerals,
+            int completedFactories,
+            int completedBarracks,
+            boolean underDefense,
+            boolean enemyIsRushing,
+            boolean enemyNearNatural,
+            boolean simLosing,
+            boolean hasBunkerOrTank) {
+        if (completedCCs != 1 || availableMinerals < 400) return false;
+        if (underDefense || enemyIsRushing || enemyNearNatural || simLosing) return false;
+        if ("FullMech".equals(stratName)) {
+            return completedFactories >= 1 && (hasBunkerOrTank || armySize >= 4);
+        }
+        if ("FullBio".equals(stratName) || "BioMech".equals(stratName)) {
+            return completedBarracks >= 2 && (hasBunkerOrTank || armySize >= 6);
+        }
+        return false;
+    }
+
+    private boolean isNaturalThreatened() {
+        if (gameState.naturalArea == null || gameState.bwem == null || gameState.bwem.getMap() == null) {
+            return false;
+        }
+        Base natBase = gameState.BLs.size() > 1 ? gameState.BLs.get(1) : null;
+        for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
+            if (e == null || e.lastPosition == null || e.unitType == null) continue;
+            if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
+            if (!e.unitType.isBuilding() && !(e.unit instanceof Attacker)) continue;
+            if (gameState.frameCount - e.lastVisibleFrame > 24 * 15) continue;
+            bwem.Area eArea = e.lastTileposition != null && gameState.getGame().getBWMap().isValidPosition(e.lastTileposition)
+                    ? gameState.bwem.getMap().getArea(e.lastTileposition) : null;
+            if (gameState.naturalArea.equals(eArea)) return true;
+            if (natBase != null && e.lastPosition.getDistance(natBase.getCenter()) <= 384) return true;
+        }
+        return false;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
             String strat = gameState.getStrat().name;
-            if (strat.equals("ProxyBBS") || strat.equals("ProxyEightRax") || ((strat.equals("JoyORush") || strat.equals("TheNitekat")) && gameState.getCash().first <= 550))
+            if (strat.equals("ProxyBBS") || strat.equals("ProxyEightRax")
+                    || ((strat.equals("JoyORush") || strat.equals("TheNitekat")) && gameState.getCash().first <= 550)) {
                 return BrainStatus.FAILURE;
-            if (strat.equals("FullMech") && (gameState.mil.myArmy.stream().noneMatch(u -> u.unit instanceof SiegeTank) || !gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode)) && gameState.firstExpand)
-                return BrainStatus.FAILURE;
+            }
             for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
                 if (w.first == UnitType.Terran_Command_Center) return BrainStatus.FAILURE;
             }
@@ -45,7 +94,32 @@ public class ChooseExpand extends BrainAction {
             if (strat.equals("PlasmaWraithHell") && Util.countUnitTypeSelf(UnitType.Terran_Command_Center) > 2) {
                 return BrainStatus.FAILURE;
             }
+
             MacroManager.MacroContext ctx = gameState.macro.buildContext(gameState);
+            boolean hasTankOrBunker = !gameState.tech.DBs.isEmpty()
+                    || gameState.mil.myArmy.stream().anyMatch(u -> u.unit instanceof SiegeTank);
+            boolean simLosing = gameState.sqManager != null
+                    && gameState.sqManager.squads.values().stream().anyMatch(s -> s != null && s.status == ecgberht.Squad.Status.REGROUP);
+            boolean safeEarlyNat = isSafeToTakeEarlyNatural(
+                    strat,
+                    gameState.CCs.size(),
+                    gameState.getArmySize(),
+                    ctx.availMinerals,
+                    gameState.tech.Fs.size(),
+                    gameState.tech.MBs.size(),
+                    ctx.underAttack || gameState.mil.defense,
+                    ctx.enemyIsRushing || IntelligenceAgency.enemyIsRushing(),
+                    isNaturalThreatened(),
+                    simLosing,
+                    hasTankOrBunker);
+
+            if (strat.equals("FullMech") && !safeEarlyNat
+                    && (gameState.mil.myArmy.stream().noneMatch(u -> u.unit instanceof SiegeTank)
+                    || !gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode))
+                    && gameState.firstExpand) {
+                return BrainStatus.FAILURE;
+            }
+
             boolean isUrgentFastExpand = gameState.CCs.size() == 1 && !ctx.underAttack && !ctx.enemyIsRushing && (
                     gameState.iReallyWantToExpand
                             || (strat.equals("14CC") && gameState.supplyMan.getSupplyUsed() >= 28)
@@ -60,7 +134,7 @@ public class ChooseExpand extends BrainAction {
                 }
                 return BrainStatus.FAILURE;
             }
-            if (isUrgentFastExpand) {
+            if (isUrgentFastExpand || safeEarlyNat) {
                 gameState.chosenToBuild = UnitType.Terran_Command_Center;
                 return BrainStatus.SUCCESS;
             }
@@ -87,9 +161,3 @@ public class ChooseExpand extends BrainAction {
         }
     }
 }
-
-
-
-
-
-

@@ -2,17 +2,34 @@ package ecgberht.BehaviourTrees.Training;
 import ecgberht.brain.*;
 
 import ecgberht.GameState;
+import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
-import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
+import ecgberht.brain.BrainStatus;
 import org.openbw.bwapi4j.type.UnitType;
 import org.openbw.bwapi4j.unit.Starport;
-
 
 public class ChooseWraith extends BrainAction {
 
     public ChooseWraith(String name, GameState gh) {
         super(name, gh);
+    }
+
+    /**
+     * Avoid bleeding resources into Wraiths when the opponent already has mass anti-air + detection
+     * (e.g. Observers + Dragoons, Goliaths, Corsairs, Valkyries), unless on an island map or PlasmaWraithHell.
+     */
+    public static int computeEffectiveMaxWraiths(
+            int baseMaxWraiths,
+            String stratName,
+            boolean isIslandMap,
+            boolean enemyHasObserver,
+            int enemyDragoons,
+            int enemyHeavyAA) {
+        if (isIslandMap || "PlasmaWraithHell".equals(stratName)) return baseMaxWraiths;
+        if (enemyHasObserver && enemyDragoons >= 6) return Math.min(baseMaxWraiths, 2);
+        if (enemyHeavyAA >= 4) return Math.min(baseMaxWraiths, 2);
+        return baseMaxWraiths;
     }
 
     @Override
@@ -21,7 +38,21 @@ public class ChooseWraith extends BrainAction {
             if (!gameState.tech.Ps.isEmpty()
                     && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Wraith)
                     && !gameState.macro.shouldSaveGasForCriticalTech(gameState)) {
-                if (Util.countUnitTypeSelf(UnitType.Terran_Wraith) <= gameState.maxWraiths) {
+                boolean isIsland = !gameState.islandBases.isEmpty();
+                boolean enemyHasObserver = IntelligenceAgency.enemyHasType(UnitType.Protoss_Observer);
+                int enemyDragoons = IntelligenceAgency.getNumberEnemyType(UnitType.Protoss_Dragoon);
+                int enemyHeavyAA = IntelligenceAgency.getNumberEnemyType(UnitType.Terran_Goliath)
+                        + IntelligenceAgency.getNumberEnemyType(UnitType.Terran_Valkyrie)
+                        + IntelligenceAgency.getNumberEnemyType(UnitType.Protoss_Corsair)
+                        + IntelligenceAgency.getNumberEnemyType(UnitType.Zerg_Scourge);
+                int effectiveMax = computeEffectiveMaxWraiths(
+                        gameState.maxWraiths,
+                        gameState.getStrat() != null ? gameState.getStrat().name : "",
+                        isIsland,
+                        enemyHasObserver,
+                        enemyDragoons,
+                        enemyHeavyAA);
+                if (Util.countUnitTypeSelf(UnitType.Terran_Wraith) < effectiveMax) {
                     for (Starport b : gameState.tech.Ps) {
                         if (gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Wraith)) {
                             gameState.chosenUnit = UnitType.Terran_Wraith;
@@ -39,9 +70,3 @@ public class ChooseWraith extends BrainAction {
         }
     }
 }
-
-
-
-
-
-
