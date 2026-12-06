@@ -188,7 +188,10 @@ public class Util {
 
     public static boolean canAttack(UnitInfo attacker, UnitInfo target) {
         if (attacker == null || target == null || attacker.unit.isLockedDown()) return false;
-        if (!(attacker.unit instanceof Attacker) && attacker.unitType != UnitType.Terran_Bunker) return false;
+        boolean specialAttacker = attacker.unitType == UnitType.Terran_Bunker
+                || attacker.unitType == UnitType.Protoss_Carrier
+                || attacker.unitType == UnitType.Protoss_Reaver;
+        if (!(attacker.unit instanceof Attacker) && !specialAttacker) return false;
         WeaponType weapon = getWeapon(attacker, target);
         return weapon != null && weapon != WeaponType.None;
     }
@@ -271,11 +274,35 @@ public class Util {
                 maxScore = score;
             }
         }
-        if (chosen == null) {
+        if (chosen == null && getGs().baseManager != null) {
             for (BaseManager.Garrison g : getGs().baseManager.getScoutingBasesSorted()) {
                 if (!flying && g.island) continue;
                 return g.tile.toPosition();
             }
+        }
+        // Fallback for small custom/micro scenarios with no enemy buildings and no BWEM bases:
+        // engage the closest known/visible enemy combat unit (or any enemy unit) directly
+        if (chosen == null) {
+            double bestCombatDist = Double.MAX_VALUE;
+            double bestAnyDist = Double.MAX_VALUE;
+            Position bestCombat = null;
+            Position bestAny = null;
+            for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+                if (e == null || e.lastPosition == null) continue;
+                if (e.unitType == UnitType.Zerg_Larva || e.unitType == UnitType.Zerg_Egg) continue;
+                double dist = flying ? e.lastPosition.getDistance(p) : Util.getGroundDistance(p, e.lastPosition);
+                if (!flying && dist == Integer.MAX_VALUE) dist = e.lastPosition.getDistance(p);
+                boolean isCombat = e.unitType.canAttack() || e.unitType.isSpellcaster() || isStaticDefense(e.unitType);
+                if (isCombat && dist < bestCombatDist) {
+                    bestCombatDist = dist;
+                    bestCombat = e.lastPosition;
+                }
+                if (dist < bestAnyDist) {
+                    bestAnyDist = dist;
+                    bestAny = e.lastPosition;
+                }
+            }
+            chosen = bestCombat != null ? bestCombat : bestAny;
         }
         return chosen;
     }
@@ -415,7 +442,7 @@ public class Util {
             if (getSquareTiles(b.getLocation(), UnitType.Terran_Command_Center).contains(pos.toTilePosition()))
                 return false;
         }
-        return getGs().mainChoke != null && getGs().mainChoke.getCenter().toPosition().getDistance(pos) > 32 * 2;
+        return getGs().mainChoke == null || getGs().mainChoke.getCenter().toPosition().getDistance(pos) > 32 * 2;
     }
 
     private static Set<TilePosition> getSquareTiles(TilePosition pos, UnitType type) {
@@ -709,14 +736,14 @@ public class Util {
     }
 
     public static boolean isInOurBases(UnitInfo u) {
-        if (u == null) return false;
+        if (u == null || u.lastTileposition == null || getGs().bwem == null || getGs().bwem.getMap() == null) return false;
         Area uArea = getGs().bwem.getMap().getArea(u.lastTileposition);
         if (uArea == null) return false;
         if (uArea.equals(getGs().enemyMainArea) || uArea.equals(getGs().enemyNaturalArea)) return false;
         for (Base b : getGs().CCs.keySet()) {
-            if (b.getArea().equals(uArea)) return true;
+            if (b != null && b.getArea() != null && b.getArea().equals(uArea)) return true;
         }
-        return uArea.equals(getGs().naturalArea);
+        return getGs().naturalArea != null && uArea.equals(getGs().naturalArea);
     }
 
     public static boolean isResearched(TechType tech) {

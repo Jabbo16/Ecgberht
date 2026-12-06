@@ -49,6 +49,7 @@ public class GameState {
     public boolean firstScout = true;
     public boolean iReallyWantToExpand = false;
     public boolean islandExpand;
+    public boolean testScenarioMode = false;
         public Mechanical chosenUnitRepair = null;
     public BuildingMap map;
     public BuildingMap testMap;
@@ -134,7 +135,9 @@ public class GameState {
         this.ih = bw.getInteractionHandler();
         this.self = bw.getInteractionHandler().self();
         this.bwem = bwem;
-        learningManager = new LearningManager(ih.enemy().getName(), ih.enemy().getRace());
+        String enemyName = ih.enemy() != null ? ih.enemy().getName() : "Sandbox";
+        Race enemyRaceInit = ih.enemy() != null ? ih.enemy().getRace() : Race.Unknown;
+        learningManager = new LearningManager(enemyName, enemyRaceInit);
         initPlayers();
         mapSize = bw.getBWMap().getStartPositions().size();
         mapCenter = new TilePosition(bw.getBWMap().mapWidth() / 2, bw.getBWMap().mapHeight() / 2).toPosition();
@@ -159,7 +162,7 @@ public class GameState {
     }
 
     void initEnemyRace() {
-        if (ih.enemy().getRace() != Race.Unknown) {
+        if (ih.enemy() != null && ih.enemy().getRace() != Race.Unknown) {
             enemyRace = ih.enemy().getRace();
             enemyIsRandom = false;
         }
@@ -274,8 +277,10 @@ public class GameState {
     }
 
     void removeResources(Unit unit) {
-        List<Mineral> minerals = Util.getClosestBaseLocation(unit.getPosition()).getMinerals();
-        List<Geyser> gas = Util.getClosestBaseLocation(unit.getPosition()).getGeysers();
+        Base closestBase = Util.getClosestBaseLocation(unit.getPosition());
+        if (closestBase == null) return;
+        List<Mineral> minerals = closestBase.getMinerals();
+        List<Geyser> gas = closestBase.getGeysers();
         for (Mineral m : minerals) {
             if (eco.mineralsAssigned.containsKey(m.getUnit())) {
                 List<Unit> aux = new ArrayList<>();
@@ -327,9 +332,11 @@ public class GameState {
     }
 
     void initStartLocations() {
+        if (bwem == null || bwem.getMap() == null) return;
         Base startBot = Util.getClosestBaseLocation(self.getStartLocation().toPosition());
         for (bwem.Base b : bwem.getMap().getBases()) {
-            if ((b.isStartingLocation() || bw.getBWMap().getStartPositions().contains(b.getLocation())) && !b.getLocation().equals(startBot.getLocation())) {
+            if ((b.isStartingLocation() || bw.getBWMap().getStartPositions().contains(b.getLocation()))
+                    && (startBot == null || !b.getLocation().equals(startBot.getLocation()))) {
                 SLs.add(b);
                 scoutSLs.add(b);
             }
@@ -337,7 +344,9 @@ public class GameState {
     }
 
     void initBaseLocations() {
-        BLs.sort(new BaseLocationComparator(Util.getClosestBaseLocation(self.getStartLocation().toPosition())));
+        if (BLs.isEmpty()) return;
+        Base closest = Util.getClosestBaseLocation(self.getStartLocation().toPosition());
+        if (closest != null) BLs.sort(new BaseLocationComparator(closest));
         if (getStrat().name.equals("PlasmaWraithHell")) { // Special logic for Plasma
             specialBLs.add(BLs.get(0));
             if (BLs.get(0).getLocation().equals(new TilePosition(77, 63))) { // Start 1
@@ -400,7 +409,8 @@ public class GameState {
 
         for (PlayerUnit u : bw.getUnits(self)) {
             if (!u.exists() || !(u instanceof Building) || u instanceof Addon || u.equals(proxyBuilding)) continue;
-            if (u.getBuildUnit() != null || enemyNaturalBase == null || u.getTilePosition().equals(enemyNaturalBase.getLocation()))
+            if (u.getBuildUnit() != null
+                    || (enemyNaturalBase != null && u.getTilePosition().equals(enemyNaturalBase.getLocation())))
                 continue;
             if (!u.isCompleted() && !eco.workerTask.values().contains(u) && !tech.buildingLot.contains(u)) {
                 tech.buildingLot.add((Building) u);
@@ -496,9 +506,35 @@ public class GameState {
     // Based on BWEB, thanks @Fawx, https://github.com/Cmccrave/BWEB
     void initChokes() {
         try {
+            initDefensePosition = self.getStartLocation();
+            if (BLs.isEmpty() || bwem == null || bwem.getMap() == null) {
+                naturalArea = null;
+                mainChoke = null;
+                naturalChoke = null;
+                return;
+            }
+            Area mainRegion = BLs.get(0).getArea();
+            // Small custom maps with <2 bases or where the 2nd base is an enemy start location have no true natural
+            boolean secondIsEnemyStart = BLs.size() >= 2
+                    && (BLs.get(1).isStartingLocation() || bw.getBWMap().getStartPositions().contains(BLs.get(1).getLocation()));
+            if (BLs.size() < 2 || secondIsEnemyStart) {
+                naturalArea = null;
+                naturalChoke = null;
+                double distBest = Double.MAX_VALUE;
+                if (mainRegion != null) {
+                    for (ChokePoint choke : mainRegion.getChokePoints()) {
+                        double dist = Util.getGroundDistance(choke.getCenter().toPosition(), getPlayer().getStartLocation().toPosition());
+                        if (dist < distBest && dist != Integer.MAX_VALUE) {
+                            mainChoke = choke;
+                            distBest = dist;
+                        }
+                    }
+                }
+                if (mainChoke != null) initDefensePosition = mainChoke.getCenter().toTilePosition();
+                return;
+            }
             // Main choke
             naturalArea = BLs.get(1).getArea();
-            Area mainRegion = BLs.get(0).getArea();
             double distBest = Double.MAX_VALUE;
             for (ChokePoint choke : naturalArea.getChokePoints()) {
                 double dist = Util.getGroundDistance(choke.getCenter().toPosition(), getPlayer().getStartLocation().toPosition());
@@ -557,7 +593,7 @@ public class GameState {
                 // Find second choke based on the connected area
                 distBest = Double.MAX_VALUE;
                 for (ChokePoint choke : naturalArea.getChokePoints()) {
-                    if (choke.getCenter() == mainChoke.getCenter()) continue;
+                    if (mainChoke != null && choke.getCenter().equals(mainChoke.getCenter())) continue;
                     if (choke.isBlocked() || choke.getGeometry().size() <= 3) continue;
                     if (choke.getAreas().getFirst() != second && choke.getAreas().getSecond() != second) continue;
                     double dist = choke.getCenter().toPosition().getDistance(self.getStartLocation().toPosition());
@@ -882,14 +918,33 @@ public class GameState {
         }
     }
 
+    public boolean hasAnyOwnSCV() {
+        return Util.countUnitTypeSelf(UnitType.Terran_SCV) > 0;
+    }
+
     private void manageFloatingBarracks() {
-        if (getStrat() == null || !FloatingBarracksTactics.isMechStrategy(getStrat().name)) return;
         boolean alreadyFloating = mil.agents.values().stream()
                 .anyMatch(a -> a instanceof FloatingBarracksAgent && a.myUnit != null && a.myUnit.exists());
         if (alreadyFloating || tech.MBs.isEmpty()) return;
 
-        int completedFactories = (int) tech.Fs.stream().filter(f -> f != null && f.exists() && f.isCompleted()).count();
         int tankCount = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
+        // On custom test scenarios (or if a Barracks is already flying with Tanks), attach FloatingBarracksAgent directly
+        for (Barracks b : tech.MBs) {
+            if (b == null || !b.exists()) continue;
+            if (b.isFlying() && tankCount > 0) {
+                mil.agents.put(b, new FloatingBarracksAgent(b));
+                return;
+            }
+            if (testScenarioMode && tankCount > 0 && CCs.isEmpty() && !hasAnyOwnSCV()
+                    && b.isCompleted() && !b.isTraining()) {
+                mil.agents.put(b, new FloatingBarracksAgent(b));
+                return;
+            }
+        }
+
+        if (getStrat() == null || !FloatingBarracksTactics.isMechStrategy(getStrat().name)) return;
+
+        int completedFactories = (int) tech.Fs.stream().filter(f -> f != null && f.exists() && f.isCompleted()).count();
         int marineCount = Util.countUnitTypeSelf(UnitType.Terran_Marine);
 
         for (Barracks b : tech.MBs) {
@@ -1130,11 +1185,16 @@ public class GameState {
     }
 
     void workerTransfer() {
+        if (BLs.size() < 2) return;
         int numWorkersToTransfer = (workerIdle.size() + eco.workerMining.size()) / 2;
         List<Unit> minerals = BLs.get(1).getMinerals().stream().map(Neutral::getUnit).collect(Collectors.toList());
+        if (minerals.isEmpty()) return;
         boolean hardStuck = false;
         while (numWorkersToTransfer != 0 && !hardStuck) {
-            MineralPatch chosenMineral = Collections.min(eco.mineralsAssigned.entrySet().stream().filter(m -> minerals.contains(m.getKey())).collect(Collectors.toSet()), Entry.comparingByValue()).getKey();
+            Set<Entry<MineralPatch, Integer>> natPatches = eco.mineralsAssigned.entrySet().stream()
+                    .filter(m -> minerals.contains(m.getKey())).collect(Collectors.toSet());
+            if (natPatches.isEmpty()) break;
+            MineralPatch chosenMineral = Collections.min(natPatches, Entry.comparingByValue()).getKey();
             if (chosenMineral == null) break;
             Worker chosen = null;
             if (!workerIdle.isEmpty()) {
@@ -1164,6 +1224,11 @@ public class GameState {
     }
 
     public boolean needToAttack() {
+        boolean hasEco = !CCs.isEmpty() || !eco.workerMining.isEmpty() || !workerIdle.isEmpty();
+        boolean hasKnownEnemy = !unitStorage.getEnemyUnits().isEmpty() || enemyMainBase != null;
+        if (ecgberht.Util.ScenarioDetector.shouldAutoAttackInScenario(testScenarioMode, hasEco, getArmySize(), hasKnownEnemy)) {
+            return true;
+        }
         return macro.shouldAttack(macro.buildContext(this), requiredUnitsForAttack());
     }
 
@@ -1212,13 +1277,14 @@ public class GameState {
     private boolean checkItWasAttacking(Squad u) { // TODO check, not sure if its good enough
         try {
             if (u.getSquadCenter() == null) return false;
-            Area uArea = bwem.getMap().getArea(u.getSquadCenter().toTilePosition());
+            Area uArea = bwem != null && bwem.getMap() != null ? bwem.getMap().getArea(u.getSquadCenter().toTilePosition()) : null;
             for (Base b : CCs.keySet()) {
-                if (b.getArea() == null) continue;
+                if (b == null || b.getArea() == null) continue;
                 if (b.getArea().equals(uArea)) return false;
             }
             return (mainChoke == null || mainChoke.getCenter().toPosition().getDistance(u.getSquadCenter()) >= 500) &&
-                    !naturalArea.equals(uArea) && (naturalChoke == null || naturalChoke.getCenter().toPosition().getDistance(u.getSquadCenter()) >= 500);
+                    (naturalArea == null || !naturalArea.equals(uArea)) &&
+                    (naturalChoke == null || naturalChoke.getCenter().toPosition().getDistance(u.getSquadCenter()) >= 500);
         } catch (Exception e) {
             System.err.println("checkItWasAttacking Exception");
             e.printStackTrace();

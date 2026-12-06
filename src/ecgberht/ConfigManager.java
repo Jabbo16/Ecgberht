@@ -12,21 +12,18 @@ public class ConfigManager {
 
     static void readConfig() {
         Gson configJSON = new Gson();
-        String path = "bwapi-data/AI/config.json";
+        String[] paths = {"bwapi-data/AI/config.json", "bwapi-data/read/config.json", "config.json"};
         try {
-            if (Files.exists(Paths.get(path))) {
-                config = configJSON.fromJson(new FileReader(path), Config.class);
-                return;
-            }
-            path = "bwapi-data/read/config.json";
-            if (Files.exists(Paths.get(path))) {
-                config = configJSON.fromJson(new FileReader(path), Config.class);
-                return;
-            }
-            path = "config.json";
-            if (Files.exists(Paths.get(path))) {
-                config = configJSON.fromJson(new FileReader(path), Config.class);
-                return;
+            for (String path : paths) {
+                if (Files.exists(Paths.get(path))) {
+                    try (FileReader reader = new FileReader(path)) {
+                        Config loaded = configJSON.fromJson(reader, Config.class);
+                        config = loaded != null ? loaded : new Config();
+                    }
+                    if (config.ecgConfig == null) config.ecgConfig = new Config.EcgberhtConfig();
+                    if (config.bwapiConfig == null) config.bwapiConfig = new Config.BwapiConfig();
+                    return;
+                }
             }
             config = new Config();
         } catch (Exception e) {
@@ -57,11 +54,12 @@ public class ConfigManager {
             public boolean enableCherryVisDump = false;
             boolean debugDisableAttack = false;
             public boolean humanMode = false;
+            public boolean testScenarioMode = false;
         }
 
         static class BwapiConfig {
             int localSpeed = 42;
-            int frameSkip = -1;
+            int frameSkip = 0;
             boolean userInput = true;
             boolean completeMapInformation = false;
         }

@@ -76,7 +76,10 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
             ctx.hasScoutTarget = scoutTarget != null;
 
             FloatingBarracksTactics.FloatingAction action = FloatingBarracksTactics.decideAction(ctx);
-            if (action == FloatingBarracksTactics.FloatingAction.RETREAT_REPAIR && actualFrame < repairBlockUntilFrame) {
+            boolean canRepairAtHome = !ecgberht.Util.ScenarioDetector.shouldDisableRepairRetreat(
+                    Util.countUnitTypeSelf(UnitType.Terran_SCV));
+            if (action == FloatingBarracksTactics.FloatingAction.RETREAT_REPAIR
+                    && (!canRepairAtHome || actualFrame < repairBlockUntilFrame)) {
                 retreatingForRepair = false;
                 action = tankSpotTarget != null
                         ? FloatingBarracksTactics.FloatingAction.SPOT_FOR_TANKS

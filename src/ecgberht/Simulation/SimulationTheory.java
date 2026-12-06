@@ -145,7 +145,7 @@ public class SimulationTheory {
             if (u instanceof MobileUnit && ((MobileUnit) u).getTransport() != null) return false;
             return u instanceof Marine || u instanceof Medic || u instanceof SiegeTank || u instanceof Firebat
                     || u instanceof Vulture || u instanceof Wraith || u instanceof Goliath || u instanceof Dropship
-                    || u instanceof Valkyrie;
+                    || u instanceof Valkyrie || u instanceof Ghost || u.getType() == UnitType.Terran_Battlecruiser;
         } catch (Exception e) {
             e.printStackTrace();
             return false;

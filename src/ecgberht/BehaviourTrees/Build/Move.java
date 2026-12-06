@@ -33,8 +33,10 @@ public class Move extends BrainAction {
                         gameState.eco.mineralsAssigned.put(mineral, gameState.eco.mineralsAssigned.get(mineral) - 1);
                     }
                 }
+                bwem.Area buildArea = (gameState.bwem != null && gameState.bwem.getMap() != null)
+                        ? gameState.bwem.getMap().getArea(gameState.chosenPosition) : null;
                 if (gameState.chosenToBuild == UnitType.Terran_Command_Center
-                        && gameState.bwem.getMap().getArea(gameState.chosenPosition).equals(gameState.naturalArea)
+                        && buildArea != null && buildArea.equals(gameState.naturalArea)
                         && gameState.naturalChoke != null) {
                     gameState.mil.defendPosition = gameState.naturalChoke.getCenter().toPosition();
                 }

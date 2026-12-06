@@ -73,10 +73,10 @@ public class CheckPerimeter extends BrainAction {
                         && uType != UnitType.Protoss_Corsair && !(u instanceof Overlord))) {
                     Area enemyArea = gameState.bwem.getMap().getArea(uPos.toTilePosition());
                     if (enemyArea != null) {
-                        Area myMainArea = gameState.mainCC != null ? gameState.mainCC.first.getArea() : null;
+                        Area myMainArea = (gameState.mainCC != null && gameState.mainCC.first != null) ? gameState.mainCC.first.getArea() : null;
                         Area myNatArea = gameState.naturalArea;
                         for (Base b : gameState.CCs.keySet()) {
-                            if (!b.getArea().equals(enemyArea))
+                            if (b == null || b.getArea() == null || !b.getArea().equals(enemyArea))
                                 continue;
                             if ((myMainArea != null && !b.getArea().equals(myMainArea)
                                     && (myNatArea != null && !b.getArea().equals(myNatArea))))
@@ -169,8 +169,9 @@ public class CheckPerimeter extends BrainAction {
                                 if (!gameState.tech.DBs.isEmpty() && gameState.CCs.size() == 1) {
                                     u.giveMoveOrder(gameState.tech.DBs.keySet().iterator().next().getPosition());
                                 } else {
-                                    u.giveMoveOrder(
-                                            Util.getClosestChokepoint(u.getSquadCenter()).getCenter().toPosition());
+                                    bwem.ChokePoint cp = Util.getClosestChokepoint(u.getSquadCenter());
+                                    if (cp != null) u.giveMoveOrder(cp.getCenter().toPosition());
+                                    else u.giveMoveOrder(closestCC);
                                 }
                                 u.status = Status.IDLE;
                                 u.attack = null;

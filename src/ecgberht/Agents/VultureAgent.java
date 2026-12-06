@@ -161,7 +161,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     return false;
                 }
             }
-            if (getGs().getArmySize() > 5
+            int scoutBases = getGs().baseManager != null ? getGs().baseManager.getScoutingBasesSorted().size() : 0;
+            boolean skipBaseScout = ecgberht.Util.ScenarioDetector.shouldSkipBaseScouting(
+                    getGs().testScenarioMode, scoutBases, getGs().scoutSLs.size());
+            if (!skipBaseScout && getGs().getArmySize() > 5
                     && (designatedScout == null || !designatedScout.unit.exists() || !getGs().mil.agents.containsValue(designatedScout))) {
                 designatedScout = this;
             }
@@ -332,11 +335,18 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             ctx.raidPathPeakStaticThreat = pathPeakStatic;
 
             VultureTactics.VultureAction action = VultureTactics.decideAction(ctx);
-            if (action == VultureTactics.VultureAction.RETREAT_REPAIR && actualFrame < repairRetryBlockUntilFrame) {
+            boolean canRepairAtHome = !ecgberht.Util.ScenarioDetector.shouldDisableRepairRetreat(
+                    Util.countUnitTypeSelf(UnitType.Terran_SCV));
+            if (action == VultureTactics.VultureAction.RETREAT_REPAIR
+                    && (!canRepairAtHome || actualFrame < repairRetryBlockUntilFrame)) {
                 retreatingForRepair = false;
-                action = ctx.hasViableRaidPath
-                        ? VultureTactics.VultureAction.RAID_SAFE_PATH
-                        : VultureTactics.VultureAction.MAP_CONTROL_SCOUT;
+                if (bestTarget != null && ctx.weaponCooldown == 0) {
+                    action = VultureTactics.VultureAction.ATTACK_TARGET;
+                } else {
+                    action = ctx.hasViableRaidPath
+                            ? VultureTactics.VultureAction.RAID_SAFE_PATH
+                            : VultureTactics.VultureAction.MAP_CONTROL_SCOUT;
+                }
             }
 
             // Opportunistic Spider Mine laying when safe & useful
@@ -529,9 +539,16 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 return;
             }
         }
-        cachedGoal = null;
+        cachedGoal = Util.chooseAttackPosition(unit.getPosition(), false);
         cachedPath = null;
-        cachedPathPeakStatic = Double.MAX_VALUE;
+        cachedPathPeakStatic = 0.0;
+        if (cachedGoal != null && threatMap != null) {
+            TilePosition s = threatMap.toTile(unit.getPosition());
+            TilePosition g = threatMap.toTile(cachedGoal);
+            cachedPath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 4.0);
+            cachedPathPeakStatic = computePathPeakStaticThreat(threatMap, cachedPath);
+            lastPathFrame = actualFrame;
+        }
     }
 
     private int countKnownEnemyWorkersNear(Position center, double radius) {
@@ -560,6 +577,20 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             if (score > bestScore) {
                 bestScore = score;
                 chosen = e;
+            }
+        }
+        if (chosen == null && getGs().testScenarioMode && getGs().CCs.isEmpty()) {
+            // In pure micro test arenas with no economy, engage the closest visible ground target even if Large
+            double closestDist = Double.MAX_VALUE;
+            for (UnitInfo e : enemies) {
+                if (e == null || e.flying || !e.visible || !e.unit.exists()) continue;
+                if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) continue;
+                if (e.unitType == UnitType.Zerg_Larva || e.unitType == UnitType.Zerg_Egg) continue;
+                double d = unitInfo.getDistance(e);
+                if (d < closestDist) {
+                    closestDist = d;
+                    chosen = e;
+                }
             }
         }
         return chosen;
@@ -665,13 +696,20 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     }
 
     private void scoutAndMineBases(ThreatMap threatMap) {
-        List<BaseManager.Garrison> bases = getGs().baseManager.getScoutingBasesSorted()
+        List<BaseManager.Garrison> bases = getGs().baseManager == null
+                ? java.util.Collections.emptyList()
+                : getGs().baseManager.getScoutingBasesSorted()
                 .stream()
                 .filter(g -> !g.island
                         && Util.getGroundDistance(unit.getPosition(), g.tile.toPosition()) != Integer.MAX_VALUE
                         && (threatMap == null || threatMap.getStaticGroundThreatAtPos(g.tile.toPosition()) < 16.0))
                 .collect(Collectors.toList());
         if (bases.isEmpty()) {
+            Position enemyFallback = Util.chooseAttackPosition(unit.getPosition(), false);
+            if (enemyFallback != null && unit.getDistance(enemyFallback) > 160) {
+                UtilMicro.move(unit, enemyFallback);
+                return;
+            }
             Position home = getHomeRepairPosition();
             if (home != null && unit.getDistance(home) > 300) {
                 UtilMicro.move(unit, home);

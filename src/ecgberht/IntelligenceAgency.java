@@ -104,11 +104,15 @@ public class IntelligenceAgency {
     }
 
     public static boolean mainEnemyHasType(UnitType type) {
-        return enemyTypes.get(mainEnemy).contains(type);
+        if (mainEnemy == null || enemyTypes == null) return false;
+        Set<UnitType> types = enemyTypes.get(mainEnemy);
+        return types != null && types.contains(type);
     }
 
     public static boolean mainEnemyHasType(UnitType... types) {
-        return Arrays.stream(types).anyMatch(enemyTypes.get(mainEnemy)::contains);
+        if (mainEnemy == null || enemyTypes == null) return false;
+        Set<UnitType> known = enemyTypes.get(mainEnemy);
+        return known != null && Arrays.stream(types).anyMatch(known::contains);
     }
 
     public static void printEnemyTypes() {
@@ -142,19 +146,21 @@ public class IntelligenceAgency {
         }
         if (unit instanceof Worker) enemyWorkers.add(unit);
         // Bases
-        if (type.isResourceDepot()) {
-            // If base and player known skip
-            if (enemyBases.containsKey(player) && enemyBases.get(player).contains(getGs().unitStorage.getEnemyUnits().get(unit)))
-                return;
-            for (Base b : getGs().BLs) {
-                if (b.getLocation().equals(unit.getTilePosition())) {
-                    enemyBases.get(player).add(getGs().unitStorage.getEnemyUnits().get(unit));
-                    break;
+        if (type.isResourceDepot() && player != null && enemyBases.containsKey(player)) {
+            UnitInfo uInfo = getGs().unitStorage.getEnemyUnits().get(unit);
+            if (uInfo != null) {
+                if (enemyBases.get(player).contains(uInfo)) return;
+                for (Base b : getGs().BLs) {
+                    if (b.getLocation().equals(unit.getTilePosition())) {
+                        enemyBases.get(player).add(uInfo);
+                        break;
+                    }
                 }
             }
         }
+        if (player == null || !enemyTypes.containsKey(player)) return;
         // If player and type known skip
-        if (enemyTypes.containsKey(player) && enemyTypes.get(player).contains(type)) return;
+        if (enemyTypes.get(player).contains(type)) return;
         // Normal units
         if (!(unit instanceof Egg)) enemyTypes.get(player).add(type);
         // Eggs
@@ -220,8 +226,10 @@ public class IntelligenceAgency {
                 if (value != null) mainEnemyUnitTypeAmount.put(tracked, Math.max(0, value - 1));
             }
         }
-        if (type.isResourceDepot() && enemyBases.containsKey(player))
-            enemyBases.get(player).remove(getGs().unitStorage.getEnemyUnits().get(unit));
+        if (type.isResourceDepot() && player != null && enemyBases.containsKey(player)) {
+            UnitInfo uInfo = getGs().unitStorage.getEnemyUnits().get(unit);
+            if (uInfo != null) enemyBases.get(player).remove(uInfo);
+        }
         if (getGs().enemyRace == Race.Zerg && unit instanceof Drone) enemyWorkers.remove(unit);
     }
 
@@ -369,7 +377,8 @@ public class IntelligenceAgency {
                 Util.sendText("Nice 12 Hatch");
                 if (!getGs().getStrat().name.contains("GreedyFE") && !getGs().getStrat().proxy && !getGs().getStrat().trainUnits.contains(UnitType.Terran_Wraith)) {
                     getGs().iReallyWantToExpand = true;
-                    getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
+                    if (getGs().naturalChoke != null)
+                        getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
                     Ecgberht.transition();
                 }
                 return true;
@@ -415,7 +424,8 @@ public class IntelligenceAgency {
                 if (strat.equals("BioMech") || strat.equals("BioMechFE")) getGs().setStrat(new BioMechGreedyFE());
                 if (strat.equals("FullMech")) getGs().setStrat(new MechGreedyFE());
                 if (strat.contains("GreedyFE")) getGs().getStrat().armyForAttack += 10;
-                getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
+                if (getGs().naturalChoke != null)
+                    getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
                 Ecgberht.transition();
                 return true;
             }
@@ -563,12 +573,15 @@ public class IntelligenceAgency {
                 }
             }
             boolean somethingInMyBase = false;
-            for (UnitInfo u : getGs().unitStorage.getEnemyUnits().values().stream().filter(u -> u.unitType.isBuilding()).collect(Collectors.toSet())) {
-                if ((u.unitType == UnitType.Protoss_Pylon || u.unitType == UnitType.Protoss_Photon_Cannon) &&
-                        (getGs().bwem.getMap().getArea(u.tileposition).equals(getGs().BLs.get(0).getArea())
-                                || getGs().bwem.getMap().getArea(u.tileposition).equals(getGs().BLs.get(1).getArea()))) {
-                    somethingInMyBase = true;
-                    break;
+            if (getGs().BLs.size() >= 2) {
+                for (UnitInfo u : getGs().unitStorage.getEnemyUnits().values().stream().filter(u -> u.unitType.isBuilding()).collect(Collectors.toSet())) {
+                    bwem.Area uArea = getGs().bwem.getMap().getArea(u.tileposition);
+                    if (uArea != null && (u.unitType == UnitType.Protoss_Pylon || u.unitType == UnitType.Protoss_Photon_Cannon) &&
+                            (uArea.equals(getGs().BLs.get(0).getArea())
+                                    || uArea.equals(getGs().BLs.get(1).getArea()))) {
+                        somethingInMyBase = true;
+                        break;
+                    }
                 }
             }
             if ((foundForge && !foundGas) || somethingInMyBase) {

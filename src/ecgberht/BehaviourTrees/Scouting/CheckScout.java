@@ -31,6 +31,7 @@ public class CheckScout extends BrainAction {
             if (gameState.chosenScout == null && gameState.mapSize == 2 && Util.countUnitTypeSelf(UnitType.Terran_Supply_Depot) == 0) {
                 return BrainStatus.FAILURE;
             }
+            if (gameState.scoutSLs.isEmpty()) return BrainStatus.FAILURE;
             if (gameState.chosenScout == null && gameState.getPlayer().supplyUsed() >= 12 && gameState.enemyMainBase == null) {
                 return BrainStatus.SUCCESS;
             }

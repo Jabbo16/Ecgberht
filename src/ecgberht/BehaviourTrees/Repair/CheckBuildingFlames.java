@@ -158,7 +158,7 @@ public class CheckBuildingFlames extends BrainAction {
                     if (u.unit instanceof Mechanical && u.health != u.unitType.maxHitPoints()) {
                         Area unitArea = gameState.bwem.getMap().getArea(u.tileposition);
                         for (Base b : gameState.CCs.keySet()) {
-                            if (unitArea != null && b.getArea().equals(unitArea)) {
+                            if (b != null && unitArea != null && b.getArea() != null && b.getArea().equals(unitArea)) {
                                 isBeingRepaired = false;
                                 for (Mechanical r : gameState.eco.repairerTask.values()) {
                                     if (u.unit.equals(r)) {

@@ -20,7 +20,12 @@ public class BaseManager {
     private Map<Base, Garrison> garrisons = new HashMap<>();
 
     BaseManager(BWEM bwem) {
-        bwem.getMap().getBases().forEach(b -> garrisons.put(b, new Garrison(b)));
+        if (bwem != null && bwem.getMap() != null) {
+            int totalAreas = bwem.getMap().getAreas().size();
+            Area startArea = (getGs().self != null && getGs().getGame().getBWMap().isValidPosition(getGs().self.getStartLocation()))
+                    ? bwem.getMap().getArea(getGs().self.getStartLocation()) : null;
+            bwem.getMap().getBases().forEach(b -> garrisons.put(b, new Garrison(b, totalAreas, startArea)));
+        }
         updateGarrisons();
     }
 
@@ -55,11 +60,15 @@ public class BaseManager {
     }
 
     public List<Garrison> getEnemyBases() {
-        return garrisons.values().stream().filter(u -> getGs().getIH().enemy().equals(u.player)).collect(Collectors.toList());
+        Player enemy = getGs().getIH() != null ? getGs().getIH().enemy() : null;
+        if (enemy == null) return Collections.emptyList();
+        return garrisons.values().stream().filter(u -> enemy.equals(u.player)).collect(Collectors.toList());
     }
 
     public List<Garrison> getEnemyBasesSorted() {
-        return garrisons.values().stream().filter(u -> getGs().getIH().enemy().equals(u.player))
+        Player enemy = getGs().getIH() != null ? getGs().getIH().enemy() : null;
+        if (enemy == null) return Collections.emptyList();
+        return garrisons.values().stream().filter(u -> enemy.equals(u.player))
                 .sorted(Comparator.comparing(Garrison::frameVisibleDiff).reversed()).collect(Collectors.toList());
     }
 
@@ -95,15 +104,17 @@ public class BaseManager {
         public int lastFrameVisible = 0;
         public ResourceDepot depot = null;
 
-        Garrison(Base bwemBase) {
+        Garrison(Base bwemBase, int totalAreas, Area startArea) {
             base = bwemBase;
             tile = base.getLocation();
             base.getMinerals().forEach(t -> minerals.add((MineralPatch) t.getUnit()));
             base.getGeysers().forEach(t -> geysers.put(t.getUnit(), false));
             area = base.getArea();
             starting = base.isStartingLocation() || getGs().getGame().getBWMap().getStartPositions().contains(tile);
-            island = area.getAccessibleNeighbors().isEmpty();
-            if (getGs().self.getStartLocation().equals(tile)) player = getGs().self;
+            boolean sameAsStart = area != null && area.equals(startArea);
+            int neighbors = area != null ? area.getAccessibleNeighbors().size() : 0;
+            island = ecgberht.Util.ScenarioDetector.isIslandArea(totalAreas, neighbors, sameAsStart);
+            if (getGs().self != null && getGs().self.getStartLocation().equals(tile)) player = getGs().self;
             lastFrameVisible = getGs().frameCount;
         }
 

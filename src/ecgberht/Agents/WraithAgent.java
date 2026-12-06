@@ -153,7 +153,10 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             }
 
             WraithTactics.WraithAction action = WraithTactics.decideAction(ctx);
-            if (action == WraithTactics.WraithAction.RETREAT_REPAIR && actualFrame < repairRetryBlockUntilFrame) {
+            boolean canRepairAtHome = !ecgberht.Util.ScenarioDetector.shouldDisableRepairRetreat(
+                    Util.countUnitTypeSelf(UnitType.Terran_SCV));
+            if (action == WraithTactics.WraithAction.RETREAT_REPAIR
+                    && (!canRepairAtHome || actualFrame < repairRetryBlockUntilFrame)) {
                 retreatingForRepair = false;
                 action = (bestTarget != null && (safelyCloaked || ctx.targetTileAirThreat < 12.0))
                         ? WraithTactics.WraithAction.ATTACK_TARGET

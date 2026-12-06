@@ -21,6 +21,10 @@ import static ecgberht.Ecgberht.getGs;
 public class BuildingMap implements Cloneable {
 
     public final static Map<Area, Set<TilePosition>> tilesArea = new HashMap<>();
+
+    public static void resetStaticState() {
+        tilesArea.clear();
+    }
     private Player self;
     private int height;
     private int width;
@@ -49,15 +53,21 @@ public class BuildingMap implements Cloneable {
     }
 
     private void initTilesArea() {
+        if (bwem == null || bwem.getMap() == null) return;
         boolean startOrdered = false;
         boolean naturalOrdered = false;
-        TilePosition startTile = self.getStartLocation();
+        TilePosition startTile = self != null ? self.getStartLocation() : null;
+        Area startArea = (startTile != null && bw.getBWMap().isValidPosition(startTile))
+                ? bwem.getMap().getArea(startTile) : null;
+        Area natArea = getGs() != null ? getGs().naturalArea : null;
+        TilePosition natTile = (getGs() != null && getGs().BLs.size() > 1)
+                ? getGs().BLs.get(1).getLocation() : null;
         for (Area a : bwem.getMap().getAreas()) {
-            if (!startOrdered && bwem.getMap().getArea(startTile).equals(a)) {
+            if (!startOrdered && startArea != null && startArea.equals(a)) {
                 tilesArea.put(a, new TreeSet<>(new tilesAreaComparator(startTile)));
                 startOrdered = true;
-            } else if (!naturalOrdered && getGs().naturalArea.equals(a)) {
-                tilesArea.put(a, new TreeSet<>(new tilesAreaComparator(getGs().BLs.get(1).getLocation())));
+            } else if (!naturalOrdered && natArea != null && natTile != null && natArea.equals(a)) {
+                tilesArea.put(a, new TreeSet<>(new tilesAreaComparator(natTile)));
                 naturalOrdered = true;
             } else if (a.getBases().size() == 1)
                 tilesArea.put(a, new TreeSet<>(new tilesAreaComparator(a.getBases().get(0).getLocation())));
@@ -67,7 +77,7 @@ public class BuildingMap implements Cloneable {
             for (int ii = 0; ii < width; ii++) {
                 TilePosition x = new TilePosition(ii, jj);
                 Area a = bwem.getMap().getArea(x);
-                if (a != null) tilesArea.get(a).add(x);
+                if (a != null && tilesArea.containsKey(a)) tilesArea.get(a).add(x);
             }
         }
     }
@@ -139,19 +149,25 @@ public class BuildingMap implements Cloneable {
             }
         }
 
-        for (Area a : bwem.getMap().getAreas()) {
-            for (Base b : a.getBases()) {
-                TilePosition starting = b.getLocation();
-                for (int i = starting.getY(); i < starting.getY() + UnitType.Terran_Command_Center.tileHeight(); i++) {
-                    for (int j = starting.getX(); j < starting.getX() + UnitType.Terran_Command_Center.tileWidth(); j++) {
-                        if (i < 0 || i >= height || j < 0 || j >= width) continue;
-                        map[i][j] = "E";
+        if (bwem != null && bwem.getMap() != null) {
+            for (Area a : bwem.getMap().getAreas()) {
+                for (Base b : a.getBases()) {
+                    TilePosition starting = b.getLocation();
+                    for (int i = starting.getY(); i < starting.getY() + UnitType.Terran_Command_Center.tileHeight(); i++) {
+                        for (int j = starting.getX(); j < starting.getX() + UnitType.Terran_Command_Center.tileWidth(); j++) {
+                            if (i < 0 || i >= height || j < 0 || j >= width) continue;
+                            map[i][j] = "E";
+                        }
                     }
+                    int addonX1 = starting.getX() + UnitType.Terran_Command_Center.tileWidth();
+                    int addonX2 = addonX1 + 1;
+                    int addonY1 = starting.getY() + 1;
+                    int addonY2 = starting.getY() + 2;
+                    if (addonY1 >= 0 && addonY1 < height && addonX1 >= 0 && addonX1 < width) map[addonY1][addonX1] = "E";
+                    if (addonY2 >= 0 && addonY2 < height && addonX1 >= 0 && addonX1 < width) map[addonY2][addonX1] = "E";
+                    if (addonY1 >= 0 && addonY1 < height && addonX2 >= 0 && addonX2 < width) map[addonY1][addonX2] = "E";
+                    if (addonY2 >= 0 && addonY2 < height && addonX2 >= 0 && addonX2 < width) map[addonY2][addonX2] = "E";
                 }
-                map[starting.getY() + 1][starting.getX() + UnitType.Terran_Command_Center.tileWidth()] = "E";
-                map[starting.getY() + 2][starting.getX() + UnitType.Terran_Command_Center.tileWidth()] = "E";
-                map[starting.getY() + 1][starting.getX() + UnitType.Terran_Command_Center.tileWidth() + 1] = "E";
-                map[starting.getY() + 2][starting.getX() + UnitType.Terran_Command_Center.tileWidth() + 1] = "E";
             }
         }
         map = fillMap(map);
@@ -324,6 +340,7 @@ public class BuildingMap implements Cloneable {
         int size = Math.max(buildingSize.getY(), buildingSize.getX());
         if (buildingType.canBuildAddon()) size = Math.max(buildingSize.getY(), buildingSize.getX() + 2);
         Set<TilePosition> tilesToCheck = tilesArea.get(a);
+        if (tilesToCheck == null) return null;
         for (TilePosition t : tilesToCheck) {
             int ii = t.getY();
             int jj = t.getX();
@@ -339,11 +356,14 @@ public class BuildingMap implements Cloneable {
     public TilePosition findPositionNew(UnitType buildingType, TilePosition starting) {
         if (buildingType == UnitType.Terran_Bunker || buildingType == UnitType.Terran_Missile_Turret)
             return findPosition(buildingType, starting);
+        if (starting == null || bwem == null || bwem.getMap() == null || !bw.getBWMap().isValidPosition(starting))
+            return findPosition(buildingType, starting);
         Area find = bwem.getMap().getArea(starting);
         if (find == null) return findPosition(buildingType, starting);
         TilePosition tile = findPositionArea(buildingType, find);
         if (tile != null) return tile;
         for (Base b : getGs().CCs.keySet()) {
+            if (b == null || b.getArea() == null) continue;
             if (find.equals(b.getArea()) || (getGs().fortressSpecialBLs.containsKey(b) && buildingType != UnitType.Terran_Starport))
                 continue;
             tile = findPositionArea(buildingType, b.getArea());
@@ -500,6 +520,7 @@ public class BuildingMap implements Cloneable {
     }
 
     public TilePosition findBunkerPositionAntiPool() {
+        if (getGs().tech.MBs.isEmpty() || getGs().mainChoke == null) return null;
         TilePosition starting = getGs().tech.MBs.iterator().next().getTilePosition();
         TilePosition buildingSize = UnitType.Terran_Bunker.tileSize();
         int size = Math.max(buildingSize.getY(), buildingSize.getX());
@@ -516,7 +537,8 @@ public class BuildingMap implements Cloneable {
                 if ((ii >= 0 && ii < height) && (jj >= 0 && jj < width)) {
                     if ((!map[ii][jj].equals("M") && !map[ii][jj].equals("V") && !map[ii][jj].equals("E")
                             && !map[ii][jj].equals("B")) && Integer.parseInt(map[ii][jj]) >= size) {
-                        if (bwem.getMap().getArea(new TilePosition(jj, ii)).equals(getGs().naturalArea)) continue;
+                        Area tileArea = bwem != null && bwem.getMap() != null ? bwem.getMap().getArea(new TilePosition(jj, ii)) : null;
+                        if (tileArea != null && tileArea.equals(getGs().naturalArea)) continue;
                         if (checkUnitsChosenBuildingGrid(new TilePosition(jj, ii), UnitType.Terran_Bunker)) {
                             TilePosition newPosition = new TilePosition(jj, ii);
                             double newDist = Util.broodWarDistance(Util.getUnitCenterPosition(newPosition.toPosition(), UnitType.Terran_Bunker), choke.getCenter().toPosition());

@@ -52,7 +52,8 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             airAttackers.clear();
             if (frameLastOrder == actualFrame) return false;
             follow = chooseVesselSquad();
-            if (follow == null) {
+            Position agentFollowCenter = follow == null ? chooseFallbackAllyPosition() : null;
+            if (follow == null && agentFollowCenter == null) {
                 status = Status.RETREAT;
                 retreat();
                 return false;
@@ -83,7 +84,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
                     }
                     break;
             }
-            center = follow.getSquadCenter();
+            center = follow != null ? follow.getSquadCenter() : agentFollowCenter;
             if (center == null) {
                 status = Status.RETREAT;
                 retreat();
@@ -122,9 +123,25 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
     }
 
     private void hover() {
-        Position attack = follow.attack;
+        Position attack = follow != null ? follow.attack : center;
         if (attack == null || !getGs().getGame().getBWMap().isValidPosition(attack)) return;
         UtilMicro.move(unit, attack);
+    }
+
+    private Position chooseFallbackAllyPosition() {
+        Position best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (Agent ag : getGs().mil.agents.values()) {
+            if (ag == null || ag == this || ag.myUnit == null || !ag.myUnit.exists()) continue;
+            if (ag instanceof VultureAgent || ag instanceof WraithAgent) {
+                double d = unitInfo.getDistance(ag.myUnit.getPosition());
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = ag.myUnit.getPosition();
+                }
+            }
+        }
+        return best;
     }
 
     private Squad chooseVesselSquad() {
@@ -232,7 +249,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             for (UnitInfo t : mySimMix.allies) {
                 if (t.unit instanceof SiegeTank) irradiateTargets.add(t);
             }
-            if (follow != null && !irradiateTargets.isEmpty() && getGs().getPlayer().hasResearched(TechType.Irradiate) && unit.getEnergy() >= TechType.Irradiate.energyCost() && follow.status != Squad.Status.IDLE) {
+            if (!irradiateTargets.isEmpty() && getGs().getPlayer().hasResearched(TechType.Irradiate) && unit.getEnergy() >= TechType.Irradiate.energyCost()) {
                 for (UnitInfo u : irradiateTargets) {
                     if (!u.visible) continue;
                     if (u.unit instanceof Building || u.unit instanceof Egg || (!(u.unit instanceof Organic) && !(u.unit instanceof SiegeTank)))
@@ -269,7 +286,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
 
             // EMP
             Set<UnitInfo> empTargets = new TreeSet<>(mySimMix.enemies);
-            if (follow != null && !empTargets.isEmpty() && getGs().getPlayer().hasResearched(TechType.EMP_Shockwave) && unit.getEnergy() >= TechType.EMP_Shockwave.energyCost() && follow.status != Squad.Status.IDLE) {
+            if (!empTargets.isEmpty() && getGs().getPlayer().hasResearched(TechType.EMP_Shockwave) && unit.getEnergy() >= TechType.EMP_Shockwave.energyCost()) {
                 for (UnitInfo u : empTargets) { // TODO Change to rectangle to choose best Position and track emped positions
                     if (!u.visible || u.unit instanceof Building || u.unit instanceof Worker || u.unit instanceof MobileUnit && (u.unit.isIrradiated() || ((MobileUnit) u.unit).isStasised()))
                         continue;
@@ -305,7 +322,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
         if (!mySimMix.allies.isEmpty()) {
             // mil.defense Matrix
             Set<UnitInfo> matrixTargets = new TreeSet<>(mySimMix.allies);
-            if (follow != null && !matrixTargets.isEmpty() && unit.getEnergy() >= TechType.Defensive_Matrix.energyCost() && follow.status != Squad.Status.IDLE) {
+            if (!matrixTargets.isEmpty() && unit.getEnergy() >= TechType.Defensive_Matrix.energyCost()) {
                 for (UnitInfo u : matrixTargets) {
                     if (!(u.unit instanceof MobileUnit)) continue;
                     if (getGs().wizard.isDefenseMatrixed((MobileUnit) u.unit)) continue;
@@ -314,7 +331,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
                     if (u.unitType.isMechanical()) score = 8;
                     if (u.unitType == UnitType.Terran_Marine || u.unitType == UnitType.Terran_Firebat) score = 3;
                     if (u.unitType == UnitType.Terran_SCV || u.unitType == UnitType.Terran_Medic) score = 1;
-                    score *= (double) u.unitType.maxHitPoints() / (double) u.health;
+                    score *= (double) u.unitType.maxHitPoints() / (double) Math.max(1, u.health);
                     if (chosen == null || score > maxScore) {
                         chosen = u.unit;
                         maxScore = score;

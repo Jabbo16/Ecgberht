@@ -15,7 +15,7 @@ public class Explore extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.chosenHarasser != null) {
+            if (gameState.chosenHarasser != null && gameState.enemyMainBase != null) {
                 gameState.mil.agents.put(gameState.chosenHarasser, new WorkerScoutAgent(gameState.chosenHarasser, gameState.enemyMainBase));
                 gameState.naughtySCV = gameState.chosenHarasser;
                 gameState.chosenHarasser = null;

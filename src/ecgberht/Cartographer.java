@@ -13,14 +13,15 @@ public class Cartographer {
     private int mapTileHeight;
     private int mapTileWidth;
     public TilePosition mapCenter;
-    private boolean[][] walkableGrid = new boolean[1024][1024];
+    private boolean[][] walkableGrid;
     private boolean[][] tileWalkableGrid;
     private Jps mapJPS;
     private Jps mapJPSTile;
 
     public Cartographer(int width, int height) {
-        mapTileWidth = width;
-        mapTileHeight = height;
+        mapTileWidth = Math.max(1, width);
+        mapTileHeight = Math.max(1, height);
+        walkableGrid = new boolean[mapTileWidth * 4][mapTileHeight * 4];
         tileWalkableGrid = new boolean[mapTileWidth][mapTileHeight];
         mapCenter = new TilePosition(mapTileWidth / 2, mapTileHeight / 2);
         initWalkableGrids();
@@ -31,7 +32,7 @@ public class Cartographer {
     }
 
     public Result getWalkablePath(TilePosition start, TilePosition end) {
-        return mapJPS.findPath(new Position(start.getX(), start.getY()), new Position(end.getX(), end.getY()));
+        return mapJPSTile.findPath(new Position(start.getX(), start.getY()), new Position(end.getX(), end.getY()));
     }
 
     private void initWalkableGrids() {

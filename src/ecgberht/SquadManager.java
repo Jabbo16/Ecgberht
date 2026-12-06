@@ -47,7 +47,10 @@ public class SquadManager {
     }
 
     void updateSquadOrderAndMicro() {
-        if (getGs().getArmySize() > 5) {
+        int scoutBases = getGs().baseManager != null ? getGs().baseManager.getScoutingBasesSorted().size() : 0;
+        boolean skipBaseScout = ecgberht.Util.ScenarioDetector.shouldSkipBaseScouting(
+                getGs().testScenarioMode, scoutBases, getGs().scoutSLs.size());
+        if (!skipBaseScout && getGs().getArmySize() > 5) {
             boolean hasVultureScout = ecgberht.Agents.VultureAgent.designatedScout != null
                     && ecgberht.Agents.VultureAgent.designatedScout.unit.exists()
                     && getGs().mil.agents.containsValue(ecgberht.Agents.VultureAgent.designatedScout);

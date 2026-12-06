@@ -38,13 +38,21 @@ public class SupplyMan {
         }
     }
 
+    void syncFromPlayer(org.openbw.bwapi4j.Player self) {
+        if (self == null) return;
+        supplyUsed = self.supplyUsed();
+        supplyTotal = self.supplyTotal();
+    }
+
     void onDestroy(Unit unit) {
         UnitType type = unit.getType();
         if (unit instanceof SupplyDepot || unit instanceof Pylon || unit instanceof Overlord || unit instanceof ResourceDepot) {
-            if (type.supplyProvided() > 0) supplyTotal -= type.supplyProvided();
+            if ((!(unit instanceof Building) || ((Building) unit).isCompleted()) && type.supplyProvided() > 0) {
+                supplyTotal = Math.max(0, supplyTotal - type.supplyProvided());
+            }
             return;
         }
-        if (type.supplyRequired() > 0) supplyUsed -= type.supplyRequired();
+        if (type.supplyRequired() > 0) supplyUsed = Math.max(0, supplyUsed - type.supplyRequired());
     }
 }
 

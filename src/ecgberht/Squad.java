@@ -86,7 +86,8 @@ public class Squad implements Comparable<Squad> {
         if (u instanceof MobileUnit && ((MobileUnit) u).getTransport() != null)
             return false;
         return u instanceof Marine || u instanceof Medic || u instanceof SiegeTank || u instanceof Firebat
-                || u instanceof Vulture || u instanceof Wraith || u instanceof Goliath || u instanceof Valkyrie;
+                || u instanceof Vulture || u instanceof Wraith || u instanceof Goliath || u instanceof Valkyrie
+                || u instanceof Ghost || u.getType() == UnitType.Terran_Battlecruiser;
     }
 
     public void inheritTemporalState(Squad prev) {
@@ -211,7 +212,7 @@ public class Squad implements Comparable<Squad> {
     }
 
     public void giveAttackOrder(Position pos) {
-        if (!pos.equals(attack))
+        if (pos != null && !pos.equals(attack))
             attack = pos;
     }
 
@@ -233,17 +234,24 @@ public class Squad implements Comparable<Squad> {
             return;
         }
         Status desired = status;
-        if (status != Status.IDLE && (squadSim.lose || medicOnly))
+        boolean pureMicroScenario = getGs().testScenarioMode && getGs().CCs.isEmpty() && !getGs().hasAnyOwnSCV();
+        if (status != Status.IDLE && ((squadSim.lose && !pureMicroScenario) || medicOnly))
             desired = Status.REGROUP;
-        else if (status == Status.REGROUP && !squadSim.lose && !medicOnly) {
+        else if (status == Status.REGROUP && (!squadSim.lose || pureMicroScenario) && !medicOnly) {
             desired = squadSim.enemies.isEmpty() ? Status.IDLE : Status.ATTACK;
         } else if (status == Status.ATTACK && squadSim.enemies.isEmpty())
             desired = Status.ADVANCE;
         else if (status == Status.ADVANCE && !squadSim.enemies.isEmpty()) {
-            desired = !squadSim.lose ? Status.ATTACK : Status.REGROUP;
+            desired = (!squadSim.lose || pureMicroScenario) ? Status.ATTACK : Status.REGROUP;
         } else if (status == Status.IDLE && !squadSim.enemies.isEmpty() && !IntelligenceAgency.enemyIsRushing()
-                && (getGs().mil.defendPosition == null || getGs().mil.defendPosition.getDistance(center) <= 350)) {
-            desired = !squadSim.lose ? Status.ATTACK : Status.REGROUP;
+                && (pureMicroScenario || getGs().mil.defendPosition == null || getGs().mil.defendPosition.getDistance(center) <= 350)) {
+            desired = (!squadSim.lose || pureMicroScenario) ? Status.ATTACK : Status.REGROUP;
+            if (desired == Status.ATTACK) {
+                UnitInfo closestE = Util.getClosestUnit(members.iterator().next(), squadSim.enemies, false);
+                if (closestE != null && closestE.lastPosition != null) {
+                    attack = closestE.lastPosition;
+                }
+            }
         }
         int frame = getGs().frameCount;
         Status resolved = SquadMovement.resolveStatusWithHysteresis(
@@ -940,13 +948,15 @@ public class Squad implements Comparable<Squad> {
         if (target == null)
             return false;
         UnitInfo targetUI = getGs().unitStorage.getEnemyUnits().get(target);
-        double range = stimmer.groundRange;
+        boolean targetFlying = targetUI != null ? targetUI.flying : target.isFlying();
+        double range = targetFlying ? stimmer.airRange : stimmer.groundRange;
+        if (range <= 0) range = stimmer.groundRange;
         double distToTarget;
         if (targetUI != null)
             distToTarget = stimmer.getDistance(targetUI);
         else
             distToTarget = stimmer.getDistance(target);
-        return distToTarget > (range - 32) && (target instanceof Attacker || target instanceof SpellCaster
+        return distToTarget <= (range + 48) && (target instanceof Attacker || target instanceof SpellCaster
                 || Util.isStaticDefense(target.getType()));
     }
 
@@ -1112,14 +1122,17 @@ public class Squad implements Comparable<Squad> {
                         ? getGs().tech.DBs.keySet().iterator().next().getPosition()
                         : getGs().getNearestCC(u.position, false);
                 ThreatMap tm = getGs().threatMap;
-                if (tm != null && !u.flying) {
+                // Only use ThreatMap steering when our current tile actually has threat and a home fallback exists;
+                // otherwise prefer direct kiteAwayAlt so we never steer East (angle 0) straight into melee enemies!
+                if (tm != null && !u.flying && safeFallback != null && tm.getGroundThreatAtPos(u.position) > 0.0) {
                     Position safeKite = tm.computeSafeSteering(u.position, safeFallback, false, false, 0.05, 64);
                     if (safeKite != null && getGs().getGame().getBWMap().isValidPosition(safeKite)) {
                         UtilMicro.move((MobileUnit) u.unit, safeKite);
                         return;
                     }
                 }
-                Position kitePos = UtilMicro.kiteAwayAlt(u.position, target.lastPosition);
+                Position kitePos = target.lastPosition != null
+                        ? UtilMicro.kiteAwayAlt(u.position, target.lastPosition) : null;
                 if (kitePos != null) {
                     UtilMicro.move((MobileUnit) u.unit, kitePos);
                 } else {

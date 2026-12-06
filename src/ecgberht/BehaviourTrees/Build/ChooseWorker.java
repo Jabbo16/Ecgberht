@@ -18,16 +18,21 @@ public class ChooseWorker extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
+            if (gameState.chosenPosition == null) {
+                gameState.chosenToBuild = org.openbw.bwapi4j.type.UnitType.None;
+                return BrainStatus.FAILURE;
+            }
             Worker closestWorker = null;
             int frame = gameState.frameCount;
             Position chosen = gameState.chosenPosition.toPosition();
-            Area posArea = gameState.bwem.getMap().getArea(gameState.chosenPosition);
+            Area posArea = (gameState.bwem != null && gameState.bwem.getMap() != null)
+                    ? gameState.bwem.getMap().getArea(gameState.chosenPosition) : null;
             if (!gameState.workerIdle.isEmpty()) {
                 for (Worker u : gameState.workerIdle) {
                     if (u.getLastCommandFrame() == frame) continue;
-                    Area workerArea = gameState.bwem.getMap().getArea(u.getTilePosition());
-                    if (workerArea == null) continue;
-                    if (posArea != null && !posArea.equals(workerArea) && !posArea.isAccessibleFrom(workerArea)) {
+                    Area workerArea = (gameState.bwem != null && gameState.bwem.getMap() != null)
+                            ? gameState.bwem.getMap().getArea(u.getTilePosition()) : null;
+                    if (posArea != null && workerArea != null && !posArea.equals(workerArea) && !posArea.isAccessibleFrom(workerArea)) {
                         continue;
                     }
                     if ((closestWorker == null || u.getDistance(chosen) < closestWorker.getDistance(chosen)))
@@ -37,9 +42,9 @@ public class ChooseWorker extends BrainAction {
             if (!gameState.eco.workerMining.isEmpty()) {
                 for (Worker u : gameState.eco.workerMining.keySet()) {
                     if (u.getLastCommandFrame() == frame) continue;
-                    Area workerArea = gameState.bwem.getMap().getArea(u.getTilePosition());
-                    if (workerArea == null) continue;
-                    if (posArea != null && !posArea.equals(workerArea) && !posArea.isAccessibleFrom(workerArea)) {
+                    Area workerArea = (gameState.bwem != null && gameState.bwem.getMap() != null)
+                            ? gameState.bwem.getMap().getArea(u.getTilePosition()) : null;
+                    if (posArea != null && workerArea != null && !posArea.equals(workerArea) && !posArea.isAccessibleFrom(workerArea)) {
                         continue;
                     }
                     if ((closestWorker == null || u.getDistance(chosen) < closestWorker.getDistance(chosen)) && !u.isCarryingMinerals()) {

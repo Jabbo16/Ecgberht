@@ -339,7 +339,7 @@ public class DebugManager {
             if (gameState.enemyRace == Race.Zerg)
                 mapDrawer.drawTextScreen(320, 110,
                         ColorUtil.formatText("Max_Firebats: " + gameState.maxBats, ColorUtil.White));
-            if (gameState.ih.allies().size() + gameState.ih.enemies().size() == 1) {
+            if (gameState.ih.enemy() != null && gameState.ih.allies().size() + gameState.ih.enemies().size() == 1) {
                 mapDrawer.drawTextScreen(10, 5,
                         ColorUtil.formatText(gameState.ih.self().getName(),
                                 ColorUtil.getColor(gameState.ih.self().getColor())) +
