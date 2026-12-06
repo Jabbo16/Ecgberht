@@ -22,8 +22,20 @@ def test_analyze_screp_extracts_build_order_and_spam_bursts():
         "Commands": {
             "Cmds": [
                 {"Frame": 120, "PlayerID": 0, "Type": {"Name": "Train"}, "Unit": {"Name": "SCV"}},
-                {"Frame": 480, "PlayerID": 0, "Type": {"Name": "Build"}, "Unit": {"Name": "Supply Depot"}, "Pos": {"X": 10, "Y": 12}},
-                {"Frame": 900, "PlayerID": 0, "Type": {"Name": "Build"}, "Unit": {"Name": "Barracks"}, "Pos": {"X": 14, "Y": 12}},
+                {
+                    "Frame": 480,
+                    "PlayerID": 0,
+                    "Type": {"Name": "Build"},
+                    "Unit": {"Name": "Supply Depot"},
+                    "Pos": {"X": 10, "Y": 12},
+                },
+                {
+                    "Frame": 900,
+                    "PlayerID": 0,
+                    "Type": {"Name": "Build"},
+                    "Unit": {"Name": "Barracks"},
+                    "Pos": {"X": 14, "Y": 12},
+                },
                 # 8 consecutive identical Right Clicks within 2 frames each -> duplicate_command_spam
                 *[
                     {"Frame": 1000 + i * 2, "PlayerID": 0, "Type": {"Name": "Right Click"}, "Pos": {"X": 500, "Y": 500}}

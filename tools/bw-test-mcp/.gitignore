@@ -1,6 +1,8 @@
 local_config.json
 runs/
 bin/
+bots/
+basil_replays/
 .venv/
 __pycache__/
 *.pyc

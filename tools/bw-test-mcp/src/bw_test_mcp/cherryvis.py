@@ -2,17 +2,16 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import zstandard as zstd
-
 
 _SQUAD_TRANSITION_RE = re.compile(r"^SQUAD #(\d+)\s+(\w+)\s*->\s*(\w+)\s+size=(\d+)")
 
 
-def load_trace_json(trace_path: Path) -> Dict[str, Any]:
+def load_trace_json(trace_path: Path) -> dict[str, Any]:
     """Load a CherryVis trace.json file (supports both Zstd-compressed and plain JSON)."""
     raw = trace_path.read_bytes()
     if not raw:
@@ -34,8 +33,8 @@ def load_trace_json(trace_path: Path) -> Dict[str, Any]:
     return data
 
 
-def _sorted_board_frames(board_updates: Dict[str, Any]) -> List[Tuple[int, Dict[str, str]]]:
-    items: List[Tuple[int, Dict[str, str]]] = []
+def _sorted_board_frames(board_updates: dict[str, Any]) -> list[tuple[int, dict[str, str]]]:
+    items: list[tuple[int, dict[str, str]]] = []
     for k, v in board_updates.items():
         if isinstance(v, dict):
             try:
@@ -46,23 +45,25 @@ def _sorted_board_frames(board_updates: Dict[str, Any]) -> List[Tuple[int, Dict[
     return items
 
 
-def _normalize_logs(raw_logs: Any) -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
+def _normalize_logs(raw_logs: Any) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     if not isinstance(raw_logs, list):
         return out
     for entry in raw_logs:
         if isinstance(entry, dict):
-            out.append({
-                "frame": int(entry.get("frame", 0)),
-                "message": str(entry.get("message", "")),
-            })
+            out.append(
+                {
+                    "frame": int(entry.get("frame", 0)),
+                    "message": str(entry.get("message", "")),
+                }
+            )
         else:
             out.append({"frame": 0, "message": str(entry)})
     out.sort(key=lambda x: x["frame"])
     return out
 
 
-def summarize_trace(trace_path: Path) -> Dict[str, Any]:
+def summarize_trace(trace_path: Path) -> dict[str, Any]:
     """Produce a compact diagnostic summary + automatic anomaly list from a CherryVis trace.json."""
     data = load_trace_json(trace_path)
     game_values = data.get("game_values", {}) if isinstance(data.get("game_values"), dict) else {}
@@ -75,10 +76,10 @@ def summarize_trace(trace_path: Path) -> Dict[str, Any]:
         max_frame = max(max_frame, board_frames[-1][0])
 
     # Replay delta-encoded board updates to compute milestones & anomalies
-    state: Dict[str, str] = {}
-    cmd_peaks: List[Dict[str, Any]] = []
-    idle_prod_windows: List[Dict[str, Any]] = []
-    milestones: List[Dict[str, Any]] = []
+    state: dict[str, str] = {}
+    cmd_peaks: list[dict[str, Any]] = []
+    idle_prod_windows: list[dict[str, Any]] = []
+    milestones: list[dict[str, Any]] = []
 
     if max_frame > 0:
         if max_frame <= 24 * 120:
@@ -92,46 +93,54 @@ def summarize_trace(trace_path: Path) -> Dict[str, Any]:
     for frame, delta in board_frames:
         state.update(delta)
         # Command burst check (> 60 micro commands in 12 frames = > 120 cmds/sec)
-        cmds_win = int(delta.get("cmdsInWindow", "0")) if "cmdsInWindow" in delta and delta["cmdsInWindow"].isdigit() else 0
+        cmds_win = (
+            int(delta.get("cmdsInWindow", "0")) if "cmdsInWindow" in delta and delta["cmdsInWindow"].isdigit() else 0
+        )
         if cmds_win >= 60:
-            cmd_peaks.append({
-                "frame": frame,
-                "time": _format_frames(frame),
-                "cmds_in_12f": cmds_win,
-                "armySize": state.get("armySize"),
-                "squadStates": state.get("squadStates"),
-            })
+            cmd_peaks.append(
+                {
+                    "frame": frame,
+                    "time": _format_frames(frame),
+                    "cmds_in_12f": cmds_win,
+                    "armySize": state.get("armySize"),
+                    "squadStates": state.get("squadStates"),
+                }
+            )
 
         idle_prod = int(state.get("idleProdBuildings", "0")) if state.get("idleProdBuildings", "0").isdigit() else 0
         minerals = int(state.get("minerals", "0")) if state.get("minerals", "0").isdigit() else 0
         if idle_prod > 0 and minerals >= 250 and state.get("supplyBlocked") != "true":
-            idle_prod_windows.append({
-                "frame": frame,
-                "idleProdBuildings": idle_prod,
-                "minerals": minerals,
-                "gas": state.get("gas"),
-                "supply": state.get("supply"),
-            })
+            idle_prod_windows.append(
+                {
+                    "frame": frame,
+                    "idleProdBuildings": idle_prod,
+                    "minerals": minerals,
+                    "gas": state.get("gas"),
+                    "supply": state.get("supply"),
+                }
+            )
 
         while milestone_idx < len(target_frames) and frame >= target_frames[milestone_idx]:
-            milestones.append({
-                "frame": frame,
-                "time": _format_frames(frame),
-                "minerals": state.get("minerals"),
-                "gas": state.get("gas"),
-                "supply": state.get("supply"),
-                "scvCount": state.get("scvCount"),
-                "armySize": state.get("armySize"),
-                "squadStates": state.get("squadStates"),
-                "agentStates": state.get("agentStates"),
-                "defense": state.get("defense"),
-            })
+            milestones.append(
+                {
+                    "frame": frame,
+                    "time": _format_frames(frame),
+                    "minerals": state.get("minerals"),
+                    "gas": state.get("gas"),
+                    "supply": state.get("supply"),
+                    "scvCount": state.get("scvCount"),
+                    "armySize": state.get("armySize"),
+                    "squadStates": state.get("squadStates"),
+                    "agentStates": state.get("agentStates"),
+                    "defense": state.get("defense"),
+                }
+            )
             milestone_idx += 1
 
     # Detect squad state oscillation (e.g., ATTACK <-> REGROUP yo-yo)
-    squad_transitions: Dict[str, List[Tuple[int, str, str]]] = defaultdict(list)
-    warnings: List[Dict[str, Any]] = []
-    notable_losses: List[Dict[str, Any]] = []
+    squad_transitions: dict[str, list[tuple[int, str, str]]] = defaultdict(list)
+    warnings: list[dict[str, Any]] = []
+    notable_losses: list[dict[str, Any]] = []
     for entry in logs:
         msg = entry["message"]
         frame = entry["frame"]
@@ -144,53 +153,63 @@ def summarize_trace(trace_path: Path) -> Dict[str, Any]:
             if m:
                 squad_transitions[m.group(1)].append((frame, m.group(2), m.group(3)))
 
-    oscillations: List[Dict[str, Any]] = []
+    oscillations: list[dict[str, Any]] = []
     for sq_id, events in squad_transitions.items():
         # Sliding window of 240 frames (10s): >= 4 transitions signals yo-yo instability
         for i in range(len(events)):
             window = [e for e in events[i:] if e[0] - events[i][0] <= 240]
             if len(window) >= 4:
-                oscillations.append({
-                    "squad_id": int(sq_id),
-                    "start_frame": window[0][0],
-                    "end_frame": window[-1][0],
-                    "transitions_in_10s": len(window),
-                    "sequence": [f"{e[1]}->{e[2]}@{e[0]}" for e in window[:8]],
-                })
+                oscillations.append(
+                    {
+                        "squad_id": int(sq_id),
+                        "start_frame": window[0][0],
+                        "end_frame": window[-1][0],
+                        "transitions_in_10s": len(window),
+                        "sequence": [f"{e[1]}->{e[2]}@{e[0]}" for e in window[:8]],
+                    }
+                )
                 break
 
-    anomalies: List[Dict[str, Any]] = []
+    anomalies: list[dict[str, Any]] = []
     if cmd_peaks:
-        anomalies.append({
-            "type": "command_spam_spike",
-            "severity": "high",
-            "count": len(cmd_peaks),
-            "sample": cmd_peaks[:5],
-        })
+        anomalies.append(
+            {
+                "type": "command_spam_spike",
+                "severity": "high",
+                "count": len(cmd_peaks),
+                "sample": cmd_peaks[:5],
+            }
+        )
     if oscillations:
-        anomalies.append({
-            "type": "squad_state_oscillation",
-            "severity": "medium",
-            "count": len(oscillations),
-            "sample": oscillations[:5],
-        })
+        anomalies.append(
+            {
+                "type": "squad_state_oscillation",
+                "severity": "medium",
+                "count": len(oscillations),
+                "sample": oscillations[:5],
+            }
+        )
     prod_idle_frames = int(game_values.get("productionIdleFrames", 0))
     if prod_idle_frames >= 24 * 10:
-        anomalies.append({
-            "type": "production_stall",
-            "severity": "high",
-            "production_idle_frames": prod_idle_frames,
-            "production_idle_seconds": round(prod_idle_frames / 24.0, 1),
-            "sample_windows": idle_prod_windows[:5],
-        })
+        anomalies.append(
+            {
+                "type": "production_stall",
+                "severity": "high",
+                "production_idle_frames": prod_idle_frames,
+                "production_idle_seconds": round(prod_idle_frames / 24.0, 1),
+                "sample_windows": idle_prod_windows[:5],
+            }
+        )
     supply_blocked_frames = int(game_values.get("supplyBlockedFrames", 0))
     if supply_blocked_frames >= 24 * 12:
-        anomalies.append({
-            "type": "supply_block",
-            "severity": "medium",
-            "supply_blocked_frames": supply_blocked_frames,
-            "supply_blocked_seconds": round(supply_blocked_frames / 24.0, 1),
-        })
+        anomalies.append(
+            {
+                "type": "supply_block",
+                "severity": "medium",
+                "supply_blocked_frames": supply_blocked_frames,
+                "supply_blocked_seconds": round(supply_blocked_frames / 24.0, 1),
+            }
+        )
 
     return {
         "trace_path": str(trace_path),
@@ -209,19 +228,19 @@ def summarize_trace(trace_path: Path) -> Dict[str, Any]:
 def query_trace(
     trace_path: Path,
     start_frame: int = 0,
-    end_frame: Optional[int] = None,
-    keys: Optional[List[str]] = None,
-    log_filter: Optional[str] = None,
+    end_frame: int | None = None,
+    keys: list[str] | None = None,
+    log_filter: str | None = None,
     max_entries: int = 80,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Query CherryVis board state and logs over a specific frame range."""
     data = load_trace_json(trace_path)
     board_frames = _sorted_board_frames(data.get("board_updates", {}) or {})
     logs = _normalize_logs(data.get("logs", []))
 
     key_set = set(keys) if keys else None
-    state: Dict[str, str] = {}
-    snapshots: List[Dict[str, Any]] = []
+    state: dict[str, str] = {}
+    snapshots: list[dict[str, Any]] = []
 
     for frame, delta in board_frames:
         state.update(delta)
@@ -241,7 +260,7 @@ def query_trace(
         step = max(1, len(snapshots) // max_entries)
         snapshots = snapshots[::step][:max_entries]
 
-    filtered_logs: List[Dict[str, Any]] = []
+    filtered_logs: list[dict[str, Any]] = []
     needle = log_filter.lower() if log_filter else None
     for entry in logs:
         if entry["frame"] < start_frame:

@@ -1,13 +1,14 @@
 {
   "scenarios": {
     "melee_vs_zerg": {
-      "description": "Standard 1v1 melee match vs Blizzard Zerg AI on Fighting Spirit",
+      "description": "Full 1v1 melee match vs Blizzard Zerg AI on Fighting Spirit (tests TvZ Bio/BioMech, scans, defense)",
       "map": "maps/BroodWar/sscait/(4)FightingSpirit.scx",
       "game_type": "MELEE",
       "mode": "SINGLE_PLAYER",
+      "opponent": "blizzard",
       "enemy_race": "Zerg",
       "enemy_count": 1,
-      "timeout_seconds": 420,
+      "timeout_seconds": 360,
       "bot_config_overrides": {
         "ecgConfig": {
           "testScenarioMode": false,
@@ -16,13 +17,30 @@
       }
     },
     "melee_vs_protoss": {
-      "description": "Standard 1v1 melee match vs Blizzard Protoss AI on Fighting Spirit",
-      "map": "maps/BroodWar/sscait/(4)FightingSpirit.scx",
+      "description": "Full 1v1 melee match vs Blizzard Protoss AI on Circuit Breaker (tests TvP Mech/BioMech, bunkers, tanks)",
+      "map": "maps/BroodWar/sscait/(4)CircuitBreaker.scx",
       "game_type": "MELEE",
       "mode": "SINGLE_PLAYER",
+      "opponent": "blizzard",
       "enemy_race": "Protoss",
       "enemy_count": 1,
-      "timeout_seconds": 420,
+      "timeout_seconds": 360,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": false,
+          "forceStrat": ""
+        }
+      }
+    },
+    "melee_vs_terran": {
+      "description": "Full 1v1 melee match vs Blizzard Terran AI on Benzene (tests TvT openings, dropships, tanks)",
+      "map": "maps/BroodWar/sscait/(2)Benzene.scx",
+      "game_type": "MELEE",
+      "mode": "SINGLE_PLAYER",
+      "opponent": "blizzard",
+      "enemy_race": "Terran",
+      "enemy_count": 1,
+      "timeout_seconds": 360,
       "bot_config_overrides": {
         "ecgConfig": {
           "testScenarioMode": false,
@@ -31,10 +49,11 @@
       }
     },
     "melee_vs_terran_mech": {
-      "description": "Standard 1v1 TvT forcing FullMech to test Siege Tanks, Vultures, and Floating Barracks spotter",
+      "description": "Headless LF3 TvT mirror forcing FullMech on Fighting Spirit (tests Siege Tanks, Vultures, Floating Barracks spotter)",
       "map": "maps/BroodWar/sscait/(4)FightingSpirit.scx",
       "game_type": "MELEE",
-      "mode": "SINGLE_PLAYER",
+      "mode": "MULTIPLAYER",
+      "opponent": "self",
       "enemy_race": "Terran",
       "enemy_count": 1,
       "timeout_seconds": 420,
@@ -45,13 +64,156 @@
         }
       }
     },
-    "micro_marines_vs_zealots": {
-      "description": "Custom UMS micro scenario: Marines/Medics stutter-step kiting vs Zealots",
-      "map": "maps/test/marines_vs_zealots.scx",
-      "game_type": "USE_MAP_SETTINGS",
-      "mode": "SINGLE_PLAYER",
+    "mirror_tvt_bio": {
+      "description": "Headless LF3 TvT mirror forcing FullBio on Benzene (tests Marine/Medic concave, Stim, HealMove)",
+      "map": "maps/BroodWar/sscait/(2)Benzene.scx",
+      "game_type": "MELEE",
+      "mode": "MULTIPLAYER",
+      "opponent": "self",
+      "enemy_race": "Terran",
+      "enemy_count": 1,
+      "timeout_seconds": 360,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": false,
+          "forceStrat": "FullBio"
+        }
+      }
+    },
+    "mirror_tvt_wraith": {
+      "description": "Headless LF3 TvT mirror forcing TwoPortWraith on Destination (tests Wraith ThreatMap flanking, cloak, mineral raids)",
+      "map": "maps/BroodWar/sscait/(2)Destination.scx",
+      "game_type": "MELEE",
+      "mode": "MULTIPLAYER",
+      "opponent": "self",
+      "enemy_race": "Terran",
+      "enemy_count": 1,
+      "timeout_seconds": 360,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": false,
+          "forceStrat": "TwoPortWraith"
+        }
+      }
+    },
+    "mirror_island_empire": {
+      "description": "Headless LF3 match on Empire of the Sun (island map: tests Dropship island expansion & air units)",
+      "map": "maps/BroodWar/sscait/(4)EmpireoftheSun.scm",
+      "game_type": "MELEE",
+      "mode": "MULTIPLAYER",
+      "opponent": "self",
+      "enemy_race": "Terran",
+      "enemy_count": 1,
+      "timeout_seconds": 420,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": false,
+          "forceStrat": "BioMechFE"
+        }
+      }
+    },
+    "mirror_plasma_wraith_hell": {
+      "description": "Headless LF3 match on Plasma 1.0 (triggers PlasmaWraithHell map-specific strategy)",
+      "map": "maps/BroodWar/ICCup/ICCup Plasma1.0.scx",
+      "game_type": "MELEE",
+      "mode": "MULTIPLAYER",
+      "opponent": "self",
+      "enemy_race": "Terran",
+      "enemy_count": 1,
+      "timeout_seconds": 360,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": false,
+          "forceStrat": ""
+        }
+      }
+    },
+    "bot_vs_zerg_bot": {
+      "description": "Full headless LF3 1v1 vs an installed SSCAIT/local Zerg bot (pass opponent_bot='<name>')",
+      "map": "maps/BroodWar/sscait/(4)FightingSpirit.scx",
+      "game_type": "MELEE",
+      "mode": "MULTIPLAYER",
+      "enemy_race": "Zerg",
+      "enemy_count": 1,
+      "timeout_seconds": 480,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": false,
+          "forceStrat": ""
+        }
+      }
+    },
+    "bot_vs_protoss_bot": {
+      "description": "Full headless LF3 1v1 vs an installed SSCAIT/local Protoss bot (pass opponent_bot='<name>')",
+      "map": "maps/BroodWar/sscait/(4)CircuitBreaker.scx",
+      "game_type": "MELEE",
+      "mode": "MULTIPLAYER",
       "enemy_race": "Protoss",
       "enemy_count": 1,
+      "timeout_seconds": 480,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": false,
+          "forceStrat": ""
+        }
+      }
+    },
+    "bot_vs_terran_bot": {
+      "description": "Full headless LF3 1v1 vs an installed SSCAIT/local Terran bot (pass opponent_bot='<name>')",
+      "map": "maps/BroodWar/sscait/(2)HeartbreakRidge.scx",
+      "game_type": "MELEE",
+      "mode": "MULTIPLAYER",
+      "enemy_race": "Terran",
+      "enemy_count": 1,
+      "timeout_seconds": 480,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": false,
+          "forceStrat": ""
+        }
+      }
+    },
+    "ums_marines_5v5": {
+      "description": "Headless 2-player micro arena: 5 Marines vs 5 Marines (pure headless LF3 mirror, zero GUI)",
+      "map": "maps/BroodWar/test/m5v5_c_far.scm",
+      "game_type": "MELEE",
+      "mode": "MULTIPLAYER",
+      "opponent": "self",
+      "enemy_race": "Terran",
+      "enemy_count": 1,
+      "max_frames": 2400,
+      "timeout_seconds": 90,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": true
+        }
+      }
+    },
+    "ums_dragoons_zealots": {
+      "description": "Headless 2-player micro arena: Dragoons & Zealots (pure headless LF3 mirror, zero GUI)",
+      "map": "maps/BroodWar/test/dragoons_zealots.scm",
+      "game_type": "MELEE",
+      "mode": "MULTIPLAYER",
+      "opponent": "self",
+      "enemy_race": "Protoss",
+      "enemy_count": 1,
+      "max_frames": 2400,
+      "timeout_seconds": 90,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": true
+        }
+      }
+    },
+    "ums_12_marines_vs_base": {
+      "description": "UMS scenario (verified): 12 Marines attacking an enemy base (tests focus targeting & squad push)",
+      "map": "maps/BroodWar/test/12-marines-vs-base.scm",
+      "game_type": "USE_MAP_SETTINGS",
+      "mode": "SINGLE_PLAYER",
+      "opponent": "blizzard",
+      "enemy_race": "Zerg",
+      "enemy_count": 1,
+      "max_frames": 3600,
       "timeout_seconds": 120,
       "bot_config_overrides": {
         "ecgConfig": {
@@ -59,29 +221,80 @@
         }
       }
     },
-    "micro_tanks_barracks_vision": {
-      "description": "Custom UMS micro scenario: Sieged Tanks + Floating Barracks high-ground/range-12 vision spotting",
-      "map": "maps/test/tanks_barracks_vision.scx",
+    "ums_6_zerglings_vs_base": {
+      "description": "UMS defense scenario (verified): 6 Zerglings rushing Terran base (tests worker defense & perimeter detection)",
+      "map": "maps/BroodWar/test/6-zerglings-vs-base.scm",
       "game_type": "USE_MAP_SETTINGS",
       "mode": "SINGLE_PLAYER",
-      "enemy_race": "Protoss",
+      "opponent": "blizzard",
+      "enemy_race": "Zerg",
       "enemy_count": 1,
+      "max_frames": 3600,
       "timeout_seconds": 120,
       "bot_config_overrides": {
         "ecgConfig": {
-          "testScenarioMode": true,
-          "forceStrat": "FullMech"
+          "testScenarioMode": false
         }
       }
     },
-    "micro_vultures_vs_workers": {
-      "description": "Custom UMS micro scenario: Vulture kiting & fleeing/harmless unit handling",
-      "map": "maps/test/vultures_micro.scx",
+    "ums_eco_terran_bench": {
+      "description": "UMS macro benchmark (verified): isolated Terran base economy/production build-order test",
+      "map": "maps/BroodWar/test/eco-base-terran.scm",
       "game_type": "USE_MAP_SETTINGS",
       "mode": "SINGLE_PLAYER",
-      "enemy_race": "Zerg",
+      "opponent": "blizzard",
+      "enemy_race": "Terran",
       "enemy_count": 1,
-      "timeout_seconds": 120,
+      "max_frames": 10080,
+      "timeout_seconds": 180,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": false
+        }
+      }
+    },
+    "ums_highground_ramp": {
+      "description": "UMS micro arena with ramp & elevation (tests high-ground combat and ramp pathing)",
+      "map": "maps/BroodWar/test/micro-ramp.scm",
+      "game_type": "USE_MAP_SETTINGS",
+      "mode": "SINGLE_PLAYER",
+      "opponent": "blizzard",
+      "enemy_race": "Protoss",
+      "enemy_count": 1,
+      "max_frames": 2400,
+      "timeout_seconds": 90,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": true
+        }
+      }
+    },
+    "ums_elevated_middle": {
+      "description": "Headless 2-player high-ground center platform arena (pure headless LF3)",
+      "map": "maps/BroodWar/test/elevated_middle.scx",
+      "game_type": "MELEE",
+      "mode": "MULTIPLAYER",
+      "opponent": "self",
+      "enemy_race": "Terran",
+      "enemy_count": 1,
+      "max_frames": 2400,
+      "timeout_seconds": 90,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": true
+        }
+      }
+    },
+    "ums_choke_4wt": {
+      "description": "Headless 2-player narrow 4-walktile choke combat arena (pure headless LF3)",
+      "map": "maps/BroodWar/test/choke_EW_4wt.scx",
+      "game_type": "MELEE",
+      "mode": "MULTIPLAYER",
+      "opponent": "self",
+      "enemy_race": "Terran",
+      "enemy_count": 1,
+      "max_frames": 2400,
+      "timeout_seconds": 90,
       "bot_config_overrides": {
         "ecgConfig": {
           "testScenarioMode": true

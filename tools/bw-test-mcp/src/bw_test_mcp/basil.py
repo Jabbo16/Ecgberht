@@ -1,0 +1,425 @@
+from __future__ import annotations
+
+import gzip
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .config import MCP_ROOT
+from .replay import analyze_replay_file
+
+BASIL_DATA_BASE = "https://data.basil-ladder.net"
+BASIL_REPLAYS_DIR = MCP_ROOT / "basil_replays"
+_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) bw-test-mcp/0.1"
+_GAME_HASH_RE = re.compile(r"(CTR_[0-9A-Fa-f]+)")
+_EXCEPTION_RE = re.compile(r"(Exception|Error)(:|\s|$)")
+
+
+def _http_get_bytes(url: str, accept: str = "*/*", timeout: int = 20) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT, "Accept": accept})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def _normalize_race_code(race: str | None) -> str | None:
+    if not race:
+        return None
+    r = race.strip().lower()
+    if r in ("t", "terran"):
+        return "T"
+    if r in ("p", "protoss"):
+        return "P"
+    if r in ("z", "zerg"):
+        return "Z"
+    if r in ("r", "random"):
+        return "R"
+    return race.strip().upper()
+
+
+def _race_full_name(code: str) -> str:
+    return {"T": "Terran", "P": "Protoss", "Z": "Zerg", "R": "Random"}.get(code.upper(), code)
+
+
+def _format_frames(frames: int) -> str:
+    secs = max(0, int(frames // 24))
+    return f"{secs // 60:02d}:{secs % 60:02d}"
+
+
+def parse_basil_games_block(
+    block: dict[str, Any],
+    bot_name: str = "Ecgberht",
+) -> list[dict[str, Any]]:
+    """Extract normalized game records involving `bot_name` from a BASIL games JSON block."""
+    bots = block.get("bots", []) or []
+    maps = block.get("maps", []) or []
+    results = block.get("results", []) or []
+    needle = bot_name.strip().lower()
+
+    matching_indices = {
+        idx for idx, b in enumerate(bots) if isinstance(b, dict) and str(b.get("name", "")).strip().lower() == needle
+    }
+    if not matching_indices:
+        return []
+
+    records: list[dict[str, Any]] = []
+    for res in results:
+        if not isinstance(res, dict):
+            continue
+        ba = res.get("botA") or {}
+        bb = res.get("botB") or {}
+        idx_a = ba.get("botIndex")
+        idx_b = bb.get("botIndex")
+        if idx_a in matching_indices:
+            me, opp = ba, bb
+            opp_idx = idx_b
+        elif idx_b in matching_indices:
+            me, opp = bb, ba
+            opp_idx = idx_a
+        else:
+            continue
+
+        opp_info = bots[opp_idx] if isinstance(opp_idx, int) and 0 <= opp_idx < len(bots) else {}
+        map_idx = res.get("mapIndex")
+        map_name = maps[map_idx] if isinstance(map_idx, int) and 0 <= map_idx < len(maps) else "Unknown"
+        ended_at = int(res.get("endedAt", 0))
+        frames = int(res.get("frameCount", 0))
+        opp_race_code = str(opp.get("race") or opp_info.get("race") or "?")
+
+        records.append(
+            {
+                "game_hash": str(res.get("gameHash", "")),
+                "ended_at": ended_at,
+                "ended_at_iso": datetime.fromtimestamp(ended_at, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                if ended_at > 0
+                else None,
+                "map": str(map_name),
+                "bot": bot_name,
+                "bot_race": _race_full_name(str(me.get("race") or "T")),
+                "opponent": str(opp_info.get("name", "Unknown")),
+                "opponent_race": _race_full_name(opp_race_code),
+                "opponent_race_code": opp_race_code.upper(),
+                "opponent_rank": opp_info.get("rank"),
+                "opponent_rating": opp_info.get("rating"),
+                "won": bool(me.get("winner", False)),
+                "lost": bool(me.get("loser", False)),
+                "crashed": bool(me.get("crashed", False)),
+                "opponent_crashed": bool(opp.get("crashed", False)),
+                "invalid_game": bool(res.get("invalidGame", False)),
+                "real_timeout": bool(res.get("realTimeout", False)),
+                "frame_timeout": bool(res.get("frameTimeout", False)),
+                "duration_frames": frames,
+                "duration_time": _format_frames(frames),
+            }
+        )
+    return records
+
+
+def fetch_basil_games(
+    bot_name: str = "Ecgberht",
+    opponent: str | None = None,
+    race: str | None = None,
+    days: int = 7,
+    only_losses: bool = False,
+    only_crashes: bool = False,
+    limit: int = 30,
+) -> dict[str, Any]:
+    """Fetch recent BASIL ladder games for `bot_name` from data.basil-ladder.net."""
+    days = max(1, min(14, int(days)))
+    block_files: list[str] = ["games_24h.json.gz"]
+    if days > 1:
+        # BASIL publishes rolling 12h blocks games_block_0..13 covering ~7 days
+        num_blocks = min(14, days * 2)
+        for i in range(num_blocks):
+            block_files.append(f"games_block_{i}.json.gz")
+
+    seen_hashes: set[str] = set()
+    all_records: list[dict[str, Any]] = []
+    errors: list[str] = []
+
+    for fname in block_files:
+        url = f"{BASIL_DATA_BASE}/stats/{fname}"
+        try:
+            raw = _http_get_bytes(url, timeout=15)
+            block = json.loads(gzip.decompress(raw).decode("utf-8", errors="replace"))
+            for rec in parse_basil_games_block(block, bot_name=bot_name):
+                gh = rec["game_hash"]
+                if gh and gh not in seen_hashes:
+                    seen_hashes.add(gh)
+                    all_records.append(rec)
+        except Exception as exc:
+            errors.append(f"{fname}: {exc}")
+
+    # Filter by time window relative to the latest game timestamp in the feed (robust to clock skew)
+    latest_ts = max((r["ended_at"] for r in all_records), default=int(time.time()))
+    cutoff_ts = latest_ts - days * 86400
+    window_records = [r for r in all_records if r["ended_at"] >= cutoff_ts]
+    window_records.sort(key=lambda r: r["ended_at"], reverse=True)
+
+    # Aggregate winrate before narrow filters
+    race_stats: dict[str, dict[str, int]] = {}
+    for r in window_records:
+        rc = r["opponent_race"]
+        st = race_stats.setdefault(rc, {"wins": 0, "losses": 0, "crashes": 0})
+        if r["won"]:
+            st["wins"] += 1
+        elif r["lost"]:
+            st["losses"] += 1
+        if r["crashed"]:
+            st["crashes"] += 1
+
+    # Apply requested filters
+    race_code = _normalize_race_code(race)
+    opp_needle = opponent.strip().lower() if opponent else None
+    filtered: list[dict[str, Any]] = []
+    for r in window_records:
+        if opp_needle and opp_needle not in r["opponent"].lower():
+            continue
+        if race_code and r["opponent_race_code"] != race_code:
+            continue
+        if only_losses and not r["lost"]:
+            continue
+        if only_crashes and not r["crashed"]:
+            continue
+        filtered.append(r)
+
+    total_wins = sum(1 for r in window_records if r["won"])
+    total_losses = sum(1 for r in window_records if r["lost"])
+    total_crashes = sum(1 for r in window_records if r["crashed"])
+
+    return {
+        "bot_name": bot_name,
+        "days": days,
+        "total_games_in_window": len(window_records),
+        "summary": {
+            "wins": total_wins,
+            "losses": total_losses,
+            "crashes": total_crashes,
+            "winrate_pct": round(100.0 * total_wins / max(1, total_wins + total_losses), 1),
+            "by_opponent_race": race_stats,
+        },
+        "matched_count": len(filtered),
+        "games": filtered[: max(1, int(limit))],
+        "fetch_errors": errors[:5],
+    }
+
+
+def list_basil_bot_replays(bot_name: str = "Ecgberht") -> dict[str, dict[str, Any]]:
+    """Index available .rep files on data.basil-ladder.net/bots/<bot_name>/ by gameHash."""
+    encoded = urllib.parse.quote(bot_name)
+    url = f"{BASIL_DATA_BASE}/bots/{encoded}/"
+    raw = _http_get_bytes(url, accept="application/json", timeout=15)
+    entries = json.loads(raw.decode("utf-8", errors="replace"))
+    index: dict[str, dict[str, Any]] = {}
+    for item in entries:
+        if not isinstance(item, dict) or item.get("is_dir"):
+            continue
+        name = str(item.get("name", ""))
+        if not name.lower().endswith(".rep"):
+            continue
+        m = _GAME_HASH_RE.search(name)
+        if m:
+            index[m.group(1)] = {
+                "filename": name,
+                "url": f"{BASIL_DATA_BASE}/bots/{encoded}/{urllib.parse.quote(name)}",
+                "size": item.get("size"),
+                "mod_time": item.get("mod_time"),
+            }
+    return index
+
+
+def _extract_log_errors(log_path: Path) -> dict[str, Any]:
+    if not log_path.exists():
+        return {"exists": False, "exception_count": 0, "samples": []}
+    lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    samples: list[str] = []
+    for idx, line in enumerate(lines):
+        if _EXCEPTION_RE.search(line) and "at " not in line[:6]:
+            samples.append("\n".join(lines[idx : idx + 4]))
+    return {
+        "exists": True,
+        "total_lines": len(lines),
+        "exception_count": len(samples),
+        "samples": samples[:6],
+    }
+
+
+def download_basil_replays(
+    bot_name: str = "Ecgberht",
+    game_hashes: list[str] | None = None,
+    opponent: str | None = None,
+    race: str | None = None,
+    days: int = 3,
+    only_losses: bool = False,
+    only_crashes: bool = False,
+    limit: int = 5,
+    include_logs: bool = True,
+    output_dir: Path = BASIL_REPLAYS_DIR,
+) -> dict[str, Any]:
+    """Download BASIL replays (and optionally bot logs) for `bot_name` into local cache."""
+    safe_bot = re.sub(r"[^a-zA-Z0-9._-]", "_", bot_name)
+    dest_dir = output_dir / safe_bot
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    replay_index = list_basil_bot_replays(bot_name=bot_name)
+    games_meta: dict[str, dict[str, Any]] = {}
+
+    target_hashes: list[str] = []
+    if game_hashes:
+        target_hashes = [h.strip() for h in game_hashes if h and h.strip()]
+    else:
+        listing = fetch_basil_games(
+            bot_name=bot_name,
+            opponent=opponent,
+            race=race,
+            days=days,
+            only_losses=only_losses,
+            only_crashes=only_crashes,
+            limit=max(limit * 3, 20),
+        )
+        for g in listing["games"]:
+            gh = g["game_hash"]
+            games_meta[gh] = g
+            if gh in replay_index:
+                target_hashes.append(gh)
+            if len(target_hashes) >= limit:
+                break
+
+    encoded_bot = urllib.parse.quote(bot_name)
+    downloaded: list[dict[str, Any]] = []
+    missing: list[str] = []
+
+    for gh in target_hashes[:limit]:
+        rep_info = replay_index.get(gh)
+        if not rep_info:
+            missing.append(gh)
+            continue
+        safe_fname = re.sub(r"[^a-zA-Z0-9._ -]", "_", rep_info["filename"])
+        local_rep = dest_dir / safe_fname
+        if not local_rep.exists() or local_rep.stat().st_size == 0:
+            data = _http_get_bytes(rep_info["url"], timeout=30)
+            local_rep.write_bytes(data)
+
+        local_log: Path | None = None
+        if include_logs:
+            log_path = dest_dir / f"{gh}_bot.log"
+            if not log_path.exists():
+                log_url = f"{BASIL_DATA_BASE}/bots/{encoded_bot}/logs/{gh}_bot.log"
+                try:
+                    log_bytes = _http_get_bytes(log_url, timeout=15)
+                    log_path.write_bytes(log_bytes)
+                    local_log = log_path
+                except urllib.error.HTTPError:
+                    local_log = None
+                except Exception:
+                    local_log = None
+            else:
+                local_log = log_path
+
+        downloaded.append(
+            {
+                "game_hash": gh,
+                "replay_path": str(local_rep),
+                "bot_log_path": str(local_log) if local_log else None,
+                "meta": games_meta.get(gh),
+            }
+        )
+
+    return {
+        "bot_name": bot_name,
+        "output_dir": str(dest_dir),
+        "downloaded_count": len(downloaded),
+        "downloaded": downloaded,
+        "missing_hashes": missing,
+    }
+
+
+def analyze_basil_games(
+    screp_exe: Path | None,
+    bot_name: str = "Ecgberht",
+    game_hashes: list[str] | None = None,
+    opponent: str | None = None,
+    race: str | None = None,
+    days: int = 3,
+    only_losses: bool = True,
+    only_crashes: bool = False,
+    limit: int = 5,
+    include_logs: bool = True,
+) -> dict[str, Any]:
+    """Download recent BASIL replays + logs for `bot_name` and run automated screp + exception analysis."""
+    dl = download_basil_replays(
+        bot_name=bot_name,
+        game_hashes=game_hashes,
+        opponent=opponent,
+        race=race,
+        days=days,
+        only_losses=only_losses,
+        only_crashes=only_crashes,
+        limit=limit,
+        include_logs=include_logs,
+    )
+
+    analyzed: list[dict[str, Any]] = []
+    total_exceptions = 0
+    total_spam_bursts = 0
+    apms: list[int] = []
+
+    for item in dl["downloaded"]:
+        rep_path = Path(item["replay_path"])
+        log_path = Path(item["bot_log_path"]) if item.get("bot_log_path") else None
+        log_errors = (
+            _extract_log_errors(log_path) if log_path else {"exists": False, "exception_count": 0, "samples": []}
+        )
+        total_exceptions += log_errors["exception_count"]
+
+        replay_diag: dict[str, Any] | None = None
+        if screp_exe and screp_exe.exists():
+            try:
+                full = analyze_replay_file(screp_exe, rep_path, player_name=bot_name)
+                my_player = next(
+                    (p for p in full.get("players", []) if p.get("id") == full.get("analyzed_player_id")),
+                    None,
+                )
+                if my_player and isinstance(my_player.get("apm"), int):
+                    apms.append(my_player["apm"])
+                for a in full.get("anomalies", []):
+                    if a.get("type") == "duplicate_command_spam":
+                        total_spam_bursts += int(a.get("burst_count", 0))
+                replay_diag = {
+                    "map": full.get("map"),
+                    "duration_time": full.get("duration_time"),
+                    "apm": my_player.get("apm") if my_player else None,
+                    "eapm": my_player.get("eapm") if my_player else None,
+                    "command_type_counts": full.get("command_type_counts"),
+                    "build_order_first_20": (full.get("build_order") or [])[:20],
+                    "anomalies": full.get("anomalies"),
+                }
+            except Exception as exc:
+                replay_diag = {"error": str(exc)}
+
+        analyzed.append(
+            {
+                "game_hash": item["game_hash"],
+                "meta": item.get("meta"),
+                "replay_path": item["replay_path"],
+                "bot_log_errors": log_errors,
+                "replay_analysis": replay_diag,
+            }
+        )
+
+    return {
+        "bot_name": bot_name,
+        "analyzed_count": len(analyzed),
+        "aggregate": {
+            "avg_apm": round(sum(apms) / len(apms), 1) if apms else None,
+            "total_java_exceptions": total_exceptions,
+            "total_command_spam_bursts": total_spam_bursts,
+        },
+        "matches": analyzed,
+        "missing_hashes": dl["missing_hashes"],
+    }

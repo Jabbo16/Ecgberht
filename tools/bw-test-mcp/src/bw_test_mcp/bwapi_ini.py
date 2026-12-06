@@ -2,32 +2,31 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterator, Optional
-
+from typing import Any
 
 _SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 _KV_RE = re.compile(r"^(\s*[^;\#=\s][^=]*?)(\s*=\s*)(.*)$")
 
 
-def patch_ini_text(content: str, updates: Dict[str, Dict[str, str]]) -> str:
+def patch_ini_text(content: str, updates: dict[str, dict[str, str]]) -> str:
     """
     Patch an INI file while preserving comments, formatting, and ordering.
     `updates` maps lowercase section names -> {lowercase_key: new_value}.
     """
-    norm_updates: Dict[str, Dict[str, str]] = {
-        sec.strip().lower(): {k.strip().lower(): str(v) for k, v in kvs.items()}
-        for sec, kvs in updates.items()
+    norm_updates: dict[str, dict[str, str]] = {
+        sec.strip().lower(): {k.strip().lower(): str(v) for k, v in kvs.items()} for sec, kvs in updates.items()
     }
-    remaining: Dict[str, Dict[str, str]] = {sec: dict(kvs) for sec, kvs in norm_updates.items()}
+    remaining: dict[str, dict[str, str]] = {sec: dict(kvs) for sec, kvs in norm_updates.items()}
 
     newline = "\r\n" if "\r\n" in content else "\n"
     lines = content.splitlines()
     out: list[str] = []
-    current_section: Optional[str] = None
+    current_section: str | None = None
 
-    def flush_missing(section: Optional[str]) -> None:
+    def flush_missing(section: str | None) -> None:
         if section and section in remaining and remaining[section]:
             for k, v in list(remaining[section].items()):
                 out.append(f"{k} = {v}")
@@ -70,7 +69,7 @@ def patch_ini_text(content: str, updates: Dict[str, Dict[str, str]]) -> str:
 
 
 @contextmanager
-def temporary_bwapi_ini(ini_path: Path, updates: Dict[str, Dict[str, str]]) -> Iterator[None]:
+def temporary_bwapi_ini(ini_path: Path, updates: dict[str, dict[str, str]]) -> Iterator[None]:
     """Backup bwapi.ini, apply updates, and guarantee restoration on exit."""
     original = ini_path.read_text(encoding="utf-8", errors="replace")
     patched = patch_ini_text(original, updates)
@@ -82,7 +81,7 @@ def temporary_bwapi_ini(ini_path: Path, updates: Dict[str, Dict[str, str]]) -> I
 
 
 @contextmanager
-def temporary_bot_config(config_path: Path, overrides: Dict[str, Any]) -> Iterator[None]:
+def temporary_bot_config(config_path: Path, overrides: dict[str, Any]) -> Iterator[None]:
     """Backup Ecgberht's config.json, merge nested overrides, and restore on exit."""
     original_text = config_path.read_text(encoding="utf-8")
     data = json.loads(original_text)

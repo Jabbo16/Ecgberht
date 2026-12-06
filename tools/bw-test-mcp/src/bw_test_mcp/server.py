@@ -1,14 +1,23 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 try:
     from mcp.server.mcpserver import MCPServer as _MCPServer
 except ImportError:
     from mcp.server.fastmcp import FastMCP as _MCPServer  # type: ignore[no-redef]
 
-from .cherryvis import query_trace, summarize_trace
+from .basil import (
+    analyze_basil_games as _analyze_basil_games,
+)
+from .basil import (
+    download_basil_replays as _download_basil_replays,
+)
+from .basil import (
+    fetch_basil_games as _fetch_basil_games,
+)
+from .cherryvis import query_trace
 from .config import LOCAL_CONFIG_PATH, RUNS_DIR, resolve_config, save_local_config
 from .replay import analyze_replay_file
 from .runner import (
@@ -19,20 +28,32 @@ from .runner import (
     run_headless_scenario,
     scan_maps,
 )
+from .sscait import (
+    download_sscait_bot as _download_sscait_bot,
+)
+from .sscait import (
+    install_local_bot as _install_local_bot,
+)
+from .sscait import (
+    list_installed_bots as _list_installed_bots,
+)
+from .sscait import (
+    list_sscait_bots as _list_sscait_bots,
+)
 
 mcp = _MCPServer("bw-test-mcp")
 
 
 @mcp.tool()
 def check_environment(
-    starcraft_dir: Optional[str] = None,
-    bwheadless_exe: Optional[str] = None,
-    screp_exe: Optional[str] = None,
-    java_home: Optional[str] = None,
-) -> Dict[str, Any]:
+    starcraft_dir: str | None = None,
+    bwheadless_exe: str | None = None,
+    screp_exe: str | None = None,
+    java_home: str | None = None,
+) -> dict[str, Any]:
     """
     Verify local Windows test environment: StarCraft 1.16.1, bwapi.ini, BWAPI.dll,
-    bwheadless.exe (LF3/headless), mise JDK, Ecgberht.jar, and screp.exe.
+    bwheadless_lf3.exe, mise JDK, Ecgberht.jar, screp.exe, and installed opponent bots.
     """
     cfg = resolve_config(
         starcraft_dir=starcraft_dir,
@@ -44,6 +65,7 @@ def check_environment(
     dll = cfg.resolved_bwapi_dll
     screp = cfg.resolved_screp_exe
     maps = scan_maps(cfg.starcraft_dir)
+    installed_bots = _list_installed_bots()
 
     return {
         "repo_dir": str(cfg.repo_dir),
@@ -71,24 +93,27 @@ def check_environment(
             "path": str(screp) if screp else None,
             "exists": bool(screp and screp.exists()),
         },
+        "installed_opponent_bots": [
+            {"name": b.get("name"), "race": b.get("race"), "bot_type": b.get("bot_type")} for b in installed_bots
+        ],
     }
 
 
 @mcp.tool()
 def configure_environment(
-    starcraft_dir: Optional[str] = None,
-    bwheadless_exe: Optional[str] = None,
-    bwapi_dll: Optional[str] = None,
-    screp_exe: Optional[str] = None,
-    java_home: Optional[str] = None,
-    bwheadless_extra_args: Optional[List[str]] = None,
-    default_timeout_seconds: Optional[int] = None,
-) -> Dict[str, Any]:
+    starcraft_dir: str | None = None,
+    bwheadless_exe: str | None = None,
+    bwapi_dll: str | None = None,
+    screp_exe: str | None = None,
+    java_home: str | None = None,
+    bwheadless_extra_args: list[str] | None = None,
+    default_timeout_seconds: int | None = None,
+) -> dict[str, Any]:
     """
-    Persist local paths (StarCraft directory, bwheadless.exe, screp.exe, java_home)
+    Persist local paths (StarCraft directory, bwheadless_lf3.exe, screp.exe, java_home)
     into tools/bw-test-mcp/local_config.json (gitignored).
     """
-    updates: Dict[str, Any] = {
+    updates: dict[str, Any] = {
         "starcraft_dir": starcraft_dir,
         "bwheadless_exe": bwheadless_exe,
         "bwapi_dll": bwapi_dll,
@@ -102,38 +127,40 @@ def configure_environment(
 
 
 @mcp.tool()
-def list_scenarios(starcraft_dir: Optional[str] = None) -> Dict[str, Any]:
-    """List predefined test scenarios from scenarios.json and available maps in StarCraft/maps."""
+def list_scenarios(starcraft_dir: str | None = None) -> dict[str, Any]:
+    """List predefined test scenarios (Melee vs Blizzard AI, LF3 mirrors, SSCAIT bots, UMS micro maps) and available maps."""
     cfg = resolve_config(starcraft_dir=starcraft_dir)
     return {
         "scenarios": load_scenarios(),
-        "available_maps": scan_maps(cfg.starcraft_dir)[:100],
+        "available_maps": scan_maps(cfg.starcraft_dir)[:150],
     }
 
 
 @mcp.tool()
 def run_scenario(
-    scenario: Optional[str] = None,
-    map_path: Optional[str] = None,
-    game_type: Optional[str] = None,
-    enemy_race: Optional[str] = None,
-    enemy_count: Optional[int] = None,
-    opponent: Optional[str] = None,
-    opponent_dll: Optional[str] = None,
-    force_strat: Optional[str] = None,
-    test_scenario_mode: Optional[bool] = None,
+    scenario: str | None = None,
+    map_path: str | None = None,
+    game_type: str | None = None,
+    enemy_race: str | None = None,
+    enemy_count: int | None = None,
+    opponent: str | None = None,
+    opponent_bot: str | None = None,
+    opponent_dll: str | None = None,
+    force_strat: str | None = None,
+    test_scenario_mode: bool | None = None,
     build_jar: bool = True,
-    max_frames: Optional[int] = None,
-    timeout_seconds: Optional[int] = None,
+    max_frames: int | None = None,
+    timeout_seconds: int | None = None,
     local_speed: int = 0,
-    starcraft_dir: Optional[str] = None,
-    bwheadless_exe: Optional[str] = None,
-) -> Dict[str, Any]:
+    starcraft_dir: str | None = None,
+    bwheadless_exe: str | None = None,
+) -> dict[str, Any]:
     """
-    Run an automated headless StarCraft match for Ecgberht via bwheadless (no GUI),
+    Run an automated StarCraft match for Ecgberht via bwheadless (LF3 headless multiplayer or SINGLE_PLAYER UMS/Blizzard AI),
     collecting replay.rep, CherryVis trace.json, and bot.log, and returning an instant diagnosis.
-    Opponent modes: 'self' (Ecgberht mirror, fastest), 'dll' (custom opponent_dll), or 'idle'.
-    Set max_frames (e.g. 14400 = 10 min) to cleanly leave & flush replay + CherryVis trace after N frames.
+    Opponent modes: 'self' (Ecgberht mirror), 'blizzard' (SINGLE_PLAYER Blizzard AI or UMS),
+    opponent_bot='<installed SSCAIT/local bot name>', 'dll' (custom opponent_dll), or 'idle'.
+    Set max_frames (e.g. 7200 = 5 min) to cleanly leave & flush replay + CherryVis trace after N frames.
     """
     cfg = resolve_config(starcraft_dir=starcraft_dir, bwheadless_exe=bwheadless_exe)
     return run_headless_scenario(
@@ -144,6 +171,7 @@ def run_scenario(
         enemy_race=enemy_race,
         enemy_count=enemy_count,
         opponent=opponent,
+        opponent_bot=opponent_bot,
         opponent_dll=opponent_dll,
         force_strat=force_strat,
         test_scenario_mode=test_scenario_mode,
@@ -155,16 +183,16 @@ def run_scenario(
 
 
 @mcp.tool()
-def list_runs(limit: int = 20) -> List[Dict[str, Any]]:
-    """List previously executed headless test runs and their metadata."""
+def list_runs(limit: int = 20) -> list[dict[str, Any]]:
+    """List previously executed test runs and their metadata."""
     return list_recorded_runs(limit=limit)
 
 
 @mcp.tool()
 def analyze_run(
     run_id: str,
-    screp_exe: Optional[str] = None,
-) -> Dict[str, Any]:
+    screp_exe: str | None = None,
+) -> dict[str, Any]:
     """
     Analyze a recorded run combining bot.log exceptions, CherryVis trace.json telemetry
     (production stalls, supply blocks, squad oscillations, command spikes), and replay.rep via screp.
@@ -175,19 +203,19 @@ def analyze_run(
 
 @mcp.tool()
 def query_cherryvis(
-    run_id: Optional[str] = None,
-    trace_path: Optional[str] = None,
+    run_id: str | None = None,
+    trace_path: str | None = None,
     start_frame: int = 0,
-    end_frame: Optional[int] = None,
-    keys: Optional[List[str]] = None,
-    log_filter: Optional[str] = None,
+    end_frame: int | None = None,
+    keys: list[str] | None = None,
+    log_filter: str | None = None,
     max_entries: int = 80,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Query a CherryVis trace.json (from a run_id or direct file path) over a frame range,
     filtering specific board keys or log messages without loading the entire raw trace.
     """
-    resolved_path: Optional[Path] = None
+    resolved_path: Path | None = None
     if trace_path:
         resolved_path = Path(trace_path)
     elif run_id:
@@ -207,11 +235,11 @@ def query_cherryvis(
 @mcp.tool()
 def analyze_replay(
     replay_path: str,
-    player_name: Optional[str] = None,
-    window_start_frame: Optional[int] = None,
-    window_end_frame: Optional[int] = None,
-    screp_exe: Optional[str] = None,
-) -> Dict[str, Any]:
+    player_name: str | None = None,
+    window_start_frame: int | None = None,
+    window_end_frame: int | None = None,
+    screp_exe: str | None = None,
+) -> dict[str, Any]:
     """
     Parse and analyze any StarCraft: Brood War .rep replay using screp.exe:
     header, players, APM/EAPM, build order, command breakdown, command-spam bursts,
@@ -233,6 +261,146 @@ def analyze_replay(
         replay_path=Path(replay_path),
         player_name=player_name,
         commands_window=window,
+    )
+
+
+@mcp.tool()
+def list_sscait_bots(
+    race: str | None = None,
+    bot_type: str | None = None,
+    name_filter: str | None = None,
+    enabled_only: bool = False,
+    limit: int = 40,
+) -> dict[str, Any]:
+    """Query the SSCAIT bot catalog filtered by race (Terran/Protoss/Zerg/Random), bot_type (AI_MODULE/JAVA_JNI/EXE), or name."""
+    return _list_sscait_bots(
+        race=race,
+        bot_type=bot_type,
+        name_filter=name_filter,
+        enabled_only=enabled_only,
+        limit=limit,
+    )
+
+
+@mcp.tool()
+def download_sscait_bot(
+    bot_name: str,
+    force: bool = False,
+) -> dict[str, Any]:
+    """
+    Download an opponent bot (binary + required BWAPI.dll) from SSCAIT into tools/bw-test-mcp/bots/<bot_name>/
+    so it can be used immediately via run_scenario(opponent_bot='<bot_name>').
+    """
+    return _download_sscait_bot(bot_name=bot_name, force=force)
+
+
+@mcp.tool()
+def list_local_bots() -> list[dict[str, Any]]:
+    """List opponent bots already installed locally in tools/bw-test-mcp/bots/."""
+    return _list_installed_bots()
+
+
+@mcp.tool()
+def install_local_bot(
+    name: str,
+    race: str,
+    binary_path: str,
+    bwapi_dll_path: str | None = None,
+    bot_type: str | None = None,
+) -> dict[str, Any]:
+    """Register a local bot binary (.dll, .jar, or .exe) and optional BWAPI.dll as an opponent bot for run_scenario."""
+    return _install_local_bot(
+        name=name,
+        race=race,
+        binary_path=binary_path,
+        bwapi_dll_path=bwapi_dll_path,
+        bot_type=bot_type,
+    )
+
+
+@mcp.tool()
+def list_basil_games(
+    bot_name: str = "Ecgberht",
+    opponent: str | None = None,
+    race: str | None = None,
+    days: int = 7,
+    only_losses: bool = False,
+    only_crashes: bool = False,
+    limit: int = 30,
+) -> dict[str, Any]:
+    """
+    List recent BASIL ladder games (last 1-7 days) for Ecgberht (or any bot) with winrates by race,
+    crash/timeout flags, opponent ratings, and gameHash IDs ready for replay download & analysis.
+    """
+    return _fetch_basil_games(
+        bot_name=bot_name,
+        opponent=opponent,
+        race=race,
+        days=days,
+        only_losses=only_losses,
+        only_crashes=only_crashes,
+        limit=limit,
+    )
+
+
+@mcp.tool()
+def download_basil_replays(
+    bot_name: str = "Ecgberht",
+    game_hashes: list[str] | None = None,
+    opponent: str | None = None,
+    race: str | None = None,
+    days: int = 3,
+    only_losses: bool = False,
+    only_crashes: bool = False,
+    limit: int = 5,
+    include_logs: bool = True,
+) -> dict[str, Any]:
+    """
+    Download recent BASIL ladder replays (.rep) and matching bot logs (_bot.log) for Ecgberht
+    into tools/bw-test-mcp/basil_replays/<bot_name>/.
+    """
+    return _download_basil_replays(
+        bot_name=bot_name,
+        game_hashes=game_hashes,
+        opponent=opponent,
+        race=race,
+        days=days,
+        only_losses=only_losses,
+        only_crashes=only_crashes,
+        limit=limit,
+        include_logs=include_logs,
+    )
+
+
+@mcp.tool()
+def analyze_basil_games(
+    bot_name: str = "Ecgberht",
+    game_hashes: list[str] | None = None,
+    opponent: str | None = None,
+    race: str | None = None,
+    days: int = 3,
+    only_losses: bool = True,
+    only_crashes: bool = False,
+    limit: int = 5,
+    include_logs: bool = True,
+    screp_exe: str | None = None,
+) -> dict[str, Any]:
+    """
+    Download and automatically analyze recent BASIL ladder replays (.rep via screp) + bot logs
+    (_bot.log Java exceptions) for Ecgberht to identify bugs, crashes, APM/command spam, and weak matchups.
+    """
+    cfg = resolve_config(screp_exe=screp_exe)
+    return _analyze_basil_games(
+        screp_exe=cfg.resolved_screp_exe,
+        bot_name=bot_name,
+        game_hashes=game_hashes,
+        opponent=opponent,
+        race=race,
+        days=days,
+        only_losses=only_losses,
+        only_crashes=only_crashes,
+        limit=limit,
+        include_logs=include_logs,
     )
 
 

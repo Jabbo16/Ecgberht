@@ -4,10 +4,10 @@ import json
 import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 
-def run_screp(screp_exe: Path, replay_path: Path, include_cmds: bool = True) -> Dict[str, Any]:
+def run_screp(screp_exe: Path, replay_path: Path, include_cmds: bool = True) -> dict[str, Any]:
     """Execute screp.exe and parse its JSON output."""
     cmd = [str(screp_exe), "-header", "-computed"]
     if include_cmds:
@@ -25,14 +25,14 @@ def _format_frames(frames: int) -> str:
     return f"{secs // 60:02d}:{secs % 60:02d}"
 
 
-def _cmd_type_name(cmd: Dict[str, Any]) -> str:
+def _cmd_type_name(cmd: dict[str, Any]) -> str:
     t = cmd.get("Type")
     if isinstance(t, dict):
         return str(t.get("Name", "Unknown"))
     return str(t or "Unknown")
 
 
-def _nested_name(obj: Any) -> Optional[str]:
+def _nested_name(obj: Any) -> str | None:
     if isinstance(obj, dict):
         name = obj.get("Name")
         return str(name) if name is not None else None
@@ -40,11 +40,11 @@ def _nested_name(obj: Any) -> Optional[str]:
 
 
 def analyze_screp_data(
-    data: Dict[str, Any],
-    player_name: Optional[str] = None,
-    commands_window: Optional[Tuple[int, int]] = None,
+    data: dict[str, Any],
+    player_name: str | None = None,
+    commands_window: tuple[int, int] | None = None,
     max_window_commands: int = 120,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Analyze parsed screp JSON into match summary, build order, APM/EAPM, and command-spam metrics."""
     header = data.get("Header", {}) or {}
     computed = data.get("Computed", {}) or {}
@@ -56,8 +56,8 @@ def analyze_screp_data(
     descs_raw = computed.get("PlayerDescs", []) or []
     desc_by_id = {int(d.get("PlayerID", -1)): d for d in descs_raw if isinstance(d, dict)}
 
-    players: List[Dict[str, Any]] = []
-    target_player_id: Optional[int] = None
+    players: list[dict[str, Any]] = []
+    target_player_id: int | None = None
     for p in players_raw:
         if not isinstance(p, dict):
             continue
@@ -92,12 +92,12 @@ def analyze_screp_data(
 
     # Analyze target player's commands
     cmd_type_counts: Counter[str] = Counter()
-    cmds_per_second: Dict[int, int] = defaultdict(int)
-    build_order: List[Dict[str, Any]] = []
-    spam_bursts: List[Dict[str, Any]] = []
-    window_cmds: List[Dict[str, Any]] = []
+    cmds_per_second: dict[int, int] = defaultdict(int)
+    build_order: list[dict[str, Any]] = []
+    spam_bursts: list[dict[str, Any]] = []
+    window_cmds: list[dict[str, Any]] = []
 
-    last_sig: Optional[Tuple[str, Any]] = None
+    last_sig: tuple[str, Any] | None = None
     last_frame: int = -999
     repeat_streak = 0
     repeat_start_frame = 0
@@ -120,7 +120,7 @@ def analyze_screp_data(
                 or _nested_name(cmd.get("Upgrade"))
                 or _nested_name(cmd.get("Order"))
             )
-            entry: Dict[str, Any] = {
+            entry: dict[str, Any] = {
                 "frame": frame,
                 "time": _format_frames(frame),
                 "action": ctype,
@@ -137,13 +137,15 @@ def analyze_screp_data(
                 repeat_streak += 1
             else:
                 if repeat_streak >= 6:
-                    spam_bursts.append({
-                        "start_frame": repeat_start_frame,
-                        "end_frame": last_frame,
-                        "time": _format_frames(repeat_start_frame),
-                        "command": last_sig[0] if last_sig else "Unknown",
-                        "repeats": repeat_streak + 1,
-                    })
+                    spam_bursts.append(
+                        {
+                            "start_frame": repeat_start_frame,
+                            "end_frame": last_frame,
+                            "time": _format_frames(repeat_start_frame),
+                            "command": last_sig[0] if last_sig else "Unknown",
+                            "repeats": repeat_streak + 1,
+                        }
+                    )
                 last_sig = sig
                 repeat_start_frame = frame
                 repeat_streak = 0
@@ -159,41 +161,54 @@ def analyze_screp_data(
                 }
                 for field in ("Order", "Unit", "Tech", "Upgrade", "Pos", "UnitTag", "UnitTags"):
                     if field in cmd and cmd[field] is not None:
-                        compact[field.lower()] = _nested_name(cmd[field]) if isinstance(cmd[field], dict) and "Name" in cmd[field] else cmd[field]
+                        compact[field.lower()] = (
+                            _nested_name(cmd[field])
+                            if isinstance(cmd[field], dict) and "Name" in cmd[field]
+                            else cmd[field]
+                        )
                 window_cmds.append(compact)
 
     if repeat_streak >= 6 and last_sig:
-        spam_bursts.append({
-            "start_frame": repeat_start_frame,
-            "end_frame": last_frame,
-            "time": _format_frames(repeat_start_frame),
-            "command": last_sig[0],
-            "repeats": repeat_streak + 1,
-        })
+        spam_bursts.append(
+            {
+                "start_frame": repeat_start_frame,
+                "end_frame": last_frame,
+                "time": _format_frames(repeat_start_frame),
+                "command": last_sig[0],
+                "repeats": repeat_streak + 1,
+            }
+        )
 
     # Top peak APM seconds (commands issued in a single 24-frame second)
     peak_seconds = sorted(
-        [{"second": sec, "time": _format_frames(sec * 24), "commands_in_sec": cnt}
-         for sec, cnt in cmds_per_second.items() if cnt >= 25],
+        [
+            {"second": sec, "time": _format_frames(sec * 24), "commands_in_sec": cnt}
+            for sec, cnt in cmds_per_second.items()
+            if cnt >= 25
+        ],
         key=lambda x: -x["commands_in_sec"],
     )[:10]
 
-    anomalies: List[Dict[str, Any]] = []
+    anomalies: list[dict[str, Any]] = []
     if spam_bursts:
-        anomalies.append({
-            "type": "duplicate_command_spam",
-            "severity": "high",
-            "burst_count": len(spam_bursts),
-            "sample": spam_bursts[:10],
-        })
+        anomalies.append(
+            {
+                "type": "duplicate_command_spam",
+                "severity": "high",
+                "burst_count": len(spam_bursts),
+                "sample": spam_bursts[:10],
+            }
+        )
     if peak_seconds and peak_seconds[0]["commands_in_sec"] >= 60:
-        anomalies.append({
-            "type": "extreme_apm_spike",
-            "severity": "high",
-            "peaks": peak_seconds[:5],
-        })
+        anomalies.append(
+            {
+                "type": "extreme_apm_spike",
+                "severity": "high",
+                "peaks": peak_seconds[:5],
+            }
+        )
 
-    result: Dict[str, Any] = {
+    result: dict[str, Any] = {
         "map": header.get("Map"),
         "game_type": _nested_name(header.get("Type")),
         "duration_frames": frames,
@@ -215,9 +230,9 @@ def analyze_screp_data(
 def analyze_replay_file(
     screp_exe: Path,
     replay_path: Path,
-    player_name: Optional[str] = None,
-    commands_window: Optional[Tuple[int, int]] = None,
-) -> Dict[str, Any]:
+    player_name: str | None = None,
+    commands_window: tuple[int, int] | None = None,
+) -> dict[str, Any]:
     data = run_screp(screp_exe, replay_path, include_cmds=True)
     summary = analyze_screp_data(data, player_name=player_name, commands_window=commands_window)
     summary["replay_path"] = str(replay_path)

@@ -1,6 +1,7 @@
 import json
-import pytest
 from pathlib import Path
+
+import pytest
 
 from bw_test_mcp.bwapi_ini import patch_ini_text, temporary_bot_config, temporary_bwapi_ini
 
@@ -20,7 +21,11 @@ def test_patch_ini_preserves_comments_and_updates_keys():
         original,
         {
             "ai": {"ai": "NULL"},
-            "auto_menu": {"auto_menu": "SINGLE_PLAYER", "map": "maps\\test\\arena.scx", "save_replay": "maps\\replays\\r.rep"},
+            "auto_menu": {
+                "auto_menu": "SINGLE_PLAYER",
+                "map": "maps\\test\\arena.scx",
+                "save_replay": "maps\\replays\\r.rep",
+            },
             "config": {"shared_memory": "ON"},
         },
     )
@@ -50,7 +55,9 @@ def test_temporary_bot_config_merges_and_restores(tmp_path: Path):
     orig = {"bwapiConfig": {"localSpeed": -1, "frameSkip": 0}, "ecgConfig": {"enableCherryVisDump": False}}
     cfg.write_text(json.dumps(orig), encoding="utf-8")
 
-    with temporary_bot_config(cfg, {"bwapiConfig": {"localSpeed": 0}, "ecgConfig": {"enableCherryVisDump": True, "testScenarioMode": True}}):
+    with temporary_bot_config(
+        cfg, {"bwapiConfig": {"localSpeed": 0}, "ecgConfig": {"enableCherryVisDump": True, "testScenarioMode": True}}
+    ):
         patched = json.loads(cfg.read_text(encoding="utf-8"))
         assert patched["bwapiConfig"]["localSpeed"] == 0
         assert patched["bwapiConfig"]["frameSkip"] == 0

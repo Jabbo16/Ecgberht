@@ -6,8 +6,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
-
+from typing import Any
 
 MCP_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_REPO_ROOT = MCP_ROOT.parents[1]
@@ -19,16 +18,16 @@ RUNS_DIR = MCP_ROOT / "runs"
 @dataclass
 class EnvConfig:
     repo_dir: Path
-    starcraft_dir: Optional[Path] = None
-    bwheadless_exe: Optional[Path] = None
-    bwapi_dll: Optional[Path] = None
-    screp_exe: Optional[Path] = None
-    java_home: Optional[Path] = None
-    bwheadless_extra_args: List[str] = field(default_factory=list)
+    starcraft_dir: Path | None = None
+    bwheadless_exe: Path | None = None
+    bwapi_dll: Path | None = None
+    screp_exe: Path | None = None
+    java_home: Path | None = None
+    bwheadless_extra_args: list[str] = field(default_factory=list)
     default_timeout_seconds: int = 300
 
     @property
-    def java_exe(self) -> Optional[Path]:
+    def java_exe(self) -> Path | None:
         if self.java_home:
             cand = self.java_home / "bin" / ("java.exe" if os.name == "nt" else "java")
             if cand.exists():
@@ -37,20 +36,20 @@ class EnvConfig:
         return Path(found) if found else None
 
     @property
-    def starcraft_exe(self) -> Optional[Path]:
+    def starcraft_exe(self) -> Path | None:
         if not self.starcraft_dir:
             return None
         cand = self.starcraft_dir / "StarCraft.exe"
         return cand if cand.exists() else cand
 
     @property
-    def bwapi_ini(self) -> Optional[Path]:
+    def bwapi_ini(self) -> Path | None:
         if not self.starcraft_dir:
             return None
         return self.starcraft_dir / "bwapi-data" / "bwapi.ini"
 
     @property
-    def resolved_bwapi_dll(self) -> Optional[Path]:
+    def resolved_bwapi_dll(self) -> Path | None:
         if self.bwapi_dll:
             return self.bwapi_dll
         if self.starcraft_dir:
@@ -62,15 +61,16 @@ class EnvConfig:
         return None
 
     @property
-    def resolved_bwheadless_exe(self) -> Optional[Path]:
+    def resolved_bwheadless_exe(self) -> Path | None:
         if self.bwheadless_exe:
             return self.bwheadless_exe
         if self.starcraft_dir:
-            for name in ("bwheadless-lf3.exe", "bwheadless_lf3.exe", "bwheadless.exe"):
+            for name in ("bwheadless_lf3.exe", "bwheadless-lf3.exe", "bwheadless.exe"):
                 cand = self.starcraft_dir / name
                 if cand.exists():
                     return cand
         for cand in (
+            MCP_ROOT / "bin" / "bwheadless_lf3.exe",
             MCP_ROOT / "bin" / "bwheadless-lf3.exe",
             MCP_ROOT / "bin" / "bwheadless.exe",
         ):
@@ -80,7 +80,7 @@ class EnvConfig:
         return Path(found) if found else None
 
     @property
-    def resolved_screp_exe(self) -> Optional[Path]:
+    def resolved_screp_exe(self) -> Path | None:
         if self.screp_exe:
             return self.screp_exe
         local_bin = MCP_ROOT / "bin" / "screp.exe"
@@ -98,7 +98,7 @@ class EnvConfig:
         return self.repo_dir / "config.json"
 
 
-def load_local_config(config_path: Path = LOCAL_CONFIG_PATH) -> Dict[str, Any]:
+def load_local_config(config_path: Path = LOCAL_CONFIG_PATH) -> dict[str, Any]:
     if not config_path.exists():
         return {}
     try:
@@ -108,7 +108,7 @@ def load_local_config(config_path: Path = LOCAL_CONFIG_PATH) -> Dict[str, Any]:
         return {}
 
 
-def save_local_config(updates: Dict[str, Any], config_path: Path = LOCAL_CONFIG_PATH) -> Dict[str, Any]:
+def save_local_config(updates: dict[str, Any], config_path: Path = LOCAL_CONFIG_PATH) -> dict[str, Any]:
     current = load_local_config(config_path)
     for k, v in updates.items():
         if v is not None:
@@ -117,7 +117,7 @@ def save_local_config(updates: Dict[str, Any], config_path: Path = LOCAL_CONFIG_
     return current
 
 
-def discover_mise_java_home(repo_dir: Path) -> Optional[Path]:
+def discover_mise_java_home(repo_dir: Path) -> Path | None:
     """Resolve the exact JDK managed by mise for Ecgberht."""
     mise_exe = shutil.which("mise") or shutil.which("mise.exe")
     if mise_exe:
@@ -137,7 +137,7 @@ def discover_mise_java_home(repo_dir: Path) -> Optional[Path]:
             pass
 
     # Fallback: inspect standard mise installs directory on Windows / Linux
-    candidates: List[Path] = []
+    candidates: list[Path] = []
     local_app_data = os.environ.get("LOCALAPPDATA")
     if local_app_data:
         candidates.append(Path(local_app_data) / "mise" / "installs" / "java")
@@ -156,7 +156,7 @@ def discover_mise_java_home(repo_dir: Path) -> Optional[Path]:
     return None
 
 
-def _pick_path(*values: Optional[str]) -> Optional[Path]:
+def _pick_path(*values: str | None) -> Path | None:
     for val in values:
         if val and str(val).strip():
             return Path(str(val).strip())
@@ -164,12 +164,12 @@ def _pick_path(*values: Optional[str]) -> Optional[Path]:
 
 
 def resolve_config(
-    starcraft_dir: Optional[str] = None,
-    bwheadless_exe: Optional[str] = None,
-    bwapi_dll: Optional[str] = None,
-    screp_exe: Optional[str] = None,
-    java_home: Optional[str] = None,
-    repo_dir: Optional[str] = None,
+    starcraft_dir: str | None = None,
+    bwheadless_exe: str | None = None,
+    bwapi_dll: str | None = None,
+    screp_exe: str | None = None,
+    java_home: str | None = None,
+    repo_dir: str | None = None,
     config_path: Path = LOCAL_CONFIG_PATH,
 ) -> EnvConfig:
     local = load_local_config(config_path)

@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+
 import zstandard as zstd
 
 from bw_test_mcp.cherryvis import query_trace, summarize_trace
@@ -27,7 +28,15 @@ def test_cherryvis_zstd_summary_detects_anomalies_and_queries_delta_frames(tmp_p
             "enemyUnitsDestroyed": 14,
         },
         "board_updates": {
-            "0": {"minerals": "50", "gas": "0", "supply": "4/10", "armySize": "0", "cmdsInWindow": "2", "idleProdBuildings": "0", "supplyBlocked": "false"},
+            "0": {
+                "minerals": "50",
+                "gas": "0",
+                "supply": "4/10",
+                "armySize": "0",
+                "cmdsInWindow": "2",
+                "idleProdBuildings": "0",
+                "supplyBlocked": "false",
+            },
             "240": {"minerals": "420", "idleProdBuildings": "2", "cmdsInWindow": "75", "squadStates": "{ATTACK=1}"},
             "600": {"minerals": "180", "armySize": "12", "cmdsInWindow": "14"},
             "1200": {"minerals": "90", "armySize": "20", "cmdsInWindow": "8"},
