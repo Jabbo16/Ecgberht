@@ -1,0 +1,8 @@
+{
+  "starcraft_dir": "C:/StarCraft",
+  "bwheadless_exe": "C:/StarCraft/bwheadless.exe",
+  "bwapi_dll": "C:/StarCraft/bwapi-data/BWAPI.dll",
+  "screp_exe": "C:/Tools/screp.exe",
+  "bwheadless_extra_args": [],
+  "default_timeout_seconds": 300
+}

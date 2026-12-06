@@ -73,10 +73,17 @@ public class UtilMicro {
         }
     }
 
+    private static long totalCommandsIssued = 0;
+
+    public static long getTotalCommandsIssued() {
+        return totalCommandsIssued;
+    }
+
     public static void resetStaticState() {
         workerProgress.clear();
         mineralWalkTimers.clear();
         lastCommands.clear();
+        totalCommandsIssued = 0;
     }
 
     /**
@@ -154,6 +161,7 @@ public class UtilMicro {
 
     private static void recordCommand(int unitId, int frame, CommandKind kind, int x, int y, int targetUnitId) {
         lastCommands.put(unitId, new CommandRecord(frame, kind, x, y, targetUnitId));
+        totalCommandsIssued++;
     }
 
     private static int getLatencyAdjustedCooldown(int baseCooldown) {
@@ -212,6 +220,10 @@ public class UtilMicro {
         mineralWalkTimers.remove(scv.getId());
         Position targetPos = scv.getTargetPosition();
         CommandRecord prev = lastCommands.get(scv.getId());
+        if (stuck && prev != null && prev.kind == CommandKind.MOVE
+                && frame - prev.frame < getLatencyAdjustedCooldown(MOVE_COOLDOWN_FRAMES)) {
+            return true;
+        }
         if (!stuck && shouldSkipPositionCommand(
                 prev != null ? prev.kind : null,
                 prev != null ? prev.frame : -1,

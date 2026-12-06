@@ -1,0 +1,28 @@
+[project]
+name = "bw-test-mcp"
+version = "0.1.0"
+description = "MCP server to run automated headless StarCraft: Brood War test scenarios for Ecgberht via bwheadless and analyze .rep replays & CherryVis traces"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "mcp>=1.2.0",
+    "zstandard>=0.22.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+bw-test-mcp = "bw_test_mcp.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bw_test_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

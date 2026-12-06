@@ -1,0 +1,92 @@
+{
+  "scenarios": {
+    "melee_vs_zerg": {
+      "description": "Standard 1v1 melee match vs Blizzard Zerg AI on Fighting Spirit",
+      "map": "maps/BroodWar/sscait/(4)FightingSpirit.scx",
+      "game_type": "MELEE",
+      "mode": "SINGLE_PLAYER",
+      "enemy_race": "Zerg",
+      "enemy_count": 1,
+      "timeout_seconds": 420,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": false,
+          "forceStrat": ""
+        }
+      }
+    },
+    "melee_vs_protoss": {
+      "description": "Standard 1v1 melee match vs Blizzard Protoss AI on Fighting Spirit",
+      "map": "maps/BroodWar/sscait/(4)FightingSpirit.scx",
+      "game_type": "MELEE",
+      "mode": "SINGLE_PLAYER",
+      "enemy_race": "Protoss",
+      "enemy_count": 1,
+      "timeout_seconds": 420,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": false,
+          "forceStrat": ""
+        }
+      }
+    },
+    "melee_vs_terran_mech": {
+      "description": "Standard 1v1 TvT forcing FullMech to test Siege Tanks, Vultures, and Floating Barracks spotter",
+      "map": "maps/BroodWar/sscait/(4)FightingSpirit.scx",
+      "game_type": "MELEE",
+      "mode": "SINGLE_PLAYER",
+      "enemy_race": "Terran",
+      "enemy_count": 1,
+      "timeout_seconds": 420,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": false,
+          "forceStrat": "FullMech"
+        }
+      }
+    },
+    "micro_marines_vs_zealots": {
+      "description": "Custom UMS micro scenario: Marines/Medics stutter-step kiting vs Zealots",
+      "map": "maps/test/marines_vs_zealots.scx",
+      "game_type": "USE_MAP_SETTINGS",
+      "mode": "SINGLE_PLAYER",
+      "enemy_race": "Protoss",
+      "enemy_count": 1,
+      "timeout_seconds": 120,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": true
+        }
+      }
+    },
+    "micro_tanks_barracks_vision": {
+      "description": "Custom UMS micro scenario: Sieged Tanks + Floating Barracks high-ground/range-12 vision spotting",
+      "map": "maps/test/tanks_barracks_vision.scx",
+      "game_type": "USE_MAP_SETTINGS",
+      "mode": "SINGLE_PLAYER",
+      "enemy_race": "Protoss",
+      "enemy_count": 1,
+      "timeout_seconds": 120,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": true,
+          "forceStrat": "FullMech"
+        }
+      }
+    },
+    "micro_vultures_vs_workers": {
+      "description": "Custom UMS micro scenario: Vulture kiting & fleeing/harmless unit handling",
+      "map": "maps/test/vultures_micro.scx",
+      "game_type": "USE_MAP_SETTINGS",
+      "mode": "SINGLE_PLAYER",
+      "enemy_race": "Zerg",
+      "enemy_count": 1,
+      "timeout_seconds": 120,
+      "bot_config_overrides": {
+        "ecgConfig": {
+          "testScenarioMode": true
+        }
+      }
+    }
+  }
+}

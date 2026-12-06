@@ -81,6 +81,7 @@ public class Ecgberht implements BWEventListener {
     private DebugManager debugManager = null;
     private CameraModule skycladObserver = null;
     private CherryVisDumper cherryVisDumper;
+    private int maxFramesLimit = -1;
 
     private org.bk.ass.path.Result path;
 
@@ -669,6 +670,14 @@ public class Ecgberht implements BWEventListener {
             ecgberht.bweb.BWEB.onStart(bwem);
             if (ConfigManager.getConfig().ecgConfig.enableSkyCladObserver) skycladObserver.toggle();
             cherryVisDumper = new CherryVisDumper(gs);
+            maxFramesLimit = -1;
+            String maxFramesEnv = System.getenv("ECGBERHT_MAX_FRAMES");
+            if (maxFramesEnv != null && !maxFramesEnv.trim().isEmpty()) {
+                try {
+                    maxFramesLimit = Integer.parseInt(maxFramesEnv.trim());
+                } catch (NumberFormatException ignored) {
+                }
+            }
         } catch (Exception e) {
             System.err.println("onStart Exception");
             e.printStackTrace();
@@ -695,6 +704,10 @@ public class Ecgberht implements BWEventListener {
             }
             if (gs == null || mainTree == null) return;
             gs.frameCount = ih.getFrameCount();
+            if (maxFramesLimit > 0 && gs.frameCount >= maxFramesLimit) {
+                ih.leaveGame();
+                return;
+            }
             gs.baseManager.updateGarrisons();
             skycladObserver.onFrame();
             gs.fix();
@@ -713,7 +726,7 @@ public class Ecgberht implements BWEventListener {
             gs.unitStorage.onFrame();
             mainTree.executeTree();
             debugManager.onFrame(gs);
-            cherryVisDumper.onFrame();
+            if (cherryVisDumper != null) cherryVisDumper.onFrame();
         } catch (Exception e) {
             System.err.println("onFrame Exception");
             e.printStackTrace();
@@ -941,6 +954,7 @@ public class Ecgberht implements BWEventListener {
     public void onUnitDestroy(Unit arg0) {
         try {
             if (arg0 == null) return;
+            if (cherryVisDumper != null) cherryVisDumper.onUnitDestroy(arg0);
             ecgberht.bweb.BWEB.onUnitDestroy(arg0);
             UnitType type = arg0.getType();
             if (type.isMineralField()) {
@@ -1264,7 +1278,7 @@ public class Ecgberht implements BWEventListener {
     @Override
     public void onUnitShow(Unit arg0) {
         try {
-            cherryVisDumper.onUnitShow(arg0);
+            if (cherryVisDumper != null) cherryVisDumper.onUnitShow(arg0);
             if (arg0 == null) return;
             ecgberht.bweb.BWEB.onUnitDiscover(arg0);
             if (arg0 instanceof MineralPatch || arg0 instanceof VespeneGeyser || arg0 instanceof SpecialBuilding ||
