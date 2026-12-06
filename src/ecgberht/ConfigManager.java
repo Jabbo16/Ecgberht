@@ -52,6 +52,10 @@ public class ConfigManager {
             boolean enableSkyCladObserver = false;
             String forceStrat = "";
             public boolean enableCherryVisDump = false;
+            public boolean enableCherryVisDraw = true;
+            public boolean enableCherryVisHeatmaps = false;
+            public int cherryVisMaxSlots = 10;
+            public boolean cherryVisOnlyLosses = false;
             boolean debugDisableAttack = false;
             public boolean humanMode = false;
             public boolean testScenarioMode = false;

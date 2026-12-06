@@ -670,6 +670,7 @@ public class Ecgberht implements BWEventListener {
             ecgberht.bweb.BWEB.onStart(bwem);
             if (ConfigManager.getConfig().ecgConfig.enableSkyCladObserver) skycladObserver.toggle();
             cherryVisDumper = new CherryVisDumper(gs);
+            cherryVisDumper.onStart();
             maxFramesLimit = -1;
             String maxFramesEnv = System.getenv("ECGBERHT_MAX_FRAMES");
             if (maxFramesEnv != null && !maxFramesEnv.trim().isEmpty()) {
@@ -1210,6 +1211,7 @@ public class Ecgberht implements BWEventListener {
     public void onUnitMorph(Unit arg0) {
         try {
             if (arg0 == null) return;
+            if (cherryVisDumper != null) cherryVisDumper.onUnitMorph(arg0);
             ecgberht.bweb.BWEB.onUnitDiscover(arg0);
             UnitType type = arg0.getType();
             if (arg0 instanceof PlayerUnit && ((PlayerUnit) arg0).getPlayer().isEnemy()) {
