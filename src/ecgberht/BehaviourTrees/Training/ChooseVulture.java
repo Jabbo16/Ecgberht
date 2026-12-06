@@ -19,14 +19,27 @@ public class ChooseVulture extends BrainAction {
     public BrainStatus execute() {
         try {
             if (!gameState.tech.Fs.isEmpty() && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Vulture)) {
-                if (gameState.getStrat().name.equals("VultureRush") || Util.countUnitTypeSelf(UnitType.Terran_Vulture) * 2 <= Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Siege_Mode) + Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode) + 2) {
-                    for (Factory b : gameState.tech.Fs) {
-                        if (!b.isTraining() && b.canTrain(UnitType.Terran_Vulture)) {
-                            gameState.chosenUnit = UnitType.Terran_Vulture;
-                            gameState.chosenTrainingFacility = b;
-                            return BrainStatus.SUCCESS;
-                        }
+                Factory addonFreeIdle = null;
+                Factory anyIdle = null;
+                for (Factory b : gameState.tech.Fs) {
+                    if (gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Vulture)) {
+                        if (b.getAddon() == null && addonFreeIdle == null) addonFreeIdle = b;
+                        if (anyIdle == null) anyIdle = b;
                     }
+                }
+                if (anyIdle == null) return BrainStatus.FAILURE;
+                int vultures = Util.countUnitTypeSelf(UnitType.Terran_Vulture);
+                int totalTanks = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
+                if (ecgberht.Modules.MacroManager.canTrainVultureNow(
+                        gameState.getStrat().name,
+                        vultures,
+                        totalTanks,
+                        addonFreeIdle != null,
+                        gameState.macro.getAvailableMinerals(gameState),
+                        gameState.macro.getAvailableGas(gameState))) {
+                    gameState.chosenUnit = UnitType.Terran_Vulture;
+                    gameState.chosenTrainingFacility = addonFreeIdle != null ? addonFreeIdle : anyIdle;
+                    return BrainStatus.SUCCESS;
                 }
             }
             return BrainStatus.FAILURE;

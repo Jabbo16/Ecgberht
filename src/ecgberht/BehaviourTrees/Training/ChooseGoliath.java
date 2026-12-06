@@ -29,7 +29,7 @@ public class ChooseGoliath extends BrainAction {
             }
             if (!gameState.tech.Fs.isEmpty()) {
                 for (Factory b : gameState.tech.Fs) {
-                    if (!b.isTraining() && b.canTrain(UnitType.Terran_Goliath)) {
+                    if (gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Goliath)) {
                         gameState.chosenUnit = UnitType.Terran_Goliath;
                         gameState.chosenTrainingFacility = b;
                         return BrainStatus.SUCCESS;

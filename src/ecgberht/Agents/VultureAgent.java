@@ -155,7 +155,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 if (!assignedDropShip.unit.exists() || !assignedDropShip.isBusyWithVultureDrop()) {
                     assignedDropShip = null;
                 } else {
-                    if (unit.getLastCommandFrame() != getGs().frameCount && unit.getOrder() != Order.EnterTransport) {
+                    if (getGs().frameCount - unit.getLastCommandFrame() >= 8 && unit.getOrder() != Order.EnterTransport) {
                         unit.rightClick(assignedDropShip.unit, false);
                     }
                     return false;
@@ -204,23 +204,34 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 }
             }
 
-            // Evaluate threat profile around this Vulture (fixed checkOnlyMelees with early ranged buffer!)
+            // Evaluate threat profile around this Vulture (ignoring harmless/non-ground-attacking & fleeing enemies)
             boolean onlyKiteableMelees = true;
             boolean hasStaticDefenseThreat = false;
+            boolean hasActiveThreatNearby = false;
             double closestThreatDist = Double.MAX_VALUE;
             for (UnitInfo e : nearbyEnemies) {
                 if (e == null || e.flying || !e.unit.exists()) continue;
+                boolean canHitMe = Util.canAttack(e, unitInfo);
+                if (!canHitMe) continue;
+                boolean enemyFleeing = e.visible && e.position != null && !e.unitType.isBuilding()
+                        && !e.unit.isAttacking() && !e.unit.isStartingAttack()
+                        && ecgberht.Util.RangedMicro.isTargetFleeing(
+                                myPos.getX(), myPos.getY(),
+                                e.position.getX(), e.position.getY(),
+                                e.unit.getVelocityX(), e.unit.getVelocityY());
                 int dist = unitInfo.getDistance(e);
-                if (e.unitType.canAttack() || Util.isStaticDefense(e.unitType)) {
+                if (!enemyFleeing) {
+                    hasActiveThreatNearby = true;
                     if (dist < closestThreatDist) closestThreatDist = dist;
                 }
                 boolean isBunker = e.unit instanceof Bunker || e.unitType == UnitType.Terran_Bunker;
                 double eRange = e.groundRange > 0 ? e.groundRange : ThreatMap.getDefaultGroundRangePx(e.unitType);
-                if (VultureTactics.isRangedThreatInDangerRange(eRange, isBunker, dist)) {
+                if (!enemyFleeing && VultureTactics.isRangedThreatInDangerRange(eRange, isBunker, dist)) {
                     onlyKiteableMelees = false;
                 }
                 if (Util.isStaticDefense(e.unitType) && e.completed && dist <= eRange + VultureTactics.RANGED_DANGER_BUFFER_PX) {
                     hasStaticDefenseThreat = true;
+                    hasActiveThreatNearby = true;
                     onlyKiteableMelees = false;
                 }
             }
@@ -294,6 +305,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             ctx.nearbyAlliedVultures = nearbyAlliedVultures;
             ctx.inOurBases = Util.isInOurBases(unitInfo);
             ctx.hasEnemiesNearby = !nearbyEnemies.isEmpty();
+            ctx.hasActiveThreatNearby = hasActiveThreatNearby;
             ctx.onlyKiteableMelees = onlyKiteableMelees;
             ctx.simLose = mySim != null && mySim.lose;
             ctx.hasStaticDefenseThreat = hasStaticDefenseThreat;
@@ -304,6 +316,14 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             ctx.myGroundRange = myRange;
             ctx.hasGoodTarget = bestTarget != null;
             ctx.hasWorkerTarget = bestTarget != null && bestTarget.unitType.isWorker();
+            ctx.targetCanAttackMe = bestTarget != null && Util.canAttack(bestTarget, unitInfo);
+            ctx.targetMovingAway = bestTarget != null && bestTarget.visible && bestTarget.position != null
+                    && !bestTarget.unitType.isBuilding()
+                    && !bestTarget.unit.isAttacking() && !bestTarget.unit.isStartingAttack()
+                    && ecgberht.Util.RangedMicro.isTargetFleeing(
+                            myPos.getX(), myPos.getY(),
+                            bestTarget.position.getX(), bestTarget.position.getY(),
+                            bestTarget.unit.getVelocityX(), bestTarget.unit.getVelocityY());
             ctx.inDropRaidMode = inDropRaidMode;
             ctx.targetInRange = bestTarget != null && unitInfo.getDistance(bestTarget) <= myRange + 16;
             ctx.canPatrolShot = canPatrolShot;
@@ -350,6 +370,23 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     if (bestTarget != null) {
                         UtilMicro.attack(unitInfo, bestTarget);
                         attackUnit = bestTarget;
+                    }
+                    break;
+
+                case CHASE_TARGET:
+                    retreatingForRepair = false;
+                    status = Status.COMBAT;
+                    if (bestTarget != null) {
+                        attackUnit = bestTarget;
+                        Position predicted = UtilMicro.predictUnitPosition(bestTarget, 4);
+                        Position chasePos = (predicted != null && getGs().getGame().getBWMap().isValidPosition(predicted)
+                                && getGs().getGame().getBWMap().isWalkable(predicted.toWalkPosition()))
+                                ? predicted : bestTarget.lastPosition;
+                        if (chasePos != null && unitInfo.getDistance(bestTarget) > 48) {
+                            UtilMicro.move(unit, chasePos);
+                        } else {
+                            UtilMicro.attack(unitInfo, bestTarget);
+                        }
                     }
                     break;
 

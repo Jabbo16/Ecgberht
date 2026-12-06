@@ -37,7 +37,8 @@ public class ChooseFireBat extends BrainAction {
                         }
                         if (count >= gameState.maxBats || count * 4 >= marines) return BrainStatus.FAILURE;
                         for (Barracks b : gameState.tech.MBs) {
-                            if (!b.isTraining() && !b.isFlying() && !gameState.mil.agents.containsKey(b)) {
+                            if (!gameState.mil.agents.containsKey(b)
+                                    && gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Firebat)) {
                                 gameState.chosenUnit = UnitType.Terran_Firebat;
                                 gameState.chosenTrainingFacility = b;
                                 lastQueuedFrame = gameState.frameCount;

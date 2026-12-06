@@ -19,8 +19,9 @@ public class TrainUnit extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.chosenUnit == UnitType.None) return BrainStatus.FAILURE;
+            if (gameState.chosenUnit == UnitType.None || gameState.chosenTrainingFacility == null) return BrainStatus.FAILURE;
             TrainingFacility chosen = gameState.chosenTrainingFacility;
+            UnitType toTrain = gameState.chosenUnit;
             if (gameState.getStrat().name.equals("ProxyBBS")) {
                 if (Util.countBuildingAll(UnitType.Terran_Barracks) == 2 &&
                         Util.countBuildingAll(UnitType.Terran_Supply_Depot) == 0) {
@@ -28,11 +29,16 @@ public class TrainUnit extends BrainAction {
                     gameState.chosenUnit = UnitType.None;
                     return BrainStatus.FAILURE;
                 }
-                if (gameState.getSupply() > 0) {
-                    if (chosen.train(gameState.chosenUnit)) {
-                        gameState.eco.recordFrameSpend(gameState.chosenUnit.mineralPrice(), gameState.chosenUnit.gasPrice());
+                if (gameState.getSupply() >= toTrain.supplyRequired()) {
+                    if (chosen.train(toTrain)) {
+                        gameState.eco.recordFrameSpend(toTrain.mineralPrice(), toTrain.gasPrice());
+                        gameState.macro.recordFacilityTrainOrder(chosen.getId(), gameState.frameCount);
+                        gameState.chosenTrainingFacility = null;
+                        gameState.chosenUnit = UnitType.None;
                         return BrainStatus.SUCCESS;
                     }
+                    gameState.chosenTrainingFacility = null;
+                    gameState.chosenUnit = UnitType.None;
                     return BrainStatus.FAILURE;
                 }
             }
@@ -43,16 +49,30 @@ public class TrainUnit extends BrainAction {
                     gameState.chosenUnit = UnitType.None;
                     return BrainStatus.FAILURE;
                 }
-                if (gameState.getSupply() > 0) {
-                    if (chosen.train(gameState.chosenUnit)) {
-                        gameState.eco.recordFrameSpend(gameState.chosenUnit.mineralPrice(), gameState.chosenUnit.gasPrice());
+                if (gameState.getSupply() >= toTrain.supplyRequired()) {
+                    if (chosen.train(toTrain)) {
+                        gameState.eco.recordFrameSpend(toTrain.mineralPrice(), toTrain.gasPrice());
+                        gameState.macro.recordFacilityTrainOrder(chosen.getId(), gameState.frameCount);
+                        gameState.chosenTrainingFacility = null;
+                        gameState.chosenUnit = UnitType.None;
                         return BrainStatus.SUCCESS;
                     }
+                    gameState.chosenTrainingFacility = null;
+                    gameState.chosenUnit = UnitType.None;
                     return BrainStatus.FAILURE;
                 }
             }
-            if (gameState.getSupply() > 4 || gameState.checkSupply() || gameState.getPlayer().supplyTotal() >= 400) {
+            int availMinerals = gameState.macro.getAvailableMinerals(gameState);
+            boolean blockForSupply = ecgberht.Modules.MacroManager.shouldBlockTrainingForSupply(
+                    gameState.getSupply(),
+                    toTrain.supplyRequired(),
+                    gameState.checkSupply(),
+                    gameState.getPlayer().supplyTotal(),
+                    availMinerals,
+                    toTrain.mineralPrice());
+            if (!blockForSupply) {
                 if (gameState.chosenToBuild == UnitType.Terran_Command_Center
+                        && availMinerals < UnitType.Terran_Command_Center.mineralPrice() + toTrain.mineralPrice()
                         && gameState.macro.shouldPauseTrainingForExpand(gameState.macro.buildContext(gameState))) {
                     boolean found = false;
                     for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
@@ -67,11 +87,16 @@ public class TrainUnit extends BrainAction {
                         return BrainStatus.FAILURE;
                     }
                 }
-                if (chosen.train(gameState.chosenUnit)) {
-                    gameState.eco.recordFrameSpend(gameState.chosenUnit.mineralPrice(), gameState.chosenUnit.gasPrice());
+                if (chosen.train(toTrain)) {
+                    gameState.eco.recordFrameSpend(toTrain.mineralPrice(), toTrain.gasPrice());
+                    gameState.macro.recordFacilityTrainOrder(chosen.getId(), gameState.frameCount);
+                    gameState.chosenTrainingFacility = null;
+                    gameState.chosenUnit = UnitType.None;
                     return BrainStatus.SUCCESS;
                 }
             }
+            gameState.chosenTrainingFacility = null;
+            gameState.chosenUnit = UnitType.None;
             return BrainStatus.FAILURE;
         } catch (Exception e) {
             System.err.println(this.getClass().getSimpleName());

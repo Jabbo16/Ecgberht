@@ -22,29 +22,31 @@ public class ChooseMarine extends BrainAction {
     public BrainStatus execute() {
         try {
             if (!gameState.tech.MBs.isEmpty() && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Marine)) {
-                int multiplier = 2;
                 String strat = gameState.getStrat().name;
                 Player self = gameState.getPlayer();
-                if (strat.equals("FullMech") || strat.equals("MechGreedyFE") || strat.equals("VultureRush"))
-                    multiplier = 15;
-                boolean hasIdleTankFactory = gameState.tech.Fs.stream().anyMatch(
-                        f -> !f.isTraining() && !f.isBuildingAddon() && f.canTrain(UnitType.Terran_Siege_Tank_Tank_Mode));
+                boolean hasIdleTankFactory = gameState.getStrat().trainUnits.contains(UnitType.Terran_Siege_Tank_Tank_Mode)
+                        && !gameState.macro.shouldSaveGasForCriticalTech(gameState)
+                        && gameState.tech.Fs.stream().anyMatch(
+                                f -> gameState.macro.canFacilityTrainNow(gameState, f, UnitType.Terran_Siege_Tank_Tank_Mode));
+                int totalTanks = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
+                int marines = Util.countUnitTypeSelf(UnitType.Terran_Marine);
                 if (hasIdleTankFactory && (self.isResearching(TechType.Tank_Siege_Mode) || self.hasResearched(TechType.Tank_Siege_Mode))
                         && gameState.macro.getAvailableGas(gameState) >= UnitType.Terran_Siege_Tank_Tank_Mode.gasPrice()
                         && gameState.macro.getAvailableMinerals(gameState) < UnitType.Terran_Siege_Tank_Tank_Mode.mineralPrice() + 50) {
-                    if (Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Siege_Mode) + Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode) < Util.countUnitTypeSelf(UnitType.Terran_Marine) * multiplier) {
+                    if (ecgberht.Modules.MacroManager.canTrainTankByRatio(strat, totalTanks, marines)) {
                         return BrainStatus.FAILURE;
                     }
                 }
-                if ((strat.equals("FullMech") || strat.equals("MechGreedyFE") || strat.equals("2PortWraith"))
-                        && Util.countUnitTypeSelf(UnitType.Terran_Marine) > (gameState.enemyRace == Race.Zerg ? 4 : 2) && !gameState.mil.defense)
+                if ((strat.equals("FullMech") || strat.equals("MechGreedyFE") || strat.equals("2PortWraith") || strat.equals("TwoPortWraith"))
+                        && marines > (gameState.enemyRace == Race.Zerg ? 4 : 2) && !gameState.mil.defense)
                     return BrainStatus.FAILURE;
-                if (strat.equals("VultureRush") && Util.countUnitTypeSelf(UnitType.Terran_Marine) > 2 && !gameState.mil.defense)
+                if (strat.equals("VultureRush") && marines > 2 && !gameState.mil.defense)
                     return BrainStatus.FAILURE;
                 if (strat.equals("JoyORush") && Util.countBuildingAll(UnitType.Terran_Factory) < 2)
                     return BrainStatus.FAILURE;
                 for (Barracks b : gameState.tech.MBs) {
-                    if (!b.isTraining() && !b.isFlying() && !gameState.mil.agents.containsKey(b)) {
+                    if (!gameState.mil.agents.containsKey(b)
+                            && gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Marine)) {
                         gameState.chosenUnit = UnitType.Terran_Marine;
                         gameState.chosenTrainingFacility = b;
                         return BrainStatus.SUCCESS;

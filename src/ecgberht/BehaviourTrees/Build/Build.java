@@ -17,6 +17,8 @@ import java.util.Map.Entry;
 
 public class Build extends BrainAction {
 
+    private final java.util.Map<Integer, Integer> buildFailCount = new java.util.HashMap<>();
+
     public Build(String name, GameState gh) {
         super(name, gh);
     }
@@ -24,6 +26,7 @@ public class Build extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
+            buildFailCount.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
             List<SCV> toRemove = new ArrayList<>();
             for (Entry<SCV, MutablePair<UnitType, TilePosition>> u : gameState.eco.workerBuild.entrySet()) {
                 SCV chosen = u.getKey();
@@ -98,26 +101,51 @@ public class Build extends BrainAction {
                     }
                     if (allyBlocking) continue;
 
+                    if (gameState.frameCount - chosen.getLastCommandFrame() < 8) {
+                        continue;
+                    }
                     if (type == UnitType.Terran_Bunker) {
                         if (!chosen.build(tp, type)) {
-                            gameState.eco.deltaCash.first -= type.mineralPrice();
-                            gameState.eco.deltaCash.second -= type.gasPrice();
                             toRemove.add(chosen);
                             chosen.stop(false);
                             gameState.workerIdle.add(chosen);
+                            buildFailCount.remove(chosen.getId());
+                        } else {
+                            buildFailCount.remove(chosen.getId());
                         }
                     } else if (chosen.getOrder() == Order.PlayerGuard) {
                         if (!chosen.build(tp, type)) {
-                            nudgeBuilderWalkable(chosen, realEnd, type);
+                            int fails = buildFailCount.merge(chosen.getId(), 1, Integer::sum);
+                            if (fails >= 6) {
+                                toRemove.add(chosen);
+                                chosen.stop(false);
+                                gameState.workerIdle.add(chosen);
+                                buildFailCount.remove(chosen.getId());
+                            } else {
+                                nudgeBuilderWalkable(chosen, realEnd, type);
+                            }
+                        } else {
+                            buildFailCount.remove(chosen.getId());
                         }
                     } else if (!chosen.build(tp, type)) {
-                        if (chosen.getDistance(realEnd) <= 96 && chosen.getLastCommandFrame() != gameState.frameCount) {
-                            nudgeBuilderWalkable(chosen, realEnd, type);
+                        if (chosen.getDistance(realEnd) <= 96) {
+                            int fails = buildFailCount.merge(chosen.getId(), 1, Integer::sum);
+                            if (fails >= 6) {
+                                toRemove.add(chosen);
+                                chosen.stop(false);
+                                gameState.workerIdle.add(chosen);
+                                buildFailCount.remove(chosen.getId());
+                            } else {
+                                nudgeBuilderWalkable(chosen, realEnd, type);
+                            }
                         }
+                    } else {
+                        buildFailCount.remove(chosen.getId());
                     }
                 }
             }
             for (SCV s : toRemove) gameState.eco.workerBuild.remove(s);
+            if (!toRemove.isEmpty()) gameState.eco.recomputeDeltaCash();
             return BrainStatus.SUCCESS;
         } catch (Exception e) {
             System.err.println(this.getClass().getSimpleName());

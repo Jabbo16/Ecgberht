@@ -394,4 +394,58 @@ public class MacroManagerTest {
         assertEquals(3, MacroManager.getCombatUnitWeight(UnitType.Terran_Siege_Tank_Siege_Mode));
         assertEquals(5, MacroManager.getCombatUnitWeight(UnitType.Protoss_Carrier));
     }
+
+    // ==================== PRODUCTION ANTI-DEADLOCK GUARDS ====================
+
+    @Test
+    void tankAndVultureProduction_neverDeadlocksWithZeroMarinesOrAddonFreeFactories() {
+        // Pure Mech strategies must keep producing Tanks even when 0 Marines exist (e.g., Barracks floated or Marines died)
+        assertTrue(MacroManager.canTrainTankByRatio("FullMech", 4, 0));
+        assertTrue(MacroManager.canTrainTankByRatio("MechGreedyFE", 6, 0));
+        assertTrue(MacroManager.canTrainTankByRatio("JoyORush", 2, 0));
+        // BioMech also never deadlocks at 0 Marines
+        assertTrue(MacroManager.canTrainTankByRatio("BioMech", 2, 0));
+
+        // Addon-free Factory must keep building Vultures when low on gas or floating minerals
+        assertTrue(MacroManager.canTrainVultureNow("FullMech", 4, 1, true, 250, 40));
+        assertTrue(MacroManager.canTrainVultureNow("FullMech", 4, 1, true, 220, 150));
+        // Without addon-free Factory and above Vulture:Tank ratio, defer to Tanks
+        assertFalse(MacroManager.canTrainVultureNow("FullMech", 4, 1, false, 220, 150));
+    }
+
+    @Test
+    void criticalTechSaving_neverDeadlocksWithoutIdleTechOrGasOrDuringDefense() {
+        // Pause 0-gas training when Academy is idle, gas is close, minerals tight, not under defense
+        assertTrue(MacroManager.shouldPauseForCriticalTech(true, false, false, true, true, 90, 80, 100, 100, false));
+        // Never pause when under defense
+        assertFalse(MacroManager.shouldPauseForCriticalTech(true, false, false, true, true, 90, 80, 100, 100, true));
+        // Never pause when no idle tech building exists (e.g. researching another upgrade or no Machine Shop)
+        assertFalse(MacroManager.shouldPauseForCriticalTech(true, false, false, false, true, 90, 80, 100, 100, false));
+        // Never pause when gas is far away (e.g. 0 gas / refinery lost)
+        assertFalse(MacroManager.shouldPauseForCriticalTech(true, false, false, true, false, 90, 0, 100, 100, false));
+        assertFalse(MacroManager.shouldPauseForCriticalTech(true, false, false, true, true, 90, 20, 100, 100, false));
+
+        // Gas saving stops once we have plenty of gas above tech cost + buffer
+        assertTrue(MacroManager.shouldSaveGasForTech(true, false, false, true, true, 120, 150));
+        assertFalse(MacroManager.shouldSaveGasForTech(true, false, false, true, true, 250, 150));
+        assertFalse(MacroManager.shouldSaveGasForTech(true, false, false, false, true, 120, 150));
+    }
+
+    @Test
+    void supplyGateAndFacilityLatency_preventTrainingStallsAndDoubleQueueing() {
+        // Physically cannot train if supplyLeft < unit supply
+        assertTrue(MacroManager.shouldBlockTrainingForSupply(2, 4, true, 200, 500, 150));
+        // With supplyLeft=4 and NO depot pending, block if low minerals (save for 100m depot)
+        assertTrue(MacroManager.shouldBlockTrainingForSupply(4, 2, false, 100, 90, 50));
+        // With supplyLeft=4 and plenty of minerals for BOTH depot + unit -> do NOT deadlock production!
+        assertFalse(MacroManager.shouldBlockTrainingForSupply(4, 2, false, 100, 200, 50));
+        // With depot pending and enough supply -> allow training
+        assertFalse(MacroManager.shouldBlockTrainingForSupply(4, 4, true, 100, 150, 150));
+
+        // Per-facility latency guard prevents double-queueing the same building on consecutive frames
+        macro.recordFacilityTrainOrder(77, 1000);
+        assertTrue(macro.isFacilityRecentlyOrdered(77, 1002, 2));
+        assertFalse(macro.isFacilityRecentlyOrdered(77, 1005, 2));
+        assertFalse(macro.isFacilityRecentlyOrdered(88, 1002, 2));
+    }
 }

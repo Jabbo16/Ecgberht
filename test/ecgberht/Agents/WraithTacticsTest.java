@@ -121,4 +121,18 @@ public class WraithTacticsTest {
         double[] dists = {800.0, 820.0, 900.0, 850.0};
         assertEquals(2, WraithTactics.selectBestRaidPointIndex(threats, detected, dists, false));
     }
+
+    @Test
+    void wraith_doesNotDodgeWhenNearbyAAIsFleeing() {
+        WraithDecisionContext ctx = new WraithDecisionContext();
+        ctx.hp = 120;
+        ctx.currentTileAirThreat = 8.0; // low threat from a single fleeing Marine/Hydra
+        ctx.weaponReady = false;
+        ctx.aaThreatActivelyEngaging = false;
+        ctx.hasValidTarget = true;
+        ctx.targetInWeaponRange = true;
+        ctx.targetTileAirThreat = 8.0;
+        assertEquals(WraithAction.ATTACK_TARGET, WraithTactics.decideAction(ctx),
+                "Wraith should stay on target instead of kiting a fleeing AA unit");
+    }
 }

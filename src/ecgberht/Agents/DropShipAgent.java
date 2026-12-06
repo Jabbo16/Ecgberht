@@ -248,6 +248,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         checkUnloaded(role == Role.VULTURE_HARASS);
         if (cargoLoaded.isEmpty()) return;
         if (unit.getOrder() == Order.MoveUnload || unit.getOrder() == Order.Unload) return;
+        if (actualFrame - unit.getLastCommandFrame() < 8) return;
         unit.unloadAll(target);
     }
 
@@ -257,8 +258,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             navigateSafelyWithThreatMap(threatMap, target);
             return;
         }
-        if (unit.getTargetPosition() != null && unit.getTargetPosition().equals(target)) return;
-        unit.move(target);
+        UtilMicro.move(unit, target);
     }
 
     private void navigateSafelyWithThreatMap(ThreatMap threatMap, Position goal) {
@@ -287,7 +287,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         for (Unit u : cargoWanted) {
             if (u instanceof MobileUnit && u.exists()) {
                 MobileUnit mu = (MobileUnit) u;
-                if (mu.getTransport() == null && mu.getLastCommandFrame() != actualFrame
+                if (mu.getTransport() == null && actualFrame - mu.getLastCommandFrame() >= 8
                         && mu.getOrder() != Order.EnterTransport) {
                     mu.rightClick(unit, false);
                 }
@@ -310,7 +310,9 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                     pickingUp = null;
                     return;
                 }
-                unit.load((MobileUnit) pickingUp);
+                if (actualFrame - unit.getLastCommandFrame() >= 8) {
+                    unit.load((MobileUnit) pickingUp);
+                }
             }
         } else {
             if (!pickingUp.exists()) {
@@ -326,7 +328,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private void idle() {
         if (role == Role.VULTURE_HARASS && !cargoLoaded.isEmpty()) {
             // Unload any aborted Vultures back safely at home base
-            unit.unloadAll(unit.getPosition());
+            if (unit.getOrder() != Order.Unload && unit.getOrder() != Order.MoveUnload
+                    && actualFrame - unit.getLastCommandFrame() >= 8) {
+                unit.unloadAll(unit.getPosition());
+            }
             checkUnloaded();
         }
     }
@@ -338,7 +343,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         if (role == Role.VULTURE_HARASS && threatMap != null) {
             navigateSafelyWithThreatMap(threatMap, target);
         } else {
-            ((MobileUnit) myUnit).move(target);
+            UtilMicro.move(unit, target);
         }
     }
 
@@ -381,7 +386,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             if (target != null && Util.broodWarDistance(unit.getPosition(), target) <= 96) {
                 checkUnloaded(false);
                 if (!cargoLoaded.isEmpty() || !unit.getLoadedUnits().isEmpty()) {
-                    if (unit.getOrder() != Order.Unload && unit.getOrder() != Order.MoveUnload) {
+                    if (unit.getOrder() != Order.Unload && unit.getOrder() != Order.MoveUnload
+                            && actualFrame - unit.getLastCommandFrame() >= 8) {
                         unit.unloadAll(unit.getPosition());
                     }
                     return Status.RETREAT;

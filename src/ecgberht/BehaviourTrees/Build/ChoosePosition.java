@@ -45,7 +45,10 @@ public class ChoosePosition extends BrainAction {
                 }
             } else if (gameState.chosenToBuild == UnitType.Terran_Command_Center) {
                 if (!gameState.islandBases.isEmpty() && gameState.islandCCs.size() < gameState.islandBases.size()) {
-                    if (gameState.islandExpand) return BrainStatus.FAILURE;
+                    if (gameState.islandExpand) {
+                        gameState.chosenToBuild = UnitType.None;
+                        return BrainStatus.FAILURE;
+                    }
                     Base unbuiltIsland = null;
                     for (Base b : gameState.islandBases) {
                         if (!gameState.hasPendingIslandCC(b)) {
@@ -56,12 +59,14 @@ public class ChoosePosition extends BrainAction {
                     if (unbuiltIsland != null) {
                         if (gameState.findAvailableWorkerOnIsland(unbuiltIsland) != null) {
                             gameState.islandExpand = true;
+                            gameState.chosenToBuild = UnitType.None;
                             return BrainStatus.FAILURE;
                         }
                         for (Agent u : gameState.mil.agents.values()) {
                             if (u instanceof DropShipAgent && u.statusToString().equals("IDLE")
                                     && ((DropShipAgent) u).unit.getLoadedUnits().isEmpty()) {
                                 gameState.islandExpand = true;
+                                gameState.chosenToBuild = UnitType.None;
                                 return BrainStatus.FAILURE;
                             }
                         }
@@ -110,7 +115,10 @@ public class ChoosePosition extends BrainAction {
                     }
                 }
                 valid.removeAll(remove);
-                if (valid.isEmpty()) return BrainStatus.FAILURE;
+                if (valid.isEmpty()) {
+                    gameState.chosenToBuild = UnitType.None;
+                    return BrainStatus.FAILURE;
+                }
                 gameState.chosenPosition = valid.get(0).getLocation();
                 return BrainStatus.SUCCESS;
             } else {
@@ -280,6 +288,7 @@ public class ChoosePosition extends BrainAction {
                     return BrainStatus.SUCCESS;
                 }
             }
+            gameState.chosenToBuild = UnitType.None;
             return BrainStatus.FAILURE;
         } catch (Exception e) {
             System.err.println(this.getClass().getSimpleName());

@@ -30,8 +30,19 @@ public class BaseScoutAgent extends Agent {
             mySim = getGs().sim.getSimulation(unitInfo, simType);
 
             if (!mySim.enemies.isEmpty()) {
+                Position myPos = myUnit.getPosition();
+                boolean hasActiveThreat = false;
                 boolean speedAdvantage = true;
                 for (UnitInfo e : mySim.enemies) {
+                    if (e == null || !Util.canAttack(e, unitInfo)) continue;
+                    boolean fleeing = e.visible && e.position != null && !e.unitType.isBuilding()
+                            && !e.unit.isAttacking() && !e.unit.isStartingAttack()
+                            && ecgberht.Util.RangedMicro.isTargetFleeing(
+                                    myPos.getX(), myPos.getY(),
+                                    e.position.getX(), e.position.getY(),
+                                    e.unit.getVelocityX(), e.unit.getVelocityY());
+                    if (fleeing) continue;
+                    hasActiveThreat = true;
                     if (e.unitType.isBuilding()
                             || e.speed >= unitInfo.speed
                             || (e.flying && !unitInfo.flying)
@@ -42,7 +53,7 @@ public class BaseScoutAgent extends Agent {
                     }
                 }
 
-                if (!mySim.lose) {
+                if (!hasActiveThreat || !mySim.lose) {
                     status = Status.COMBAT;
                 } else if (speedAdvantage) {
                     status = Status.KITE;

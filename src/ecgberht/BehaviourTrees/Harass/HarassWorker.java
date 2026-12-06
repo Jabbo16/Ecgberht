@@ -14,6 +14,10 @@ public class HarassWorker extends BrainAction {
     public BrainStatus execute() {
         try {
             if (gameState.chosenUnitToHarass == null || gameState.chosenHarasser == null) return BrainStatus.FAILURE;
+            if (gameState.chosenUnitToHarass.equals(gameState.chosenHarasser.getOrderTarget())
+                    || gameState.frameCount - gameState.chosenHarasser.getLastCommandFrame() < 6) {
+                return BrainStatus.SUCCESS;
+            }
             if (gameState.chosenHarasser.attack(gameState.chosenUnitToHarass)) return BrainStatus.SUCCESS;
             return BrainStatus.FAILURE;
         } catch (Exception e) {

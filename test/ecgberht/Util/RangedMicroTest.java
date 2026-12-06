@@ -108,4 +108,36 @@ public class RangedMicroTest {
         int[] right = RangedMicro.computeLurkerSpreadOffset(500, 500, 500, 350, 11, 160);
         assertTrue((left[0] - 500) * (right[0] - 500) < 0, "Units must fan to opposite lateral sides of the Lurker");
     }
+
+    @Test
+    void neverKitesNonAttackingOrFleeingTargets() {
+        // Vector fleeing detection
+        assertTrue(RangedMicro.isTargetFleeing(100, 100, 200, 100, 3.0, 0.0), "Target running away -> fleeing");
+        assertFalse(RangedMicro.isTargetFleeing(100, 100, 200, 100, -3.0, 0.0), "Target charging toward us -> not fleeing");
+        assertFalse(RangedMicro.isTargetFleeing(100, 100, 200, 100, 0.0, 0.0), "Stationary target -> not fleeing");
+
+        // Harmless target (e.g. Overlord/Shuttle/Medic/High Templar: targetCanAttackMe = false, targetRange = 0)
+        RangedDecisionContext harmless = new RangedDecisionContext();
+        harmless.myRange = 128.0;
+        harmless.targetRange = 0.0;
+        harmless.targetTopSpeed = 3.5;
+        harmless.targetCanAttackMe = false;
+        harmless.weaponCooldown = 12;
+        harmless.remainingLatencyFrames = 2;
+        harmless.distToTarget = 110.0;
+        assertNotEquals(RangedAction.KITE_BACK, RangedMicro.decideRangedAction(harmless),
+                "Must never kite a unit that cannot attack us");
+        assertEquals(RangedAction.MOVE_CLOSER, RangedMicro.decideRangedAction(harmless));
+
+        // Fleeing melee enemy (e.g. Zealot/Zergling running away) -> chase, NEVER kite back!
+        RangedDecisionContext fleeingZealot = marineVsZealotCtx(12, 100.0);
+        fleeingZealot.targetMovingAway = true;
+        assertNotEquals(RangedAction.KITE_BACK, RangedMicro.decideRangedAction(fleeingZealot),
+                "Must never kite a fleeing enemy");
+        assertEquals(RangedAction.MOVE_CLOSER, RangedMicro.decideRangedAction(fleeingZealot));
+
+        // Even a fleeing enemy close to us -> shoot/wait, NEVER kite back!
+        fleeingZealot.distToTarget = 60.0;
+        assertNotEquals(RangedAction.KITE_BACK, RangedMicro.decideRangedAction(fleeingZealot));
+    }
 }

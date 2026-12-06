@@ -34,7 +34,8 @@ public class ChooseMedic extends BrainAction {
                         }
                         if (!gameState.tech.MBs.isEmpty() && Util.countUnitTypeSelf(UnitType.Terran_Medic) * 4 < Util.countUnitTypeSelf(UnitType.Terran_Marine) - marine_count) {
                             for (Barracks b : gameState.tech.MBs) {
-                                if (!b.isTraining() && !b.isFlying() && !gameState.mil.agents.containsKey(b)) {
+                                if (!gameState.mil.agents.containsKey(b)
+                                        && gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Medic)) {
                                     gameState.chosenUnit = UnitType.Terran_Medic;
                                     gameState.chosenTrainingFacility = b;
                                     return BrainStatus.SUCCESS;

@@ -127,4 +127,30 @@ public class VultureTacticsTest {
         dropCtx.weaponCooldown = 12;
         assertEquals(VultureAction.KITE_SAFE, VultureTactics.decideAction(dropCtx));
     }
+
+    @Test
+    void vulture_neverKitesFleeingOrHarmlessTargets() {
+        // Target cannot attack Vulture (e.g. High Templar / Medic / fleeing worker with no active threats) -> CHASE_TARGET!
+        VultureDecisionContext ctx = new VultureDecisionContext();
+        ctx.hp = 80;
+        ctx.hasEnemiesNearby = true;
+        ctx.hasActiveThreatNearby = false;
+        ctx.hasGoodTarget = true;
+        ctx.targetCanAttackMe = false;
+        ctx.weaponCooldown = 18;
+        ctx.closestThreatDist = Double.MAX_VALUE;
+        assertEquals(VultureAction.CHASE_TARGET, VultureTactics.decideAction(ctx),
+                "Vulture must chase harmless targets on cooldown instead of kiting away");
+
+        // Fleeing worker during drop raid -> CHASE_TARGET instead of running away
+        VultureDecisionContext dropChase = new VultureDecisionContext();
+        dropChase.inDropRaidMode = true;
+        dropChase.hasWorkerTarget = true;
+        dropChase.hasGoodTarget = true;
+        dropChase.hasEnemiesNearby = true;
+        dropChase.hasActiveThreatNearby = false;
+        dropChase.targetMovingAway = true;
+        dropChase.weaponCooldown = 15;
+        assertEquals(VultureAction.CHASE_TARGET, VultureTactics.decideAction(dropChase));
+    }
 }

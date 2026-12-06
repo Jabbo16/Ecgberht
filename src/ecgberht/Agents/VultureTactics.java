@@ -18,6 +18,7 @@ public class VultureTactics {
         RETREAT_REPAIR,
         EVADE_THREAT,
         ATTACK_TARGET,
+        CHASE_TARGET,
         KITE_SAFE,
         PATROL_SHOT,
         RAID_SAFE_PATH,
@@ -34,6 +35,7 @@ public class VultureTactics {
 
         // Threat & combat state
         public boolean hasEnemiesNearby = false;
+        public boolean hasActiveThreatNearby = true;
         public boolean onlyKiteableMelees = true;
         public boolean simLose = false;
         public boolean hasStaticDefenseThreat = false;
@@ -46,6 +48,8 @@ public class VultureTactics {
         // Target & raid path
         public boolean hasGoodTarget = false;
         public boolean hasWorkerTarget = false;
+        public boolean targetCanAttackMe = true;
+        public boolean targetMovingAway = false;
         public boolean targetInRange = false;
         public boolean canPatrolShot = false;
         public boolean hasViableRaidPath = false;
@@ -94,6 +98,9 @@ public class VultureTactics {
             if (ctx.weaponCooldown == 0) {
                 return VultureAction.ATTACK_TARGET;
             }
+            if (!ctx.hasActiveThreatNearby || (ctx.targetMovingAway && ctx.closestThreatDist > ctx.myGroundRange * 0.6)) {
+                return VultureAction.CHASE_TARGET;
+            }
             if (ctx.canPatrolShot && ctx.onlyKiteableMelees) {
                 return VultureAction.PATROL_SHOT;
             }
@@ -137,15 +144,20 @@ public class VultureTactics {
                 return packRunByViable ? VultureAction.RAID_SAFE_PATH : VultureAction.EVADE_THREAT;
             }
 
-            // Cooldown or enemy too close -> kite safely (or patrol-shot if timing aligns)
+            // Cooldown or enemy too close -> kite safely (never kite away from harmless or fleeing targets!)
             if (ctx.weaponCooldown > 0) {
+                if (!ctx.hasActiveThreatNearby
+                        || (!ctx.targetCanAttackMe && ctx.closestThreatDist > ctx.myGroundRange * 0.75)
+                        || (ctx.targetMovingAway && ctx.closestThreatDist > ctx.myGroundRange * 0.65)) {
+                    return VultureAction.CHASE_TARGET;
+                }
                 if (ctx.canPatrolShot && ctx.onlyKiteableMelees) {
                     return VultureAction.PATROL_SHOT;
                 }
                 return VultureAction.KITE_SAFE;
             }
 
-            if (ctx.closestThreatDist < ctx.myGroundRange * 0.55 && ctx.onlyKiteableMelees) {
+            if (ctx.hasActiveThreatNearby && ctx.closestThreatDist < ctx.myGroundRange * 0.55 && ctx.onlyKiteableMelees) {
                 return VultureAction.KITE_SAFE;
             }
 

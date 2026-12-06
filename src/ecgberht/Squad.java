@@ -275,9 +275,9 @@ public class Squad implements Comparable<Squad> {
                 if (u.unit instanceof Marine && isAssignedToBunker(u))
                     continue;
                 if (u.unit instanceof Marine && shouldStim(u))
-                    ((Marine) u.unit).stimPack();
+                    UtilMicro.stim(u.unit);
                 if (u.unit instanceof Firebat && shouldStim(u))
-                    ((Firebat) u.unit).stimPack();
+                    UtilMicro.stim(u.unit);
                 if (u.unit instanceof Medic)
                     microMedic(u, marinesToHeal);
                 else if (u.unit instanceof SiegeTank)
@@ -1012,16 +1012,23 @@ public class Squad implements Comparable<Squad> {
         double range = u.player.getUnitStatCalculator().weaponMaxRange(w);
         int rawCooldown = target.flying ? ((AirAttacker) u.unit).getAirWeaponCooldown()
                 : ((GroundAttacker) u.unit).getGroundWeaponCooldown();
-        int targetRange = target.player.getUnitStatCalculator().weaponMaxRange(Util.getWeapon(target, u));
+        boolean targetCanAttackMe = Util.canAttack(target, u);
+        int targetRange = targetCanAttackMe ? Util.getAttackRange(target, u) : 0;
 
-        // Check for any close melee threats (Zealots, Zerglings, DTs, Firebats)
+        // Check for any close active (non-fleeing) melee threats (Zealots, Zerglings, DTs, Firebats)
         boolean hasCloseMelee = false;
         double closestMeleeDist = Double.MAX_VALUE;
         for (UnitInfo e : squadSim.enemies) {
             if (e == null || e.flying || !e.visible || e.unitType.isBuilding()) continue;
             if (!Util.canAttack(e, u)) continue;
             int eRange = Util.getAttackRange(e, u);
-            if (eRange <= 32) {
+            if (eRange > 0 && eRange <= 32) {
+                boolean meleeFleeing = e.position != null && !e.unit.isAttacking() && !e.unit.isStartingAttack()
+                        && RangedMicro.isTargetFleeing(
+                                u.position.getX(), u.position.getY(),
+                                e.position.getX(), e.position.getY(),
+                                e.unit.getVelocityX(), e.unit.getVelocityY());
+                if (meleeFleeing) continue;
                 double d = u.getDistance(e);
                 if (d < closestMeleeDist) closestMeleeDist = d;
                 if (d <= 96) hasCloseMelee = true;
@@ -1030,8 +1037,12 @@ public class Squad implements Comparable<Squad> {
 
         Position predictedPosition = UtilMicro.predictUnitPosition(target, 2);
         boolean targetMovingAway = false;
-        if (predictedPosition != null && getGs().getGame().getBWMap().isValidPosition(predictedPosition)) {
-            targetMovingAway = u.getDistance(predictedPosition) > distToTarget + 2.0;
+        if (target.visible && target.position != null && !target.unitType.isBuilding()
+                && !target.unit.isAttacking() && !target.unit.isStartingAttack()) {
+            targetMovingAway = RangedMicro.isTargetFleeing(
+                    u.position.getX(), u.position.getY(),
+                    target.position.getX(), target.position.getY(),
+                    target.unit.getVelocityX(), target.unit.getVelocityY());
         }
 
         RangedMicro.RangedDecisionContext ctx = new RangedMicro.RangedDecisionContext();
@@ -1051,7 +1062,8 @@ public class Squad implements Comparable<Squad> {
                 && ((SCV) target.unit).isRepairing()
                 && target.unit.getOrderTarget() != null
                 && target.unit.getOrderTarget().getType() == UnitType.Terran_Bunker;
-        ctx.targetIsNonAttackingBuilding = target.unitType.isBuilding() && !Util.canAttack(target, u);
+        ctx.targetIsNonAttackingBuilding = target.unitType.isBuilding() && !targetCanAttackMe;
+        ctx.targetCanAttackMe = targetCanAttackMe;
         ctx.targetMovingAway = targetMovingAway;
         ctx.hasCloseMeleeThreat = hasCloseMelee;
         ctx.closestMeleeDist = closestMeleeDist;
@@ -1130,12 +1142,7 @@ public class Squad implements Comparable<Squad> {
             }
             if (u.unitType == UnitType.Terran_Siege_Tank_Tank_Mode && pU.getOrder() == Order.Sieging)
                 continue;
-            Position lastTarget = ((MobileUnit) u.unit).getTargetPosition() == null ? pU.getOrderTargetPosition()
-                    : ((MobileUnit) u.unit).getTargetPosition();
-            if (lastTarget != null && lastTarget.equals(retreat))
-                continue;
-            if (frameCount != pU.getLastCommandFrame())
-                ((MobileUnit) u.unit).move(retreat);
+            UtilMicro.move((MobileUnit) u.unit, retreat);
         }
     }
 

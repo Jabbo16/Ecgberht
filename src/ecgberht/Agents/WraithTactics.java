@@ -37,6 +37,7 @@ public class WraithTactics {
 
         public double currentTileAirThreat = 0.0;
         public boolean hasNonDetectorAirThreatNearby = false;
+        public boolean aaThreatActivelyEngaging = true;
         public boolean hasValidTarget = false;
         public boolean targetInWeaponRange = false;
         public double targetTileAirThreat = 0.0;
@@ -100,7 +101,7 @@ public class WraithTactics {
                 }
                 return WraithAction.DODGE_AA;
             }
-            if (ctx.currentTileAirThreat > 0.0 && !ctx.weaponReady) {
+            if (ctx.currentTileAirThreat > 0.0 && !ctx.weaponReady && ctx.aaThreatActivelyEngaging) {
                 return WraithAction.DODGE_AA;
             }
         }

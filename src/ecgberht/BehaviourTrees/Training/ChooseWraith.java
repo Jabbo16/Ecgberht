@@ -23,7 +23,7 @@ public class ChooseWraith extends BrainAction {
                     && !gameState.macro.shouldSaveGasForCriticalTech(gameState)) {
                 if (Util.countUnitTypeSelf(UnitType.Terran_Wraith) <= gameState.maxWraiths) {
                     for (Starport b : gameState.tech.Ps) {
-                        if (!b.isTraining() && b.canTrain(UnitType.Terran_Wraith)) {
+                        if (gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Wraith)) {
                             gameState.chosenUnit = UnitType.Terran_Wraith;
                             gameState.chosenTrainingFacility = b;
                             return BrainStatus.SUCCESS;

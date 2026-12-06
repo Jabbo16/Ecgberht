@@ -17,7 +17,11 @@ public class ResearchUpgrade extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
+            int reqMin = gameState.chosenUpgrade != null
+                    ? gameState.chosenUpgrade.mineralPrice(gameState.getPlayer().getUpgradeLevel(gameState.chosenUpgrade))
+                    : (gameState.chosenResearch != null ? gameState.chosenResearch.mineralPrice() : 0);
             if (gameState.chosenToBuild == UnitType.Terran_Command_Center
+                    && gameState.macro.getAvailableMinerals(gameState) < UnitType.Terran_Command_Center.mineralPrice() + reqMin
                     && gameState.macro.shouldPauseTrainingForExpand(gameState.macro.buildContext(gameState))) {
                 boolean found = false;
                 for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {

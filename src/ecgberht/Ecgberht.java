@@ -285,8 +285,8 @@ public class Ecgberht implements BWEventListener {
         BrainSelector chooseUrgentBuilding = new BrainSelector("Choose Urgent Building", cSup, cBun, cTurUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Engineering_Bay)) chooseUrgentBuilding.addSubNode(cBayUrg);
         chooseUrgentBuilding.addSubNode(cEUrg);
-        chooseUrgentBuilding.addSubNode(cNB);
         chooseUrgentBuilding.addSubNode(cRefUrg);
+        chooseUrgentBuilding.addSubNode(cNB);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Academy)) chooseUrgentBuilding.addSubNode(cAcaUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Factory)) chooseUrgentBuilding.addSubNode(cFarUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Starport)) chooseUrgentBuilding.addSubNode(cPorUrg);

@@ -10,13 +10,20 @@ import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.type.Race;
 import org.openbw.bwapi4j.type.TechType;
 import org.openbw.bwapi4j.type.UnitType;
+import org.openbw.bwapi4j.unit.Academy;
 import org.openbw.bwapi4j.unit.Barracks;
 import org.openbw.bwapi4j.unit.Building;
 import org.openbw.bwapi4j.unit.EngineeringBay;
+import org.openbw.bwapi4j.unit.ExtendibleByAddon;
 import org.openbw.bwapi4j.unit.Factory;
+import org.openbw.bwapi4j.unit.MachineShop;
 import org.openbw.bwapi4j.unit.ResearchingFacility;
 import org.openbw.bwapi4j.unit.ScienceFacility;
 import org.openbw.bwapi4j.unit.Starport;
+import org.openbw.bwapi4j.unit.TrainingFacility;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Centralized Brood War macro decision engine.
@@ -27,10 +34,33 @@ public class MacroManager {
 
     private int cachedFrame = -1;
     private MacroContext cachedContext = null;
+    private final Map<Integer, Integer> facilityLastTrainFrame = new HashMap<>();
 
     public void invalidateCache() {
         cachedFrame = -1;
         cachedContext = null;
+    }
+
+    public void recordFacilityTrainOrder(int facilityId, int frame) {
+        facilityLastTrainFrame.put(facilityId, frame);
+    }
+
+    public boolean isFacilityRecentlyOrdered(int facilityId, int currentFrame, int remainingLatencyFrames) {
+        Integer last = facilityLastTrainFrame.get(facilityId);
+        if (last == null) return false;
+        int guard = Math.max(4, remainingLatencyFrames + 2);
+        return currentFrame >= last && (currentFrame - last) < guard;
+    }
+
+    public boolean canFacilityTrainNow(GameState gs, TrainingFacility f, UnitType type) {
+        if (gs == null || f == null || type == null || type == UnitType.None) return false;
+        if (!f.exists() || !f.isCompleted() || f.isTraining()) return false;
+        if (f instanceof Building && ((Building) f).isFlying()) return false;
+        if (f instanceof ExtendibleByAddon && ((ExtendibleByAddon) f).isBuildingAddon()) return false;
+        int remLat = gs.getIH() != null ? gs.getIH().getRemainingLatencyFrames() : 2;
+        if (isFacilityRecentlyOrdered(f.getId(), gs.frameCount, remLat)) return false;
+        if (gs.getSupply() < type.supplyRequired()) return false;
+        return f.canTrain(type);
     }
 
     public enum MacroPosture {
@@ -614,22 +644,145 @@ public class MacroManager {
         return false;
     }
 
+    private static final int SUPPLY_DEPOT_MINERAL_PRICE = 100;
+    private static final int TANK_GAS_PRICE = 100;
+
+    /**
+     * Pure helper: determines whether training a unit should be blocked for supply / depot savings.
+     * Never deadlocks when we have both enough supply for the unit AND enough minerals to afford
+     * both a Supply Depot and the unit simultaneously.
+     */
+    public static boolean shouldBlockTrainingForSupply(
+            int supplyLeft,
+            int unitSupplyRequired,
+            boolean supplyDepotPending,
+            int supplyTotal,
+            int availMinerals,
+            int unitMineralPrice) {
+        if (supplyLeft < unitSupplyRequired) return true;
+        if (supplyTotal >= 400) return false;
+        if (supplyLeft > 4 || supplyDepotPending) return false;
+        return availMinerals < SUPPLY_DEPOT_MINERAL_PRICE + unitMineralPrice;
+    }
+
+    /**
+     * Pure helper: prevents Tank production from deadlocking to 0 when Marines die or Barracks floats.
+     */
+    public static boolean canTrainTankByRatio(String stratName, int totalTanks, int marines) {
+        if (stratName != null && (stratName.equals("FullMech") || stratName.equals("MechGreedyFE")
+                || stratName.equals("JoyORush") || stratName.equals("TheNitekat") || stratName.equals("VultureRush"))) {
+            return true;
+        }
+        return totalTanks < Math.max(2, marines) * 2;
+    }
+
+    /**
+     * Pure helper: allows Vulture production in VultureRush, within normal Tank:Vulture ratio,
+     * OR whenever an addon-free Factory would otherwise sit idle while banking minerals or low on gas.
+     */
+    public static boolean canTrainVultureNow(
+            String stratName,
+            int vultures,
+            int totalTanks,
+            boolean hasIdleAddonFreeFactory,
+            int availMinerals,
+            int availGas) {
+        if ("VultureRush".equals(stratName)) return true;
+        if (vultures * 2 <= totalTanks + 2) return true;
+        return hasIdleAddonFreeFactory && (availGas < TANK_GAS_PRICE || availMinerals >= 200);
+    }
+
+    /**
+     * Pure helper: decides whether to pause 0-gas unit training briefly to afford critical tech (Stim/Siege).
+     * Never pauses if under active defense, if no idle tech building exists, if gas is far away with no income,
+     * or if we already have minerals above tech cost + buffer.
+     */
+    public static boolean shouldPauseForCriticalTech(
+            boolean wantsTech,
+            boolean researched,
+            boolean researching,
+            boolean hasIdleTechBuilding,
+            boolean hasGasIncomeOrEnoughGas,
+            int availMinerals,
+            int availGas,
+            int techMinerals,
+            int techGas,
+            boolean underDefense) {
+        if (!wantsTech || researched || researching || !hasIdleTechBuilding || underDefense) return false;
+        if (!hasGasIncomeOrEnoughGas) return false;
+        // Only hold minerals when gas is already ready or close so we don't freeze production while waiting on gas
+        if (availGas < Math.max(0, techGas - 40)) return false;
+        return availMinerals < techMinerals + 50;
+    }
+
+    /**
+     * Pure helper: decides whether to save gas for critical tech (Stim / Siege Mode).
+     * Never deadlocks when no tech building can actually start the tech, when gas income is 0,
+     * or when we already banked enough gas to afford both the tech and additional gas units.
+     */
+    public static boolean shouldSaveGasForTech(
+            boolean wantsTech,
+            boolean researched,
+            boolean researching,
+            boolean canStartTechOrAddon,
+            boolean hasGasIncomeOrEnoughGas,
+            int availGas,
+            int techGas) {
+        if (!wantsTech || researched || researching || !canStartTechOrAddon) return false;
+        if (!hasGasIncomeOrEnoughGas) return false;
+        return availGas < techGas + 75;
+    }
+
+    public boolean hasIdleAcademy(GameState gs) {
+        for (ResearchingFacility rf : gs.tech.UBs) {
+            if (rf instanceof Academy && rf.exists() && rf.isCompleted() && !rf.isResearching() && !rf.isUpgrading()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean hasIdleMachineShop(GameState gs) {
+        for (ResearchingFacility rf : gs.tech.UBs) {
+            if (rf instanceof MachineShop && rf.exists() && rf.isCompleted() && !rf.isResearching() && !rf.isUpgrading()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean hasGasIncomeOrGas(GameState gs, int neededGas) {
+        return !gs.eco.workerGas.isEmpty() || !gs.eco.refineriesAssigned.isEmpty() || getAvailableGas(gs) >= neededGas;
+    }
+
     /**
      * Returns true if we should avoid spending gas on non-critical units/upgrades while saving for Stim or Siege Mode.
      */
     public boolean shouldSaveGasForCriticalTech(GameState gs) {
         Strategy strat = gs.getStrat();
-        if (strat.techToResearch.contains(TechType.Stim_Packs)
-                && !gs.getPlayer().hasResearched(TechType.Stim_Packs)
-                && !gs.getPlayer().isResearching(TechType.Stim_Packs)
-                && gs.tech.UBs.stream().anyMatch(u -> u instanceof org.openbw.bwapi4j.unit.Academy)) {
+        int availGas = getAvailableGas(gs);
+        if (shouldSaveGasForTech(
+                strat.techToResearch.contains(TechType.Stim_Packs),
+                gs.getPlayer().hasResearched(TechType.Stim_Packs),
+                gs.getPlayer().isResearching(TechType.Stim_Packs),
+                hasIdleAcademy(gs),
+                hasGasIncomeOrGas(gs, TechType.Stim_Packs.gasPrice()),
+                availGas,
+                TechType.Stim_Packs.gasPrice())) {
             return true;
         }
-        if (strat.techToResearch.contains(TechType.Tank_Siege_Mode)
-                && Util.getNumberCCs() >= 2
-                && !gs.getPlayer().hasResearched(TechType.Tank_Siege_Mode)
-                && !gs.getPlayer().isResearching(TechType.Tank_Siege_Mode)
-                && Util.checkSiege()) {
+        boolean hasFactoryReadyForShop = gs.tech.Fs.stream()
+                .anyMatch(f -> f != null && f.exists() && f.isCompleted() && !f.isFlying() && f.getAddon() == null && !f.isBuildingAddon());
+        boolean canStartSiege = hasIdleMachineShop(gs)
+                || (gs.tech.UBs.stream().noneMatch(u -> u instanceof MachineShop) && hasFactoryReadyForShop);
+        if (shouldSaveGasForTech(
+                strat.techToResearch.contains(TechType.Tank_Siege_Mode) && Util.getNumberCCs() >= 2,
+                gs.getPlayer().hasResearched(TechType.Tank_Siege_Mode),
+                gs.getPlayer().isResearching(TechType.Tank_Siege_Mode),
+                canStartSiege,
+                hasGasIncomeOrGas(gs, TechType.Tank_Siege_Mode.gasPrice()),
+                availGas,
+                TechType.Tank_Siege_Mode.gasPrice())) {
             return true;
         }
         return false;

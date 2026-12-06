@@ -60,7 +60,8 @@ public class ChooseSituationalUnit extends BrainAction {
                 }
                 if (!tower) return BrainStatus.FAILURE;
                 for (Starport s : gameState.tech.Ps) {
-                    if (s.getAddon() != null && s.getAddon().isCompleted() && !s.isTraining()) {
+                    if (s.getAddon() != null && s.getAddon().isCompleted()
+                            && gameState.macro.canFacilityTrainNow(gameState, s, UnitType.Terran_Dropship)) {
                         gameState.chosenUnit = UnitType.Terran_Dropship;
                         gameState.chosenTrainingFacility = s;
                         return BrainStatus.SUCCESS;
@@ -98,7 +99,8 @@ public class ChooseSituationalUnit extends BrainAction {
                         && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Valkyrie)
                         && !gameState.macro.shouldSaveGasForCriticalTech(gameState)) {
                     for (Starport s : gameState.tech.Ps) {
-                        if (s.getAddon() != null && s.getAddon().isCompleted() && !s.isTraining()) {
+                        if (s.getAddon() != null && s.getAddon().isCompleted()
+                                && gameState.macro.canFacilityTrainNow(gameState, s, UnitType.Terran_Valkyrie)) {
                             gameState.chosenUnit = UnitType.Terran_Valkyrie;
                             gameState.chosenTrainingFacility = s;
                             return BrainStatus.SUCCESS;
@@ -130,7 +132,8 @@ public class ChooseSituationalUnit extends BrainAction {
             if (!(dtThreat && vesselCount == 0) && gameState.macro.shouldSaveGasForCriticalTech(gameState))
                 return BrainStatus.FAILURE;
             for (Starport s : gameState.tech.Ps) {
-                if (s.getAddon() != null && s.getAddon().isCompleted() && !s.isTraining()) {
+                if (s.getAddon() != null && s.getAddon().isCompleted()
+                        && gameState.macro.canFacilityTrainNow(gameState, s, UnitType.Terran_Science_Vessel)) {
                     if (!gameState.macro.canAffordUnit(gameState, UnitType.Terran_Science_Vessel)) {
                         return BrainStatus.FAILURE;
                     }

@@ -18,20 +18,28 @@ public class ChooseNothingBuilding extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            // Bio Builds and no Stim
+            int availMinerals = gameState.macro.getAvailableMinerals(gameState);
+            int availGas = gameState.macro.getAvailableGas(gameState);
+            // Bio Builds and no Stim (never block buildings if we have no refinery or already have large mineral surplus)
             boolean stim = gameState.getStrat().techToResearch.contains(TechType.Stim_Packs);
-            if (stim && !gameState.getPlayer().hasResearched(TechType.Stim_Packs) &&
-                    !gameState.getPlayer().isResearching(TechType.Stim_Packs)
-                    && (int) gameState.tech.UBs.stream().filter(u -> u instanceof Academy).count() >= 1) {
+            if (stim && !gameState.getPlayer().hasResearched(TechType.Stim_Packs)
+                    && !gameState.getPlayer().isResearching(TechType.Stim_Packs)
+                    && gameState.macro.hasIdleAcademy(gameState)
+                    && gameState.macro.hasGasIncomeOrGas(gameState, TechType.Stim_Packs.gasPrice())
+                    && availGas >= TechType.Stim_Packs.gasPrice() - 40
+                    && availMinerals < TechType.Stim_Packs.mineralPrice() + 150) {
                 gameState.chosenToBuild = UnitType.None;
                 return BrainStatus.SUCCESS;
             }
-            // Mech builds and no siege
+            // Mech builds and no siege (never block buildings if we have no refinery or already have large mineral surplus)
             boolean siege = gameState.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode);
-            if (siege && Util.getNumberCCs() >= 2 &&
-                    !gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode) &&
-                    !gameState.getPlayer().isResearching(TechType.Tank_Siege_Mode) &&
-                    Util.checkSiege()) {
+            if (siege && Util.getNumberCCs() >= 2
+                    && !gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode)
+                    && !gameState.getPlayer().isResearching(TechType.Tank_Siege_Mode)
+                    && gameState.macro.hasIdleMachineShop(gameState)
+                    && gameState.macro.hasGasIncomeOrGas(gameState, TechType.Tank_Siege_Mode.gasPrice())
+                    && availGas >= TechType.Tank_Siege_Mode.gasPrice() - 40
+                    && availMinerals < TechType.Tank_Siege_Mode.mineralPrice() + 150) {
                 gameState.chosenToBuild = UnitType.None;
                 return BrainStatus.SUCCESS;
             }

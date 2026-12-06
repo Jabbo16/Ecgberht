@@ -108,7 +108,7 @@ public class SendDefenders extends BrainAction {
                         notFound++;
                 }
                 for (Entry<Worker, Position> u : gameState.eco.workerDefenders.entrySet()) {
-                    if (frame == u.getKey().getLastCommandFrame())
+                    if (frame - u.getKey().getLastCommandFrame() < 6)
                         continue;
                     if (gameState.mil.attackPosition != null) {
                         gameState.eco.workerDefenders.put(u.getKey(), gameState.mil.attackPosition);
@@ -141,7 +141,7 @@ public class SendDefenders extends BrainAction {
                             } else {
                                 Position lastTargetPosition = u.getKey().getOrderTargetPosition();
                                 if (lastTargetPosition != null
-                                        && lastTargetPosition.equals(gameState.mil.attackPosition))
+                                        && lastTargetPosition.getDistance(gameState.mil.attackPosition) <= 48)
                                     continue;
                                 u.getKey().attack(gameState.mil.attackPosition);
                             }

@@ -51,6 +51,7 @@ public class ChooseWorker extends BrainAction {
                 gameState.chosenWorker = closestWorker;
                 return BrainStatus.SUCCESS;
             }
+            gameState.chosenToBuild = org.openbw.bwapi4j.type.UnitType.None;
             return BrainStatus.FAILURE;
         } catch (Exception e) {
             System.err.println(this.getClass().getSimpleName());

@@ -50,14 +50,14 @@ public class ChooseSCV extends BrainAction {
             }
             if (Util.countUnitTypeSelf(UnitType.Terran_SCV) <= 65 && Util.countUnitTypeSelf(UnitType.Terran_SCV) <= gameState.eco.mineralsAssigned.size() * 2 + gameState.eco.refineriesAssigned.size() * 3 + gameState.getStrat().extraSCVs && !gameState.CCs.isEmpty()) {
                 for (Map.Entry<Base, CommandCenter> b : gameState.islandCCs.entrySet()) {
-                    if (!b.getValue().isTraining() && !b.getValue().isBuildingAddon() && Util.hasFreePatches(b.getKey())) {
+                    if (gameState.macro.canFacilityTrainNow(gameState, b.getValue(), UnitType.Terran_SCV) && Util.hasFreePatches(b.getKey())) {
                         gameState.chosenUnit = UnitType.Terran_SCV;
                         gameState.chosenTrainingFacility = b.getValue();
                         return BrainStatus.SUCCESS;
                     }
                 }
                 for (Map.Entry<Base, CommandCenter> b : gameState.CCs.entrySet()) {
-                    if (!b.getValue().isTraining() && !b.getValue().isBuildingAddon() && Util.hasFreePatches(b.getKey())) {
+                    if (gameState.macro.canFacilityTrainNow(gameState, b.getValue(), UnitType.Terran_SCV) && Util.hasFreePatches(b.getKey())) {
                         gameState.chosenUnit = UnitType.Terran_SCV;
                         gameState.chosenTrainingFacility = b.getValue();
                         return BrainStatus.SUCCESS;

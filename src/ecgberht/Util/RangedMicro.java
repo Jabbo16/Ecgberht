@@ -28,6 +28,7 @@ public class RangedMicro {
         public boolean targetIsSiegedTank = false;
         public boolean targetIsRepairingBunkerSCV = false;
         public boolean targetIsNonAttackingBuilding = false;
+        public boolean targetCanAttackMe = true;
         public boolean targetMovingAway = false;
         public boolean hasCloseMeleeThreat = false;
         public double closestMeleeDist = Double.MAX_VALUE;
@@ -37,9 +38,25 @@ public class RangedMicro {
     }
 
     /**
+     * Pure vector check: returns true if the target unit is actively moving away from our unit
+     * along the line connecting us to the target (radial velocity away > 0.75 px/frame).
+     */
+    public static boolean isTargetFleeing(
+            double myX, double myY,
+            double targetX, double targetY,
+            double targetVx, double targetVy) {
+        double dx = targetX - myX;
+        double dy = targetY - myY;
+        double dist = Math.hypot(dx, dy);
+        if (dist < 1.0) return false;
+        double radialVelocityAway = (dx * targetVx + dy * targetVy) / dist;
+        return radialVelocityAway > 0.75;
+    }
+
+    /**
      * Pure stutter-step decision function without artificial 10-frame command locks.
      * Fires immediately when weapon is ready; kites smoothly during the entire cooldown window
-     * against melee units (Zealots, Zerglings, DTs) and avoids suiciding into undetected Lurkers.
+     * against melee threats, but never kites away from fleeing targets or units that cannot attack us.
      */
     public static RangedAction decideRangedAction(RangedDecisionContext ctx) {
         if (ctx.isAttackFrame || ctx.isStartingAttack) {
@@ -69,8 +86,12 @@ public class RangedMicro {
         }
 
         // 2. Weapon is on cooldown (effectiveCooldown > 1): decide between KITE_BACK and MOVE_CLOSER
-        boolean targetIsMelee = ctx.targetRange <= 32.0 && ctx.targetTopSpeed > 0.0;
-        boolean enemyTooClose = (targetIsMelee && ctx.distToTarget <= ctx.myRange + 32.0)
+        boolean targetIsThreateningMelee = ctx.targetCanAttackMe
+                && ctx.targetRange > 0.0
+                && ctx.targetRange <= 32.0
+                && ctx.targetTopSpeed > 0.0
+                && !ctx.targetMovingAway;
+        boolean enemyTooClose = (targetIsThreateningMelee && ctx.distToTarget <= ctx.myRange + 32.0)
                 || (ctx.hasCloseMeleeThreat && ctx.closestMeleeDist <= 96.0);
 
         // Unsieged Tanks shouldn't kite excessively unless melee is actually closing in
@@ -78,7 +99,7 @@ public class RangedMicro {
             return RangedAction.SHOOT_TARGET;
         }
 
-        // Always stutter-step back during cooldown against melee threats (Zealots, Zerglings, DTs)
+        // Always stutter-step back during cooldown against active melee threats (Zealots, Zerglings, DTs)
         if (enemyTooClose) {
             return RangedAction.KITE_BACK;
         }
@@ -91,9 +112,20 @@ public class RangedMicro {
             return ctx.distToTarget > 32.0 ? RangedAction.MOVE_CLOSER : RangedAction.SHOOT_TARGET;
         }
 
-        // Chase fleeing targets during cooldown if near max range
-        if (ctx.targetMovingAway && ctx.distToTarget > ctx.myRange - 24.0) {
-            return RangedAction.MOVE_CLOSER;
+        // Never kite targets that cannot attack us (Overlords, Shuttles, Medics, High Templars, ground vs air, etc.)
+        if (!ctx.targetCanAttackMe) {
+            if (ctx.targetMovingAway || ctx.distToTarget > Math.max(32.0, ctx.myRange - 40.0)) {
+                return RangedAction.MOVE_CLOSER;
+            }
+            return RangedAction.SHOOT_TARGET;
+        }
+
+        // Never kite fleeing targets; chase them during weapon cooldown so they stay in range
+        if (ctx.targetMovingAway) {
+            if (ctx.distToTarget > Math.max(32.0, ctx.myRange - 48.0)) {
+                return RangedAction.MOVE_CLOSER;
+            }
+            return RangedAction.SHOOT_TARGET;
         }
 
         // Maintain range advantage against shorter-range enemies or kite back from approaching foes

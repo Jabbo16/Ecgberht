@@ -83,4 +83,42 @@ public class FloatingBarracksTacticsTest {
         ctx.hasTankPushToSpot = true;
         assertEquals(FloatingAction.SPOT_FOR_TANKS, FloatingBarracksTactics.decideAction(ctx));
     }
+
+    @Test
+    void tankSpotPosition_providesExtendedSiegeRangeAndHighGroundVision() {
+        // Sieged tank line at (1000, 1000) aiming East (2000, 1000):
+        // Barracks leads by 220px -> at (1220, 1000), giving vision out to 1220 + 256 = 1476 (> 1384 siege max range!)
+        int[] siegedSpot = FloatingBarracksTactics.computeTankSpotPosition(
+                1000, 1000, 2000, 1000,
+                true, false, false,
+                false, 0, 0,
+                0.0, 1000);
+        assertEquals(1220, siegedSpot[0]);
+        assertEquals(1000, siegedSpot[1]);
+        assertTrue((siegedSpot[0] - 1000) + FloatingBarracksTactics.BARRACKS_SIGHT_RANGE_PX
+                >= FloatingBarracksTactics.SIEGE_TANK_FIRE_RANGE_PX,
+                "Barracks sight must cover full 12-tile (384px) Siege Tank range");
+
+        // Fogged high-ground Cannon at (1360, 1000) (360px away - inside 384px siege range, outside 320px tank sight):
+        // Barracks positions itself so the Cannon is comfortably inside its 256px sight radius without diving on top of it
+        int[] fogSpot = FloatingBarracksTactics.computeTankSpotPosition(
+                1000, 1000, 2000, 1000,
+                true, false, false,
+                true, 1360, 1000,
+                12.0, 900);
+        double distBarracksToCannon = Math.hypot(1360 - fogSpot[0], 1000 - fogSpot[1]);
+        assertTrue(distBarracksToCannon < FloatingBarracksTactics.BARRACKS_SIGHT_RANGE_PX,
+                "Fogged high-ground target must be revealed by Barracks sight");
+        assertTrue(distBarracksToCannon >= 120.0,
+                "Barracks should spot from safe distance rather than hovering directly over the Cannon");
+
+        // During REGROUP, Barracks pulls back with the tank anchor instead of staying exposed in front
+        int[] regroupSpot = FloatingBarracksTactics.computeTankSpotPosition(
+                1000, 1000, 2000, 1000,
+                false, true, false,
+                false, 0, 0,
+                0.0, 1000);
+        assertEquals(1000, regroupSpot[0]);
+        assertEquals(1000, regroupSpot[1]);
+    }
 }

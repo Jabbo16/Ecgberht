@@ -81,19 +81,34 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                 }
             }
 
-            // Detect nearby non-detector AA threats (e.g., Marines, Hydralisks, Dragoons)
+            // Detect nearby active (non-fleeing) AA threats that can actually shoot air
             boolean hasNonDetectorAA = false;
+            boolean hasVisibleFleeingAAOnly = true;
+            boolean sawAnyVisibleAA = false;
             SimInfo airSim = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.AIR);
             if (airSim != null && airSim.enemies != null) {
                 for (UnitInfo e : airSim.enemies) {
-                    if (e == null || !e.visible) continue;
+                    if (e == null || !e.visible || !Util.canAttack(e, unitInfo)) continue;
                     double dist = unitInfo.getPredictedDistance(e);
-                    if (!ThreatMap.isDetectorType(e.unitType) && dist <= e.airRange + 96) {
-                        hasNonDetectorAA = true;
-                        break;
+                    int eAirRange = Util.getAttackRange(e, unitInfo);
+                    if (dist <= eAirRange + 96) {
+                        sawAnyVisibleAA = true;
+                        boolean fleeing = !e.unitType.isBuilding() && e.position != null
+                                && !e.unit.isAttacking() && !e.unit.isStartingAttack()
+                                && ecgberht.Util.RangedMicro.isTargetFleeing(
+                                        myPos.getX(), myPos.getY(),
+                                        e.position.getX(), e.position.getY(),
+                                        e.unit.getVelocityX(), e.unit.getVelocityY());
+                        if (!fleeing) {
+                            hasVisibleFleeingAAOnly = false;
+                            if (!ThreatMap.isDetectorType(e.unitType)) {
+                                hasNonDetectorAA = true;
+                            }
+                        }
                     }
                 }
             }
+            boolean aaThreatActivelyEngaging = !(sawAnyVisibleAA && hasVisibleFleeingAAOnly);
 
             // Evaluate best harass mineral-line raid point on a cadence (reusing its winning A* path to save CPU!)
             if (cachedGoal == null || actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES) {
@@ -124,6 +139,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             ctx.lastCloakFrame = lastCloakFrame;
             ctx.currentTileAirThreat = threatMap != null ? threatMap.getAirThreatAtPos(myPos) : 0.0;
             ctx.hasNonDetectorAirThreatNearby = hasNonDetectorAA;
+            ctx.aaThreatActivelyEngaging = aaThreatActivelyEngaging;
             ctx.hasSafeRaidPath = cachedPath != null && cachedPath.reachable;
 
             if (bestTarget != null) {

@@ -28,6 +28,7 @@ import static ecgberht.Ecgberht.getGs;
 public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
 
     private static final int PATH_RECALC_FRAMES = 24;
+    private static final int MOVE_COOLDOWN_FRAMES = 10;
 
     public Barracks unit;
     private boolean mapClearedAfterLift = false;
@@ -38,6 +39,9 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
     private ThreatMap.SafePathResult cachedPath = null;
     private Position cachedGoal = null;
     private int lastPathFrame = -100;
+    private Position lastTankAnchor = null;
+    private int lastMoveCommandFrame = -100;
+    private Position lastMoveTarget = null;
 
     public FloatingBarracksAgent(Barracks unit) {
         super(unit);
@@ -60,7 +64,7 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
             ThreatMap threatMap = getGs().threatMap;
             Position myPos = unit.getPosition();
 
-            Position tankSpotTarget = findTankSpotPosition();
+            Position tankSpotTarget = findTankSpotPosition(threatMap);
             Position scoutTarget = tankSpotTarget == null ? findScoutPosition() : null;
 
             FloatingBarracksTactics.FloatingContext ctx = new FloatingBarracksTactics.FloatingContext();
@@ -100,21 +104,31 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
 
                 case EVADE_AA:
                     status = Status.KITE;
-                    Position dodgeGoal = tankSpotTarget != null ? tankSpotTarget : getHomeRepairPosition();
+                    Position fallbackAnchor = lastTankAnchor != null ? lastTankAnchor : getHomeRepairPosition();
                     if (threatMap != null) {
-                        Position safe = threatMap.computeSafeSteering(myPos, dodgeGoal, true, false, 0.04, 96);
+                        Position safe = threatMap.computeSafeSteering(myPos, fallbackAnchor, true, false, 0.08, 96);
                         if (safe != null) {
                             moveFlying(safe);
                             return false;
                         }
                     }
-                    navigateHomeForRepair(threatMap);
+                    if (fallbackAnchor != null) moveFlying(fallbackAnchor);
+                    else navigateHomeForRepair(threatMap);
                     break;
 
                 case SPOT_FOR_TANKS:
                     retreatingForRepair = false;
                     status = Status.ATTACK;
-                    navigateSafelyTo(threatMap, tankSpotTarget, false);
+                    if (tankSpotTarget != null) {
+                        // Stay directly over/ahead of our Tank line when nearby instead of taking a huge A* detour around 1 AA unit
+                        if (myPos.getDistance(tankSpotTarget) <= 640) {
+                            if (myPos.getDistance(tankSpotTarget) > 48) {
+                                moveFlying(tankSpotTarget);
+                            }
+                        } else {
+                            navigateSafelyTo(threatMap, tankSpotTarget, false);
+                        }
+                    }
                     break;
 
                 case SCOUT_ENEMY:
@@ -140,37 +154,127 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
         }
     }
 
-    private Position findTankSpotPosition() {
+    private Position findTankSpotPosition(ThreatMap threatMap) {
         Squad bestTankSquad = null;
-        int maxTanks = 0;
-        Position bestTankCenter = null;
+        int bestScore = -1;
+        java.util.List<UnitInfo> bestTanks = null;
+        boolean bestHasSieged = false;
+
         for (Squad s : getGs().sqManager.squads.values()) {
             if (s == null || s.members.isEmpty()) continue;
-            if (s.status == Squad.Status.IDLE && !getGs().mil.defense) continue;
-            int tankCount = 0;
-            long sumX = 0, sumY = 0;
+            java.util.List<UnitInfo> tanks = new java.util.ArrayList<>();
+            boolean hasSieged = false;
             for (UnitInfo m : s.members) {
                 if (m != null && m.unit instanceof SiegeTank && m.unit.exists()) {
-                    tankCount++;
-                    sumX += m.position.getX();
-                    sumY += m.position.getY();
+                    tanks.add(m);
+                    if (((SiegeTank) m.unit).isSieged()) hasSieged = true;
                 }
             }
-            if (tankCount > maxTanks) {
-                maxTanks = tankCount;
+            if (tanks.isEmpty()) continue;
+            // Follow Tank army in ALL statuses (including IDLE/defending siege lines!),
+            // prioritizing active combat/push squads and sieged tank lines
+            int score = tanks.size() * 10
+                    + (hasSieged ? 15 : 0)
+                    + (s.status != Squad.Status.IDLE ? 8 : 0);
+            if (score > bestScore) {
+                bestScore = score;
                 bestTankSquad = s;
-                bestTankCenter = new Position((int) (sumX / tankCount), (int) (sumY / tankCount));
+                bestTanks = tanks;
+                bestHasSieged = hasSieged;
             }
         }
-        if (bestTankSquad == null || bestTankCenter == null) return null;
-        Position aim = bestTankSquad.attack != null ? bestTankSquad.attack : bestTankCenter;
-        double dx = aim.getX() - bestTankCenter.getX();
-        double dy = aim.getY() - bestTankCenter.getY();
-        double len = Math.sqrt(dx * dx + dy * dy);
-        if (len <= 1.0) return bestTankCenter;
-        return Util.cropPosition(new Position(
-                (int) Math.round(bestTankCenter.getX() + (dx / len) * 160.0),
-                (int) Math.round(bestTankCenter.getY() + (dy / len) * 160.0)));
+        if (bestTankSquad == null || bestTanks == null || bestTanks.isEmpty()) {
+            lastTankAnchor = null;
+            return null;
+        }
+
+        // Determine outward facing aim direction for vision
+        Position aim = null;
+        if (bestTankSquad.status != Squad.Status.IDLE && bestTankSquad.attack != null) {
+            aim = bestTankSquad.attack;
+        } else if (getGs().enemyMainBase != null) {
+            aim = getGs().enemyMainBase.getCenter();
+        } else if (getGs().mapCenter != null) {
+            aim = getGs().mapCenter;
+        }
+
+        // Anchor on the frontmost sieged tanks (or frontmost tanks overall) toward the aim point
+        java.util.List<UnitInfo> anchorPool = new java.util.ArrayList<>();
+        if (bestHasSieged) {
+            for (UnitInfo t : bestTanks) {
+                if (((SiegeTank) t.unit).isSieged()) anchorPool.add(t);
+            }
+        }
+        if (anchorPool.isEmpty()) anchorPool.addAll(bestTanks);
+
+        if (aim != null) {
+            final Position aimRef = aim;
+            anchorPool.sort(java.util.Comparator.comparingDouble(t -> t.position.getDistance(aimRef)));
+        }
+        int vanguardCount = Math.min(3, anchorPool.size());
+        long sumX = 0, sumY = 0;
+        for (int i = 0; i < vanguardCount; i++) {
+            sumX += anchorPool.get(i).position.getX();
+            sumY += anchorPool.get(i).position.getY();
+        }
+        Position frontAnchor = new Position((int) (sumX / vanguardCount), (int) (sumY / vanguardCount));
+        lastTankAnchor = frontAnchor;
+
+        if (aim == null || frontAnchor.getDistance(aim) < 64) {
+            Position home = getHomeRepairPosition();
+            if (home != null && frontAnchor.getDistance(home) > 32) {
+                // Face outward away from our base
+                aim = Util.cropPosition(new Position(
+                        frontAnchor.getX() + (frontAnchor.getX() - home.getX()),
+                        frontAnchor.getY() + (frontAnchor.getY() - home.getY())));
+            } else {
+                aim = getGs().mapCenter != null ? getGs().mapCenter : frontAnchor;
+            }
+        }
+
+        // Look for any fogged or high-ground enemy static defense / sieged tank / lurker in extended siege range (<= 448px)
+        Position foggedThreatPos = null;
+        double bestThreatDist = Double.MAX_VALUE;
+        int anchorHeight = getGs().getGame().getBWMap().isValidPosition(frontAnchor.toTilePosition())
+                ? getGs().getGame().getBWMap().getGroundHeight(frontAnchor.toTilePosition()) : 0;
+        for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+            if (e == null || e.flying || e.lastPosition == null) continue;
+            boolean isKeySiegeTarget = Util.isStaticDefense(e.unitType)
+                    || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
+                    || e.unitType == UnitType.Terran_Siege_Tank_Tank_Mode
+                    || e.unitType == UnitType.Zerg_Lurker;
+            if (!isKeySiegeTarget) continue;
+            if (!e.unitType.isBuilding() && !e.visible && actualFrame - e.lastVisibleFrame > 24 * 15) continue;
+            double d = frontAnchor.getDistance(e.lastPosition);
+            if (d > 448.0) continue;
+            boolean higherGround = e.lastTileposition != null
+                    && getGs().getGame().getBWMap().isValidPosition(e.lastTileposition)
+                    && getGs().getGame().getBWMap().getGroundHeight(e.lastTileposition) > anchorHeight;
+            if (!e.visible || higherGround || d > FloatingBarracksTactics.SIEGE_TANK_SIGHT_RANGE_PX - 16) {
+                if (d < bestThreatDist) {
+                    bestThreatDist = d;
+                    foggedThreatPos = e.lastPosition;
+                }
+            }
+        }
+
+        double frontAaThreat = threatMap != null
+                ? threatMap.getAirThreatAtPos(foggedThreatPos != null ? foggedThreatPos : frontAnchor)
+                : 0.0;
+        int[] spot = FloatingBarracksTactics.computeTankSpotPosition(
+                frontAnchor.getX(),
+                frontAnchor.getY(),
+                aim.getX(),
+                aim.getY(),
+                bestHasSieged,
+                bestTankSquad.status == Squad.Status.REGROUP,
+                bestTankSquad.status == Squad.Status.IDLE,
+                foggedThreatPos != null,
+                foggedThreatPos != null ? foggedThreatPos.getX() : 0,
+                foggedThreatPos != null ? foggedThreatPos.getY() : 0,
+                frontAaThreat,
+                unit.getHitPoints());
+        return Util.cropPosition(new Position(spot[0], spot[1]));
     }
 
     private Position findScoutPosition() {
@@ -266,9 +370,16 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
 
     private void moveFlying(Position target) {
         if (target == null || !getGs().getGame().getBWMap().isValidPosition(target)) return;
+        if (lastMoveTarget != null && actualFrame - lastMoveCommandFrame < MOVE_COOLDOWN_FRAMES
+                && lastMoveTarget.getDistance(target) <= 128) {
+            return;
+        }
         Position currentTarget = unit.getOrderTargetPosition();
-        if (currentTarget != null && currentTarget.toTilePosition().equals(target.toTilePosition())) return;
-        unit.move(target);
+        if (currentTarget != null && currentTarget.getDistance(target) <= 48) return;
+        if (unit.move(target)) {
+            lastMoveCommandFrame = actualFrame;
+            lastMoveTarget = target;
+        }
     }
 
     @Override

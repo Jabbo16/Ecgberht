@@ -149,8 +149,11 @@ public class WorkerScoutAgent extends Agent {
                 return;
             }
             if (unit.getOrder() != Order.PlaceBuilding) {
-                if (proxyTile.getDistance(unitInfo.tileposition) <= 3) unit.build(proxyTile, UnitType.Terran_Factory);
-                else UtilMicro.move(unit, proxyTile.toPosition());
+                if (proxyTile.getDistance(unitInfo.tileposition) <= 3) {
+                    if (getGs().frameCount - unit.getLastCommandFrame() >= 8) {
+                        unit.build(proxyTile, UnitType.Terran_Factory);
+                    }
+                } else UtilMicro.move(unit, proxyTile.toPosition());
             }
         }
     }
@@ -161,7 +164,7 @@ public class WorkerScoutAgent extends Agent {
                 disrupter = (Building) unit.getBuildUnit();
                 return;
             }
-            if (unit.getOrder() != Order.PlaceBuilding) {
+            if (unit.getOrder() != Order.PlaceBuilding && getGs().frameCount - unit.getLastCommandFrame() >= 8) {
                 unit.build(getGs().enemyNaturalBase.getLocation(), UnitType.Terran_Engineering_Bay);
             }
         } else if (disrupter.getRemainingBuildTime() <= 25) {
@@ -197,13 +200,22 @@ public class WorkerScoutAgent extends Agent {
                     }
                 }
             }
-        } else if (mySim.enemies.isEmpty() && disrupter != null && !finishedDisrupting) unit.resumeBuilding(disrupter);
-        else if (!mySim.enemies.isEmpty() && (unitInfo.attackers.isEmpty() || !mySim.lose)) {
+        } else if (mySim.enemies.isEmpty() && disrupter != null && !finishedDisrupting) {
+            if (!unit.isConstructing() && getGs().frameCount - unit.getLastCommandFrame() >= 8) {
+                unit.resumeBuilding(disrupter);
+            }
+        } else if (!mySim.enemies.isEmpty() && (unitInfo.attackers.isEmpty() || !mySim.lose)) {
             UnitInfo target = Util.getRangedTarget(unitInfo, mySim.enemies);
             if (target != null) UtilMicro.attack(unitInfo, target);
-            else if (disrupter != null && !finishedDisrupting) unit.resumeBuilding(disrupter);
+            else if (disrupter != null && !finishedDisrupting && !unit.isConstructing()
+                    && getGs().frameCount - unit.getLastCommandFrame() >= 8) {
+                unit.resumeBuilding(disrupter);
+            }
         }
-        if (disrupter != null && !finishedDisrupting) unit.resumeBuilding(disrupter);
+        if (disrupter != null && !finishedDisrupting && !stoppedDisrupting && !unit.isConstructing()
+                && getGs().frameCount - unit.getLastCommandFrame() >= 8) {
+            unit.resumeBuilding(disrupter);
+        }
     }
 
     private Status chooseNewStatus() {

@@ -27,13 +27,15 @@ public class SendScout extends BrainAction {
                     for (Base b : gameState.scoutSLs) {
                         if (gameState.fortressSpecialBLs.containsKey(b)) continue;
                         if (gameState.getStrat().name.equals("PlasmaWraithHell")) {
-                            if (((MobileUnit) gameState.chosenScout).move(b.getLocation().toPosition())) {
-                                return BrainStatus.SUCCESS;
-                            }
+                            ecgberht.Util.UtilMicro.move((MobileUnit) gameState.chosenScout, b.getLocation().toPosition());
+                            return BrainStatus.SUCCESS;
                         } else if (Util.isConnected(b.getLocation(), gameState.chosenScout.getTilePosition())) {
                             boolean moved = gameState.chosenScout instanceof Worker
                                     ? ecgberht.Util.UtilMicro.moveSCV((Worker) gameState.chosenScout, b.getLocation().toPosition())
-                                    : ((MobileUnit) gameState.chosenScout).move(b.getLocation().toPosition());
+                                    : true;
+                            if (!(gameState.chosenScout instanceof Worker)) {
+                                ecgberht.Util.UtilMicro.move((MobileUnit) gameState.chosenScout, b.getLocation().toPosition());
+                            }
                             if (moved) {
                                 return BrainStatus.SUCCESS;
                             }

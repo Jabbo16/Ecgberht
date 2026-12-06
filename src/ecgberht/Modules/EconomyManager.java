@@ -43,6 +43,23 @@ public class EconomyManager {
         if (minerals > 0) frameSpentMinerals += minerals;
         if (gas > 0) frameSpentGas += gas;
     }
+
+    /**
+     * Recomputes reserved deltaCash directly from active workerBuild assignments so
+     * resource reservations can never drift or leak permanently.
+     */
+    public void recomputeDeltaCash() {
+        int m = 0;
+        int g = 0;
+        for (MutablePair<UnitType, TilePosition> entry : workerBuild.values()) {
+            if (entry != null && entry.first != null && entry.first != UnitType.None) {
+                m += entry.first.mineralPrice();
+                g += entry.first.gasPrice();
+            }
+        }
+        deltaCash.first = m;
+        deltaCash.second = g;
+    }
 }
 
 

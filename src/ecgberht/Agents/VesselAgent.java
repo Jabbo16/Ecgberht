@@ -341,8 +341,8 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
 
     private void retreat() {
         Position CC = getGs().getNearestCC(myUnit.getPosition(), true);
-        if (CC != null) ((MobileUnit) myUnit).move(CC);
-        else ((MobileUnit) myUnit).move(getGs().getPlayer().getStartLocation().toPosition());
+        if (CC != null) UtilMicro.move(unit, CC);
+        else UtilMicro.move(unit, getGs().getPlayer().getStartLocation().toPosition());
         attackPos = null;
         attackUnit = null;
     }

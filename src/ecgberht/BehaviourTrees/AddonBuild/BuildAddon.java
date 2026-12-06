@@ -18,6 +18,7 @@ public class BuildAddon extends BrainAction {
     public BrainStatus execute() {
         try {
             if (gameState.chosenToBuild == UnitType.Terran_Command_Center
+                    && gameState.macro.getAvailableMinerals(gameState) < UnitType.Terran_Command_Center.mineralPrice() + gameState.chosenAddon.mineralPrice()
                     && gameState.macro.shouldPauseTrainingForExpand(gameState.macro.buildContext(gameState))) {
                 boolean found = false;
                 for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {

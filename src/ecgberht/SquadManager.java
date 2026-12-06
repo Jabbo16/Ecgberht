@@ -195,14 +195,14 @@ public class SquadManager {
                 for (UnitInfo u : assigned) {
                     if (!(u.unit instanceof Marine)) continue;
                     Marine m = (Marine) u.unit;
-                    if (m.getTransport() != null || m.getLastCommandFrame() == frame) continue;
+                    if (m.getTransport() != null || frame - m.getLastCommandFrame() < 8) continue;
                     if (m.getOrder() == org.openbw.bwapi4j.type.Order.EnterTransport && bunker.equals(m.getOrderTarget())) {
                         continue;
                     }
                     m.rightClick(bunker, false);
                 }
             } else {
-                if (!bunker.getLoadedUnits().isEmpty() && bunker.getLastCommandFrame() != frame) {
+                if (!bunker.getLoadedUnits().isEmpty() && frame - bunker.getLastCommandFrame() >= 8) {
                     bunker.unloadAll();
                 }
                 assigned.clear();

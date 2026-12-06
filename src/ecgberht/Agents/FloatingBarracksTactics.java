@@ -11,6 +11,14 @@ public class FloatingBarracksTactics {
     public static final int REPAIRED_RESUME_THRESHOLD = 850;     // 85% of 1000 HP
     public static final int WALL_LIFT_MIN_FRAME = 24 * 60 * 5;   // 5:00 minimum before lifting a wall piece
 
+    // Vision & siege geometry constants (pixels)
+    public static final int BARRACKS_SIGHT_RANGE_PX = 256;       // 8 tiles
+    public static final int SIEGE_TANK_SIGHT_RANGE_PX = 320;     // 10 tiles
+    public static final int SIEGE_TANK_FIRE_RANGE_PX = 384;      // 12 tiles
+    public static final int SPOT_LEAD_SIEGED_PX = 220;           // 220 + 256 sight = 476px > 384px siege range
+    public static final int SPOT_LEAD_ADVANCE_PX = 190;
+    public static final int SPOT_LEAD_IDLE_PX = 180;
+
     public enum FloatingAction {
         LIFT_OFF,
         RETREAT_REPAIR,
@@ -100,5 +108,62 @@ public class FloatingBarracksTactics {
         }
 
         return FloatingAction.HOLD_HOME;
+    }
+
+    /**
+     * Computes the optimal spotting position for the Floating Barracks ahead of our frontmost
+     * Siege Tank anchor so sieged tanks get full 12-tile (384px) & high-ground vision.
+     */
+    public static int[] computeTankSpotPosition(
+            int anchorX,
+            int anchorY,
+            int aimX,
+            int aimY,
+            boolean hasSiegedTanks,
+            boolean squadRegrouping,
+            boolean squadIdle,
+            boolean hasFoggedThreat,
+            int threatX,
+            int threatY,
+            double aaThreatAtFront,
+            int currentHp) {
+        if (squadRegrouping) {
+            return new int[]{anchorX, anchorY};
+        }
+
+        if (hasFoggedThreat) {
+            double dx = threatX - anchorX;
+            double dy = threatY - anchorY;
+            double dist = Math.hypot(dx, dy);
+            if (dist > 1.0) {
+                // Place Barracks so the fogged/high-ground threat sits comfortably inside 256px sight radius
+                // while staying as far back from enemy AA as possible.
+                double lead = Math.max(120.0, Math.min(260.0, dist - 144.0));
+                if (aaThreatAtFront >= 22.0 && currentHp < 700) {
+                    lead = Math.max(96.0, lead - 64.0);
+                }
+                return new int[]{
+                        (int) Math.round(anchorX + (dx / dist) * lead),
+                        (int) Math.round(anchorY + (dy / dist) * lead)
+                };
+            }
+        }
+
+        double dx = aimX - anchorX;
+        double dy = aimY - anchorY;
+        double len = Math.hypot(dx, dy);
+        if (len <= 1.0) {
+            return new int[]{anchorX, anchorY};
+        }
+        double lead = hasSiegedTanks
+                ? SPOT_LEAD_SIEGED_PX
+                : (squadIdle ? SPOT_LEAD_IDLE_PX : SPOT_LEAD_ADVANCE_PX);
+        if (aaThreatAtFront >= 22.0 && currentHp < 700) {
+            lead = Math.max(80.0, lead - 80.0);
+        }
+        return new int[]{
+                (int) Math.round(anchorX + (dx / len) * lead),
+                (int) Math.round(anchorY + (dy / len) * lead)
+        };
     }
 }

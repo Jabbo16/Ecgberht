@@ -19,22 +19,36 @@ public class ChooseNothingTrain extends BrainAction {
     public BrainStatus execute() {
         try {
             int availMinerals = gameState.macro.getAvailableMinerals(gameState);
-            // Bio Builds and no Stim: only pause 0-gas production if minerals are below Stim + 50m buffer
+            int availGas = gameState.macro.getAvailableGas(gameState);
+            // Bio Builds and no Stim: only pause 0-gas production if Academy is idle, gas is ready/close, and not under defense
             boolean stim = gameState.getStrat().techToResearch.contains(TechType.Stim_Packs);
-            if (stim && !gameState.getPlayer().hasResearched(TechType.Stim_Packs) &&
-                    !gameState.getPlayer().isResearching(TechType.Stim_Packs)
-                    && (int) gameState.tech.UBs.stream().filter(u -> u instanceof Academy).count() >= 1
-                    && availMinerals < TechType.Stim_Packs.mineralPrice() + 50) {
+            if (ecgberht.Modules.MacroManager.shouldPauseForCriticalTech(
+                    stim,
+                    gameState.getPlayer().hasResearched(TechType.Stim_Packs),
+                    gameState.getPlayer().isResearching(TechType.Stim_Packs),
+                    gameState.macro.hasIdleAcademy(gameState),
+                    gameState.macro.hasGasIncomeOrGas(gameState, TechType.Stim_Packs.gasPrice()),
+                    availMinerals,
+                    availGas,
+                    TechType.Stim_Packs.mineralPrice(),
+                    TechType.Stim_Packs.gasPrice(),
+                    gameState.mil.defense)) {
                 gameState.chosenUnit = UnitType.None;
                 return BrainStatus.SUCCESS;
             }
-            // Mech builds and no siege: only pause 0-gas production if minerals are below Siege + 50m buffer
-            boolean siege = gameState.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode);
-            if (siege && Util.getNumberCCs() >= 2 &&
-                    !gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode) &&
-                    !gameState.getPlayer().isResearching(TechType.Tank_Siege_Mode) &&
-                    Util.checkSiege()
-                    && availMinerals < TechType.Tank_Siege_Mode.mineralPrice() + 50) {
+            // Mech builds and no siege: only pause 0-gas production if MachineShop is idle, gas is ready/close, and not under defense
+            boolean siege = gameState.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode) && Util.getNumberCCs() >= 2;
+            if (ecgberht.Modules.MacroManager.shouldPauseForCriticalTech(
+                    siege,
+                    gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode),
+                    gameState.getPlayer().isResearching(TechType.Tank_Siege_Mode),
+                    gameState.macro.hasIdleMachineShop(gameState),
+                    gameState.macro.hasGasIncomeOrGas(gameState, TechType.Tank_Siege_Mode.gasPrice()),
+                    availMinerals,
+                    availGas,
+                    TechType.Tank_Siege_Mode.mineralPrice(),
+                    TechType.Tank_Siege_Mode.gasPrice(),
+                    gameState.mil.defense)) {
                 gameState.chosenUnit = UnitType.None;
                 return BrainStatus.SUCCESS;
             }

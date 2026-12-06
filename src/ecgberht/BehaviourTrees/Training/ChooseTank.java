@@ -23,16 +23,16 @@ public class ChooseTank extends BrainAction {
                         gameState.maxWraiths - Util.countUnitTypeSelf(UnitType.Terran_Wraith) > 0 && Math.random() * 10 <= 1) {
                     return BrainStatus.FAILURE;
                 }
-                int multiplier = 2;
                 String strat = gameState.getStrat().name;
-                if (strat.equals("JoyORush") && gameState.mil.tanksTrained == 3 && Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode) == 3)
+                int totalTanks = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
+                if (strat.equals("JoyORush") && gameState.mil.tanksTrained == 3 && totalTanks == 3)
                     return BrainStatus.FAILURE;
-                if (strat.equals("FullMech") || strat.equals("MechGreedyFE")) multiplier = 15;
-                if (Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Siege_Mode) + Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode) < Util.countUnitTypeSelf(UnitType.Terran_Marine) * multiplier) {
+                int marines = Util.countUnitTypeSelf(UnitType.Terran_Marine);
+                if (ecgberht.Modules.MacroManager.canTrainTankByRatio(strat, totalTanks, marines)) {
                     if (!gameState.macro.canAffordUnit(gameState, UnitType.Terran_Siege_Tank_Tank_Mode)
                             || gameState.macro.shouldSaveGasForCriticalTech(gameState)) return BrainStatus.FAILURE;
                     for (Factory b : gameState.tech.Fs) {
-                        if (!b.isTraining() && b.canTrain(UnitType.Terran_Siege_Tank_Tank_Mode)) {
+                        if (gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Siege_Tank_Tank_Mode)) {
                             gameState.chosenUnit = UnitType.Terran_Siege_Tank_Tank_Mode;
                             gameState.chosenTrainingFacility = b;
                             return BrainStatus.SUCCESS;

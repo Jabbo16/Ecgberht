@@ -85,7 +85,8 @@ public class CheckBuildingFlames extends BrainAction {
                     if (repairer.getDistance(target) > 128
                             && ecgberht.Util.UtilMicro.shouldMineralWalkNow(repairer, target.getPosition())) {
                         ecgberht.Util.UtilMicro.moveSCV(repairer, target.getPosition());
-                    } else if (repairer.getOrder() != Order.Follow && repairer.getOrder() != Order.Repair) {
+                    } else if (repairer.getOrder() != Order.Follow && repairer.getOrder() != Order.Repair
+                            && gameState.frameCount - repairer.getLastCommandFrame() >= 8) {
                         repairer.rightClick(target, false);
                     }
                 } else if (Util.countBuildingAll(UnitType.Terran_Command_Center) < 2 && target instanceof Bunker &&

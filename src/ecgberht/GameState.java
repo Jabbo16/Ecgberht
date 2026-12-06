@@ -425,11 +425,24 @@ public class GameState {
             }
         }
 
-        List<Unit> aux3 = new ArrayList<>();
+        List<SCV> aux3 = new ArrayList<>();
         for (Entry<SCV, MutablePair<UnitType, TilePosition>> u : eco.workerBuild.entrySet()) {
             SCV builder = u.getKey();
             UnitType bType = u.getValue().first;
             TilePosition bTile = u.getValue().second;
+            if (builder == null || !builder.exists()) {
+                aux3.add(builder);
+                continue;
+            }
+            // Recover if onUnitCreate missed getBuildUnit() and builder is already constructing
+            if (builder.isConstructing() && builder.getBuildUnit() instanceof Building) {
+                Building started = (Building) builder.getBuildUnit();
+                if (started.getType() == bType) {
+                    eco.workerTask.put(builder, started);
+                    aux3.add(builder);
+                    continue;
+                }
+            }
             boolean mineralWalking = ecgberht.Util.UtilMicro.isMineralWalking(builder)
                     || (bw.getBWMap().mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1") && builder.isGatheringMinerals());
             boolean isIslandCCOnIsland = false;
@@ -449,12 +462,11 @@ public class GameState {
                     && (builder.isIdle() || builder.isGatheringGas() || builder.isGatheringMinerals())
                     && Util.broodWarDistance(builder.getPosition(), bCenter) > 160) {
                 aux3.add(builder);
-                eco.deltaCash.first -= bType.mineralPrice();
-                eco.deltaCash.second -= bType.gasPrice();
                 workerIdle.add(builder);
             }
         }
-        for (Unit u : aux3) eco.workerBuild.remove(u);
+        for (SCV u : aux3) eco.workerBuild.remove(u);
+        eco.recomputeDeltaCash();
 
         List<Unit> aux5 = new ArrayList<>();
         for (Worker r : eco.workerDefenders.keySet()) {
@@ -603,6 +615,9 @@ public class GameState {
         for (Building w : eco.workerTask.values()) {
             if (w instanceof SupplyDepot) return true;
         }
+        for (Building w : tech.buildingLot) {
+            if (w instanceof SupplyDepot) return true;
+        }
         return false;
     }
 
@@ -627,7 +642,7 @@ public class GameState {
 
     void mineralLocking() {
         for (Entry<Worker, MineralPatch> u : eco.workerMining.entrySet()) {
-            if (u.getKey().getLastCommandFrame() == frameCount || u.getKey().isCarryingMinerals()) continue;
+            if (frameCount - u.getKey().getLastCommandFrame() < 8 || u.getKey().isCarryingMinerals()) continue;
             if (u.getKey().getTargetUnit() == null && !Order.MoveToMinerals.equals(u.getKey().getOrder())
                     || u.getKey().getTargetUnit() != null && !u.getKey().getTargetUnit().equals(u.getValue())
                     && u.getKey().getOrder() == Order.MoveToMinerals && !u.getKey().isCarryingMinerals())
@@ -1271,7 +1286,7 @@ public class GameState {
         }
         for (SCV s : toRemove) {
             workerIdle.add(s);
-            eco.workerBuild.remove(s);
+            eco.workerTask.remove(s);
         }
         for (Building b : tech.buildingLot) {
             if (b.isCompleted()) continue; // Is this even needed??
