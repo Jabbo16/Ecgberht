@@ -82,11 +82,32 @@ public class Station {
         }
     }
 
+    /**
+     * Pure mineral-line turret candidate scorer: favors interior tiles that cover both
+     * minerals and CC within Missile Turret range (224px), while penalizing map-edge corners,
+     * back-of-mineral traps, and tiles directly clogging the CC-to-mineral SCV strip.
+     */
+    public static double scoreMineralTurretCandidate(
+            double distToResCenter,
+            double distToCCCenter,
+            double resToCCDist,
+            boolean nearMapBorder) {
+        double score = distToResCenter + 0.55 * Math.abs(distToCCCenter - 155.0);
+        if (distToCCCenter < 112.0) score += 220.0;
+        if (distToResCenter > 210.0) score += 250.0;
+        if (distToCCCenter > resToCCDist + 48.0) score += 260.0;
+        if (nearMapBorder) score += 180.0;
+        return score;
+    }
+
     private void findMineralLineDefenses() {
         if (resourceCentroid == null) return;
         TilePosition resTile = resourceCentroid.toTilePosition();
         TilePosition ccTile = bwemBase.getLocation();
         Area baseArea = bwemBase.getArea();
+        int mapW = getGs().getGame().getBWMap().mapWidth();
+        int mapH = getGs().getGame().getBWMap().mapHeight();
+        double resToCCDist = resourceCentroid.getDistance(bwemBase.getCenter());
 
         List<TilePosition> candidates = new ArrayList<>();
         for (int dx = -6; dx <= 6; dx++) {
@@ -102,20 +123,20 @@ public class Station {
             }
         }
 
-        // Prefer turret spots close to resourceCentroid (good coverage of minerals + geyser) without blocking workers
+        // Prefer interior turret spots covering minerals + geyser + CC without trapping behind minerals/map edges
         candidates.sort(Comparator.comparingDouble(t -> {
             Position center = new Position(t.getX() * 32 + 32, t.getY() * 32 + 32);
             double distRes = center.getDistance(resourceCentroid);
             double distCC = center.getDistance(bwemBase.getCenter());
-            double penalty = distCC < 110 ? 200.0 : 0.0;
-            return distRes + penalty;
+            boolean nearBorder = t.getX() <= 1 || t.getY() <= 1 || t.getX() >= mapW - 3 || t.getY() >= mapH - 3;
+            return scoreMineralTurretCandidate(distRes, distCC, resToCCDist, nearBorder);
         }));
 
         for (TilePosition cand : candidates) {
             if (defenses.size() >= 2) break;
             boolean tooClose = false;
             for (TilePosition existing : defenses) {
-                if (existing.getDistance(cand) < 4.5) {
+                if (existing.getDistance(cand) < 5.0) {
                     tooClose = true;
                     break;
                 }

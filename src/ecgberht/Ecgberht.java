@@ -293,11 +293,11 @@ public class Ecgberht implements BWEventListener {
         ChooseBarracks cBarUrg = new ChooseBarracks("Choose Urgent Barracks", gs, true);
 
         BrainSelector chooseUrgentBuilding = new BrainSelector("Choose Urgent Building", cSup, cBun, cTurUrg);
-        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Engineering_Bay)) chooseUrgentBuilding.addSubNode(cBayUrg);
+        chooseUrgentBuilding.addSubNode(cBayUrg);
         chooseUrgentBuilding.addSubNode(cEUrg);
         chooseUrgentBuilding.addSubNode(cRefUrg);
         chooseUrgentBuilding.addSubNode(cNB);
-        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Academy)) chooseUrgentBuilding.addSubNode(cAcaUrg);
+        chooseUrgentBuilding.addSubNode(cAcaUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Factory)) chooseUrgentBuilding.addSubNode(cFarUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Armory)) chooseUrgentBuilding.addSubNode(cArmUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Starport)) chooseUrgentBuilding.addSubNode(cPorUrg);
@@ -1118,6 +1118,10 @@ public class Ecgberht implements BWEventListener {
                             if (u.equals(arg0)) {
                                 gs.removeResources(arg0);
                                 if (u.getAddon() != null) gs.tech.CSs.remove(u.getAddon());
+                                Base destroyedBase = Util.getClosestBaseLocation(arg0.getPosition());
+                                if (destroyedBase != null && (gs.naturalArea == null || !gs.naturalArea.equals(destroyedBase.getArea()))) {
+                                    BuildingMap.markDestroyedCCBase(destroyedBase.getLocation(), gs.frameCount, 24 * 60 * 3);
+                                }
                                 bwem.Area ccArea = bwem != null && bwem.getMap() != null ? bwem.getMap().getArea(arg0.getTilePosition()) : null;
                                 if (ccArea != null && ccArea.equals(gs.naturalArea) && gs.mainChoke != null) {
                                     gs.mil.defendPosition = gs.mainChoke.getCenter().toPosition();

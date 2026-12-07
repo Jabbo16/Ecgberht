@@ -25,6 +25,16 @@ public class CheckBuildingFlames extends BrainAction {
 
     private static final int BASE_REPAIR_RADIUS_PX = 450;
     private static final int MOBILE_REPAIR_RELEASE_RADIUS_PX = 580;
+    public static final int REPAIR_REISSUE_COOLDOWN_FRAMES = 18;
+
+    public static boolean shouldIssueRepairCommand(
+            boolean isRepairing,
+            boolean alreadyTargetingSameUnit,
+            boolean isFollowingOrRepairOrder,
+            int framesSinceLastCommand) {
+        if (isRepairing || alreadyTargetingSameUnit || isFollowingOrRepairOrder) return false;
+        return framesSinceLastCommand >= REPAIR_REISSUE_COOLDOWN_FRAMES;
+    }
 
     public CheckBuildingFlames(String name, GameState gh) {
         super(name, gh);
@@ -85,8 +95,11 @@ public class CheckBuildingFlames extends BrainAction {
                     if (repairer.getDistance(target) > 128
                             && ecgberht.Util.UtilMicro.shouldMineralWalkNow(repairer, target.getPosition())) {
                         ecgberht.Util.UtilMicro.moveSCV(repairer, target.getPosition());
-                    } else if (repairer.getOrder() != Order.Follow && repairer.getOrder() != Order.Repair
-                            && gameState.frameCount - repairer.getLastCommandFrame() >= 8) {
+                    } else if (shouldIssueRepairCommand(
+                            repairer.isRepairing(),
+                            target.equals(repairer.getOrderTarget()),
+                            repairer.getOrder() == Order.Follow || repairer.getOrder() == Order.Repair,
+                            gameState.frameCount - repairer.getLastCommandFrame())) {
                         repairer.repair(target);
                     }
                 } else if (Util.countBuildingAll(UnitType.Terran_Command_Center) < 2 && target instanceof Bunker &&

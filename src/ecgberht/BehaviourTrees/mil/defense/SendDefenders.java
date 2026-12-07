@@ -24,6 +24,36 @@ public class SendDefenders extends BrainAction {
         super(name, gh);
     }
 
+    public static boolean shouldRecallFarSquadForAirHarass(
+            boolean airOnly,
+            int enemyInBaseCount,
+            boolean allAirCoveredByTurrets,
+            boolean isCannonRush,
+            double squadDistToDefensePos) {
+        if (airOnly && !isCannonRush && enemyInBaseCount <= 4 && allAirCoveredByTurrets && squadDistToDefensePos > 1400.0) {
+            return false;
+        }
+        return true;
+    }
+
+    private boolean areAllInvadersCoveredByTurrets() {
+        if (gameState.tech.Ts.isEmpty() || gameState.enemyInBase.isEmpty()) return false;
+        for (Unit inv : gameState.enemyInBase) {
+            if (inv == null || !inv.exists()) continue;
+            Position pos = inv.getPosition();
+            if (pos == null) continue;
+            boolean covered = false;
+            for (Unit t : gameState.tech.Ts) {
+                if (t instanceof Building && t.exists() && ((Building) t).isCompleted() && t.getPosition().getDistance(pos) <= 256.0) {
+                    covered = true;
+                    break;
+                }
+            }
+            if (!covered) return false;
+        }
+        return true;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -155,6 +185,7 @@ public class SendDefenders extends BrainAction {
                     && !gameState.getStrat().name.equals("ProxyEightRax")) {
                 if (gameState.mil.attackPosition != null) {
                     boolean smallIncursion = gameState.enemyInBase.size() <= 2 && !cannon_rush;
+                    boolean turretsCoveringAir = air_only && areAllInvadersCoveredByTurrets();
                     int assignedDefenseSquads = 0;
                     Squad closestSquad = null;
                     double closestDist = Double.MAX_VALUE;
@@ -166,13 +197,19 @@ public class SendDefenders extends BrainAction {
                             closestDist = d;
                             closestSquad = sq;
                         }
+                        if (!shouldRecallFarSquadForAirHarass(
+                                air_only, gameState.enemyInBase.size(), turretsCoveringAir, cannon_rush, d)) {
+                            continue;
+                        }
                         if (!smallIncursion || d <= 1400) {
                             sq.giveAttackOrder(gameState.mil.attackPosition);
                             sq.status = Status.DEFENSE;
                             assignedDefenseSquads++;
                         }
                     }
-                    if (assignedDefenseSquads == 0 && closestSquad != null) {
+                    if (assignedDefenseSquads == 0 && closestSquad != null
+                            && shouldRecallFarSquadForAirHarass(
+                                    air_only, gameState.enemyInBase.size(), turretsCoveringAir, cannon_rush, closestDist)) {
                         closestSquad.giveAttackOrder(gameState.mil.attackPosition);
                         closestSquad.status = Status.DEFENSE;
                     }

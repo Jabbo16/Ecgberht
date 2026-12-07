@@ -249,11 +249,89 @@ public class IntelligenceAgency {
         return getGs().mainChoke != null ? getGs().mainChoke.getCenter().toPosition() : getGs().mil.defendPosition;
     }
 
+    /**
+     * Pure Zerg opening timing classifier: uses Spawning Pool timing/progress, early Zergling
+     * timings, Hatchery count, and Drone count so early pools are detected reliably even if
+     * the scout could not explore every mineral patch before retreating.
+     */
+    public static EnemyStrats classifyZergOpening(
+            int frameCount,
+            boolean hasPool,
+            boolean poolCompleted,
+            int poolRemainingBuildTime,
+            int enemyBases,
+            int enemyDrones,
+            int enemyZerglings,
+            boolean exploredMinerals) {
+        if (frameCount < 24 * 150 && enemyBases < 2) {
+            boolean poolTimingVeryEarly = hasPool
+                    && (poolCompleted ? frameCount <= 24 * 120
+                    : (poolRemainingBuildTime >= 0 && frameCount + poolRemainingBuildTime <= 24 * 120));
+            boolean veryEarlyLings = enemyZerglings >= 2 && frameCount <= 24 * 135;
+            boolean lowDronePool = exploredMinerals && hasPool && enemyDrones <= 6;
+            if (poolTimingVeryEarly || veryEarlyLings || lowDronePool) {
+                return EnemyStrats.EarlyPool;
+            }
+        }
+        if (frameCount <= 24 * 185 && enemyBases < 2) {
+            boolean poolTimingNinePool = hasPool
+                    && (poolCompleted ? frameCount <= 24 * 152
+                    : (poolRemainingBuildTime >= 0 && frameCount + poolRemainingBuildTime <= 24 * 152));
+            boolean earlyLings = enemyZerglings >= 2 && frameCount <= 24 * 165;
+            boolean midDronePool = exploredMinerals && hasPool && enemyDrones >= 7 && enemyDrones <= 10;
+            if (poolTimingNinePool || earlyLings || midDronePool) {
+                return EnemyStrats.NinePool;
+            }
+        }
+        if (frameCount <= 24 * 210 && enemyBases >= 2 && (enemyDrones <= 14 || !exploredMinerals)) {
+            return EnemyStrats.FastHatch;
+        }
+        return EnemyStrats.Unknown;
+    }
+
+    /**
+     * Detect early Lurker tech (Lair + Hydralisk Den, 1-base early Hydralisk Den, or Lurker/Egg)
+     * BEFORE Lurkers arrive so Terran starts Engineering Bay, Turrets, and Academy/Comsat in time.
+     */
+    public static boolean isEarlyLurkerThreat(
+            int frameCount,
+            boolean hasHydraDen,
+            boolean hasLair,
+            boolean hasLurkerOrEgg,
+            int enemyBases) {
+        if (hasLurkerOrEgg) return true;
+        if (!hasHydraDen) return false;
+        if (hasLair && frameCount <= 24 * 60 * 7) return true;
+        return enemyBases <= 1 && frameCount <= 24 * 60 * 5;
+    }
+
+    private static int getEarliestPoolRemainingTime(boolean[] completedOut) {
+        int bestRemaining = -1;
+        for (UnitInfo u : getGs().unitStorage.getEnemyUnits().values()) {
+            if (u == null || u.unitType != UnitType.Zerg_Spawning_Pool) continue;
+            if (u.completed || (u.visible && u.unit != null && u.unit.isCompleted())) {
+                completedOut[0] = true;
+                return 0;
+            }
+            if (u.visible && u.unit instanceof Building) {
+                int rem = ((Building) u.unit).getRemainingBuildTime();
+                if (bestRemaining == -1 || rem < bestRemaining) bestRemaining = rem;
+            }
+        }
+        return bestRemaining;
+    }
+
     private static boolean detectEarlyPool() {
-        if (getGs().frameCount < 24 * 60 * 2.5 && getGs().enemyStartBase != null && !getGs().learningManager.isNaughty() && exploredMinerals) {
+        if (getGs().frameCount < 24 * 60 * 2.5 && getGs().enemyStartBase != null && !getGs().learningManager.isNaughty()) {
             int drones = IntelligenceAgency.getNumEnemyWorkers();
             boolean foundPool = enemyHasType(UnitType.Zerg_Spawning_Pool);
-            if (foundPool && drones <= 6) {
+            boolean[] poolDone = new boolean[]{false};
+            int poolRem = getEarliestPoolRemainingTime(poolDone);
+            int lings = getNumberEnemyType(UnitType.Zerg_Zergling);
+            EnemyStrats cls = classifyZergOpening(
+                    getGs().frameCount, foundPool, poolDone[0], poolRem,
+                    getNumEnemyBases(mainEnemy), drones, lings, exploredMinerals);
+            if (cls == EnemyStrats.EarlyPool) {
                 enemyStrat = EnemyStrats.EarlyPool;
                 getGs().learningManager.setNaughty(true);
                 Util.sendText("Bad zerg!, bad!");
@@ -370,9 +448,12 @@ public class IntelligenceAgency {
     }
 
     private static boolean detectFastHatch() {
-        if (getGs().frameCount <= 24 * 60 * 3.5 && getGs().enemyStartBase != null && exploredMinerals) {
+        if (getGs().frameCount <= 24 * 60 * 3.5 && getGs().enemyStartBase != null) {
             int drones = IntelligenceAgency.getNumEnemyWorkers();
-            if (getNumEnemyBases(mainEnemy) == 2 && drones >= 10 && drones <= 12) {
+            EnemyStrats cls = classifyZergOpening(
+                    getGs().frameCount, enemyHasType(UnitType.Zerg_Spawning_Pool), false, -1,
+                    getNumEnemyBases(mainEnemy), drones, getNumberEnemyType(UnitType.Zerg_Zergling), exploredMinerals);
+            if (cls == EnemyStrats.FastHatch) {
                 enemyStrat = EnemyStrats.FastHatch;
                 Util.sendText("Nice 12 Hatch");
                 if (!getGs().getStrat().name.contains("GreedyFE") && !getGs().getStrat().proxy && !getGs().getStrat().trainUnits.contains(UnitType.Terran_Wraith)) {
@@ -388,11 +469,17 @@ public class IntelligenceAgency {
     }
 
     private static boolean detectNinePool() {
-        if (getGs().frameCount <= 24 * 60 * 3 && getGs().enemyStartBase != null && exploredMinerals) {
+        if (getGs().frameCount <= 24 * 185 && getGs().enemyStartBase != null) {
             int drones = IntelligenceAgency.getNumEnemyWorkers();
             boolean foundPool = enemyHasType(UnitType.Zerg_Spawning_Pool);
             boolean foundExtractor = enemyHasType(UnitType.Zerg_Extractor);
-            if (foundPool && getNumEnemyBases(mainEnemy) < 2 && drones >= 7 && drones <= 10) {
+            boolean[] poolDone = new boolean[]{false};
+            int poolRem = getEarliestPoolRemainingTime(poolDone);
+            int lings = getNumberEnemyType(UnitType.Zerg_Zergling);
+            EnemyStrats cls = classifyZergOpening(
+                    getGs().frameCount, foundPool, poolDone[0], poolRem,
+                    getNumEnemyBases(mainEnemy), drones, lings, exploredMinerals);
+            if (cls == EnemyStrats.NinePool) {
                 enemyStrat = EnemyStrats.NinePool;
                 Util.sendText(drones == 10 || foundExtractor ? "Nice Overpool" : "Nice 9 pool");
                 getGs().getStrat().bunker = true;
@@ -442,6 +529,22 @@ public class IntelligenceAgency {
     
     private static void detectMidGameTransitions() {
         if (getGs().enemyRace == Race.Zerg) {
+            if (getGs().frameCount > 24 * 60 * 2) {
+                boolean hasHydraDen = mainEnemyHasType(UnitType.Zerg_Hydralisk_Den);
+                boolean hasLair = mainEnemyHasType(UnitType.Zerg_Lair, UnitType.Zerg_Hive);
+                boolean hasLurker = mainEnemyHasType(UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg);
+                if (isEarlyLurkerThreat(getGs().frameCount, hasHydraDen, hasLair, hasLurker, getNumEnemyBases(mainEnemy))) {
+                    cloakedThreats = true;
+                    if (mainEnemy != null && enemyTypes.containsKey(mainEnemy)) {
+                        enemyTypes.get(mainEnemy).add(UnitType.Zerg_Lurker);
+                    }
+                    if (getGs().getStrat().numBays == 0) getGs().getStrat().numBays = 1;
+                    if (enemyStrat != EnemyStrats.LurkerRush && enemyStrat != EnemyStrats.MutaliskRush) {
+                        enemyStrat = EnemyStrats.LurkerRush;
+                        Util.sendText("Lurker tech detected, preparing detection");
+                    }
+                }
+            }
             if (getGs().frameCount > 24 * 60 * 4) {
                 boolean spire = mainEnemyHasType(UnitType.Zerg_Spire, UnitType.Zerg_Greater_Spire);
                 int mutas = mainEnemyUnitTypeAmount.getOrDefault(UnitType.Zerg_Mutalisk, 0);
@@ -449,12 +552,6 @@ public class IntelligenceAgency {
                     enemyStrat = EnemyStrats.MutaliskRush;
                     Util.sendText("Spire detected, adapting");
                     getGs().playSound("rushed.mp3");
-                    
-                    String strat = getGs().getStrat().name;
-                    if (strat.equals("FullBio") || strat.equals("FullBioFE")) {
-                        // Adding science vessels or goliaths is good, but just setting the strat helps
-                        // We keep the strategy if it's already strong against Mutas (like BioMech)
-                    }
                 }
             }
         }
@@ -636,7 +733,13 @@ public class IntelligenceAgency {
         if (cloakedThreats) return true;
         switch (getGs().enemyRace) {
             case Zerg:
-                cloakedThreats = mainEnemyHasType(UnitType.Zerg_Lurker) || mainEnemyHasType(UnitType.Zerg_Mutalisk);
+                cloakedThreats = mainEnemyHasType(UnitType.Zerg_Lurker) || mainEnemyHasType(UnitType.Zerg_Mutalisk)
+                        || isEarlyLurkerThreat(
+                                getGs().frameCount,
+                                mainEnemyHasType(UnitType.Zerg_Hydralisk_Den),
+                                mainEnemyHasType(UnitType.Zerg_Lair, UnitType.Zerg_Hive),
+                                mainEnemyHasType(UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg),
+                                getNumEnemyBases(mainEnemy));
                 break;
             case Terran:
                 cloakedThreats = mainEnemyHasType(UnitType.Terran_Wraith);
@@ -649,7 +752,7 @@ public class IntelligenceAgency {
         return cloakedThreats;
     }
 
-    public enum EnemyStrats {Unknown, EarlyPool, ZealotRush, CannonRush, ProtossFE, NinePool, FastHatch, BioPush, MechRush, MutaliskRush}
+    public enum EnemyStrats {Unknown, EarlyPool, ZealotRush, CannonRush, ProtossFE, NinePool, FastHatch, BioPush, MechRush, MutaliskRush, LurkerRush}
 }
 
 

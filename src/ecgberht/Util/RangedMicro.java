@@ -180,10 +180,39 @@ public class RangedMicro {
             boolean isGoingToExpand,
             boolean wallNatural,
             boolean isGreedyOr14CC) {
+        return shouldPlaceBunkerAtNatural(
+                hasNaturalChoke, defendPosIsMainChoke, defendPosIsNaturalChoke,
+                enemyIsRushing, completedCCs, isGoingToExpand, wallNatural, isGreedyOr14CC, false);
+    }
+
+    public static boolean shouldPlaceBunkerAtNatural(
+            boolean hasNaturalChoke,
+            boolean defendPosIsMainChoke,
+            boolean defendPosIsNaturalChoke,
+            boolean enemyIsRushing,
+            int completedCCs,
+            boolean isGoingToExpand,
+            boolean wallNatural,
+            boolean isGreedyOr14CC,
+            boolean enemyThreatAtNatural) {
         if (!hasNaturalChoke) return false;
         if (completedCCs >= 2 || isGoingToExpand) return true;
+        if (enemyThreatAtNatural) return false;
         if (enemyIsRushing && defendPosIsMainChoke) return false;
         return defendPosIsNaturalChoke || wallNatural || isGreedyOr14CC;
+    }
+
+    /**
+     * Identifies an obsolete rear/main-base Bunker once we have expanded to the natural
+     * and shifted our defense line forward to the natural choke.
+     */
+    public static boolean isObsoleteMainBunker(
+            boolean expandedToNatural,
+            boolean bunkerInMainArea,
+            boolean bunkerInNaturalArea,
+            double distToDefendPos) {
+        if (!expandedToNatural || bunkerInNaturalArea) return false;
+        return bunkerInMainArea || distToDefendPos > 384.0;
     }
 
     /**
@@ -195,6 +224,23 @@ public class RangedMicro {
             boolean globalDefense,
             boolean hasEnemiesApproachingBunker) {
         return hasEnemiesNearBunker || enemyIsRushing || globalDefense || hasEnemiesApproachingBunker;
+    }
+
+    /**
+     * Expansion-aware Bunker garrison check: once we have expanded to the natural, never pull
+     * Marines back into an obsolete main-base Bunker solely due to global defense/rush flags —
+     * only garrison it when enemies are actually threatening that Bunker itself.
+     */
+    public static boolean shouldGarrisonBunker(
+            boolean hasEnemiesNearBunker,
+            boolean enemyIsRushing,
+            boolean globalDefense,
+            boolean hasEnemiesApproachingBunker,
+            boolean isObsoleteMainBunker) {
+        if (isObsoleteMainBunker) {
+            return hasEnemiesNearBunker || hasEnemiesApproachingBunker;
+        }
+        return shouldGarrisonBunker(hasEnemiesNearBunker, enemyIsRushing, globalDefense, hasEnemiesApproachingBunker);
     }
 
     /**

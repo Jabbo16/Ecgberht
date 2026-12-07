@@ -172,7 +172,9 @@ public class StrategyManager {
         double C = 0.8;
         int totalGamesPlayed = getGs().learningManager.getEnemyInfo().wins + getGs().learningManager.getEnemyInfo().losses;
         List<String> validTransitions = new ArrayList<>(Arrays.asList(b.name, bMFE.name, FM.name));
-        if (getGs().enemyRace == Race.Zerg) validTransitions.add(tPW.name);
+        boolean zergHasCounterToWraith = IntelligenceAgency.enemyHasType(
+                UnitType.Zerg_Hydralisk_Den, UnitType.Zerg_Lurker, UnitType.Zerg_Spire);
+        if (getGs().enemyRace == Race.Zerg && !zergHasCounterToWraith) validTransitions.add(tPW.name);
         String bestUCBStrategy = null;
         double bestUCBStrategyVal = Double.NEGATIVE_INFINITY;
         for (Map.Entry<String, MutablePair<Integer, Integer>> strat : strategies.entrySet()) {

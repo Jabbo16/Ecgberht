@@ -1,0 +1,198 @@
+package ecgberht;
+
+import ecgberht.Agents.WorkerScoutAgent;
+import ecgberht.BehaviourTrees.Build.ChooseBunker;
+import ecgberht.BehaviourTrees.Build.ChoosePosition;
+import ecgberht.BehaviourTrees.Repair.CheckBuildingFlames;
+import ecgberht.BehaviourTrees.mil.defense.SendDefenders;
+import ecgberht.Util.RangedMicro;
+import ecgberht.Util.Util;
+import ecgberht.bweb.Station;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.openbw.bwapi4j.TilePosition;
+import org.openbw.bwapi4j.type.Race;
+import org.openbw.bwapi4j.type.UnitType;
+
+import java.util.Arrays;
+import java.util.Collections;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+public class ScoutBunkerTurretRaidTest {
+
+    @AfterEach
+    void cleanup() {
+        BuildingMap.resetStaticState();
+    }
+
+    @Test
+    void workerScout_retreatsForSurvivalBlocks12HatchAndRepokesSafely() {
+        // Survival checks
+        assertFalse(WorkerScoutAgent.shouldRetreatFromMain(55, false, false, false, false, false));
+        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(28, false, false, false, false, false));
+        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(60, true, false, false, false, false));
+        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(60, false, true, false, false, false));
+        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(60, false, false, true, false, false));
+        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(35, false, false, false, true, false));
+        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(60, false, false, false, false, true));
+
+        // 12-Hatch zero-mineral natural body-block
+        assertTrue(WorkerScoutAgent.shouldBlockEnemyNatural(Race.Zerg, 24 * 90, 1, false, false, 0, 60, false));
+        assertFalse(WorkerScoutAgent.shouldBlockEnemyNatural(Race.Zerg, 24 * 90, 2, false, false, 0, 60, false),
+                "Stop blocking once natural Hatchery exists");
+        assertFalse(WorkerScoutAgent.shouldBlockEnemyNatural(Race.Zerg, 24 * 90, 1, true, false, 0, 60, false),
+                "Stop blocking once combat units appear");
+        assertFalse(WorkerScoutAgent.shouldBlockEnemyNatural(Race.Zerg, 24 * 90, 1, false, true, 0, 60, false),
+                "Stop blocking once Spawning Pool completes");
+        assertFalse(WorkerScoutAgent.shouldBlockEnemyNatural(Race.Zerg, 24 * 90, 1, false, false, 24 * 25, 60, false),
+                "Cap block duration so scout returns to check tech");
+        assertFalse(WorkerScoutAgent.shouldBlockEnemyNatural(Race.Protoss, 24 * 90, 1, false, false, 0, 60, false));
+
+        // Safe re-poke and escape vector
+        assertFalse(WorkerScoutAgent.shouldRepokeMain(24 * 10, 50, false, 24 * 180));
+        assertTrue(WorkerScoutAgent.shouldRepokeMain(24 * 22, 50, false, 24 * 180));
+        assertFalse(WorkerScoutAgent.shouldRepokeMain(24 * 30, 50, true, 24 * 180));
+        assertFalse(WorkerScoutAgent.shouldRepokeMain(24 * 30, 25, false, 24 * 180));
+
+        int[] esc = WorkerScoutAgent.computeSafeEscapePoint(500, 500, 600, 500, 200, 500, 160);
+        assertTrue(esc[0] < 400, "Escape vector must move away from threat on the right");
+    }
+
+    @Test
+    void zergTimingAndEarlyLurkerDetection_workWithoutFullMineralExploration() {
+        // 4/5-Pool: completed Pool at 01:55 even if minerals not fully explored
+        assertEquals(IntelligenceAgency.EnemyStrats.EarlyPool,
+                IntelligenceAgency.classifyZergOpening(24 * 115, true, true, 0, 1, 8, 0, false));
+        // 9-Pool (like Sijia Xu): Pool finishes around 02:10 -> detected at 02:20 even if minerals not all explored
+        assertEquals(IntelligenceAgency.EnemyStrats.NinePool,
+                IntelligenceAgency.classifyZergOpening(24 * 140, true, true, 0, 1, 9, 0, false));
+        // 9-Pool via early Zerglings at 02:35 on 1 base
+        assertEquals(IntelligenceAgency.EnemyStrats.NinePool,
+                IntelligenceAgency.classifyZergOpening(24 * 155, false, false, -1, 1, 10, 4, false));
+        // 12-Hatch: 2 bases at 02:20
+        assertEquals(IntelligenceAgency.EnemyStrats.FastHatch,
+                IntelligenceAgency.classifyZergOpening(24 * 140, false, false, -1, 2, 11, 0, true));
+
+        // Early Lurker Rush detection (NLPRbot: Lair @ 02:23 + Hydra Den @ 02:52)
+        assertTrue(IntelligenceAgency.isEarlyLurkerThreat(24 * 180, true, true, false, 1));
+        assertTrue(IntelligenceAgency.isEarlyLurkerThreat(24 * 200, true, false, false, 1));
+        assertFalse(IntelligenceAgency.isEarlyLurkerThreat(24 * 240, true, false, false, 2),
+                "2-base Hydra Den without Lair is standard Hydra, not instant Lurker");
+        assertTrue(IntelligenceAgency.isEarlyLurkerThreat(24 * 360, true, true, false, 2));
+        assertTrue(IntelligenceAgency.isEarlyLurkerThreat(24 * 600, false, false, true, 3));
+    }
+
+    @Test
+    void expandedBunkers_stopPullingMarinesToMainAndBuildForwardNaturalBunker() {
+        // Once expanded to natural, main bunker is obsolete unless enemies threaten it directly
+        assertTrue(RangedMicro.isObsoleteMainBunker(true, true, false, 600.0));
+        assertFalse(RangedMicro.isObsoleteMainBunker(true, false, true, 120.0));
+        assertFalse(RangedMicro.isObsoleteMainBunker(false, true, false, 100.0));
+
+        // Obsolete main bunker ignores globalDefense & enemyIsRushing flags
+        assertFalse(RangedMicro.shouldGarrisonBunker(false, true, true, false, true));
+        // Still garrisons if enemies are actually attacking/approaching the main bunker itself
+        assertTrue(RangedMicro.shouldGarrisonBunker(true, false, false, false, true));
+        assertTrue(RangedMicro.shouldGarrisonBunker(false, false, false, true, true));
+
+        // Natural bunker continues to pre-garrison normally
+        assertTrue(RangedMicro.shouldGarrisonBunker(false, false, true, false, false));
+
+        // Forward natural bunker allowed when expanding with only a main bunker
+        assertTrue(ChooseBunker.shouldBuildForwardNaturalBunker(1, 2, false, true, false));
+        assertTrue(ChooseBunker.shouldBuildForwardNaturalBunker(1, 1, true, true, false));
+        assertFalse(ChooseBunker.shouldBuildForwardNaturalBunker(1, 2, false, true, true));
+        assertFalse(ChooseBunker.shouldBuildForwardNaturalBunker(2, 2, false, true, false));
+
+        // Do not feed a natural bunker under active Zergling threat on 1 base
+        assertFalse(RangedMicro.shouldPlaceBunkerAtNatural(true, false, true, false, 1, false, false, true, true));
+    }
+
+    @Test
+    void perimeterTurretsBlacklistBackoffAndAirHarassRecall_preventClumpingAndAttackAbort() {
+        // Mineral turret scoring penalizes map-edge & back-of-mineral traps vs clean interior spots
+        double goodInterior = Station.scoreMineralTurretCandidate(110.0, 155.0, 180.0, false);
+        double mapBorderTrap = Station.scoreMineralTurretCandidate(95.0, 240.0, 180.0, true);
+        assertTrue(goodInterior < mapBorderTrap, "Interior mineral turret should beat map-edge back-of-minerals tile");
+
+        // Spacing and exposed building anchor selection
+        TilePosition t1 = new TilePosition(60, 10);
+        assertFalse(ChoosePosition.isWellSpacedFromTurrets(new TilePosition(62, 11), Collections.singletonList(t1), 4.5));
+        assertTrue(ChoosePosition.isWellSpacedFromTurrets(new TilePosition(66, 10), Collections.singletonList(t1), 4.5));
+
+        TilePosition covered = new TilePosition(62, 12);
+        TilePosition exposed = new TilePosition(72, 20);
+        assertEquals(exposed, ChoosePosition.pickMostExposedTurretAnchor(
+                Arrays.asList(covered, exposed), Collections.singletonList(t1), 6.0));
+
+        // Escalating blacklist backoff (stops 19x turret retries)
+        TilePosition badTurret = new TilePosition(9, 33);
+        BuildingMap.blacklistPlacementWithBackoff(badTurret, UnitType.Terran_Missile_Turret, 1000, 24 * 90);
+        assertTrue(BuildingMap.isPlacementBlacklisted(badTurret, UnitType.Terran_Missile_Turret, 1000 + 24 * 89));
+        assertFalse(BuildingMap.isPlacementBlacklisted(badTurret, UnitType.Terran_Missile_Turret, 1000 + 24 * 90));
+        // 2nd failure -> 3x duration (270s)
+        BuildingMap.blacklistPlacementWithBackoff(badTurret, UnitType.Terran_Missile_Turret, 5000, 24 * 90);
+        assertTrue(BuildingMap.isPlacementBlacklisted(badTurret, UnitType.Terran_Missile_Turret, 5000 + 24 * 200));
+        // 3rd failure -> 10x duration (900s)
+        BuildingMap.blacklistPlacementWithBackoff(badTurret, UnitType.Terran_Missile_Turret, 12000, 24 * 90);
+        assertTrue(BuildingMap.isPlacementBlacklisted(badTurret, UnitType.Terran_Missile_Turret, 12000 + 24 * 800));
+
+        // Do not abort a cross-map attack for <=4 Mutalisks already covered by Missile Turrets
+        assertFalse(SendDefenders.shouldRecallFarSquadForAirHarass(true, 3, true, false, 2000.0));
+        // Local squad still defends
+        assertTrue(SendDefenders.shouldRecallFarSquadForAirHarass(true, 3, true, false, 900.0));
+        // Uncovered Mutalisks or ground invaders still trigger recall
+        assertTrue(SendDefenders.shouldRecallFarSquadForAirHarass(true, 3, false, false, 2000.0));
+        assertTrue(SendDefenders.shouldRecallFarSquadForAirHarass(false, 3, true, false, 2000.0));
+    }
+
+    @Test
+    void smartExpansionSelectionAndMultiProngRaidTargeting_avoidMeatgrinderAndContestedDirection() {
+        // Expansion scoring: natural always wins first when safe
+        double natScore = ChoosePosition.scoreExpansionCandidate(600, 2400, 2400, 0, true, false, true);
+        double safeThird = ChoosePosition.scoreExpansionCandidate(1200, 3200, 3000, 0, false, false, true);
+        double enemySideThird = ChoosePosition.scoreExpansionCandidate(1100, 1200, 1000, 0, false, false, true);
+        double destroyedThird = ChoosePosition.scoreExpansionCandidate(1100, 3200, 3000, 0, false, true, true);
+        assertTrue(natScore < safeThird);
+        assertTrue(safeThird < enemySideThird, "3rd base away from enemy should beat closer expansion toward enemy");
+        assertTrue(safeThird < destroyedThird, "Safe expansion should beat recently destroyed CC site");
+
+        // Destroyed CC cooldown tracking
+        TilePosition lostThird = new TilePosition(5, 36);
+        BuildingMap.markDestroyedCCBase(lostThird, 10000, 24 * 60 * 3);
+        assertTrue(BuildingMap.isBaseRecentlyDestroyed(lostThird, 10000 + 24 * 60));
+        assertFalse(BuildingMap.isBaseRecentlyDestroyed(lostThird, 10000 + 24 * 60 * 3));
+
+        // Attack target scoring: unprotected outer Hatchery beats closer heavily fortified Hatchery
+        double fortifiedClose = Util.scoreAttackTarget(8.0, 1400.0, 4, 10, true, false);
+        double unprotectedFar = Util.scoreAttackTarget(8.0, 2200.0, 0, 0, true, false);
+        assertTrue(unprotectedFar > fortifiedClose, "Unprotected outer Hatchery should outscore fortified meatgrinder");
+
+        double raidFortified = Util.scoreAttackTarget(8.0, 1400.0, 3, 6, true, true);
+        double raidSoft = Util.scoreAttackTarget(8.0, 2600.0, 0, 1, true, true);
+        assertTrue(raidSoft > raidFortified, "Raid squad should strongly prefer soft outer expansion");
+
+        // Multi-prong raid dispatch conditions
+        assertTrue(GameState.shouldDispatchRaidSquad(2, 6, 18, 3, false, false));
+        assertFalse(GameState.shouldDispatchRaidSquad(1, 6, 18, 3, false, false));
+        assertFalse(GameState.shouldDispatchRaidSquad(2, 6, 18, 1, false, false));
+        assertFalse(GameState.shouldDispatchRaidSquad(2, 2, 18, 3, false, false));
+        assertFalse(GameState.shouldDispatchRaidSquad(2, 6, 18, 3, false, true));
+
+        // Repair anti-spam guard
+        assertFalse(CheckBuildingFlames.shouldIssueRepairCommand(true, false, false, 100));
+        assertFalse(CheckBuildingFlames.shouldIssueRepairCommand(false, true, false, 100));
+        assertFalse(CheckBuildingFlames.shouldIssueRepairCommand(false, false, true, 100));
+        assertFalse(CheckBuildingFlames.shouldIssueRepairCommand(false, false, false, 10));
+        assertTrue(CheckBuildingFlames.shouldIssueRepairCommand(false, false, false, 18));
+
+        // ProxyEightRax / ProxyBBS SCV militia pull timing (never idle at home before Marines exist)
+        assertFalse(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 0, false));
+        assertFalse(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 1, false));
+        assertTrue(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 2, false));
+        assertFalse(GameState.shouldPullProxyMilitia("ProxyBBS", 1, 2, 2, false));
+        assertTrue(GameState.shouldPullProxyMilitia("ProxyBBS", 2, 2, 2, false));
+        assertTrue(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 0, true));
+    }
+}

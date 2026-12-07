@@ -22,15 +22,49 @@ public class BuildingMap implements Cloneable {
 
     public final static Map<Area, Set<TilePosition>> tilesArea = new HashMap<>();
     private final static Map<String, Integer> failedPlacements = new HashMap<>();
+    private final static Map<String, Integer> failedPlacementCounts = new HashMap<>();
+    private final static Map<TilePosition, Integer> destroyedCCCooldowns = new HashMap<>();
 
     public static void resetStaticState() {
         tilesArea.clear();
         failedPlacements.clear();
+        failedPlacementCounts.clear();
+        destroyedCCCooldowns.clear();
+    }
+
+    public static int computeBackoffDuration(int failureCount, int baseDurationFrames) {
+        if (failureCount <= 1) return baseDurationFrames;
+        if (failureCount == 2) return baseDurationFrames * 3;
+        return baseDurationFrames * 10;
     }
 
     public static void blacklistPlacement(TilePosition tp, UnitType type, int untilFrame) {
         if (tp == null || type == null) return;
         failedPlacements.put(placementKey(tp, type), untilFrame);
+    }
+
+    public static void blacklistPlacementWithBackoff(TilePosition tp, UnitType type, int currentFrame, int baseDurationFrames) {
+        if (tp == null || type == null) return;
+        String key = placementKey(tp, type);
+        int count = failedPlacementCounts.merge(key, 1, Integer::sum);
+        int duration = computeBackoffDuration(count, baseDurationFrames);
+        failedPlacements.put(key, currentFrame + duration);
+    }
+
+    public static void markDestroyedCCBase(TilePosition baseTile, int currentFrame, int cooldownFrames) {
+        if (baseTile == null) return;
+        destroyedCCCooldowns.put(baseTile, currentFrame + cooldownFrames);
+    }
+
+    public static boolean isBaseRecentlyDestroyed(TilePosition baseTile, int currentFrame) {
+        if (baseTile == null || destroyedCCCooldowns.isEmpty()) return false;
+        Integer until = destroyedCCCooldowns.get(baseTile);
+        if (until == null) return false;
+        if (currentFrame >= until) {
+            destroyedCCCooldowns.remove(baseTile);
+            return false;
+        }
+        return true;
     }
 
     public static boolean isPlacementBlacklisted(TilePosition tp, UnitType type, int currentFrame) {

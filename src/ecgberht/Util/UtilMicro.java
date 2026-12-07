@@ -30,17 +30,17 @@ public class UtilMicro {
     private static final Map<Integer, CommandRecord> lastCommands = new HashMap<>();
 
     public static final int MOVE_COOLDOWN_FRAMES = 6;
-    public static final int ATTACK_POS_COOLDOWN_FRAMES = 8;
+    public static final int ATTACK_POS_COOLDOWN_FRAMES = 14;
     public static final int ATTACK_UNIT_SAME_COOLDOWN_FRAMES = 8;
     public static final int ATTACK_UNIT_SWITCH_COOLDOWN_FRAMES = 4;
     public static final int HEAL_POS_COOLDOWN_FRAMES = 8;
     public static final int HEAL_UNIT_COOLDOWN_FRAMES = 8;
     public static final int STOP_COOLDOWN_FRAMES = 8;
-    public static final int SIEGE_COOLDOWN_FRAMES = 12;
+    public static final int SIEGE_COOLDOWN_FRAMES = 14;
     public static final int SPELL_COOLDOWN_FRAMES = 8;
     public static final int STIM_COOLDOWN_FRAMES = 12;
     public static final int MOVE_TOLERANCE_PX = 48;
-    public static final int ATTACK_POS_TOLERANCE_PX = 64;
+    public static final int ATTACK_POS_TOLERANCE_PX = 84;
     public static final int OVERRIDE_DISTANCE_PX = 160;
 
     public enum CommandKind {

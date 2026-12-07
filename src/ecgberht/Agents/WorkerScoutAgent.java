@@ -43,6 +43,113 @@ public class WorkerScoutAgent extends Agent {
     private boolean removedIndex = false;
     private boolean ableToProxy = false;
     private TilePosition proxyTile = null;
+    private int blockStartFrame = -1;
+    private int totalBlockFrames = 0;
+    private int holdOutsideStartFrame = -1;
+    private int lastMainScoutFrame = -1000;
+    private int lastNaturalVisitFrame = -1000;
+    private int blockDancePhase = 0;
+
+    public static final int SCOUT_RETREAT_HP = 28;
+    public static final int SCOUT_BLOCK_MIN_HP = 34;
+    public static final int MAX_NATURAL_BLOCK_FRAMES = 24 * 24; // ~24s max blocking so we still scout tech
+    public static final int REPOKE_INTERVAL_FRAMES = 24 * 22;   // ~22s between safe re-pokes into main
+
+    /**
+     * Pure survival check: determines when the SCV scout should exit the enemy main
+     * instead of circling inside to its death.
+     */
+    public static boolean shouldRetreatFromMain(
+            int hp,
+            boolean enemyCombatClose,
+            boolean rangedThreatClose,
+            boolean multipleWorkersAttacking,
+            boolean singleWorkerThreatAtLowHp,
+            boolean enemyStaticDefClose) {
+        if (hp <= SCOUT_RETREAT_HP) return true;
+        if (enemyCombatClose || rangedThreatClose || enemyStaticDefClose) return true;
+        return multipleWorkersAttacking || singleWorkerThreatAtLowHp;
+    }
+
+    /**
+     * Pure 12-Hatch disruption check: zero-mineral body-block on the enemy natural Hatchery tile
+     * when Zerg is on 1 base with no Zerglings/completed Pool yet.
+     */
+    public static boolean shouldBlockEnemyNatural(
+            Race enemyRace,
+            int frameCount,
+            int enemyBaseCount,
+            boolean enemyHasCombatUnits,
+            boolean enemyPoolCompleted,
+            int totalBlockFrames,
+            int hp,
+            boolean isProxyStrat) {
+        if (enemyRace != Race.Zerg || isProxyStrat) return false;
+        if (enemyBaseCount > 1 || enemyHasCombatUnits) return false;
+        if (hp < SCOUT_BLOCK_MIN_HP) return false;
+        if (totalBlockFrames >= MAX_NATURAL_BLOCK_FRAMES) return false;
+        if (frameCount < 24 * 55 || frameCount > 24 * 170) return false;
+        // Stop blocking once Spawning Pool is completed (Zerglings imminent)
+        return !enemyPoolCompleted;
+    }
+
+    /**
+     * Decide when a surviving scout watching outside the enemy natural should safely re-poke
+     * to gather updated tech timings (Pool, Gas, Lair, Hydralisk Den, Spire, expansion).
+     */
+    public static boolean shouldRepokeMain(int framesOutside, int hp, boolean threatsNearby, int frameCount) {
+        if (threatsNearby || hp <= SCOUT_RETREAT_HP) return false;
+        if (frameCount > 24 * 60 * 7) return false;
+        return framesOutside >= REPOKE_INTERVAL_FRAMES;
+    }
+
+    /**
+     * Compute a safe escape/kite destination away from the closest threat, blended slightly
+     * toward an anchor (e.g. enemy natural choke / our base) to avoid cornering the SCV.
+     */
+    public static int[] computeSafeEscapePoint(
+            int myX, int myY,
+            int threatX, int threatY,
+            int anchorX, int anchorY,
+            int stepPx) {
+        double awayX = myX - threatX;
+        double awayY = myY - threatY;
+        double awayLen = Math.hypot(awayX, awayY);
+        if (awayLen < 1.0) {
+            awayX = anchorX - myX;
+            awayY = anchorY - myY;
+            awayLen = Math.hypot(awayX, awayY);
+        }
+        if (awayLen < 1.0) {
+            return new int[]{myX + stepPx, myY};
+        }
+        awayX /= awayLen;
+        awayY /= awayLen;
+
+        double toAnchorX = anchorX - myX;
+        double toAnchorY = anchorY - myY;
+        double anchorLen = Math.hypot(toAnchorX, toAnchorY);
+        if (anchorLen >= 1.0) {
+            toAnchorX /= anchorLen;
+            toAnchorY /= anchorLen;
+            // Only blend toward anchor if it doesn't point back into the threat
+            double dot = awayX * toAnchorX + awayY * toAnchorY;
+            if (dot > -0.25) {
+                double bx = awayX * 0.72 + toAnchorX * 0.28;
+                double by = awayY * 0.72 + toAnchorY * 0.28;
+                double bLen = Math.hypot(bx, by);
+                if (bLen >= 0.1) {
+                    awayX = bx / bLen;
+                    awayY = by / bLen;
+                }
+            }
+        }
+        int step = Math.max(96, stepPx);
+        return new int[]{
+                (int) Math.round(myX + awayX * step),
+                (int) Math.round(myY + awayY * step)
+        };
+    }
 
     public WorkerScoutAgent(Unit unit, Base enemyBase) {
         super(unit);
@@ -98,10 +205,7 @@ public class WorkerScoutAgent extends Agent {
             if (enemyBaseBorders.isEmpty()) updateBorders();
             mySim = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.GROUND);
             if (enemyNaturalIndex != -1 && enemyNaturalIndex < enemyBaseBorders.size()
-                    && (IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.EarlyPool
-                    || IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush
-                    || getGs().learningManager.isNaughty() || getGs().basicCombatUnitsDetected(mySim.enemies)
-                    || IntelligenceAgency.getNumEnemyBases(getGs().getIH().enemy()) > 1)) {
+                    && IntelligenceAgency.getNumEnemyBases(getGs().getIH().enemy()) > 1) {
                 enemyBaseBorders.remove(enemyNaturalIndex);
                 if (!enemyBaseBorders.isEmpty()) {
                     currentVertex = currentVertex % enemyBaseBorders.size();
@@ -111,11 +215,24 @@ public class WorkerScoutAgent extends Agent {
                 enemyNaturalIndex = -1;
                 removedIndex = true;
             }
+            if (getGs().enemyNaturalBase != null
+                    && getGs().getGame().getBWMap().isVisible(getGs().enemyNaturalBase.getLocation())) {
+                lastNaturalVisitFrame = getGs().frameCount;
+            }
+            if (enemyBase != null && unit.getPosition().getDistance(enemyBase.getCenter()) <= 384) {
+                lastMainScoutFrame = getGs().frameCount;
+            }
             status = chooseNewStatus();
             cancelDisrupter();
             switch (status) {
                 case EXPLORE:
                     followPerimeter();
+                    break;
+                case BLOCK_NATURAL:
+                    blockNatural();
+                    break;
+                case HOLD_OUTSIDE:
+                    holdOutside();
                     break;
                 case DISRUPTING:
                     disrupt();
@@ -238,10 +355,162 @@ public class WorkerScoutAgent extends Agent {
         }
     }
 
+    private static class ThreatScan {
+        UnitInfo closestThreat = null;
+        double closestThreatDist = Double.MAX_VALUE;
+        boolean enemyCombatClose = false;
+        boolean rangedThreatClose = false;
+        boolean enemyStaticDefClose = false;
+        int attackingWorkers = 0;
+        boolean anyThreatNearby = false;
+        boolean enemyHasCombatVisible = false;
+    }
+
+    private ThreatScan scanThreats() {
+        ThreatScan scan = new ThreatScan();
+        if (mySim == null || mySim.enemies == null) return scan;
+        for (UnitInfo e : mySim.enemies) {
+            if (e == null || e.unitType == null) continue;
+            if (!e.unitType.canAttack() && !Util.isStaticDefense(e)) continue;
+            double d = unitInfo.getDistance(e);
+            if (Util.isStaticDefense(e)) {
+                scan.enemyHasCombatVisible = true;
+                double staticRange = Math.max(224.0, e.groundRange + 64.0);
+                if (d <= staticRange) {
+                    scan.enemyStaticDefClose = true;
+                    scan.anyThreatNearby = true;
+                }
+                if (d < scan.closestThreatDist) {
+                    scan.closestThreatDist = d;
+                    scan.closestThreat = e;
+                }
+                continue;
+            }
+            if (e.unitType.isWorker()) {
+                boolean hostile = unitInfo.attackers.contains(e)
+                        || (e.visible && e.unit != null && e.unit.isAttacking())
+                        || d <= 72.0;
+                if (hostile) {
+                    if (d <= 128.0) scan.attackingWorkers++;
+                    if (d <= 160.0) scan.anyThreatNearby = true;
+                    if (d < scan.closestThreatDist) {
+                        scan.closestThreatDist = d;
+                        scan.closestThreat = e;
+                    }
+                }
+                continue;
+            }
+            // Non-worker combat unit (Zergling, Marine, Zealot, Hydra, Dragoon, etc.)
+            scan.enemyHasCombatVisible = true;
+            boolean isRanged = e.groundRange > 48.0;
+            if (isRanged && d <= e.groundRange + 96.0) {
+                scan.rangedThreatClose = true;
+                scan.anyThreatNearby = true;
+            } else if (!isRanged && d <= 176.0) {
+                scan.enemyCombatClose = true;
+                scan.anyThreatNearby = true;
+            }
+            if (d <= 256.0) scan.anyThreatNearby = true;
+            if (d < scan.closestThreatDist) {
+                scan.closestThreatDist = d;
+                scan.closestThreat = e;
+            }
+        }
+        return scan;
+    }
+
+    private boolean isEnemyPoolCompleted() {
+        for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+            if (e != null && e.unitType == UnitType.Zerg_Spawning_Pool) {
+                if (e.completed || (e.visible && e.unit != null && e.unit.isCompleted())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private Position getSafeOutsideWatchPosition() {
+        Position myStart = getGs().getPlayer().getStartLocation().toPosition();
+        Position ref = getGs().enemyNaturalBase != null
+                ? getGs().enemyNaturalBase.getCenter()
+                : (enemyBase != null ? enemyBase.getCenter() : getGs().mapCenter);
+        if (ref == null) return myStart;
+        double dx = myStart.getX() - ref.getX();
+        double dy = myStart.getY() - ref.getY();
+        double len = Math.hypot(dx, dy);
+        if (len < 1.0) return ref;
+        int tx = (int) Math.round(ref.getX() + (dx / len) * 288.0);
+        int ty = (int) Math.round(ref.getY() + (dy / len) * 288.0);
+        Position watch = new Position(
+                Math.max(32, Math.min(getGs().getGame().getBWMap().mapWidth() * 32 - 32, tx)),
+                Math.max(32, Math.min(getGs().getGame().getBWMap().mapHeight() * 32 - 32, ty)));
+        if (getGs().getGame().getBWMap().isValidPosition(watch)
+                && getGs().getGame().getBWMap().isWalkable(watch.toWalkPosition())) {
+            return watch;
+        }
+        return getGs().mapCenter != null ? getGs().mapCenter : myStart;
+    }
+
+    private void blockNatural() {
+        if (getGs().enemyNaturalBase == null) return;
+        if (blockStartFrame < 0) blockStartFrame = getGs().frameCount;
+        totalBlockFrames++;
+        Position natCenter = Util.getUnitCenterPosition(
+                getGs().enemyNaturalBase.getLocation().toPosition(), UnitType.Zerg_Hatchery);
+        // Dance slightly inside the Hatchery footprint so a Zerg Drone cannot drop a 12-Hatch
+        if (unit.getPosition().getDistance(natCenter) <= 40 && getGs().frameCount % 16 == 0) {
+            blockDancePhase = (blockDancePhase + 1) % 4;
+        }
+        int ox = (blockDancePhase == 0 || blockDancePhase == 1) ? 20 : -20;
+        int oy = (blockDancePhase == 0 || blockDancePhase == 2) ? 16 : -16;
+        Position target = natCenter.add(new Position(ox, oy));
+        if (getGs().getGame().getBWMap().isValidPosition(target)) {
+            UtilMicro.move(unit, target);
+        } else {
+            UtilMicro.move(unit, natCenter);
+        }
+    }
+
+    private void holdOutside() {
+        if (holdOutsideStartFrame < 0) holdOutsideStartFrame = getGs().frameCount;
+        ThreatScan scan = scanThreats();
+        Position myStart = getGs().getPlayer().getStartLocation().toPosition();
+        if (scan.closestThreat != null && scan.closestThreatDist <= 224.0) {
+            Position tp = scan.closestThreat.lastPosition;
+            int[] esc = computeSafeEscapePoint(
+                    unit.getPosition().getX(), unit.getPosition().getY(),
+                    tp.getX(), tp.getY(),
+                    myStart.getX(), myStart.getY(),
+                    160);
+            Position escPos = new Position(
+                    Math.max(32, Math.min(getGs().getGame().getBWMap().mapWidth() * 32 - 32, esc[0])),
+                    Math.max(32, Math.min(getGs().getGame().getBWMap().mapHeight() * 32 - 32, esc[1])));
+            if (getGs().getGame().getBWMap().isValidPosition(escPos)) {
+                UtilMicro.move(unit, escPos);
+                return;
+            }
+        }
+        // Periodically peek at the enemy natural expansion if Zerg still has 1 base and no threats are close
+        if (getGs().enemyRace == Race.Zerg
+                && getGs().enemyNaturalBase != null
+                && IntelligenceAgency.getNumEnemyBases(getGs().getIH().enemy()) <= 1
+                && getGs().frameCount - lastNaturalVisitFrame >= 24 * 14
+                && unit.getHitPoints() > SCOUT_RETREAT_HP
+                && !scan.anyThreatNearby) {
+            UtilMicro.move(unit, getGs().enemyNaturalBase.getCenter());
+            return;
+        }
+        Position watch = getSafeOutsideWatchPosition();
+        if (unit.getPosition().getDistance(watch) > 96.0) {
+            UtilMicro.move(unit, watch);
+        }
+    }
+
     private Status chooseNewStatus() {
         if (status == Status.DISRUPTING) {
             if (finishedDisrupting || (stoppedDisrupting && !unitInfo.attackers.isEmpty() && mySim.lose))
-                return Status.EXPLORE;
+                return Status.HOLD_OUTSIDE;
             return Status.DISRUPTING;
         }
         if (status == Status.PROXYING) {
@@ -260,7 +529,7 @@ public class WorkerScoutAgent extends Agent {
                                 ableToProxy = false;
                                 proxier.cancelConstruction();
                                 proxier = null;
-                                return Status.EXPLORE;
+                                return Status.HOLD_OUTSIDE;
                             }
                         }
                     }
@@ -268,18 +537,64 @@ public class WorkerScoutAgent extends Agent {
                 }
             }
         }
-        if (finishedDisrupting) return Status.EXPLORE;
+
+        ThreatScan scan = scanThreats();
+        int hp = unit.getHitPoints();
+        boolean singleWorkerLowHp = scan.attackingWorkers >= 1 && hp <= 38;
+        boolean mustRetreat = shouldRetreatFromMain(
+                hp,
+                scan.enemyCombatClose,
+                scan.rangedThreatClose,
+                scan.attackingWorkers >= 2,
+                singleWorkerLowHp,
+                scan.enemyStaticDefClose);
+
+        if (mustRetreat) {
+            holdOutsideStartFrame = getGs().frameCount;
+            blockStartFrame = -1;
+            return Status.HOLD_OUTSIDE;
+        }
+
+        if (status == Status.HOLD_OUTSIDE) {
+            int framesOutside = holdOutsideStartFrame >= 0 ? getGs().frameCount - holdOutsideStartFrame : 0;
+            if (shouldRepokeMain(framesOutside, hp, scan.anyThreatNearby, getGs().frameCount)) {
+                holdOutsideStartFrame = -1;
+                return Status.EXPLORE;
+            }
+            return Status.HOLD_OUTSIDE;
+        }
+
         String strat = getGs().getStrat().name;
-        if (getGs().luckyDraw >= 0.7 && ableToProxy && strat.equals("TwoPortWraith") && !getGs().learningManager.isNaughty() && !getGs().tech.MBs.isEmpty() && !getGs().eco.refineriesAssigned.isEmpty()) {
+        if (getGs().luckyDraw >= 0.7 && ableToProxy && strat.equals("TwoPortWraith")
+                && !getGs().learningManager.isNaughty() && !getGs().tech.MBs.isEmpty() && !getGs().eco.refineriesAssigned.isEmpty()) {
             return Status.PROXYING;
         }
-        if (getGs().luckyDraw >= 0.35 || strat.equals("BioGreedyFE") || strat.equals("MechGreedyFE")
-                || strat.equals("BioMechGreedyFE") || strat.equals("ProxyBBS") || strat.equals("ProxyEightRax") || getGs().learningManager.isNaughty())
-            return Status.EXPLORE;
-        if (getGs().enemyRace != Race.Zerg || stoppedDisrupting || finishedDisrupting) return Status.EXPLORE;
-        if (IntelligenceAgency.getNumEnemyBases(getGs().getIH().enemy()) == 1 && currentVertex == enemyNaturalIndex) {
-            return Status.DISRUPTING;
+
+        // Zero-mineral 12-Hatch body-block against Zerg when safe and Zerg is still on 1 base
+        if (getGs().enemyNaturalBase != null) {
+            int enemyBases = IntelligenceAgency.getNumEnemyBases(getGs().getIH().enemy());
+            boolean enemyCombat = scan.enemyHasCombatVisible
+                    || IntelligenceAgency.getNumberEnemyType(UnitType.Zerg_Zergling) > 0;
+            boolean poolDone = isEnemyPoolCompleted();
+            boolean shouldBlock = shouldBlockEnemyNatural(
+                    getGs().enemyRace,
+                    getGs().frameCount,
+                    enemyBases,
+                    enemyCombat,
+                    poolDone,
+                    totalBlockFrames,
+                    hp,
+                    getGs().getStrat().proxy);
+            if (shouldBlock) {
+                // First confirm the main base at least once (or if we're already passing by the natural)
+                boolean nearNatural = unit.getPosition().getDistance(getGs().enemyNaturalBase.getCenter()) <= 360.0;
+                boolean alreadySawMain = lastMainScoutFrame > 0;
+                if (status == Status.BLOCK_NATURAL || (alreadySawMain && nearNatural) || currentVertex == enemyNaturalIndex) {
+                    return Status.BLOCK_NATURAL;
+                }
+            }
         }
+        blockStartFrame = -1;
         return Status.EXPLORE;
     }
 
@@ -297,22 +612,11 @@ public class WorkerScoutAgent extends Agent {
             return enemyBaseBorders.get(currentVertex);
         }
 
-        UnitInfo closestEnemy = null;
-        double minEnemyDist = Double.MAX_VALUE;
-        for (UnitInfo e : mySim.enemies) {
-            if (e.unitType.isWorker() && e.visible && !e.unit.isAttacking()) continue;
-            if (!e.unitType.canAttack() && !Util.isStaticDefense(e)) continue;
-            double d = unitInfo.getDistance(e);
-            if (d < minEnemyDist) {
-                minEnemyDist = d;
-                closestEnemy = e;
-            }
-        }
-
-        if (closestEnemy != null && minEnemyDist < 160 && getGs().frameCount - lastDirectionFlipFrame > 24) {
-            double enemyToVertex = closestEnemy.getDistance(enemyBaseBorders.get(currentVertex));
+        ThreatScan scan = scanThreats();
+        if (scan.closestThreat != null && scan.closestThreatDist < 192.0 && getGs().frameCount - lastDirectionFlipFrame > 18) {
+            double enemyToVertex = scan.closestThreat.getDistance(enemyBaseBorders.get(currentVertex));
             double myToVertex = unit.getDistance(enemyBaseBorders.get(currentVertex));
-            if (enemyToVertex < myToVertex) {
+            if (enemyToVertex < myToVertex + 32.0) {
                 explorationDirection *= -1;
                 lastDirectionFlipFrame = getGs().frameCount;
                 currentVertex = (currentVertex + explorationDirection + enemyBaseBorders.size()) % enemyBaseBorders.size();
@@ -463,11 +767,13 @@ public class WorkerScoutAgent extends Agent {
     }
 
     enum Status {
-        EXPLORE, DISRUPTING, IDLE, PROXYING
+        EXPLORE, BLOCK_NATURAL, HOLD_OUTSIDE, DISRUPTING, IDLE, PROXYING
     }
 
     public String statusToString() {
         if (status == Status.EXPLORE) return "Exploring";
+        if (status == Status.BLOCK_NATURAL) return "Blocking Natural";
+        if (status == Status.HOLD_OUTSIDE) return "Holding Outside";
         if (status == Status.DISRUPTING) return "Disrupting";
         if (status == Status.PROXYING) return "Proxying";
         if (status == Status.IDLE) return "Idle";

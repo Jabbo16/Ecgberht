@@ -7,6 +7,8 @@ import org.openbw.bwapi4j.Position;
 import org.openbw.bwapi4j.unit.Bunker;
 import org.openbw.bwapi4j.unit.Marine;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -118,9 +120,15 @@ public class SquadManager {
         }
         boolean globalDefense = getGs().mil.defense;
         boolean isProxy = getGs().getStrat() != null && getGs().getStrat().proxy;
+        int enemyKnownBases = getGs().baseManager != null ? getGs().baseManager.getEnemyBases().size() : 0;
         for (Squad s : squads.values()) {
             if (s.members.isEmpty()) continue;
             if (mainSquad != null && s != mainSquad && s.getSquadCenter() != null && mainSquad.getSquadCenter() != null) {
+                boolean onSeparateRaid = enemyKnownBases >= 2
+                        && s.getSquadMembersCount() >= 4
+                        && s.attack != null && mainSquad.attack != null
+                        && s.attack.getDistance(mainSquad.attack) > 512.0;
+                if (onSeparateRaid) continue;
                 double dist = s.getSquadCenter().getDistance(mainSquad.getSquadCenter());
                 if (SquadMovement.shouldMergeSmallSquad(s.getSquadMembersCount(), mainSquadPower, dist, globalDefense, isProxy)
                         && (s.status == Squad.Status.ATTACK || s.status == Squad.Status.ADVANCE)) {
@@ -135,7 +143,27 @@ public class SquadManager {
 
     void updateBunkers() {
         int frame = getGs().frameCount;
-        for (Map.Entry<Bunker, Set<UnitInfo>> bunkerEntry : getGs().tech.DBs.entrySet()) {
+        org.openbw.bwapi4j.Position defPos = getGs().mil.defendPosition;
+        bwem.Area mainArea = (getGs().mainCC != null && getGs().mainCC.first != null)
+                ? getGs().mainCC.first.getArea() : null;
+        bwem.Area natArea = getGs().naturalArea;
+        boolean hasNaturalCC = natArea != null && getGs().CCs.keySet().stream()
+                .anyMatch(b -> b != null && natArea.equals(b.getArea()));
+        boolean expandedToNatural = (getGs().CCs.size() >= 2 || hasNaturalCC)
+                && getGs().naturalChoke != null
+                && defPos != null
+                && defPos.getDistance(getGs().naturalChoke.getCenter().toPosition()) <= 320.0;
+
+        // Process frontline/natural bunkers closest to defendPosition FIRST so rear bunkers never steal Marines
+        List<Map.Entry<Bunker, Set<UnitInfo>>> sortedBunkers = new ArrayList<>(getGs().tech.DBs.entrySet());
+        if (defPos != null) {
+            sortedBunkers.sort(Comparator.comparingDouble(e ->
+                    (e.getKey() != null && e.getKey().exists())
+                            ? e.getKey().getPosition().getDistance(defPos)
+                            : Double.MAX_VALUE));
+        }
+
+        for (Map.Entry<Bunker, Set<UnitInfo>> bunkerEntry : sortedBunkers) {
             Bunker bunker = bunkerEntry.getKey();
             Set<UnitInfo> assigned = bunkerEntry.getValue();
             if (bunker == null || !bunker.exists() || !bunker.isCompleted()) continue;
@@ -143,10 +171,21 @@ public class SquadManager {
             // Clean up dead or non-existent Marines from assigned tracking
             assigned.removeIf(u -> u == null || u.unit == null || !u.unit.exists());
 
+            bwem.Area bunkerArea = (getGs().bwem != null && getGs().bwem.getMap() != null)
+                    ? getGs().bwem.getMap().getArea(bunker.getTilePosition()) : null;
+            boolean bunkerInMain = mainArea != null && mainArea.equals(bunkerArea);
+            boolean bunkerInNat = natArea != null && natArea.equals(bunkerArea);
+            double distToDef = defPos != null ? bunker.getPosition().getDistance(defPos) : 0.0;
+            boolean obsoleteMain = ecgberht.Util.RangedMicro.isObsoleteMainBunker(
+                    expandedToNatural, bunkerInMain, bunkerInNat, distToDef);
+
             UnitInfo bunkerUI = getGs().unitStorage.getAllyUnits().get(bunker);
             SimInfo bunkerSim = bunkerUI != null ? getGs().sim.getSimulation(bunkerUI, SimInfo.SimType.MIX) : null;
             boolean hasSimEnemies = bunkerSim != null && !bunkerSim.enemies.isEmpty();
 
+            boolean currentlyLoaded = !bunker.getLoadedUnits().isEmpty();
+            // Hysteresis: keep loaded Marines inside while enemies remain within 576px (prevents load/unload ping-pong)
+            double approachRadius = currentlyLoaded ? 576.0 : 480.0;
             boolean hasApproachingEnemies = false;
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
                 if (e == null || e.lastPosition == null || e.unitType.isBuilding() || e.unitType.isWorker()) continue;
@@ -155,7 +194,7 @@ public class SquadManager {
                         || e.unitType == org.openbw.bwapi4j.type.UnitType.Protoss_Carrier
                         || e.unitType == org.openbw.bwapi4j.type.UnitType.Protoss_Reaver;
                 if (!isThreat) continue;
-                if (bunker.getPosition().getDistance(e.lastPosition) <= 480) {
+                if (bunker.getPosition().getDistance(e.lastPosition) <= approachRadius) {
                     hasApproachingEnemies = true;
                     break;
                 }
@@ -165,7 +204,8 @@ public class SquadManager {
                     hasSimEnemies,
                     IntelligenceAgency.enemyIsRushing(),
                     getGs().mil.defense,
-                    hasApproachingEnemies);
+                    hasApproachingEnemies,
+                    obsoleteMain);
 
             if (shouldGarrison) {
                 int loadedCount = bunker.getLoadedUnits().size();
@@ -178,7 +218,8 @@ public class SquadManager {
                 }
                 int slotsNeeded = Math.max(0, 4 - loadedCount - walkingCount);
 
-                // Search across ALL Marines in our army/squads (not just bunkerSim.allies!)
+                // Search across ALL Marines in our army/squads (obsolete main bunkers only pull very local Marines)
+                double maxPullDist = obsoleteMain ? 384.0 : (getGs().mil.defense ? 1100.0 : 750.0);
                 while (slotsNeeded > 0) {
                     UnitInfo bestMarine = null;
                     double bestDist = Double.MAX_VALUE;
@@ -188,7 +229,6 @@ public class SquadManager {
                         if (m.getTransport() != null) continue;
                         boolean alreadyAssignedSomewhere = getGs().tech.DBs.values().stream().anyMatch(s -> s.contains(u));
                         if (alreadyAssignedSomewhere) continue;
-                        double maxPullDist = getGs().mil.defense ? 1100 : 750;
                         double dist = m.getDistance(bunker);
                         if (dist <= maxPullDist && dist < bestDist) {
                             bestDist = dist;

@@ -12,12 +12,14 @@ import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
 import org.openbw.bwapi4j.Player;
+import org.openbw.bwapi4j.Position;
 import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.type.Race;
 import org.openbw.bwapi4j.type.UnitType;
 import org.openbw.bwapi4j.unit.*;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map.Entry;
 import java.util.stream.Collectors;
@@ -26,6 +28,73 @@ public class ChoosePosition extends BrainAction {
 
     public ChoosePosition(String name, GameState gh) {
         super(name, gh);
+    }
+
+    /**
+     * Pure expansion base scorer (lower is better): favors the natural for the 2nd base,
+     * and for 3rd+ bases balances proximity to our main with safety away from the enemy
+     * and avoidance of contested or recently destroyed expansion sites.
+     */
+    public static double scoreExpansionCandidate(
+            double distToMyMain,
+            double distToEnemyMain,
+            double distToClosestEnemyBase,
+            int nearbyEnemyThreats,
+            boolean isNatural,
+            boolean recentlyDestroyed,
+            boolean hasGas) {
+        if (isNatural && !recentlyDestroyed && nearbyEnemyThreats == 0) {
+            return distToMyMain - 2000.0;
+        }
+        double enemyRefDist = Math.min(distToEnemyMain, distToClosestEnemyBase);
+        double score = distToMyMain - 0.55 * enemyRefDist;
+        if (hasGas) score -= 150.0;
+        if (recentlyDestroyed) score += 1600.0;
+        score += nearbyEnemyThreats * 900.0;
+        return score;
+    }
+
+    /**
+     * Ensures Missile Turrets are spaced out cleanly instead of stacking tile-to-tile.
+     */
+    public static boolean isWellSpacedFromTurrets(
+            TilePosition candidate,
+            List<TilePosition> existingTurrets,
+            double minSpacingTiles) {
+        if (candidate == null) return false;
+        if (existingTurrets == null || existingTurrets.isEmpty()) return true;
+        for (TilePosition t : existingTurrets) {
+            if (t != null && t.getDistance(candidate) < minSpacingTiles) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Picks the most exposed building/perimeter anchor (furthest from any existing turret,
+     * requiring at least minUncoveredDistTiles) so perimeter turrets actually ring the base
+     * against Mutalisk harass instead of clumping in one corner.
+     */
+    public static TilePosition pickMostExposedTurretAnchor(
+            List<TilePosition> buildingAnchors,
+            List<TilePosition> existingTurrets,
+            double minUncoveredDistTiles) {
+        if (buildingAnchors == null || buildingAnchors.isEmpty()) return null;
+        TilePosition best = null;
+        double bestMinDist = -1.0;
+        for (TilePosition anchor : buildingAnchors) {
+            if (anchor == null) continue;
+            double nearest = Double.MAX_VALUE;
+            if (existingTurrets != null) {
+                for (TilePosition t : existingTurrets) {
+                    if (t != null) nearest = Math.min(nearest, t.getDistance(anchor));
+                }
+            }
+            if (nearest >= minUncoveredDistTiles && nearest > bestMinDist) {
+                bestMinDist = nearest;
+                best = anchor;
+            }
+        }
+        return best;
     }
 
     @Override
@@ -126,6 +195,40 @@ public class ChoosePosition extends BrainAction {
                     gameState.chosenToBuild = UnitType.None;
                     return BrainStatus.FAILURE;
                 }
+                final Position myMainPos = main.toPosition();
+                final Position enemyMainPos = gameState.enemyMainBase != null
+                        ? gameState.enemyMainBase.getCenter() : null;
+                final List<Position> enemyBasePositions = new ArrayList<>();
+                if (gameState.baseManager != null) {
+                    for (BaseManager.Garrison eg : gameState.baseManager.getEnemyBases()) {
+                        if (eg != null && eg.base != null) enemyBasePositions.add(eg.base.getCenter());
+                    }
+                }
+                valid.sort(Comparator.comparingDouble(b -> {
+                    Position bCenter = b.getCenter();
+                    double distMyMain = Util.getGroundDistance(myMainPos, bCenter);
+                    if (distMyMain == Integer.MAX_VALUE) distMyMain = myMainPos.getDistance(bCenter);
+                    double distEnemyMain = enemyMainPos != null ? enemyMainPos.getDistance(bCenter) : 2000.0;
+                    double distClosestEnemy = distEnemyMain;
+                    for (Position ep : enemyBasePositions) {
+                        distClosestEnemy = Math.min(distClosestEnemy, ep.getDistance(bCenter));
+                    }
+                    int nearbyThreats = 0;
+                    for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
+                        if (e == null || e.lastPosition == null || e.unitType == null) continue;
+                        if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
+                        if (gameState.frameCount - e.lastVisibleFrame > 24 * 30) continue;
+                        if ((e.unitType.canAttack() || e.unitType.isBuilding()) && e.lastPosition.getDistance(bCenter) <= 450.0) {
+                            nearbyThreats++;
+                        }
+                    }
+                    boolean isNat = gameState.naturalArea != null && gameState.naturalArea.equals(b.getArea());
+                    boolean recentlyDestroyed = ecgberht.BuildingMap.isBaseRecentlyDestroyed(b.getLocation(), gameState.frameCount);
+                    boolean hasGas = !b.getGeysers().isEmpty();
+                    return scoreExpansionCandidate(
+                            distMyMain, distEnemyMain, distClosestEnemy,
+                            nearbyThreats, isNat, recentlyDestroyed, hasGas);
+                }));
                 gameState.chosenPosition = valid.get(0).getLocation();
                 return BrainStatus.SUCCESS;
             } else {
@@ -170,6 +273,23 @@ public class ChoosePosition extends BrainAction {
                         || gameState.getStrat().name.equals("BioGreedyFE")
                         || gameState.getStrat().name.equals("14CC")
                         || gameState.getStrat().name.equals("BioMechGreedyFE");
+                boolean enemyThreatAtNatural = false;
+                if (gameState.naturalChoke != null) {
+                    org.openbw.bwapi4j.Position natChokePos = gameState.naturalChoke.getCenter().toPosition();
+                    for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
+                        if (e == null || e.lastPosition == null || e.unitType == null) continue;
+                        if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
+                        if (!e.unitType.canAttack()) continue;
+                        if (gameState.frameCount - e.lastVisibleFrame > 24 * 10) continue;
+                        bwem.Area eArea = (e.lastTileposition != null && gameState.getGame().getBWMap().isValidPosition(e.lastTileposition))
+                                ? gameState.bwem.getMap().getArea(e.lastTileposition) : null;
+                        if ((gameState.naturalArea != null && gameState.naturalArea.equals(eArea))
+                                || e.lastPosition.getDistance(natChokePos) <= 384.0) {
+                            enemyThreatAtNatural = true;
+                            break;
+                        }
+                    }
+                }
                 boolean wantNaturalBunker = ecgberht.Util.RangedMicro.shouldPlaceBunkerAtNatural(
                         gameState.naturalChoke != null,
                         defendPosIsMainChoke,
@@ -178,7 +298,8 @@ public class ChoosePosition extends BrainAction {
                         gameState.CCs.size(),
                         gameState.isGoingToExpand(),
                         gameState.getStrat().wallNatural,
-                        isGreedyOr14CC);
+                        isGreedyOr14CC,
+                        enemyThreatAtNatural);
                 if (gameState.chosenToBuild == UnitType.Terran_Bunker
                         && !(gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg)) {
                     ecgberht.bweb.Wall bunkerWall = wantNaturalBunker
@@ -202,6 +323,7 @@ public class ChoosePosition extends BrainAction {
                         origin = gameState.mainCC.first.getLocation();
                     } else origin = self.getStartLocation();
                 } else if (gameState.chosenToBuild.equals(UnitType.Terran_Missile_Turret)) {
+                    List<TilePosition> allTurrets = getAllPlannedAndBuiltTurretTiles();
                     TilePosition chokeOrigin;
                     if (gameState.mil.defendPosition != null) chokeOrigin = gameState.mil.defendPosition.toTilePosition();
                     else if (gameState.tech.DBs.isEmpty()) {
@@ -211,25 +333,69 @@ public class ChoosePosition extends BrainAction {
                         chokeOrigin = gameState.tech.DBs.keySet().stream().findFirst().map(UnitImpl::getTilePosition).orElse(self.getStartLocation());
                     }
 
-                    origin = chokeOrigin; // fallback/default
-                    int turretsPerBaseTarget = ecgberht.IntelligenceAgency.enemyHasAirOrCloakedThreats() ? 3 : 2;
-                    if (getTurretsNear(chokeOrigin) >= 1) {
-                        for (BaseManager.Garrison b : gameState.baseManager.getMyBases()) {
-                            TilePosition basePos = b.tile;
-                            if (getTurretsNear(basePos) < turretsPerBaseTarget) {
-                                ecgberht.bweb.Station st = ecgberht.bweb.Station.Stations.getStation(b.base);
-                                if (st != null && st.getDefenses() != null) {
-                                    for (TilePosition def : st.getDefenses()) {
-                                        if (gameState.testMap.tileBuildableExact(def, UnitType.Terran_Missile_Turret)) {
-                                            gameState.testMap = gameState.map.clone();
-                                            gameState.chosenPosition = def;
-                                            return BrainStatus.SUCCESS;
-                                        }
+                    origin = chokeOrigin;
+                    // Tier 1: Front choke turret (anti-Lurker / DT / front air)
+                    if (getTurretsNear(chokeOrigin, 8.5) == 0) {
+                        TilePosition chokeSpot = findSpacedTurretPosition(chokeOrigin, allTurrets, 4.5, 9);
+                        if (chokeSpot != null) {
+                            gameState.testMap = gameState.map.clone();
+                            gameState.chosenPosition = chokeSpot;
+                            return BrainStatus.SUCCESS;
+                        }
+                    }
+
+                    // Tier 2: Established bases' mineral lines (Main -> Natural -> 3rd+), up to 2 well-spaced turrets each
+                    List<BaseManager.Garrison> myBases = new ArrayList<>(gameState.baseManager.getMyBases());
+                    TilePosition mainTile = (gameState.mainCC != null && gameState.mainCC.first != null)
+                            ? gameState.mainCC.first.getLocation() : self.getStartLocation();
+                    myBases.sort(Comparator.comparingDouble(b -> b.tile.getDistance(mainTile)));
+
+                    for (BaseManager.Garrison b : myBases) {
+                        if (b == null || b.depot == null || !b.depot.exists()) continue;
+                        // Skip brand-new unestablished expansions until CC is nearly complete
+                        if (!b.depot.isCompleted() && b.depot.getRemainingBuildTime() > 24 * 18) continue;
+                        if (isBaseUnderGroundAttack(b.base)) continue;
+
+                        ecgberht.bweb.Station st = ecgberht.bweb.Station.Stations.getStation(b.base);
+                        TilePosition resAnchor = (st != null && st.getResourceCentroid() != null)
+                                ? st.getResourceCentroid().toTilePosition() : b.tile;
+                        if (getTurretsNear(resAnchor, 8.5) < 2) {
+                            if (st != null && st.getDefenses() != null) {
+                                for (TilePosition def : st.getDefenses()) {
+                                    if (isValidTurretTile(def, allTurrets, 4.5)) {
+                                        gameState.testMap = gameState.map.clone();
+                                        gameState.chosenPosition = def;
+                                        return BrainStatus.SUCCESS;
                                     }
                                 }
-                                origin = basePos;
-                                break;
                             }
+                            TilePosition mineralSpot = findSpacedTurretPosition(resAnchor, allTurrets, 4.5, 8);
+                            if (mineralSpot != null) {
+                                gameState.testMap = gameState.map.clone();
+                                gameState.chosenPosition = mineralSpot;
+                                return BrainStatus.SUCCESS;
+                            }
+                        }
+                    }
+
+                    // Tier 3: Base perimeter & production ring (prevents Mutalisks flying freely into main/nat/production)
+                    List<TilePosition> exposedAnchors = collectExposedBaseAndProductionAnchors();
+                    TilePosition exposedAnchor = pickMostExposedTurretAnchor(exposedAnchors, allTurrets, 6.0);
+                    if (exposedAnchor != null) {
+                        TilePosition perimSpot = findSpacedTurretPosition(exposedAnchor, allTurrets, 4.8, 7);
+                        if (perimSpot != null) {
+                            gameState.testMap = gameState.map.clone();
+                            gameState.chosenPosition = perimSpot;
+                            return BrainStatus.SUCCESS;
+                        }
+                        origin = exposedAnchor;
+                    } else {
+                        // Fallback spaced search near choke / main
+                        TilePosition fallbackSpot = findSpacedTurretPosition(origin, allTurrets, 4.0, 12);
+                        if (fallbackSpot != null) {
+                            gameState.testMap = gameState.map.clone();
+                            gameState.chosenPosition = fallbackSpot;
+                            return BrainStatus.SUCCESS;
                         }
                     }
                 } else if (gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg) {
@@ -305,17 +471,97 @@ public class ChoosePosition extends BrainAction {
         }
     }
 
-    private int getTurretsNear(TilePosition pos) {
+    private List<TilePosition> getAllPlannedAndBuiltTurretTiles() {
+        List<TilePosition> list = new ArrayList<>();
+        for (Unit turret : gameState.tech.Ts) {
+            if (turret != null && turret.exists()) list.add(turret.getTilePosition());
+        }
+        for (Building w : gameState.eco.workerTask.values()) {
+            if (w instanceof MissileTurret && w.exists()) list.add(w.getTilePosition());
+        }
+        for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
+            if (w.first == UnitType.Terran_Missile_Turret && w.second != null) list.add(w.second);
+        }
+        return list;
+    }
+
+    private boolean isValidTurretTile(TilePosition tp, List<TilePosition> existingTurrets, double minSpacingTiles) {
+        if (tp == null) return false;
+        if (!gameState.getGame().getBWMap().isValidPosition(tp)) return false;
+        if (gameState.getGame().getBWMap().hasCreep(tp)) return false;
+        if (!isWellSpacedFromTurrets(tp, existingTurrets, minSpacingTiles)) return false;
+        return gameState.testMap.tileBuildableExact(tp, UnitType.Terran_Missile_Turret);
+    }
+
+    private TilePosition findSpacedTurretPosition(
+            TilePosition anchor,
+            List<TilePosition> existingTurrets,
+            double minSpacingTiles,
+            int maxRadius) {
+        if (anchor == null) return null;
+        int mapW = gameState.getGame().getBWMap().mapWidth();
+        int mapH = gameState.getGame().getBWMap().mapHeight();
+        bwem.Area anchorArea = (gameState.bwem != null && gameState.bwem.getMap() != null
+                && gameState.getGame().getBWMap().isValidPosition(anchor))
+                ? gameState.bwem.getMap().getArea(anchor) : null;
+        TilePosition best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (int dx = -maxRadius; dx <= maxRadius; dx++) {
+            for (int dy = -maxRadius; dy <= maxRadius; dy++) {
+                TilePosition cand = new TilePosition(anchor.getX() + dx, anchor.getY() + dy);
+                if (cand.getX() < 1 || cand.getY() < 1 || cand.getX() >= mapW - 2 || cand.getY() >= mapH - 2) continue;
+                if (anchorArea != null) {
+                    bwem.Area candArea = gameState.bwem.getMap().getArea(cand);
+                    if (candArea != null && !candArea.equals(anchorArea)) continue;
+                }
+                if (!isValidTurretTile(cand, existingTurrets, minSpacingTiles)) continue;
+                double dist = cand.getDistance(anchor);
+                if (dist < bestScore) {
+                    bestScore = dist;
+                    best = cand;
+                }
+            }
+        }
+        return best;
+    }
+
+    private boolean isBaseUnderGroundAttack(Base base) {
+        if (base == null) return false;
+        org.openbw.bwapi4j.Position center = base.getCenter();
+        int enemyGround = 0;
+        for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
+            if (e == null || e.lastPosition == null || e.flying || e.unitType == null) continue;
+            if (e.unitType.isWorker() || !e.unitType.canAttack()) continue;
+            if (gameState.frameCount - e.lastVisibleFrame > 24 * 12) continue;
+            if (e.lastPosition.getDistance(center) <= 384.0) enemyGround++;
+        }
+        return enemyGround >= 2;
+    }
+
+    private List<TilePosition> collectExposedBaseAndProductionAnchors() {
+        List<TilePosition> anchors = new ArrayList<>();
+        for (Unit u : gameState.tech.MBs) if (u != null && u.exists()) anchors.add(u.getTilePosition());
+        for (Unit u : gameState.tech.Fs) if (u != null && u.exists()) anchors.add(u.getTilePosition());
+        for (Unit u : gameState.tech.Ps) if (u != null && u.exists()) anchors.add(u.getTilePosition());
+        for (ResearchingFacility u : gameState.tech.UBs) if (u != null && u.exists()) anchors.add(u.getTilePosition());
+        for (Unit u : gameState.SBs) if (u != null && u.exists()) anchors.add(u.getTilePosition());
+        for (CommandCenter cc : gameState.CCs.values()) {
+            if (cc != null && cc.exists() && cc.isCompleted()) anchors.add(cc.getTilePosition());
+        }
+        return anchors;
+    }
+
+    private int getTurretsNear(TilePosition pos, double radiusTiles) {
         int count = 0;
         if (pos == null) return 999;
         for (Unit turret : gameState.tech.Ts) {
-            if (turret.getTilePosition().getDistance(pos) < 18) count++;
+            if (turret.getTilePosition().getDistance(pos) < radiusTiles) count++;
         }
         for (Building w : gameState.eco.workerTask.values()) {
-            if (w instanceof MissileTurret && w.getTilePosition().getDistance(pos) < 18) count++;
+            if (w instanceof MissileTurret && w.getTilePosition().getDistance(pos) < radiusTiles) count++;
         }
         for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
-            if (w.first == UnitType.Terran_Missile_Turret && w.second != null && w.second.getDistance(pos) < 18) count++;
+            if (w.first == UnitType.Terran_Missile_Turret && w.second != null && w.second.getDistance(pos) < radiusTiles) count++;
         }
         return count;
     }

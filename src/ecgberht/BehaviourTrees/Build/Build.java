@@ -181,7 +181,7 @@ public class Build extends BrainAction {
         int blacklistDuration = (type == UnitType.Terran_Refinery || type == UnitType.Terran_Command_Center)
                 ? 24 * 30
                 : PLACEMENT_BLACKLIST_FRAMES;
-        BuildingMap.blacklistPlacement(tp, type, gameState.frameCount + blacklistDuration);
+        BuildingMap.blacklistPlacementWithBackoff(tp, type, gameState.frameCount, blacklistDuration);
     }
 
     private void nudgeBuilderWalkable(SCV chosen, Position realEnd, UnitType type) {

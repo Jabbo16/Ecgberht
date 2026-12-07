@@ -33,15 +33,18 @@ public class ChooseAcademy extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             Strategy strat = gameState.getStrat();
+            boolean urgentCloakThreat = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar)
+                    || IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker)
+                    || IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.LurkerRush;
+            if (urgentOnly && !strat.buildUnits.contains(UnitType.Terran_Academy) && !urgentCloakThreat) {
+                return BrainStatus.FAILURE;
+            }
             if (urgentOnly && (strat.name.equals("FullMech") || strat.name.equals("MechGreedyFE"))
-                    && !IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar)
-                    && !IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker)) {
+                    && !urgentCloakThreat) {
                 return BrainStatus.FAILURE;
             }
             if (strat.name.equals("FullMech") || strat.name.equals("MechGreedyFE")) {
-                if (gameState.tech.Fs.size() >= strat.facPerCC
-                        || IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar)
-                        || IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker)) {
+                if (gameState.tech.Fs.size() >= strat.facPerCC || urgentCloakThreat) {
                     gameState.chosenToBuild = UnitType.Terran_Academy;
                     return BrainStatus.SUCCESS;
                 } else return BrainStatus.FAILURE;

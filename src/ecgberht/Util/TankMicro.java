@@ -32,10 +32,10 @@ public class TankMicro {
     public static final int LEAPFROG_STEP_AHEAD_PX = 160;  // vanguard sieges once >= 160px ahead of rear siege line
     public static final int ESCORT_MAX_LEAD_PX = 200;      // escorts hold near tank line instead of overextending
 
-    public static final int MIN_SIEGE_HOLD_FRAMES = 84;        // ~3.5s minimum hold after sieging
-    public static final int LEAPFROG_MAX_VANGUARD_HOLD_FRAMES = 24 * 6; // ~6s cap to prevent leapfrog deadlock
-    public static final int TARGET_LOST_GRACE_FRAMES = 42;     // ~1.75s grace against fog flicker
-    public static final int MIN_UNSIEGE_REENGAGE_FRAMES = 48;  // ~2.0s before re-sieging after unsieging
+    public static final int MIN_SIEGE_HOLD_FRAMES = 120;       // ~5.0s minimum hold after sieging (prevents yo-yo)
+    public static final int LEAPFROG_MAX_VANGUARD_HOLD_FRAMES = 24 * 8; // ~8s cap to prevent leapfrog deadlock
+    public static final int TARGET_LOST_GRACE_FRAMES = 48;     // ~2.0s grace against fog flicker
+    public static final int MIN_UNSIEGE_REENGAGE_FRAMES = 72;  // ~3.0s before re-sieging after unsieging
 
     private static final Map<Integer, TankState> tankStates = new HashMap<>();
 

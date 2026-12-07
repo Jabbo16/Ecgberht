@@ -267,18 +267,68 @@ public class Util {
         return broodWarDistance(pos.getX(), pos.getY(), (int) b[0], (int) b[1]);
     }
 
+    /**
+     * Pure attack-target scorer: prioritizes vulnerable/unprotected enemy bases (ResourceDepots)
+     * and penalizes slamming straight into heavily fortified static defense + army clusters.
+     * When preferSoftTargets is true (multi-prong raids), weakly defended expansions get a major bonus.
+     */
+    public static double scoreAttackTarget(
+            double buildingInfluence,
+            double distPx,
+            int nearbyEnemyStaticDefenses,
+            int nearbyEnemyCombatUnits,
+            boolean isResourceDepot,
+            boolean preferSoftTargets) {
+        double effectiveInfluence = buildingInfluence;
+        if (isResourceDepot && nearbyEnemyStaticDefenses == 0 && nearbyEnemyCombatUnits <= 2) {
+            effectiveInfluence *= preferSoftTargets ? 2.6 : 1.75;
+        } else if (isResourceDepot && nearbyEnemyStaticDefenses <= 1 && nearbyEnemyCombatUnits <= 4) {
+            effectiveInfluence *= preferSoftTargets ? 1.6 : 1.25;
+        }
+        double defensePenalty = 1.0
+                + nearbyEnemyStaticDefenses * (preferSoftTargets ? 1.8 : 0.75)
+                + nearbyEnemyCombatUnits * (preferSoftTargets ? 0.65 : 0.22);
+        return (effectiveInfluence * 1000.0) / (Math.max(128.0, distPx) * defensePenalty);
+    }
+
     public static Position chooseAttackPosition(Position p, boolean flying) {
+        return chooseAttackPosition(p, flying, false, null);
+    }
+
+    public static Position chooseAttackPosition(Position p, boolean flying, boolean preferSoftTargets, Position avoidTargetPos) {
         Position chosen = null;
         double maxScore = 0;
-        for (UnitInfo b : getGs().unitStorage.getEnemyUnits().values().stream().filter(u -> u.unitType.isBuilding()).collect(Collectors.toSet())) {
+        java.util.Collection<UnitInfo> allEnemyUnits = getGs().unitStorage.getEnemyUnits().values();
+        int nowFrame = getGs().frameCount;
+        for (UnitInfo b : allEnemyUnits.stream().filter(u -> u != null && u.unitType != null && u.unitType.isBuilding()).collect(Collectors.toSet())) {
+            if (b.lastPosition == null) continue;
+            if (avoidTargetPos != null && b.lastPosition.getDistance(avoidTargetPos) <= 512.0) continue;
             double dist = flying ? b.lastPosition.getDistance(p) : Util.getGroundDistance(p, b.lastPosition);
             if (!flying && dist == Integer.MAX_VALUE) continue;
+            int nearbyStaticDef = 0;
+            int nearbyCombat = 0;
+            for (UnitInfo e : allEnemyUnits) {
+                if (e == null || e.lastPosition == null || e.unitType == null) continue;
+                if (e.lastPosition.getDistance(b.lastPosition) > 384.0) continue;
+                if (isStaticDefense(e.unitType)) {
+                    nearbyStaticDef++;
+                } else if (!e.unitType.isBuilding() && !e.unitType.isWorker()
+                        && (e.unitType.canAttack() || e.unitType.isSpellcaster())
+                        && nowFrame - e.lastVisibleFrame <= 24 * 35) {
+                    nearbyCombat++;
+                }
+            }
             double influence = getScoreAttackPosition(b);
-            double score = influence / (2.5 * dist);
+            boolean isDepot = b.unitType.isResourceDepot();
+            double score = scoreAttackTarget(influence, dist, nearbyStaticDef, nearbyCombat, isDepot, preferSoftTargets);
             if (score > maxScore) {
                 chosen = b.lastPosition;
                 maxScore = score;
             }
+        }
+        // If avoidTargetPos filtered out all buildings, fall back without the exclusion
+        if (chosen == null && avoidTargetPos != null) {
+            return chooseAttackPosition(p, flying, preferSoftTargets, null);
         }
         if (chosen == null && getGs().baseManager != null) {
             for (BaseManager.Garrison g : getGs().baseManager.getScoutingBasesSorted()) {

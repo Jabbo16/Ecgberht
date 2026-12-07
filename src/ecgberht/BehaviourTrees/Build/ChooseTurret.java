@@ -55,8 +55,15 @@ public class ChooseTurret extends BrainAction {
             if (urgentOnly && !hasThreat) {
                 return BrainStatus.FAILURE;
             }
+            int establishedBases = 0;
+            for (ecgberht.BaseManager.Garrison b : gameState.baseManager.getMyBases()) {
+                if (b != null && b.depot != null && b.depot.exists()
+                        && (b.depot.isCompleted() || b.depot.getRemainingBuildTime() <= 24 * 18)) {
+                    establishedBases++;
+                }
+            }
             int requiredTurrets = computeRequiredTurrets(
-                    gameState.baseManager.getMyBases().size(),
+                    Math.max(1, establishedBases),
                     hasThreat,
                     hasConfirmedAir,
                     gameState.getArmySize() >= gameState.getStrat().armyForTurret);

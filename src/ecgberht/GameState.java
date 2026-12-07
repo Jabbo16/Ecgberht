@@ -836,45 +836,48 @@ public class GameState {
         return Math.ceil(workersRequired);
     }
 
+    /**
+     * Pure gate deciding when ProxyBBS / ProxyEightRax should pull surplus SCVs off minerals
+     * into militia: wait until the proxy Barracks are completed and at least 2 Marines are out
+     * (so SCVs keep mining instead of sitting idle for ~1 minute, and arrive at the proxy just
+     * as the attack threshold triggers).
+     */
+    public static boolean shouldPullProxyMilitia(
+            String stratName,
+            int completedBarracks,
+            int targetBarracks,
+            int completedMarines,
+            boolean alreadyAttacking) {
+        if (!"ProxyBBS".equals(stratName) && !"ProxyEightRax".equals(stratName)) return false;
+        if (completedBarracks < targetBarracks) return false;
+        return alreadyAttacking || completedMarines >= 2;
+    }
+
     void checkWorkerMilitia(int rax) {
-        if (getStrat().name.equals("ProxyBBS")) {
-            if (Util.countBuildingAll(UnitType.Terran_Barracks) == rax) {
-                List<Unit> aux = new ArrayList<>();
-                int count = eco.workerMining.size();
-                for (Entry<Worker, MineralPatch> scv : eco.workerMining.entrySet()) {
-                    if (count <= eco.workerCountToSustain) break;
-                    if (!scv.getKey().isCarryingMinerals()) {
-                        scv.getKey().move(new TilePosition(bw.getBWMap().mapWidth() / 2, bw.getBWMap().mapHeight() / 2).toPosition());
-                        mil.myArmy.add(unitStorage.getAllyUnits().get(scv.getKey()));
-                        if (eco.mineralsAssigned.containsKey(scv.getValue())) {
-                            eco.mining--;
-                            eco.mineralsAssigned.put(scv.getValue(), eco.mineralsAssigned.get(scv.getValue()) - 1);
-                        }
-                        aux.add(scv.getKey());
-                        count--;
-                    }
-                }
-                for (Unit u : aux) eco.workerMining.remove(u);
-            }
-        } else if (tech.MBs.size() == rax) {
-            List<Unit> aux = new ArrayList<>();
-            int count = eco.workerMining.size();
-            for (Entry<Worker, MineralPatch> scv : eco.workerMining.entrySet()) {
-                if (count <= eco.workerCountToSustain) break;
-                if (!scv.getKey().isCarryingMinerals()) {
-                    //addToSquad(scv.getKey());
-                    scv.getKey().stop(false);
-                    mil.myArmy.add(unitStorage.getAllyUnits().get(scv.getKey()));
-                    if (eco.mineralsAssigned.containsKey(scv.getValue())) {
-                        eco.mining--;
-                        eco.mineralsAssigned.put(scv.getValue(), eco.mineralsAssigned.get(scv.getValue()) - 1);
-                    }
-                    aux.add(scv.getKey());
-                    count--;
-                }
-            }
-            for (Unit u : aux) eco.workerMining.remove(u);
+        String stratName = getStrat().name;
+        int completedMarines = Util.countUnitTypeSelf(UnitType.Terran_Marine);
+        if (!shouldPullProxyMilitia(stratName, tech.MBs.size(), rax, completedMarines, firstTerranCheese)) {
+            return;
         }
+        Position rallyPos = !tech.MBs.isEmpty()
+                ? tech.MBs.iterator().next().getPosition()
+                : new TilePosition(bw.getBWMap().mapWidth() / 2, bw.getBWMap().mapHeight() / 2).toPosition();
+        List<Unit> aux = new ArrayList<>();
+        int count = eco.workerMining.size();
+        for (Entry<Worker, MineralPatch> scv : eco.workerMining.entrySet()) {
+            if (count <= eco.workerCountToSustain) break;
+            if (!scv.getKey().isCarryingMinerals()) {
+                scv.getKey().move(rallyPos);
+                mil.myArmy.add(unitStorage.getAllyUnits().get(scv.getKey()));
+                if (eco.mineralsAssigned.containsKey(scv.getValue())) {
+                    eco.mining--;
+                    eco.mineralsAssigned.put(scv.getValue(), eco.mineralsAssigned.get(scv.getValue()) - 1);
+                }
+                aux.add(scv.getKey());
+                count--;
+            }
+        }
+        for (Unit u : aux) eco.workerMining.remove(u);
     }
 
     public Unit getUnitToAttack(Unit myUnit, Set<Unit> closeSim) {
@@ -1242,12 +1245,46 @@ public class GameState {
         return macro.shouldAttack(macro.buildContext(this), requiredUnitsForAttack());
     }
 
+    /**
+     * Decide whether a secondary squad should be dispatched as a multi-prong raid against
+     * an unprotected enemy expansion instead of piling into the main army's target.
+     */
+    public static boolean shouldDispatchRaidSquad(
+            int totalActiveSquads,
+            int squadSize,
+            int mainSquadSize,
+            int enemyKnownBases,
+            boolean isProxy,
+            boolean globalDefense) {
+        if (isProxy || globalDefense) return false;
+        if (totalActiveSquads < 2 || enemyKnownBases < 2) return false;
+        return squadSize >= 4 && squadSize <= Math.max(8, mainSquadSize / 2);
+    }
+
     void updateAttack() {
         try {
             if (sqManager.squads.isEmpty() || (mil.defense && !getStrat().name.equals("ProxyBBS") && !getStrat().name.equals("ProxyEightRax")))
                 return;
             boolean needToAttack = needToAttack();
             if (ConfigManager.getConfig().ecgConfig.debugDisableAttack) needToAttack = false;
+            Squad mainSquad = null;
+            int mainSquadSize = 0;
+            int activeSquads = 0;
+            for (Squad s : sqManager.squads.values()) {
+                if (s == null || s.members.isEmpty()) continue;
+                activeSquads++;
+                int sz = s.getSquadMembersCount();
+                if (sz > mainSquadSize) {
+                    mainSquadSize = sz;
+                    mainSquad = s;
+                }
+            }
+            int enemyKnownBases = baseManager != null ? baseManager.getEnemyBases().size() : 0;
+            Position mainAttackPos = null;
+            if (mainSquad != null && mainSquad.getSquadCenter() != null) {
+                mainAttackPos = Util.chooseAttackPosition(mainSquad.getSquadCenter(), false, false, null);
+            }
+            boolean raidDispatched = false;
             for (Squad u : sqManager.squads.values()) {
                 if (u.members.isEmpty()) continue;
                 if (!needToAttack && (getStrat().proxy || !checkItWasAttacking(u))) {
@@ -1256,7 +1293,23 @@ public class GameState {
                     }
                     continue;
                 }
-                Position attackPos = Util.chooseAttackPosition(u.getSquadCenter(), false);
+                boolean isRaidSquad = !raidDispatched
+                        && u != mainSquad
+                        && mainAttackPos != null
+                        && shouldDispatchRaidSquad(
+                                activeSquads, u.getSquadMembersCount(), mainSquadSize,
+                                enemyKnownBases, getStrat().proxy, mil.defense);
+                Position attackPos;
+                if (isRaidSquad) {
+                    attackPos = Util.chooseAttackPosition(u.getSquadCenter(), false, true, mainAttackPos);
+                    if (attackPos != null && attackPos.getDistance(mainAttackPos) > 512.0) {
+                        raidDispatched = true;
+                    }
+                } else {
+                    attackPos = (u == mainSquad && mainAttackPos != null)
+                            ? mainAttackPos
+                            : Util.chooseAttackPosition(u.getSquadCenter(), false, false, null);
+                }
                 if (attackPos != null) {
                     if (!firstTerranCheese && (getStrat().name.equals("ProxyBBS") || getStrat().name.equals("ProxyEightRax"))) {
                         firstTerranCheese = true;
