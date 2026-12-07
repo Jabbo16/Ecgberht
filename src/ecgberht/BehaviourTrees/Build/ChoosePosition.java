@@ -303,7 +303,8 @@ public class ChoosePosition extends BrainAction {
                             : activeWall.getMediumDisplays();
                     for (java.util.Map.Entry<TilePosition, UnitType> entry : displays.entrySet()) {
                         if (entry.getValue() == gameState.chosenToBuild
-                                && gameState.testMap.tileBuildableExact(entry.getKey(), gameState.chosenToBuild)) {
+                                && gameState.testMap.tileBuildableExact(entry.getKey(), gameState.chosenToBuild)
+                                && isTileSafeFromEnemyGround(entry.getKey(), gameState.chosenToBuild)) {
                             gameState.testMap = gameState.map.clone();
                             gameState.chosenPosition = entry.getKey();
                             return BrainStatus.SUCCESS;
@@ -493,7 +494,8 @@ public class ChoosePosition extends BrainAction {
                         && gameState.chosenToBuild != UnitType.Terran_Bunker) {
                     for (ecgberht.bweb.Block b : ecgberht.bweb.Block.Blocks.getBlocks()) {
                         for (TilePosition placement : b.getPlacements(gameState.chosenToBuild)) {
-                            if (gameState.testMap.tileBuildableExact(placement, gameState.chosenToBuild)) {
+                            if (gameState.testMap.tileBuildableExact(placement, gameState.chosenToBuild)
+                                    && isTileSafeFromEnemyGround(placement, gameState.chosenToBuild)) {
                                 gameState.testMap = gameState.map.clone();
                                 gameState.chosenPosition = placement;
                                 return BrainStatus.SUCCESS;
@@ -505,10 +507,7 @@ public class ChoosePosition extends BrainAction {
                 // 4. Universal legacy placement fallback for all building types
                 TilePosition position = gameState.testMap.findPositionNew(gameState.chosenToBuild, origin);
                 gameState.testMap = gameState.map.clone();
-                if (position != null
-                        && ((gameState.chosenToBuild != UnitType.Terran_Bunker
-                                && gameState.chosenToBuild != UnitType.Terran_Missile_Turret)
-                                || isTileSafeFromEnemyGround(position, gameState.chosenToBuild))) {
+                if (position != null && (isProxyRax || isTileSafeFromEnemyGround(position, gameState.chosenToBuild))) {
                     gameState.chosenPosition = position;
                     return BrainStatus.SUCCESS;
                 }

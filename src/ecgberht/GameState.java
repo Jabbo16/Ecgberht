@@ -1443,7 +1443,9 @@ public class GameState {
         }
         for (Building b : tech.buildingLot) {
             if (b.isCompleted()) continue; // Is this even needed??
-            if (b.isUnderAttack() && b.getHitPoints() <= 30) b.cancelConstruction();
+            if (b.isUnderAttack() && b.getHitPoints() <= 30 && frameCount - b.getLastCommandFrame() >= 8) {
+                b.cancelConstruction();
+            }
         }
     }
 

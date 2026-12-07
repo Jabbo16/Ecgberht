@@ -567,17 +567,23 @@ public class IntelligenceAgency {
         return Math.min(6, valkyries);
     }
 
+    public static int computeDesiredZergGoliaths(boolean hasSpire, int mutalisks, int guardians) {
+        int goliaths = hasSpire ? 4 : 0;
+        goliaths += (int) Math.ceil(Math.max(0, mutalisks) * 0.75);
+        goliaths += Math.max(0, guardians) * 2;
+        return Math.min(24, goliaths);
+    }
+
     private static int updateGoliaths() {
         int goliaths = 0;
         Integer amount;
         switch (getGs().enemyRace) {
             case Zerg:
-                // Mutas
+                // Mutas & Guardians
                 boolean spire = mainEnemyHasType(UnitType.Zerg_Spire, UnitType.Zerg_Greater_Spire);
-                if (spire) goliaths += 3;
-                amount = mainEnemyUnitTypeAmount.get(UnitType.Zerg_Mutalisk);
-                goliaths += (amount != null ? (Math.round(amount / 2.0)) : 0);
-                break;
+                int mutas = mainEnemyUnitTypeAmount.getOrDefault(UnitType.Zerg_Mutalisk, 0);
+                int guardians = mainEnemyUnitTypeAmount.getOrDefault(UnitType.Zerg_Guardian, 0);
+                return computeDesiredZergGoliaths(spire, mutas, guardians);
             case Terran:
                 // Wraiths
                 amount = mainEnemyUnitTypeAmount.get(UnitType.Terran_Wraith);

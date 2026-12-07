@@ -29,14 +29,36 @@ public class ChooseRefinery extends BrainAction {
         this.urgentOnly = urgentOnly;
     }
 
+    /**
+     * Pure gate deciding whether we have reached the timing to start our first Refinery:
+     * normally waits for the strategy's supply threshold, except past 03:30 in non-proxy play
+     * (e.g. right after transitioning out of a proxy or holding an early rush at low supply).
+     */
+    public static boolean reachedFirstRefineryTiming(
+            int supplyUsed,
+            int supplyForFirstRefinery,
+            int frameCount,
+            boolean isProxy,
+            int existingRefineries) {
+        if (supplyUsed >= supplyForFirstRefinery) return true;
+        return existingRefineries == 0 && !isProxy && frameCount >= 24 * 210;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
-            if (urgentOnly && Util.countBuildingAll(UnitType.Terran_Refinery) > 0) {
+            int existingRefineries = Util.countBuildingAll(UnitType.Terran_Refinery);
+            if (urgentOnly && existingRefineries > 0) {
                 return BrainStatus.FAILURE;
             }
             String strat = gameState.getStrat().name;
-            if (gameState.getPlayer().supplyUsed() < gameState.getStrat().supplyForFirstRefinery || gameState.getCash().second >= 300 * Math.max(1, gameState.CCs.size())) {
+            if (!reachedFirstRefineryTiming(
+                    gameState.getPlayer().supplyUsed(),
+                    gameState.getStrat().supplyForFirstRefinery,
+                    gameState.frameCount,
+                    gameState.getStrat().proxy,
+                    existingRefineries)
+                    || gameState.getCash().second >= 300 * Math.max(1, gameState.CCs.size())) {
                 return BrainStatus.FAILURE;
             }
             if ((strat.equals("BioGreedyFE") || strat.equals("FullBio") || strat.equals("FullBioFE"))

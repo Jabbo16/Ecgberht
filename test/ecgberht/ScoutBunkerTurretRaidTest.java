@@ -288,5 +288,17 @@ public class ScoutBunkerTurretRaidTest {
                 "FullMech banking 700m/120g should scale to 3rd Factory");
         assertTrue(mm.shouldBuildDuplicateFactory(ctx, 4, 4),
                 "FullMech banking 700m/120g at nominal cap should allow overflow Factory");
+
+        // Post-proxy / rush recovery first Refinery timing (never stall past 03:30 waiting for 18 supply)
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseRefinery.reachedFirstRefineryTiming(28, 36, 24 * 120, false, 0));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseRefinery.reachedFirstRefineryTiming(28, 36, 24 * 210, false, 0));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseRefinery.reachedFirstRefineryTiming(28, 36, 24 * 240, true, 0));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseRefinery.reachedFirstRefineryTiming(28, 36, 24 * 240, false, 1));
+
+        // Zerg air Goliath scaling (covers Spire + Mutalisk mass + Guardians)
+        assertEquals(0, IntelligenceAgency.computeDesiredZergGoliaths(false, 0, 0));
+        assertEquals(4, IntelligenceAgency.computeDesiredZergGoliaths(true, 0, 0));
+        assertEquals(13, IntelligenceAgency.computeDesiredZergGoliaths(true, 12, 0));
+        assertEquals(24, IntelligenceAgency.computeDesiredZergGoliaths(true, 30, 4));
     }
 }
