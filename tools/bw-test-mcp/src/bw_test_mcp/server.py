@@ -28,6 +28,21 @@ from .runner import (
     run_headless_scenario,
     scan_maps,
 )
+from .scdocker import (
+    analyze_scdocker_game as _analyze_scdocker_game,
+)
+from .scdocker import (
+    check_scdocker_environment as _check_scdocker_environment,
+)
+from .scdocker import (
+    list_scdocker_games as _list_scdocker_games,
+)
+from .scdocker import (
+    run_scdocker_batch as _run_scdocker_batch,
+)
+from .scdocker import (
+    run_scdocker_match as _run_scdocker_match,
+)
 from .sscait import (
     download_sscait_bot as _download_sscait_bot,
 )
@@ -96,6 +111,7 @@ def check_environment(
         "installed_opponent_bots": [
             {"name": b.get("name"), "race": b.get("race"), "bot_type": b.get("bot_type")} for b in installed_bots
         ],
+        "sc_docker": _check_scdocker_environment(cfg),
     }
 
 
@@ -108,10 +124,13 @@ def configure_environment(
     java_home: str | None = None,
     bwheadless_extra_args: list[str] | None = None,
     default_timeout_seconds: int | None = None,
+    wsl_distro: str | None = None,
+    scbw_venv: str | None = None,
+    scbw_dir: str | None = None,
 ) -> dict[str, Any]:
     """
-    Persist local paths (StarCraft directory, bwheadless_lf3.exe, screp.exe, java_home)
-    into tools/bw-test-mcp/local_config.json (gitignored).
+    Persist local paths (StarCraft directory, bwheadless_lf3.exe, screp.exe, java_home,
+    and WSL/Linux sc-docker settings) into tools/bw-test-mcp/local_config.json (gitignored).
     """
     updates: dict[str, Any] = {
         "starcraft_dir": starcraft_dir,
@@ -121,6 +140,9 @@ def configure_environment(
         "java_home": java_home,
         "bwheadless_extra_args": bwheadless_extra_args,
         "default_timeout_seconds": default_timeout_seconds,
+        "wsl_distro": wsl_distro,
+        "scbw_venv": scbw_venv,
+        "scbw_dir": scbw_dir,
     }
     saved = save_local_config(updates)
     return {"saved_to": str(LOCAL_CONFIG_PATH), "config": saved}
@@ -402,6 +424,103 @@ def analyze_basil_games(
         limit=limit,
         include_logs=include_logs,
     )
+
+
+@mcp.tool()
+def run_scdocker_match(
+    opponent_bot: str,
+    map_path: str = "sscait/(2)Benzene.scx",
+    force_strat: str | None = None,
+    build_jar: bool = False,
+    timeout_seconds: int = 300,
+    max_frames: int | None = 36000,
+    persist_learning: bool = False,
+    clean_learning: bool = False,
+    enable_cherryvis: bool = True,
+    game_speed: int = 0,
+    seed_override: int | None = None,
+    screp_exe: str | None = None,
+) -> dict[str, Any]:
+    """
+    Launch a fast StarCraft match in ByteKeeper/sc-docker (BASIL Linux/Wine Docker containers via WSL),
+    importing replay.rep, CherryVis trace.json, TM scores.json, frames.csv, unit_events.csv, and bot.log
+    into tools/bw-test-mcp/runs/ and returning a complete diagnostic analysis.
+    """
+    cfg = resolve_config(screp_exe=screp_exe)
+    return _run_scdocker_match(
+        cfg=cfg,
+        opponent_bot=opponent_bot,
+        map_path=map_path,
+        force_strat=force_strat,
+        build_jar=build_jar,
+        timeout_seconds=timeout_seconds,
+        max_frames=max_frames,
+        persist_learning=persist_learning,
+        clean_learning=clean_learning,
+        enable_cherryvis=enable_cherryvis,
+        game_speed=game_speed,
+        seed_override=seed_override,
+    )
+
+
+@mcp.tool()
+def run_scdocker_batch(
+    opponent_bot: str,
+    map_path: str = "sscait/(2)Benzene.scx",
+    games: int = 10,
+    force_strat: str | None = None,
+    parallel: int = 4,
+    persist_learning: bool = False,
+    clean_learning: bool = True,
+    enable_cherryvis: bool = True,
+    build_jar: bool = False,
+    timeout_seconds: int = 300,
+    max_frames: int | None = 36000,
+    game_speed: int = 0,
+    screp_exe: str | None = None,
+) -> dict[str, Any]:
+    """
+    Run a batch of N matches against an opponent bot in ByteKeeper/sc-docker (up to 6 parallel container pairs
+    when persist_learning=False, or sequential with --read_overwrite when persist_learning=True for BASIL UCB learning).
+    Returns winrate, crash/timeout stats, strategy breakdown, CherryVis telemetry, and per-game replay summaries.
+    """
+    cfg = resolve_config(screp_exe=screp_exe)
+    return _run_scdocker_batch(
+        cfg=cfg,
+        opponent_bot=opponent_bot,
+        map_path=map_path,
+        games=games,
+        force_strat=force_strat,
+        parallel=parallel,
+        persist_learning=persist_learning,
+        clean_learning=clean_learning,
+        enable_cherryvis=enable_cherryvis,
+        build_jar=build_jar,
+        timeout_seconds=timeout_seconds,
+        max_frames=max_frames,
+        game_speed=game_speed,
+    )
+
+
+@mcp.tool()
+def list_scdocker_games(limit: int = 20) -> list[dict[str, Any]]:
+    """List recent games recorded in ByteKeeper/sc-docker (~/.scbw/games/) with winner and score metadata."""
+    cfg = resolve_config()
+    return _list_scdocker_games(cfg=cfg, limit=limit)
+
+
+@mcp.tool()
+def analyze_scdocker_game(
+    game_id_or_run_id: str,
+    screp_exe: str | None = None,
+) -> dict[str, Any]:
+    """
+    Analyze any ByteKeeper/sc-docker game (either a recorded run_id in tools/bw-test-mcp/runs/
+    or a raw GAME_XXXXXXXX ID in ~/.scbw/games/), combining TM scores.json, frames.csv,
+    unit_events.csv, bot.log Java exceptions, and screp.exe replay parsing.
+    """
+    cfg = resolve_config(screp_exe=screp_exe)
+    return _analyze_scdocker_game(cfg=cfg, game_id_or_run_id=game_id_or_run_id)
 
 
 def main() -> None:

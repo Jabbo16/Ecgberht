@@ -23,6 +23,7 @@ _USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) bw-test-mcp/0.1"
 BWAPI_DLL_CRC32_VERSIONS: dict[int, str] = {
     0x71CB208B: "4.4.0",
     0xD1E0DDDF: "4.2.0",
+    0x0A4F181E: "4.2.0",
     0x267BD0D5: "4.1.2",
     0x4E39C88A: "3.7.5",
     0x41128276: "3.7.5",

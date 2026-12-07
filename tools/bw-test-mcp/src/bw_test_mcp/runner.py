@@ -14,7 +14,19 @@ from .bwapi_ini import temporary_bot_config, temporary_bwapi_ini
 from .cherryvis import summarize_trace
 from .config import RUNS_DIR, SCENARIOS_PATH, EnvConfig
 from .replay import analyze_replay_file
-from .sscait import get_installed_bot
+from .sscait import detect_bwapi_version, get_installed_bot
+
+
+def _resolve_tournament_module(bwapi_dll: Path | None) -> Path | None:
+    """Resolve matching BASIL/BWAIShotgun Tournament Module DLL (enables setGUI(false) + max speed)."""
+    ver = detect_bwapi_version(bwapi_dll)
+    ver_map = {"4.1.2": "TM_412.dll", "4.2.0": "TM_420.dll", "4.4.0": "TM_440.dll", "3.7.5": "TM_375.dll"}
+    if not ver or ver not in ver_map:
+        return None
+    from .config import MCP_ROOT
+
+    tm_path = MCP_ROOT / "bin" / "tm" / ver_map[ver]
+    return tm_path if tm_path.exists() else None
 
 _EXCEPTION_RE = re.compile(r"(Exception|Error)(:|\s|$)")
 
@@ -151,13 +163,30 @@ def _prepare_opponent_installpath(
     (opp_bwapi_data / "read").mkdir(exist_ok=True)
     (opp_bwapi_data / "write").mkdir(exist_ok=True)
     (opp_bwapi_data / "logs").mkdir(exist_ok=True)
+    (opp_bwapi_data / "BWTA2").mkdir(exist_ok=True)
+    (opp_bwapi_data / "BWTA").mkdir(exist_ok=True)
 
-    # Copy opponent's read/ directory if present so learning/config files work
+    # Preload shared BWTA/BWTA2 map analysis cache so BWTA2 bots do not spend 40-60s analyzing maps and LAN-dropping
+    from .config import MCP_ROOT
+
+    bwta2_cache = MCP_ROOT / "bots" / "_bwta2_cache"
+    if bwta2_cache.exists():
+        shutil.copytree(bwta2_cache, opp_bwapi_data / "BWTA2", dirs_exist_ok=True)
+        shutil.copytree(bwta2_cache, opp_bwapi_data / "BWTA", dirs_exist_ok=True)
+
+    # Copy opponent's read/ directory and AI/ config files if present so learning/config files work
     if installed_opp and installed_opp.get("ai_dir"):
-        bot_root = Path(installed_opp["ai_dir"]).parent
+        src_ai = Path(installed_opp["ai_dir"])
+        bot_root = src_ai.parent
         src_read = bot_root / "read"
         if src_read.exists():
             shutil.copytree(src_read, opp_bwapi_data / "read", dirs_exist_ok=True)
+        if src_ai.exists():
+            opp_ai_dir = opp_bwapi_data / "AI"
+            opp_ai_dir.mkdir(exist_ok=True)
+            for f in src_ai.iterdir():
+                if f.is_file() and f.suffix.lower() not in (".dll", ".exe", ".pdb"):
+                    shutil.copy2(f, opp_ai_dir / f.name)
 
     bot_type = (
         str(installed_opp.get("bot_type", "")).upper() if installed_opp else ("AI_MODULE" if direct_dll else "CLIENT")
@@ -166,13 +195,23 @@ def _prepare_opponent_installpath(
     if bot_type == "AI_MODULE":
         opp_ai_entry = str(installed_opp["entry_file"]) if installed_opp else str(direct_dll)
 
+    opp_bwapi_dll_path = (
+        Path(installed_opp["bwapi_dll"])
+        if installed_opp and installed_opp.get("bwapi_dll") and Path(installed_opp["bwapi_dll"]).exists()
+        else None
+    )
+    opp_tm = _resolve_tournament_module(opp_bwapi_dll_path)
+
     from .bwapi_ini import patch_ini_text
 
     orig_ini = base_bwapi_ini.read_text(encoding="utf-8", errors="replace")
+    opp_ai_section: dict[str, str] = {"ai": opp_ai_entry, "ai_dbg": opp_ai_entry}
+    if opp_tm:
+        opp_ai_section["tournament"] = str(opp_tm)
     opp_ini_text = patch_ini_text(
         orig_ini,
         {
-            "ai": {"ai": opp_ai_entry, "ai_dbg": opp_ai_entry},
+            "ai": opp_ai_section,
             "auto_menu": {
                 "auto_menu": "OFF",
                 "pause_dbg": "OFF",
@@ -181,7 +220,7 @@ def _prepare_opponent_installpath(
             },
             "config": {
                 "holiday": "OFF",
-                "shared_memory": "ON",
+                "shared_memory": "OFF" if bot_type == "AI_MODULE" else "ON",
             },
             "starcraft": {
                 "speed_override": "0",
@@ -431,11 +470,15 @@ def run_headless_scenario(
         }
     else:
         # Host always uses Ecgberht's external Java client (NULL); opponent uses isolated --installpath!
+        host_tm = _resolve_tournament_module(bwapi_dll)
+        host_ai_section: dict[str, str] = {
+            "ai": "NULL",
+            "ai_dbg": "NULL",
+        }
+        if host_tm:
+            host_ai_section["tournament"] = str(host_tm)
         ini_updates = {
-            "ai": {
-                "ai": "NULL",
-                "ai_dbg": "NULL",
-            },
+            "ai": host_ai_section,
             "auto_menu": {
                 "auto_menu": "OFF",
                 "pause_dbg": "OFF",
@@ -446,12 +489,16 @@ def run_headless_scenario(
                 "holiday": "OFF",
                 "shared_memory": "ON",
             },
+            "starcraft": {
+                "speed_override": "0",
+                "sound": "OFF",
+            },
         }
 
     bot_overrides: dict[str, Any] = {
         "bwapiConfig": {
             "localSpeed": int(local_speed),
-            "frameSkip": 0,
+            "frameSkip": 16 if int(local_speed) == 0 else 0,
             "userInput": False,
             "completeMapInformation": False,
         },
@@ -613,6 +660,8 @@ def run_headless_scenario(
                 )
                 join_env = os.environ.copy()
                 join_env["BWAPI_CONFIG_INI"] = str(opp_install_path / "bwapi-data" / "bwapi.ini")
+                if installed_opp and installed_opp.get("ai_dir"):
+                    join_env["PATH"] = str(installed_opp["ai_dir"]) + os.pathsep + join_env.get("PATH", "")
                 join_cmd = [
                     str(bwheadless),
                     "-e",

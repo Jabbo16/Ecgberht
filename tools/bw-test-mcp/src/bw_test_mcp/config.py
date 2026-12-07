@@ -25,6 +25,9 @@ class EnvConfig:
     java_home: Path | None = None
     bwheadless_extra_args: list[str] = field(default_factory=list)
     default_timeout_seconds: int = 300
+    wsl_distro: str = "Ubuntu"
+    scbw_venv: str = "~/scbw-venv"
+    scbw_dir: str = "~/.scbw"
 
     @property
     def java_exe(self) -> Path | None:
@@ -220,6 +223,15 @@ def resolve_config(
         extra_args = env_extra.split()
 
     timeout_s = int(local.get("default_timeout_seconds", 300))
+    wsl_distro = str(
+        os.environ.get("SC_DOCKER_WSL_DISTRO") or local.get("wsl_distro") or "Ubuntu"
+    ).strip()
+    scbw_venv = str(
+        os.environ.get("SC_DOCKER_VENV") or local.get("scbw_venv") or "~/scbw-venv"
+    ).strip()
+    scbw_dir = str(
+        os.environ.get("SC_DOCKER_DIR") or local.get("scbw_dir") or "~/.scbw"
+    ).strip()
 
     return EnvConfig(
         repo_dir=resolved_repo,
@@ -230,4 +242,7 @@ def resolve_config(
         java_home=resolved_java,
         bwheadless_extra_args=[str(a) for a in extra_args],
         default_timeout_seconds=timeout_s,
+        wsl_distro=wsl_distro,
+        scbw_venv=scbw_venv,
+        scbw_dir=scbw_dir,
     )
