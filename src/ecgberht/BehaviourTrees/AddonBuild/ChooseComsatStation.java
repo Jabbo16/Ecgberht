@@ -24,21 +24,36 @@ public class ChooseComsatStation extends BrainAction {
         this.urgentOnly = urgentOnly;
     }
 
+    /**
+     * Pure gate for urgent ComSat construction:
+     * - Under cloaked/air threat (DT, Templar Archives, Lurker, etc.), allow urgent ComSats on ALL CCs
+     *   so scan energy doubles during sustained cloaked attacks.
+     * - Otherwise build our 1st ComSat urgently once we have >= 16 SCVs.
+     */
+    public static boolean shouldAllowUrgentComsat(
+            boolean hasAnyComsat,
+            boolean urgentDetection,
+            int scvCount) {
+        if (urgentDetection) return true;
+        return !hasAnyComsat && scvCount >= 16;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
             boolean urgentDetection = IntelligenceAgency.enemyHasAirOrCloakedThreats()
-                    || IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker, UnitType.Protoss_Dark_Templar);
-            if (urgentOnly) {
-                boolean hasAnyComsat = !gameState.tech.CSs.isEmpty()
-                        || gameState.CCs.values().stream().anyMatch(c -> c.getAddon() != null || c.isBuildingAddon());
-                if (hasAnyComsat || (!urgentDetection && Util.countUnitTypeSelf(UnitType.Terran_SCV) < 16)) {
-                    gameState.tech.chosenBuildingAddon = null;
-                    gameState.chosenAddon = null;
-                    return BrainStatus.FAILURE;
-                }
+                    || IntelligenceAgency.enemyHasType(
+                            UnitType.Zerg_Lurker, UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives);
+            boolean hasAnyComsat = !gameState.tech.CSs.isEmpty()
+                    || gameState.CCs.values().stream().anyMatch(c -> c.getAddon() != null || c.isBuildingAddon());
+            if (urgentOnly && !shouldAllowUrgentComsat(
+                    hasAnyComsat, urgentDetection, Util.countUnitTypeSelf(UnitType.Terran_SCV))) {
+                gameState.tech.chosenBuildingAddon = null;
+                gameState.chosenAddon = null;
+                return BrainStatus.FAILURE;
             }
-            if (!urgentDetection && gameState.macro.shouldSaveGasForCriticalTech(gameState)) {
+            // Never let Siege/Stim gas-saving delay our very first ComSat Station (50g)
+            if (!urgentDetection && hasAnyComsat && gameState.macro.shouldSaveGasForCriticalTech(gameState)) {
                 gameState.tech.chosenBuildingAddon = null;
                 gameState.chosenAddon = null;
                 return BrainStatus.FAILURE;

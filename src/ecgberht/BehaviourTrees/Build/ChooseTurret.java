@@ -43,6 +43,26 @@ public class ChooseTurret extends BrainAction {
         return reachedArmyForTurret ? 1 : 0;
     }
 
+    /**
+     * Once our proactive Engineering Bay completes in non-proxy TvP (~05:15+) or TvZ (~04:30+),
+     * guarantee at least 1 choke Missile Turret even if cloaked tech wasn't scouted yet
+     * (prevents unscouted Fast Dark Templars or early Lurkers from wiping an expansion).
+     */
+    public static boolean needsProactiveChokeTurret(
+            org.openbw.bwapi4j.type.Race enemyRace,
+            boolean isProxy,
+            int frameCount,
+            int existingOrPlannedTurrets) {
+        if (isProxy || existingOrPlannedTurrets > 0) return false;
+        if (enemyRace == org.openbw.bwapi4j.type.Race.Protoss) {
+            return frameCount >= 24 * 315;
+        }
+        if (enemyRace == org.openbw.bwapi4j.type.Race.Zerg) {
+            return frameCount >= 24 * 270;
+        }
+        return false;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -54,22 +74,26 @@ public class ChooseTurret extends BrainAction {
                     || IntelligenceAgency.enemyHasAirOrCloakedThreats()
                     || IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker, UnitType.Protoss_Dark_Templar);
 
-            if (urgentOnly && !hasThreat) {
+            int existingOrPlannedTurrets = gameState.tech.Ts.size();
+            for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
+                if (w.first == UnitType.Terran_Missile_Turret) existingOrPlannedTurrets++;
+            }
+            for (Building w : gameState.eco.workerTask.values()) {
+                if (w instanceof MissileTurret) existingOrPlannedTurrets++;
+            }
+            for (Building w : gameState.tech.buildingLot) {
+                if (w instanceof MissileTurret) existingOrPlannedTurrets++;
+            }
+            boolean proactiveChoke = needsProactiveChokeTurret(
+                    gameState.enemyRace, gameState.getStrat().proxy, gameState.frameCount, existingOrPlannedTurrets);
+
+            if (urgentOnly && !hasThreat && !proactiveChoke) {
                 return BrainStatus.FAILURE;
             }
-            // For ground-cloak-only threats (Lurker/DT, no Spire/Mutas yet), only 1 urgent choke turret
+            // For ground-cloak-only or proactive choke turrets (no Spire/Mutas yet), only 1 urgent choke turret
             // should preempt Refinery/Academy/Barracks/Factory; extra turrets wait for macro tier.
-            if (urgentOnly && !hasConfirmedAir) {
-                int existingOrPlannedTurrets = gameState.tech.Ts.size();
-                for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
-                    if (w.first == UnitType.Terran_Missile_Turret) existingOrPlannedTurrets++;
-                }
-                for (Building w : gameState.eco.workerTask.values()) {
-                    if (w instanceof MissileTurret) existingOrPlannedTurrets++;
-                }
-                if (existingOrPlannedTurrets >= 1) {
-                    return BrainStatus.FAILURE;
-                }
+            if (urgentOnly && !hasConfirmedAir && existingOrPlannedTurrets >= 1) {
+                return BrainStatus.FAILURE;
             }
             int establishedBases = 0;
             for (ecgberht.BaseManager.Garrison b : gameState.baseManager.getMyBases()) {
@@ -82,7 +106,7 @@ public class ChooseTurret extends BrainAction {
                     Math.max(1, establishedBases),
                     hasThreat,
                     hasConfirmedAir,
-                    gameState.getArmySize() >= gameState.getStrat().armyForTurret);
+                    proactiveChoke || gameState.getArmySize() >= gameState.getStrat().armyForTurret);
 
             if (requiredTurrets == 0) {
                 return BrainStatus.FAILURE;

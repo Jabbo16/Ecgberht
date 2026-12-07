@@ -363,5 +363,30 @@ public class ScoutBunkerTurretRaidTest {
         assertTrue(ChoosePosition.isTileUnderHeavyAirFlock(6, 1));
         assertFalse(ChoosePosition.isTileUnderHeavyAirFlock(6, 4));
         assertFalse(ChoosePosition.isTileUnderHeavyAirFlock(3, 0));
+
+        // Proactive choke Missile Turret in TvP (05:15+) and TvZ (04:30+)
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 315, 0));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 240, 0));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 315, 1));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Zerg, false, 24 * 270, 0));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, true, 24 * 350, 0));
+
+        // Urgent ComSat (allows 2nd ComSat under cloaked threat) & SCV yield for 1st ComSat
+        assertTrue(ecgberht.BehaviourTrees.AddonBuild.ChooseComsatStation.shouldAllowUrgentComsat(false, false, 18));
+        assertFalse(ecgberht.BehaviourTrees.AddonBuild.ChooseComsatStation.shouldAllowUrgentComsat(true, false, 25));
+        assertTrue(ecgberht.BehaviourTrees.AddonBuild.ChooseComsatStation.shouldAllowUrgentComsat(true, true, 25));
+        assertTrue(ecgberht.BehaviourTrees.Training.ChooseSCV.shouldYieldCCForFirstComsat(true, true, true, false, 20, 100, 36, true));
+        assertFalse(ecgberht.BehaviourTrees.Training.ChooseSCV.shouldYieldCCForFirstComsat(true, true, true, false, 20, 100, 50, true));
+        assertFalse(ecgberht.BehaviourTrees.Training.ChooseSCV.shouldYieldCCForFirstComsat(true, true, true, true, 20, 100, 36, true));
+        assertFalse(ecgberht.BehaviourTrees.Training.ChooseSCV.shouldYieldCCForFirstComsat(true, true, true, false, 12, 100, 36, true));
+
+        // Killed-building zone cooldown stops rebuilding Turrets/Science Facilities on active death spots
+        BuildingMap.resetStaticState();
+        TilePosition deadTurret = new TilePosition(108, 85);
+        BuildingMap.markKilledBuildingZone(deadTurret, UnitType.Terran_Missile_Turret, 10000, 24 * 25);
+        assertTrue(BuildingMap.isNearKilledBuildingZone(new TilePosition(107, 86), UnitType.Terran_Missile_Turret, 10200, 4.5));
+        assertFalse(BuildingMap.isNearKilledBuildingZone(new TilePosition(107, 86), UnitType.Terran_Supply_Depot, 10200, 4.5));
+        assertFalse(BuildingMap.isNearKilledBuildingZone(new TilePosition(120, 120), UnitType.Terran_Missile_Turret, 10200, 4.5));
+        assertFalse(BuildingMap.isNearKilledBuildingZone(new TilePosition(107, 86), UnitType.Terran_Missile_Turret, 10000 + 24 * 25, 4.5));
     }
 }

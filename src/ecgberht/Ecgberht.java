@@ -1087,6 +1087,7 @@ public class Ecgberht implements BWEventListener {
                                 || gs.mil.agents.get(arg0) instanceof ecgberht.Agents.FloatingBarracksAgent;
                         if (type != UnitType.Terran_Command_Center && !wasFlyingBuilding) {
                             gs.map.updateMap(arg0.getTilePosition(), type, true);
+                            BuildingMap.markKilledBuildingZone(arg0.getTilePosition(), type, gs.frameCount, 24 * 25);
                         }
                         java.util.Iterator<Entry<SCV, Mechanical>> repIt = gs.eco.repairerTask.entrySet().iterator();
                         while (repIt.hasNext()) {

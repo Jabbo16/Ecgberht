@@ -115,6 +115,12 @@ public class ChoosePosition extends BrainAction {
 
     private boolean isTileSafeFromEnemyGround(TilePosition tp, UnitType buildingType) {
         if (tp == null || buildingType == null) return false;
+        if (buildingType != UnitType.Terran_Command_Center) {
+            double killedRadius = (buildingType == UnitType.Terran_Supply_Depot) ? 3.5 : 4.5;
+            if (ecgberht.BuildingMap.isNearKilledBuildingZone(tp, buildingType, gameState.frameCount, killedRadius)) {
+                return false;
+            }
+        }
         Position bCenter = new Position(
                 tp.getX() * 32 + buildingType.tileWidth() * 16,
                 tp.getY() * 32 + buildingType.tileHeight() * 16);

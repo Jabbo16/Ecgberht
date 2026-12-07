@@ -24,12 +24,14 @@ public class BuildingMap implements Cloneable {
     private final static Map<String, Integer> failedPlacements = new HashMap<>();
     private final static Map<String, Integer> failedPlacementCounts = new HashMap<>();
     private final static Map<TilePosition, Integer> destroyedCCCooldowns = new HashMap<>();
+    private final static Map<String, int[]> killedBuildingZones = new HashMap<>();
 
     public static void resetStaticState() {
         tilesArea.clear();
         failedPlacements.clear();
         failedPlacementCounts.clear();
         destroyedCCCooldowns.clear();
+        killedBuildingZones.clear();
     }
 
     public static int computeBackoffDuration(int failureCount, int baseDurationFrames) {
@@ -65,6 +67,36 @@ public class BuildingMap implements Cloneable {
             return false;
         }
         return true;
+    }
+
+    /**
+     * Records a short local cooldown around a building that was just destroyed or cancelled under fire,
+     * stopping immediate Turret/Bunker/ScienceFacility/Refinery rebuild loops on the same contested spot.
+     */
+    public static void markKilledBuildingZone(TilePosition tp, UnitType type, int currentFrame, int cooldownFrames) {
+        if (tp == null || type == null || cooldownFrames <= 0) return;
+        killedBuildingZones.put(placementKey(tp, type), new int[]{tp.getX(), tp.getY(), type.getId(), currentFrame + cooldownFrames});
+    }
+
+    public static boolean isNearKilledBuildingZone(TilePosition tp, UnitType type, int currentFrame, double radiusTiles) {
+        if (tp == null || type == null || killedBuildingZones.isEmpty()) return false;
+        int typeId = type.getId();
+        double maxDistSq = radiusTiles * radiusTiles;
+        Iterator<Map.Entry<String, int[]>> it = killedBuildingZones.entrySet().iterator();
+        while (it.hasNext()) {
+            int[] entry = it.next().getValue();
+            if (currentFrame >= entry[3]) {
+                it.remove();
+                continue;
+            }
+            if (entry[2] != typeId) continue;
+            double dx = tp.getX() - entry[0];
+            double dy = tp.getY() - entry[1];
+            if (dx * dx + dy * dy <= maxDistSq) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean isPlacementBlacklisted(TilePosition tp, UnitType type, int currentFrame) {

@@ -1453,6 +1453,9 @@ public class GameState {
         for (Building b : tech.buildingLot) {
             if (b.isCompleted()) continue; // Is this even needed??
             if (b.isUnderAttack() && b.getHitPoints() <= 30 && frameCount - b.getLastCommandFrame() >= 8) {
+                if (b.getType() != UnitType.Terran_Command_Center) {
+                    BuildingMap.markKilledBuildingZone(b.getTilePosition(), b.getType(), frameCount, 24 * 25);
+                }
                 b.cancelConstruction();
             }
         }

@@ -19,6 +19,25 @@ public class ChooseSCV extends BrainAction {
         super(name, gh);
     }
 
+    /**
+     * Yields one CC's SCV slot for ~2-3s when our Academy is done, we have 0 ComSats,
+     * and gas is nearly at 50 (25..49) with active gas income — preventing the CC from locking
+     * into another 12.5s SCV cycle right before ComSat becomes affordable.
+     */
+    public static boolean shouldYieldCCForFirstComsat(
+            boolean wantsComsat,
+            boolean hasCompletedAcademy,
+            boolean ccHasNoAddon,
+            boolean hasAnyComsat,
+            int scvCount,
+            int availMinerals,
+            int availGas,
+            boolean hasGasIncome) {
+        if (!wantsComsat || !hasCompletedAcademy || !ccHasNoAddon || hasAnyComsat) return false;
+        if (scvCount < 16 || availMinerals < 50 || !hasGasIncome) return false;
+        return availGas >= 25 && availGas < 50;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -56,10 +75,26 @@ public class ChooseSCV extends BrainAction {
                         return BrainStatus.SUCCESS;
                     }
                 }
+                boolean wantsComsat = gameState.getStrat().buildAddons.contains(UnitType.Terran_Comsat_Station);
+                boolean hasCompletedAcademy = gameState.tech.UBs.stream()
+                        .anyMatch(u -> u instanceof org.openbw.bwapi4j.unit.Academy && u.exists() && u.isCompleted());
+                boolean hasAnyComsat = !gameState.tech.CSs.isEmpty()
+                        || gameState.CCs.values().stream().anyMatch(c -> c.getAddon() != null || c.isBuildingAddon());
+                int scvCount = Util.countUnitTypeSelf(UnitType.Terran_SCV);
+                int availMin = gameState.macro.getAvailableMinerals(gameState);
+                int availGas = gameState.macro.getAvailableGas(gameState);
+                boolean hasGasIncome = !gameState.eco.workerGas.isEmpty() || !gameState.eco.refineriesAssigned.isEmpty();
                 for (Map.Entry<Base, CommandCenter> b : gameState.CCs.entrySet()) {
-                    if (gameState.macro.canFacilityTrainNow(gameState, b.getValue(), UnitType.Terran_SCV) && Util.hasFreePatches(b.getKey())) {
+                    CommandCenter cc = b.getValue();
+                    if (shouldYieldCCForFirstComsat(
+                            wantsComsat, hasCompletedAcademy,
+                            cc.getAddon() == null && !cc.isBuildingAddon(),
+                            hasAnyComsat, scvCount, availMin, availGas, hasGasIncome)) {
+                        continue;
+                    }
+                    if (gameState.macro.canFacilityTrainNow(gameState, cc, UnitType.Terran_SCV) && Util.hasFreePatches(b.getKey())) {
                         gameState.chosenUnit = UnitType.Terran_SCV;
-                        gameState.chosenTrainingFacility = b.getValue();
+                        gameState.chosenTrainingFacility = cc;
                         return BrainStatus.SUCCESS;
                     }
                 }
