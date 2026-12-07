@@ -32,8 +32,14 @@ public class ChooseFactory extends BrainAction {
             String strat = gameState.getStrat().name;
             int totalFac = Util.countBuildingAll(UnitType.Terran_Factory);
             boolean urgentDtFactory = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar) && totalFac == 0;
+            boolean urgentLurkerFactory = totalFac == 0
+                    && strat.contains("BioMech")
+                    && Util.countBuildingAll(UnitType.Terran_Academy) > 0
+                    && (IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg)
+                            || IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.LurkerRush);
+            boolean urgentSpecialFactory = urgentDtFactory || urgentLurkerFactory;
             if (urgentOnly) {
-                if (!urgentDtFactory && (totalFac > 0 || !gameState.macro.isFactoryOpeningStrategy(strat))) {
+                if (!urgentSpecialFactory && (totalFac > 0 || !gameState.macro.isFactoryOpeningStrategy(strat))) {
                     return BrainStatus.FAILURE;
                 }
             }
@@ -45,11 +51,11 @@ public class ChooseFactory extends BrainAction {
                 }
             }
             if (gameState.tech.MBs.isEmpty()
-                    || (!urgentDtFactory && gameState.getStrat().numRaxForFac > Util.countBuildingAll(UnitType.Terran_Barracks))
+                    || (!urgentSpecialFactory && gameState.getStrat().numRaxForFac > Util.countBuildingAll(UnitType.Terran_Barracks))
                     || (totalFac > 0 && gameState.getStrat().facPerCC == 0)) {
                 return BrainStatus.FAILURE;
             }
-            if (urgentDtFactory) {
+            if (urgentSpecialFactory) {
                 gameState.chosenToBuild = UnitType.Terran_Factory;
                 return BrainStatus.SUCCESS;
             }

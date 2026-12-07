@@ -31,6 +31,7 @@ import ecgberht.BehaviourTrees.Scouting.*;
 import ecgberht.BehaviourTrees.Training.*;
 import ecgberht.BehaviourTrees.Upgrade.*;
 import ecgberht.CherryVis.CherryVisDumper;
+import ecgberht.Strategies.BioMech;
 import ecgberht.Strategies.BioMechFE;
 import ecgberht.Strategies.FullBio;
 import ecgberht.Strategies.FullBioFE;
@@ -180,6 +181,19 @@ public class Ecgberht implements BWEventListener {
             if ((gs.getStrat().name.equals("TheNitekat") || gs.getStrat().name.equals("JoyORush")) && gs.CCs.size() > 1) {
                 gs.setStrat(new FullMech());
                 if (gs.naturalChoke != null) gs.mil.defendPosition = gs.naturalChoke.getCenter().toPosition();
+                transition();
+            }
+            boolean enemyLurkerTech = IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.LurkerRush
+                    || IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg);
+            if (StrategyManager.shouldTransitionBioToBioMechForLurkers(
+                    gs.getStrat().name,
+                    gs.enemyRace,
+                    enemyLurkerTech,
+                    Util.countBuildingAll(UnitType.Terran_Academy),
+                    Util.countBuildingAll(UnitType.Terran_Barracks))) {
+                Strategy next = gs.getStrat().name.contains("FE") ? new BioMechFE() : new BioMech();
+                Util.sendText("Transitioning to " + next.name + " vs Lurkers");
+                gs.setStrat(next);
                 transition();
             }
             if (gs.getStrat().trainUnits.contains(UnitType.Terran_Wraith) && !gs.getStrat().techToResearch.contains(TechType.Cloaking_Field)) {

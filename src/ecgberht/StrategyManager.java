@@ -168,13 +168,38 @@ public class StrategyManager {
         if (getGs().naturalChoke != null) getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
     }
 
+    /**
+     * Pure gate deciding when pure-Bio TvZ strategies should transition into BioMech (Siege Tanks
+     * + Siege Mode) against Lurker tech so gas is converted into long-range Lurker counters instead
+     * of floating 300+ gas while losing pure Bio to burrowed Lurkers.
+     */
+    public static boolean shouldTransitionBioToBioMechForLurkers(
+            String stratName,
+            Race enemyRace,
+            boolean enemyHasLurkerTech,
+            int academies,
+            int barracks) {
+        if (enemyRace != Race.Zerg || !enemyHasLurkerTech || stratName == null) return false;
+        if (!("FullBio".equals(stratName) || "FullBioFE".equals(stratName) || "BioGreedyFE".equals(stratName))) {
+            return false;
+        }
+        return academies >= 1 && barracks >= 2;
+    }
+
     void chooseProxyTransition() {
         double C = 0.8;
         int totalGamesPlayed = getGs().learningManager.getEnemyInfo().wins + getGs().learningManager.getEnemyInfo().losses;
-        List<String> validTransitions = new ArrayList<>(Arrays.asList(b.name, bMFE.name, FM.name));
+        // Against Zerg, transitioning from ProxyEightRax/ProxyBBS into FullMech starves production for 3+ minutes
+        // (no gas, no home Barracks, no Factory). Transition into FullBio (or BioMechFE) so home Barracks + ComSat + Stim
+        // come online immediately alongside existing Marines.
+        List<String> validTransitions = getGs().enemyRace == Race.Zerg
+                ? new ArrayList<>(Arrays.asList(b.name, bM.name))
+                : new ArrayList<>(Arrays.asList(b.name, bMFE.name, FM.name));
         boolean zergHasCounterToWraith = IntelligenceAgency.enemyHasType(
                 UnitType.Zerg_Hydralisk_Den, UnitType.Zerg_Lurker, UnitType.Zerg_Spire);
-        if (getGs().enemyRace == Race.Zerg && !zergHasCounterToWraith) validTransitions.add(tPW.name);
+        if (getGs().enemyRace == Race.Zerg && !zergHasCounterToWraith && getGs().frameCount < 24 * 180) {
+            validTransitions.add(tPW.name);
+        }
         String bestUCBStrategy = null;
         double bestUCBStrategyVal = Double.NEGATIVE_INFINITY;
         for (Map.Entry<String, MutablePair<Integer, Integer>> strat : strategies.entrySet()) {
@@ -190,7 +215,12 @@ public class StrategyManager {
         Util.sendText("Transitioning from Proxy to " + chosen.name + " with UCB: " + bestUCBStrategyVal);
         strat = chosen;
         getGs().configureWalling(strat);
-        if (getGs().naturalChoke != null) getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
+        // Stay defending the main choke on 1 base after a proxy so Bunkers/Turrets protect the main ramp, not an empty natural.
+        if (getGs().CCs.size() >= 2 && getGs().naturalChoke != null) {
+            getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
+        } else if (getGs().mainChoke != null) {
+            getGs().mil.defendPosition = getGs().mainChoke.getCenter().toPosition();
+        }
     }
 
     void updateStrat() {

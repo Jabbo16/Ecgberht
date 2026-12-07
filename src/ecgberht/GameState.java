@@ -838,9 +838,9 @@ public class GameState {
 
     /**
      * Pure gate deciding when ProxyBBS / ProxyEightRax should pull surplus SCVs off minerals
-     * into militia: wait until the proxy Barracks are completed and at least 2 Marines are out
-     * (so SCVs keep mining instead of sitting idle for ~1 minute, and arrive at the proxy just
-     * as the attack threshold triggers).
+     * into militia: ProxyEightRax pulls as soon as the 1st Marine pops so SCVs arrive at the
+     * proxy right as the 2nd Marine finishes (hitting before 03:20 Sunkens); ProxyBBS waits for
+     * both proxy Barracks and 2 Marines.
      */
     public static boolean shouldPullProxyMilitia(
             String stratName,
@@ -850,7 +850,8 @@ public class GameState {
             boolean alreadyAttacking) {
         if (!"ProxyBBS".equals(stratName) && !"ProxyEightRax".equals(stratName)) return false;
         if (completedBarracks < targetBarracks) return false;
-        return alreadyAttacking || completedMarines >= 2;
+        int minMarines = "ProxyEightRax".equals(stratName) ? 1 : 2;
+        return alreadyAttacking || completedMarines >= minMarines;
     }
 
     void checkWorkerMilitia(int rax) {

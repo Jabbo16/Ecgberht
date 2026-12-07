@@ -56,17 +56,20 @@ public class BasilFixesTest {
 
     @Test
     void tvZAntiMuta_proactiveBayTurretsAndFirebatSkipWorkTogether() {
-        // Non-proxy TvZ starts Bay proactively on Lair, Academy@3:30, or 4:00
+        // Non-proxy TvZ starts Bay proactively on Lair (once Refinery + Academy/Factory or 03:30), Academy@3:30, or 4:00
         assertFalse(ChooseBay.needsProactiveTvZBay(Race.Zerg, true, 24 * 300, true, true));
         assertFalse(ChooseBay.needsProactiveTvZBay(Race.Protoss, false, 24 * 300, true, true));
-        assertTrue(ChooseBay.needsProactiveTvZBay(Race.Zerg, false, 24 * 180, false, true));
+        assertFalse(ChooseBay.needsProactiveTvZBay(Race.Zerg, false, 24 * 180, false, false, false, true),
+                "Early Lair before Refinery/Academy should not starve core tech");
+        assertTrue(ChooseBay.needsProactiveTvZBay(Race.Zerg, false, 24 * 180, true, false, true, true));
+        assertTrue(ChooseBay.needsProactiveTvZBay(Race.Zerg, false, 24 * 210, false, true));
         assertTrue(ChooseBay.needsProactiveTvZBay(Race.Zerg, false, 24 * 210, true, false));
         assertTrue(ChooseBay.needsProactiveTvZBay(Race.Zerg, false, 24 * 240, false, false));
 
-        // Confirmed air (Spire/Mutas/Carriers) demands 3 turrets/base; cloak/Lurker demands 2/base
+        // Confirmed air (Spire/Mutas/Carriers) demands 3 turrets/base; ground-cloak (Lurker/DT) demands 1/base
         assertEquals(3, ChooseTurret.computeRequiredTurrets(1, true, true, false));
         assertEquals(6, ChooseTurret.computeRequiredTurrets(2, true, true, false));
-        assertEquals(4, ChooseTurret.computeRequiredTurrets(2, true, false, false));
+        assertEquals(2, ChooseTurret.computeRequiredTurrets(2, true, false, false));
         assertEquals(1, ChooseTurret.computeRequiredTurrets(2, false, false, true));
         assertEquals(0, ChooseTurret.computeRequiredTurrets(2, false, false, false));
 

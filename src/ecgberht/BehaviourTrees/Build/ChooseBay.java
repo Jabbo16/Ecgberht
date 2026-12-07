@@ -28,8 +28,9 @@ public class ChooseBay extends BrainAction {
     }
 
     /**
-     * In non-proxy TvZ, start Engineering Bay proactively around 04:00 (or once Lair is scouted /
-     * Academy is up after 03:30) so Missile Turrets are ready before 05:00-05:30 2-Hatch Mutalisks.
+     * In non-proxy TvZ, start Engineering Bay proactively around 03:30-04:00 once core gas/tech
+     * (Refinery + Academy/Factory) is underway so Missile Turrets finish before 05:00 Lurkers/Mutas
+     * without delaying Refinery, Academy, or 2nd Barracks.
      */
     public static boolean needsProactiveTvZBay(
             Race enemyRace,
@@ -37,8 +38,20 @@ public class ChooseBay extends BrainAction {
             int frameCount,
             boolean hasAcademy,
             boolean enemyHasLair) {
+        return needsProactiveTvZBay(enemyRace, isProxy, frameCount, hasAcademy, false, true, enemyHasLair);
+    }
+
+    public static boolean needsProactiveTvZBay(
+            Race enemyRace,
+            boolean isProxy,
+            int frameCount,
+            boolean hasAcademy,
+            boolean hasFactory,
+            boolean hasRefinery,
+            boolean enemyHasLair) {
         if (enemyRace != Race.Zerg || isProxy) return false;
-        if (enemyHasLair) return true;
+        if (!hasRefinery && frameCount < 24 * 240) return false;
+        if (enemyHasLair && (hasAcademy || hasFactory || frameCount >= 24 * 210)) return true;
         if (hasAcademy && frameCount >= 24 * 210) return true;
         return frameCount >= 24 * 240;
     }
@@ -48,10 +61,21 @@ public class ChooseBay extends BrainAction {
         try {
             boolean airOrCloak = IntelligenceAgency.enemyHasAirOrCloakedThreats();
             boolean hasAcademy = Util.countBuildingAll(UnitType.Terran_Academy) > 0;
+            boolean hasFactory = Util.countBuildingAll(UnitType.Terran_Factory) > 0;
+            boolean hasRefinery = Util.countBuildingAll(UnitType.Terran_Refinery) > 0;
             boolean enemyHasLair = IntelligenceAgency.enemyHasType(UnitType.Zerg_Lair, UnitType.Zerg_Spire);
             boolean proactiveTvZ = needsProactiveTvZBay(
-                    gameState.enemyRace, gameState.getStrat().proxy, gameState.frameCount, hasAcademy, enemyHasLair);
+                    gameState.enemyRace, gameState.getStrat().proxy, gameState.frameCount,
+                    hasAcademy, hasFactory, hasRefinery, enemyHasLair);
             boolean urgentNeed = airOrCloak || proactiveTvZ;
+            // Do not starve Refinery / first production building for an early Engineering Bay before 04:00
+            // unless confirmed cloaked/air combat units are already on the map.
+            boolean confirmedActiveThreat = IntelligenceAgency.enemyHasType(
+                    UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg, UnitType.Zerg_Mutalisk,
+                    UnitType.Protoss_Dark_Templar, UnitType.Terran_Wraith);
+            if (urgentOnly && urgentNeed && !confirmedActiveThreat && !hasRefinery && gameState.frameCount < 24 * 240) {
+                return BrainStatus.FAILURE;
+            }
             int existingBays = Util.countBuildingAll(UnitType.Terran_Engineering_Bay);
             if (urgentOnly) {
                 if (!urgentNeed || existingBays > 0) return BrainStatus.FAILURE;

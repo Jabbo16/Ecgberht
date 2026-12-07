@@ -36,7 +36,9 @@ public class ChooseTurret extends BrainAction {
             return Math.max(3, bases * 3);
         }
         if (hasAirOrCloakThreat) {
-            return Math.max(2, bases * 2);
+            // Ground-cloak threats (Lurker/DT) without confirmed air need 1 choke/base detector per base,
+            // avoiding spending 225+ minerals on 3 mineral/perimeter turrets before Academy & 2nd Barracks.
+            return bases;
         }
         return reachedArmyForTurret ? 1 : 0;
     }
@@ -54,6 +56,20 @@ public class ChooseTurret extends BrainAction {
 
             if (urgentOnly && !hasThreat) {
                 return BrainStatus.FAILURE;
+            }
+            // For ground-cloak-only threats (Lurker/DT, no Spire/Mutas yet), only 1 urgent choke turret
+            // should preempt Refinery/Academy/Barracks/Factory; extra turrets wait for macro tier.
+            if (urgentOnly && !hasConfirmedAir) {
+                int existingOrPlannedTurrets = gameState.tech.Ts.size();
+                for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
+                    if (w.first == UnitType.Terran_Missile_Turret) existingOrPlannedTurrets++;
+                }
+                for (Building w : gameState.eco.workerTask.values()) {
+                    if (w instanceof MissileTurret) existingOrPlannedTurrets++;
+                }
+                if (existingOrPlannedTurrets >= 1) {
+                    return BrainStatus.FAILURE;
+                }
             }
             int establishedBases = 0;
             for (ecgberht.BaseManager.Garrison b : gameState.baseManager.getMyBases()) {

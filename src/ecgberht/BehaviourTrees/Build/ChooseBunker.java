@@ -50,10 +50,31 @@ public class ChooseBunker extends BrainAction {
         return false;
     }
 
+    /**
+     * Skip building an empty Bunker past 03:30 when we have no bio units to garrison it
+     * (e.g., right after losing a fight or exiting a proxy with 0 Marines at home) so those
+     * 100 minerals go into Barracks / Marines instead of an undefended shell.
+     */
+    public static boolean shouldSkipEmptyBunker(
+            int frameCount,
+            int friendlyBioCount,
+            boolean isEarlyZerglingRush) {
+        if (isEarlyZerglingRush && frameCount < 24 * 240) return false;
+        return frameCount >= 24 * 210 && friendlyBioCount == 0;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
             if (gameState.getGame().getBWMap().mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67")) {
+                return BrainStatus.FAILURE;
+            }
+            int friendlyBio = Util.countUnitTypeSelf(UnitType.Terran_Marine)
+                    + Util.countUnitTypeSelf(UnitType.Terran_Firebat);
+            boolean earlyPoolRush = gameState.learningManager.isNaughty()
+                    || IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.EarlyPool
+                    || IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.NinePool;
+            if (shouldSkipEmptyBunker(gameState.frameCount, friendlyBio, earlyPoolRush)) {
                 return BrainStatus.FAILURE;
             }
             boolean wantBunker = needBunker() || gameState.getStrat().bunker

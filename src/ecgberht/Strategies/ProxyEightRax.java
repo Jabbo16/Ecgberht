@@ -23,7 +23,7 @@ public class ProxyEightRax extends Strategy {
         bunker = false;
         proxy = true;
         supplyForFirstRefinery = 400;
-        armyForAttack = 7;
+        armyForAttack = 5;
         armyForExpand = 100;
         facForArmory = 0;
         numArmories = 0;
@@ -60,7 +60,7 @@ public class ProxyEightRax extends Strategy {
 
     @Override
     public boolean requiredUnitsForAttack() {
-        return Util.countUnitTypeSelf(UnitType.Terran_Marine) >= 3;
+        return Util.countUnitTypeSelf(UnitType.Terran_Marine) >= 2;
     }
 }
 

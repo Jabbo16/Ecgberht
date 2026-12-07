@@ -1,8 +1,10 @@
 package ecgberht;
 
 import ecgberht.Agents.WorkerScoutAgent;
+import ecgberht.BehaviourTrees.Build.ChooseBarracks;
 import ecgberht.BehaviourTrees.Build.ChooseBunker;
 import ecgberht.BehaviourTrees.Build.ChoosePosition;
+import ecgberht.BehaviourTrees.Build.ChooseSupply;
 import ecgberht.BehaviourTrees.Repair.CheckBuildingFlames;
 import ecgberht.BehaviourTrees.mil.defense.SendDefenders;
 import ecgberht.Util.RangedMicro;
@@ -199,12 +201,60 @@ public class ScoutBunkerTurretRaidTest {
         assertFalse(CheckBuildingFlames.shouldIssueRepairCommand(false, false, false, 10));
         assertTrue(CheckBuildingFlames.shouldIssueRepairCommand(false, false, false, 18));
 
-        // ProxyEightRax / ProxyBBS SCV militia pull timing (never idle at home before Marines exist)
+        // ProxyEightRax / ProxyBBS SCV militia pull timing (ProxyEightRax pulls at 1 Marine to hit before 03:20 Sunken)
         assertFalse(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 0, false));
-        assertFalse(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 1, false));
+        assertTrue(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 1, false));
         assertTrue(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 2, false));
         assertFalse(GameState.shouldPullProxyMilitia("ProxyBBS", 1, 2, 2, false));
+        assertFalse(GameState.shouldPullProxyMilitia("ProxyBBS", 2, 2, 1, false));
         assertTrue(GameState.shouldPullProxyMilitia("ProxyBBS", 2, 2, 2, false));
         assertTrue(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 0, true));
+    }
+
+    @Test
+    void supplyBufferSafePlacementHomeRaxAndLurkerBioMechTransition_fixNlprbotLosses() {
+        // Supply depot proactive buffer (BWAPI doubled supply: 1 SCV=2, 1 Depot=16)
+        assertFalse(ChooseSupply.shouldBuildSupplyDepot(14, 20, 0, 1, 0, 0, 0, 100, false));
+        assertTrue(ChooseSupply.shouldBuildSupplyDepot(16, 20, 0, 1, 0, 0, 0, 100, false),
+                "8/10 supply should start 1st Depot to avoid 10/10 block");
+        assertFalse(ChooseSupply.shouldBuildSupplyDepot(18, 20, 1, 1, 0, 0, 0, 100, false),
+                "Do not double-build Depot on 1 base while 1st Depot is already underway");
+        assertTrue(ChooseSupply.shouldBuildSupplyDepot(28, 36, 0, 1, 1, 0, 0, 150, false),
+                "14/18 with 1 CC + 1 Rax should start 2nd Depot before 18/18 block");
+        assertTrue(ChooseSupply.shouldBuildSupplyDepot(40, 52, 0, 1, 2, 0, 0, 200, false),
+                "20/26 with 1 CC + 2 Rax should start 3rd Depot before 26/26 block");
+        assertTrue(ChooseSupply.shouldBuildSupplyDepot(64, 68, 1, 2, 3, 0, 0, 350, false),
+                "2 CC + 3 Rax near cap can start 2nd concurrent Depot");
+
+        // Positional enemy ground threat guard (stops suicidal Bunkers & Turrets under Lurker/Tank fire)
+        assertTrue(ChoosePosition.isTileUnderEnemyGroundThreat(192.0, UnitType.Zerg_Lurker, 24 * 10));
+        assertTrue(ChoosePosition.isTileUnderEnemyGroundThreat(240.0, UnitType.Zerg_Lurker, 24 * 35),
+                "Remember burrowed Lurkers up to 45s");
+        assertFalse(ChoosePosition.isTileUnderEnemyGroundThreat(288.0, UnitType.Zerg_Lurker, 24 * 5),
+                "Turret at 9 tiles (288px) is safely outside 6-tile Lurker spine yet inside 11-tile detection");
+        assertFalse(ChoosePosition.isTileUnderEnemyGroundThreat(100.0, UnitType.Zerg_Mutalisk, 0),
+                "Flyers do not block Turret placement");
+        assertTrue(ChoosePosition.isTileUnderEnemyGroundThreat(384.0, UnitType.Terran_Siege_Tank_Siege_Mode, 24 * 20));
+        assertFalse(ChoosePosition.isTileUnderEnemyGroundThreat(160.0, UnitType.Zerg_Zergling, 24 * 20),
+                "Stale mobile ground units (>12s) expire");
+
+        // Skip empty Bunker past 03:30 with 0 bio units (except early pool rush before 04:00)
+        assertTrue(ChooseBunker.shouldSkipEmptyBunker(24 * 220, 0, false));
+        assertFalse(ChooseBunker.shouldSkipEmptyBunker(24 * 220, 0, true));
+        assertFalse(ChooseBunker.shouldSkipEmptyBunker(24 * 220, 2, false));
+        assertFalse(ChooseBunker.shouldSkipEmptyBunker(24 * 150, 0, false));
+
+        // Stranded mid-map proxy Barracks does not count as a home Barracks after exiting proxy
+        assertEquals(1, ChooseBarracks.countEffectiveBarracks(1, 1, true));
+        assertEquals(0, ChooseBarracks.countEffectiveBarracks(1, 1, false));
+        assertEquals(2, ChooseBarracks.countEffectiveBarracks(3, 1, false));
+
+        // FullBio / BioGreedyFE -> BioMech transition on Lurker tech once Academy + 2 Rax are up
+        assertTrue(StrategyManager.shouldTransitionBioToBioMechForLurkers("FullBio", Race.Zerg, true, 1, 2));
+        assertTrue(StrategyManager.shouldTransitionBioToBioMechForLurkers("BioGreedyFE", Race.Zerg, true, 1, 2));
+        assertFalse(StrategyManager.shouldTransitionBioToBioMechForLurkers("FullBio", Race.Zerg, true, 0, 2));
+        assertFalse(StrategyManager.shouldTransitionBioToBioMechForLurkers("FullBio", Race.Zerg, true, 1, 1));
+        assertFalse(StrategyManager.shouldTransitionBioToBioMechForLurkers("BioMech", Race.Zerg, true, 1, 2));
+        assertFalse(StrategyManager.shouldTransitionBioToBioMechForLurkers("FullBio", Race.Protoss, true, 1, 2));
     }
 }

@@ -70,6 +70,53 @@ public class ChoosePosition extends BrainAction {
     }
 
     /**
+     * Pure positional threat guard: rejects placing Bunkers, Missile Turrets, or other buildings
+     * directly inside active enemy ground fire (especially burrowed Lurkers / Sieged Tanks).
+     * Keeps Missile Turrets outside 6-tile Lurker spine range (~256px) while remaining well within
+     * Turret's 11-tile (352px) detector sight range.
+     */
+    public static boolean isTileUnderEnemyGroundThreat(
+            double distPx,
+            UnitType enemyType,
+            int framesSinceSeen) {
+        if (enemyType == null || enemyType.isWorker() || enemyType == UnitType.Zerg_Overlord) return false;
+        if (enemyType.isFlyer()) return false;
+        boolean siegeOrLurker = enemyType == UnitType.Zerg_Lurker
+                || enemyType == UnitType.Terran_Siege_Tank_Siege_Mode
+                || enemyType == UnitType.Protoss_Reaver;
+        int maxStaleFrames = siegeOrLurker ? 24 * 45 : 24 * 12;
+        if (framesSinceSeen > maxStaleFrames) return false;
+        if (!enemyType.canAttack() && !siegeOrLurker) return false;
+        double dangerRadius;
+        if (enemyType == UnitType.Zerg_Lurker) {
+            dangerRadius = 256.0;
+        } else if (enemyType == UnitType.Terran_Siege_Tank_Siege_Mode) {
+            dangerRadius = 416.0;
+        } else if (enemyType == UnitType.Protoss_Reaver) {
+            dangerRadius = 320.0;
+        } else {
+            int groundRange = enemyType.groundWeapon() != null ? enemyType.groundWeapon().maxRange() : 32;
+            dangerRadius = Math.max(160.0, groundRange + 96.0);
+        }
+        return distPx <= dangerRadius;
+    }
+
+    private boolean isTileSafeFromEnemyGround(TilePosition tp, UnitType buildingType) {
+        if (tp == null || buildingType == null) return false;
+        Position bCenter = new Position(
+                tp.getX() * 32 + buildingType.tileWidth() * 16,
+                tp.getY() * 32 + buildingType.tileHeight() * 16);
+        for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
+            if (e == null || e.lastPosition == null || e.unitType == null) continue;
+            if (isTileUnderEnemyGroundThreat(
+                    e.lastPosition.getDistance(bCenter), e.unitType, gameState.frameCount - e.lastVisibleFrame)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Picks the most exposed building/perimeter anchor (furthest from any existing turret,
      * requiring at least minUncoveredDistTiles) so perimeter turrets actually ring the base
      * against Mutalisk harass instead of clumping in one corner.
@@ -307,7 +354,8 @@ public class ChoosePosition extends BrainAction {
                             : (activeWall != null && activeWall == ecgberht.bweb.Wall.Walls.getMainWall() ? activeWall : null);
                     if (bunkerWall != null) {
                         for (TilePosition def : bunkerWall.getDefenses()) {
-                            if (gameState.testMap.tileBuildableExact(def, UnitType.Terran_Bunker)) {
+                            if (gameState.testMap.tileBuildableExact(def, UnitType.Terran_Bunker)
+                                    && isTileSafeFromEnemyGround(def, UnitType.Terran_Bunker)) {
                                 gameState.testMap = gameState.map.clone();
                                 gameState.chosenPosition = def;
                                 return BrainStatus.SUCCESS;
@@ -335,8 +383,8 @@ public class ChoosePosition extends BrainAction {
 
                     origin = chokeOrigin;
                     // Tier 1: Front choke turret (anti-Lurker / DT / front air)
-                    if (getTurretsNear(chokeOrigin, 8.5) == 0) {
-                        TilePosition chokeSpot = findSpacedTurretPosition(chokeOrigin, allTurrets, 4.5, 9);
+                    if (getTurretsNear(chokeOrigin, 9.5) == 0) {
+                        TilePosition chokeSpot = findSpacedTurretPosition(chokeOrigin, allTurrets, 4.5, 12);
                         if (chokeSpot != null) {
                             gameState.testMap = gameState.map.clone();
                             gameState.chosenPosition = chokeSpot;
@@ -400,13 +448,13 @@ public class ChoosePosition extends BrainAction {
                     }
                 } else if (gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg) {
                     origin = gameState.getBunkerPositionAntiPool();
-                    if (origin != null) {
+                    if (origin != null && isTileSafeFromEnemyGround(origin, UnitType.Terran_Bunker)) {
                         gameState.testMap = gameState.map.clone();
                         gameState.chosenPosition = origin;
                         return BrainStatus.SUCCESS;
                     } else {
                         origin = gameState.testMap.findBunkerPositionAntiPool();
-                        if (origin != null) {
+                        if (origin != null && isTileSafeFromEnemyGround(origin, UnitType.Terran_Bunker)) {
                             gameState.testMap = gameState.map.clone();
                             gameState.chosenPosition = origin;
                             return BrainStatus.SUCCESS;
@@ -415,7 +463,7 @@ public class ChoosePosition extends BrainAction {
                     }
                 } else if (wantNaturalBunker) {
                     origin = gameState.testMap.findBunkerPosition(gameState.naturalChoke);
-                    if (origin != null) {
+                    if (origin != null && isTileSafeFromEnemyGround(origin, UnitType.Terran_Bunker)) {
                         gameState.testMap = gameState.map.clone();
                         gameState.chosenPosition = origin;
                         return BrainStatus.SUCCESS;
@@ -427,7 +475,7 @@ public class ChoosePosition extends BrainAction {
                 } else if (gameState.tech.Ts.isEmpty()) {
                     if (gameState.mainChoke != null) {
                         origin = gameState.testMap.findBunkerPosition(gameState.mainChoke);
-                        if (origin != null) {
+                        if (origin != null && isTileSafeFromEnemyGround(origin, UnitType.Terran_Bunker)) {
                             gameState.testMap = gameState.map.clone();
                             gameState.chosenPosition = origin;
                             return BrainStatus.SUCCESS;
@@ -457,7 +505,10 @@ public class ChoosePosition extends BrainAction {
                 // 4. Universal legacy placement fallback for all building types
                 TilePosition position = gameState.testMap.findPositionNew(gameState.chosenToBuild, origin);
                 gameState.testMap = gameState.map.clone();
-                if (position != null) {
+                if (position != null
+                        && ((gameState.chosenToBuild != UnitType.Terran_Bunker
+                                && gameState.chosenToBuild != UnitType.Terran_Missile_Turret)
+                                || isTileSafeFromEnemyGround(position, gameState.chosenToBuild))) {
                     gameState.chosenPosition = position;
                     return BrainStatus.SUCCESS;
                 }
@@ -490,6 +541,7 @@ public class ChoosePosition extends BrainAction {
         if (!gameState.getGame().getBWMap().isValidPosition(tp)) return false;
         if (gameState.getGame().getBWMap().hasCreep(tp)) return false;
         if (!isWellSpacedFromTurrets(tp, existingTurrets, minSpacingTiles)) return false;
+        if (!isTileSafeFromEnemyGround(tp, UnitType.Terran_Missile_Turret)) return false;
         return gameState.testMap.tileBuildableExact(tp, UnitType.Terran_Missile_Turret);
     }
 

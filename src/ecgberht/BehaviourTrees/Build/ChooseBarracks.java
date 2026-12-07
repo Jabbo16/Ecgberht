@@ -29,13 +29,43 @@ public class ChooseBarracks extends BrainAction {
         this.urgentOnly = urgentOnly;
     }
 
+    /**
+     * When we have transitioned out of a proxy opener into a standard strategy, do not let a
+     * stranded mid-map proxy Barracks count as a home Barracks; build our 1st home Barracks urgently.
+     */
+    public static int countEffectiveBarracks(int totalRax, int strandedProxyRax, boolean isProxyStrategy) {
+        if (isProxyStrategy) return totalRax;
+        return Math.max(0, totalRax - Math.max(0, strandedProxyRax));
+    }
+
+    private int countStrandedProxyBarracks() {
+        if (gameState.getStrat().proxy) return 0;
+        org.openbw.bwapi4j.Position mainPos = (gameState.mainCC != null && gameState.mainCC.first != null)
+                ? gameState.mainCC.first.getLocation().toPosition()
+                : gameState.getPlayer().getStartLocation().toPosition();
+        int stranded = 0;
+        for (Barracks b : gameState.tech.MBs) {
+            if (b == null || !b.exists()) continue;
+            bwem.Area area = (gameState.bwem != null && gameState.bwem.getMap() != null)
+                    ? gameState.bwem.getMap().getArea(b.getTilePosition()) : null;
+            boolean inMainOrNat = area != null && (area.equals(gameState.naturalArea)
+                    || (gameState.mainCC != null && gameState.mainCC.first != null
+                            && area.equals(gameState.mainCC.first.getArea())));
+            if (!inMainOrNat && b.getPosition().getDistance(mainPos) > 1200.0) {
+                stranded++;
+            }
+        }
+        return stranded;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
             String strat = gameState.getStrat().name;
-            int totalRax = Util.countBuildingAll(UnitType.Terran_Barracks);
+            int rawTotalRax = Util.countBuildingAll(UnitType.Terran_Barracks);
+            int totalRax = countEffectiveBarracks(rawTotalRax, countStrandedProxyBarracks(), gameState.getStrat().proxy);
             if (urgentOnly) {
-                boolean isUrgentCount = totalRax == 0 || ("ProxyBBS".equals(strat) && totalRax < 2);
+                boolean isUrgentCount = totalRax == 0 || ("ProxyBBS".equals(strat) && rawTotalRax < 2);
                 if (!isUrgentCount) return BrainStatus.FAILURE;
             }
             if ((strat.equals("BioGreedyFE") || strat.equals("MechGreedyFE") || strat.equals("BioMechGreedyFE")) &&
@@ -46,7 +76,7 @@ public class ChooseBarracks extends BrainAction {
             }
             if (strat.equals("14CC") && Util.countBuildingAll(UnitType.Terran_Command_Center) < 2) return BrainStatus.FAILURE;
             if (!gameState.getStrat().techToResearch.contains(TechType.Stim_Packs) && gameState.getStrat().raxPerCC == 1
-                    && gameState.tech.MBs.size() > 0) {
+                    && totalRax > 0) {
                 return BrainStatus.FAILURE;
             }
             if (gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg
@@ -74,7 +104,7 @@ public class ChooseBarracks extends BrainAction {
                     if (w instanceof Factory) found = true;
                 }
                 if (!gameState.tech.Fs.isEmpty()) found = true;
-                if (count + gameState.tech.MBs.size() > gameState.getStrat().numRaxForFac && !found) return BrainStatus.FAILURE;
+                if (count + Math.max(0, totalRax - count) > gameState.getStrat().numRaxForFac && !found) return BrainStatus.FAILURE;
             }
             if (Util.countBuildingAll(UnitType.Terran_Academy) == 0 && totalRax >= 2 && !strat.equals("ProxyBBS")) {
                 return BrainStatus.FAILURE;
