@@ -300,5 +300,29 @@ public class ScoutBunkerTurretRaidTest {
         assertEquals(4, IntelligenceAgency.computeDesiredZergGoliaths(true, 0, 0));
         assertEquals(13, IntelligenceAgency.computeDesiredZergGoliaths(true, 12, 0));
         assertEquals(24, IntelligenceAgency.computeDesiredZergGoliaths(true, 30, 4));
+
+        // Early rush window expires once stabilized (04:00 with bunker/army, 03:45 vs tech, hard cap 05:00)
+        assertTrue(IntelligenceAgency.isEarlyRushStillActive(24 * 150, true, 3, false, false));
+        assertFalse(IntelligenceAgency.isEarlyRushStillActive(24 * 60 * 5 + 1, true, 3, false, false));
+        assertFalse(IntelligenceAgency.isEarlyRushStillActive(24 * 60 * 4, true, 6, true, false));
+        assertFalse(IntelligenceAgency.isEarlyRushStillActive(24 * 230, true, 6, true, true));
+
+        // Late 1-base natural expand recovery past 06:00
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseExpand.shouldForceLateNaturalExpand(
+                "FullBio", 1, 24 * 60 * 6, 10, 400, false, false, false));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseExpand.shouldForceLateNaturalExpand(
+                "FullBio", 2, 24 * 60 * 6, 10, 400, false, false, false));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseExpand.shouldForceLateNaturalExpand(
+                "FullBio", 1, 24 * 60 * 6, 10, 400, true, false, false));
+
+        // Natural still beats naked 3rd base if only 1 stray scout/Muta was seen nearby
+        double natWith1Scout = ChoosePosition.scoreExpansionCandidate(600, 2400, 2400, 1, true, false, true);
+        double thirdBase = ChoosePosition.scoreExpansionCandidate(1200, 3200, 3000, 0, false, false, true);
+        assertTrue(natWith1Scout < thirdBase, "Natural with 1 stray threat should still beat unguarded 3rd base");
+
+        // updateAttack() preserves ADVANCE instead of forcing 1-frame ADVANCE <-> ATTACK ping-pong
+        assertEquals(Squad.Status.ADVANCE, GameState.nextStatusAfterAttackOrder(Squad.Status.ADVANCE));
+        assertEquals(Squad.Status.ATTACK, GameState.nextStatusAfterAttackOrder(Squad.Status.IDLE));
+        assertEquals(Squad.Status.ATTACK, GameState.nextStatusAfterAttackOrder(Squad.Status.ATTACK));
     }
 }

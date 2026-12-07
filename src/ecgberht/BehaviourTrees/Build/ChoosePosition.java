@@ -43,8 +43,8 @@ public class ChoosePosition extends BrainAction {
             boolean isNatural,
             boolean recentlyDestroyed,
             boolean hasGas) {
-        if (isNatural && !recentlyDestroyed && nearbyEnemyThreats == 0) {
-            return distToMyMain - 2000.0;
+        if (isNatural && !recentlyDestroyed && nearbyEnemyThreats <= 1) {
+            return distToMyMain - 2000.0 + nearbyEnemyThreats * 400.0;
         }
         double enemyRefDist = Math.min(distToEnemyMain, distToClosestEnemyBase);
         double score = distToMyMain - 0.55 * enemyRefDist;

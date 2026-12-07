@@ -1272,6 +1272,15 @@ public class GameState {
     }
 
     /**
+     * Pure status transition helper for updateAttack(): preserves ADVANCE when a squad is already
+     * marching via choke waypoints, avoiding 1-frame ADVANCE <-> ATTACK oscillation (1500+ cmds/s).
+     */
+    public static Squad.Status nextStatusAfterAttackOrder(Squad.Status currentStatus) {
+        if (currentStatus == Squad.Status.ADVANCE) return Squad.Status.ADVANCE;
+        return Squad.Status.ATTACK;
+    }
+
+    /**
      * Pure per-refinery gas eviction check: only pull a worker off gas if ITS OWN refinery is
      * over the target workerGas cap and the worker is not currently inside the geyser.
      * Prevents the 2-frame CollectGas <-> vespeneManager Stop/RightClick oscillation on 2+ refineries.
@@ -1341,10 +1350,10 @@ public class GameState {
                     }
                     if (getGame().getBWMap().isValidPosition(attackPos)) {
                         u.giveAttackOrder(attackPos);
-                        u.status = Squad.Status.ATTACK;
+                        u.status = nextStatusAfterAttackOrder(u.status);
                     } else if (enemyMainBase != null) {
                         u.giveAttackOrder(enemyMainBase.getLocation().toPosition());
-                        u.status = Squad.Status.ATTACK;
+                        u.status = nextStatusAfterAttackOrder(u.status);
                     }
                 } else if (enemyMainBase != null) {
                     if (!firstTerranCheese && (getStrat().name.equals("ProxyBBS") || getStrat().name.equals("ProxyEightRax"))) {
@@ -1352,7 +1361,7 @@ public class GameState {
                         Util.sendText("Get ready for the show!");
                     }
                     u.giveAttackOrder(enemyMainBase.getLocation().toPosition());
-                    u.status = Squad.Status.ATTACK;
+                    u.status = nextStatusAfterAttackOrder(u.status);
                 } else u.status = Squad.Status.IDLE;
             }
         } catch (Exception e) {

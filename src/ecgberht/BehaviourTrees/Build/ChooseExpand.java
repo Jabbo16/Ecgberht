@@ -59,6 +59,25 @@ public class ChooseExpand extends BrainAction {
         return false;
     }
 
+    /**
+     * Prevents getting trapped on 1 base past 06:00 after surviving an early rush or air harass
+     * (when SCV count was trimmed below 16 and continuous unit production keeps minerals < 550).
+     */
+    public static boolean shouldForceLateNaturalExpand(
+            String stratName,
+            int completedCCs,
+            int frameCount,
+            int armySize,
+            int availableMinerals,
+            boolean underDefense,
+            boolean enemyNearNatural,
+            boolean simLosing) {
+        if (completedCCs != 1 || frameCount < 24 * 60 * 6 || availableMinerals < 400) return false;
+        if ("ProxyBBS".equals(stratName) || "ProxyEightRax".equals(stratName)) return false;
+        if (underDefense || enemyNearNatural || simLosing) return false;
+        return armySize >= 8;
+    }
+
     private boolean isNaturalThreatened() {
         if (gameState.naturalArea == null || gameState.bwem == null || gameState.bwem.getMap() == null) {
             return false;
@@ -134,7 +153,16 @@ public class ChooseExpand extends BrainAction {
                 }
                 return BrainStatus.FAILURE;
             }
-            if (isUrgentFastExpand || safeEarlyNat) {
+            boolean lateNaturalExpand = shouldForceLateNaturalExpand(
+                    strat,
+                    gameState.CCs.size(),
+                    gameState.frameCount,
+                    gameState.getArmySize(),
+                    ctx.availMinerals,
+                    ctx.underAttack || gameState.mil.defense,
+                    isNaturalThreatened(),
+                    simLosing);
+            if (isUrgentFastExpand || safeEarlyNat || lateNaturalExpand) {
                 gameState.chosenToBuild = UnitType.Terran_Command_Center;
                 return BrainStatus.SUCCESS;
             }

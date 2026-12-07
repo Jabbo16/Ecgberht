@@ -186,6 +186,12 @@ def download_sscait_bot(
     if not binary_url:
         raise RuntimeError(f"SSCAIT entry for '{real_name}' has no botBinary URL.")
     bin_bytes = _http_get_bytes(binary_url, timeout=60)
+    if not bin_bytes:
+        shutil.rmtree(dest_dir, ignore_errors=True)
+        raise RuntimeError(
+            f"SSCAIT returned an empty binary (0 bytes) for '{real_name}' — "
+            "this bot's binary is private/closed-source on SSCAIT. Use install_local_bot if you have it locally."
+        )
     if zipfile.is_zipfile(io.BytesIO(bin_bytes)):
         with zipfile.ZipFile(io.BytesIO(bin_bytes)) as zf:
             zf.extractall(ai_dir)
@@ -197,8 +203,9 @@ def download_sscait_bot(
     bwapi_dll_path: Path | None = None
     if bwapi_url:
         dll_bytes = _http_get_bytes(bwapi_url, timeout=30)
-        bwapi_dll_path = dest_dir / "BWAPI.dll"
-        bwapi_dll_path.write_bytes(dll_bytes)
+        if dll_bytes:
+            bwapi_dll_path = dest_dir / "BWAPI.dll"
+            bwapi_dll_path.write_bytes(dll_bytes)
 
     entry_binary = _detect_entry_binary(ai_dir, bot_type)
     if entry_binary is None:

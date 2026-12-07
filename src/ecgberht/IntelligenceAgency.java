@@ -708,12 +708,45 @@ public class IntelligenceAgency {
         return true;
     }
 
+    /**
+     * Pure gate deciding whether a detected early-game rush (EarlyPool, NinePool, ZealotRush,
+     * CannonRush, or naughty history) is still actively threatening us.
+     * Previously hardcoded to 08:00, which trapped Ecgberht on 1 base for 8-14 minutes against
+     * 9-Pool -> 3-Hatch Zerg macro transitions.
+     */
+    public static boolean isEarlyRushStillActive(
+            int frameCount,
+            boolean rushStratDetected,
+            int myArmySize,
+            boolean hasCompletedBunker,
+            boolean enemyTransitionedToTech) {
+        if (!rushStratDetected) return false;
+        if (frameCount > 24 * 60 * 5) return false;
+        if (frameCount >= 24 * 60 * 4 && (myArmySize >= 8 || (hasCompletedBunker && myArmySize >= 5))) {
+            return false;
+        }
+        if (enemyTransitionedToTech && frameCount >= 24 * 225 && (hasCompletedBunker || myArmySize >= 6)) {
+            return false;
+        }
+        return true;
+    }
+
     public static boolean enemyIsRushing() {
-        boolean timeCheck = getGs().frameCount <= 24 * 60 * 8;
         boolean rushStratDetected = enemyStrat == EnemyStrats.ZealotRush || enemyStrat == EnemyStrats.EarlyPool
                 || enemyStrat == EnemyStrats.CannonRush || enemyStrat == EnemyStrats.NinePool || getGs().learningManager.isNaughty();
+        boolean enemyTech = enemyHasType(
+                UnitType.Zerg_Lair, UnitType.Zerg_Spire, UnitType.Zerg_Hydralisk_Den,
+                UnitType.Protoss_Cybernetics_Core, UnitType.Terran_Factory);
+        if (isEarlyRushStillActive(
+                getGs().frameCount,
+                rushStratDetected,
+                getGs().getArmySize(),
+                !getGs().tech.DBs.isEmpty(),
+                enemyTech)) {
+            return true;
+        }
+        boolean timeCheck = getGs().frameCount <= 24 * 60 * 6;
         boolean raceCheck = false;
-        if (timeCheck && rushStratDetected) return true;
         switch (getGs().enemyRace) {
             case Zerg:
                 if (getGs().enemyInBase.stream().filter(u -> u instanceof Zergling).count() >= 4 && getGs().mil.myArmy.size() < 4)
