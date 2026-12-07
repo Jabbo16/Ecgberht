@@ -28,7 +28,8 @@ import static ecgberht.Ecgberht.getGs;
 public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
 
     private static final int PATH_RECALC_FRAMES = 24;
-    private static final int MOVE_COOLDOWN_FRAMES = 10;
+    private static final int MOVE_COOLDOWN_FRAMES = 24;
+    private static final int SAME_TARGET_REISSUE_FRAMES = 72;
 
     public Barracks unit;
     private boolean mapClearedAfterLift = false;
@@ -368,9 +369,15 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
 
     private void moveFlying(Position target) {
         if (target == null || !getGs().getGame().getBWMap().isValidPosition(target)) return;
-        if (lastMoveTarget != null && actualFrame - lastMoveCommandFrame < MOVE_COOLDOWN_FRAMES
-                && lastMoveTarget.getDistance(target) <= 128) {
-            return;
+        if (lastMoveTarget != null) {
+            double dist = lastMoveTarget.getDistance(target);
+            if (dist <= 48 && unit.getOrder() == org.openbw.bwapi4j.type.Order.Move
+                    && actualFrame - lastMoveCommandFrame < SAME_TARGET_REISSUE_FRAMES) {
+                return;
+            }
+            if (actualFrame - lastMoveCommandFrame < MOVE_COOLDOWN_FRAMES && dist <= 160) {
+                return;
+            }
         }
         Position currentTarget = unit.getOrderTargetPosition();
         if (currentTarget != null && currentTarget.getDistance(target) <= 48) return;

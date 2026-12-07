@@ -1262,6 +1262,28 @@ public class GameState {
         return squadSize >= 4 && squadSize <= Math.max(8, mainSquadSize / 2);
     }
 
+    /**
+     * Pure guard preventing updateAttack() from overwriting a squad that is currently REGROUPing
+     * or actively in DEFENSE, which otherwise causes 1-frame AttackMove <-> Move ping-pong and
+     * freezes retreating units in front of enemy fire.
+     */
+    public static boolean canOverwriteSquadStatusWithAttack(Squad.Status currentStatus) {
+        return currentStatus != Squad.Status.REGROUP && currentStatus != Squad.Status.DEFENSE;
+    }
+
+    /**
+     * Pure per-refinery gas eviction check: only pull a worker off gas if ITS OWN refinery is
+     * over the target workerGas cap and the worker is not currently inside the geyser.
+     * Prevents the 2-frame CollectGas <-> vespeneManager Stop/RightClick oscillation on 2+ refineries.
+     */
+    public static boolean shouldEvictGasWorker(
+            int assignedToRefinery,
+            int targetPerRefinery,
+            boolean currentlyInsideGeyser) {
+        if (currentlyInsideGeyser) return false;
+        return assignedToRefinery > Math.max(0, targetPerRefinery);
+    }
+
     void updateAttack() {
         try {
             if (sqManager.squads.isEmpty() || (mil.defense && !getStrat().name.equals("ProxyBBS") && !getStrat().name.equals("ProxyEightRax")))
@@ -1288,6 +1310,7 @@ public class GameState {
             boolean raidDispatched = false;
             for (Squad u : sqManager.squads.values()) {
                 if (u.members.isEmpty()) continue;
+                if (!canOverwriteSquadStatusWithAttack(u.status)) continue;
                 if (!needToAttack && (getStrat().proxy || !checkItWasAttacking(u))) {
                     if (u.status == Squad.Status.ATTACK || u.status == Squad.Status.ADVANCE) {
                         u.status = Squad.Status.IDLE;
@@ -1454,29 +1477,29 @@ public class GameState {
             int refineries = eco.refineriesAssigned.size();
             if (refineries == 0) return;
             if (getCash().second >= 200) {
-                int workersNeeded;
+                int targetPerRefinery;
                 if (getStrat().techToResearch.contains(TechType.Stim_Packs) && !getStrat().techToResearch.contains(TechType.Tank_Siege_Mode)) {
-                    workersNeeded = refineries;
+                    targetPerRefinery = 1;
                     getStrat().workerGas = 1;
                 } else {
-                    workersNeeded = 2 * refineries;
+                    targetPerRefinery = 2;
                     getStrat().workerGas = 2;
                 }
-                if (workersAtGas > workersNeeded) {
-                    Iterator<Entry<Worker, GasMiningFacility>> iterGas = eco.workerGas.entrySet().iterator();
-                    while (iterGas.hasNext()) {
-                        Entry<Worker, GasMiningFacility> w = iterGas.next();
-                        if (w.getKey().getOrder() == Order.HarvestGas) continue;
-                        workerIdle.add(w.getKey());
-                        if (w.getKey().isCarryingGas()) {
-                            w.getKey().returnCargo();
-                            w.getKey().stop(true);
-                        } else w.getKey().stop(false);
-                        eco.refineriesAssigned.put(w.getValue(), eco.refineriesAssigned.get(w.getValue()) - 1);
-                        iterGas.remove();
-                        workersAtGas--;
-                        if (workersNeeded == workersAtGas) break;
+                Iterator<Entry<Worker, GasMiningFacility>> iterGas = eco.workerGas.entrySet().iterator();
+                while (iterGas.hasNext()) {
+                    Entry<Worker, GasMiningFacility> w = iterGas.next();
+                    int assigned = eco.refineriesAssigned.getOrDefault(w.getValue(), 0);
+                    if (!shouldEvictGasWorker(assigned, targetPerRefinery, w.getKey().getOrder() == Order.HarvestGas)) {
+                        continue;
                     }
+                    workerIdle.add(w.getKey());
+                    if (w.getKey().isCarryingGas()) {
+                        w.getKey().returnCargo();
+                        w.getKey().stop(true);
+                    } else w.getKey().stop(false);
+                    eco.refineriesAssigned.put(w.getValue(), Math.max(0, assigned - 1));
+                    iterGas.remove();
+                    workersAtGas--;
                 }
             } else if (getCash().second < 100 && getStrat().workerGas < 3 && workersAtGas / refineries == getStrat().workerGas)
                 getStrat().workerGas++;

@@ -445,13 +445,13 @@ public class MacroManager {
 
         int nextCount = currentTotal + 1;
 
-        // Above nominal strategyMax: only allow late-game Mech overflow on large mineral+gas surplus
+        // Above nominal strategyMax: only allow late-game Mech overflow on large mineral surplus
         if (currentTotal >= strategyMax) {
             if (ctx.facPerCC < 2) return false;
             int hardCap = Math.min(8, strategyMax + 2);
             if (currentTotal >= hardCap) return false;
             return ctx.availMinerals >= 650
-                    && ctx.availGas >= 250
+                    && ctx.availGas >= 100
                     && ctx.idleFactories == 0
                     && ctx.pendingFactories == 0
                     && ctx.supplyLeft > 0;
@@ -467,8 +467,8 @@ public class MacroManager {
                     && (ctx.busyFactories >= 1 || ctx.machineShops >= 1 || ctx.myArmySize >= 1 || ctx.availMinerals >= 300);
         }
 
-        // Real surplus bypass
-        if (ctx.availMinerals >= 500 && ctx.availGas >= 200
+        // Real surplus bypass (a Factory only costs 200m/100g and produces 75m/0g Vultures)
+        if (ctx.availMinerals >= 500 && ctx.availGas >= 100
                 && ctx.idleFactories == 0 && ctx.pendingFactories == 0 && ctx.supplyLeft > 0) {
             return true;
         }

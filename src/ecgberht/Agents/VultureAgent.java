@@ -40,6 +40,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private UnitType type = UnitType.Terran_Vulture;
     private int lastPatrolFrame = 0;
     private int lastMineCancelFrame = -100;
+    private int evadeHoldUntilFrame = -1000;
+    private int lastSteerMoveFrame = -1000;
     private int dropRaidUntilFrame = -1000;
     private Position dropRaidCenter = null;
     private boolean retreatingForRepair = false;
@@ -351,6 +353,15 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             VultureTactics.VultureAction action = VultureTactics.decideAction(ctx);
             if (!ctx.allowRepairRetreat) retreatingForRepair = false;
 
+            // Short hysteresis when evading threat so Vultures never ping-pong EVADE <-> RAID every 6 frames
+            if (action == VultureTactics.VultureAction.EVADE_THREAT) {
+                evadeHoldUntilFrame = actualFrame + 18;
+            } else if ((action == VultureTactics.VultureAction.RAID_SAFE_PATH
+                    || action == VultureTactics.VultureAction.MAP_CONTROL_SCOUT)
+                    && actualFrame < evadeHoldUntilFrame) {
+                action = VultureTactics.VultureAction.EVADE_THREAT;
+            }
+
             // Opportunistic Spider Mine laying when safe & useful
             boolean underLethalFire = ctx.currentTileStaticThreat >= 16.0 || (!onlyKiteableMelees && ctx.closestThreatDist < 220);
             if ((action == VultureTactics.VultureAction.KITE_SAFE || action == VultureTactics.VultureAction.EVADE_THREAT)
@@ -373,7 +384,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 case EVADE_THREAT:
                     status = Status.RETREAT;
                     attackUnit = null;
-                    evadeMultiThreat(threatMap, raidGoal);
+                    if (actualFrame - lastSteerMoveFrame >= 10) {
+                        evadeMultiThreat(threatMap, raidGoal);
+                        lastSteerMoveFrame = actualFrame;
+                    }
                     break;
 
                 case ATTACK_TARGET:

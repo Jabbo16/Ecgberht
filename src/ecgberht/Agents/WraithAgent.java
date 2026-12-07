@@ -29,11 +29,13 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
 
     private static final int PATH_RECALC_FRAMES = 24;
     private static final int GOAL_RECALC_FRAMES = 36;
+    private static final int STEER_MOVE_COOLDOWN_FRAMES = 10;
 
     public Wraith unit;
     public String name;
 
     private int lastCloakFrame = -1000;
+    private int lastSteerMoveFrame = -1000;
     private boolean retreatingForRepair = false;
     private int atHomeRepairWaitStartFrame = -1;
     private int lastRepairCheckHp = -1;
@@ -184,9 +186,11 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     status = Status.KITE;
                     Position dodgeGoal = bestTarget != null ? bestTarget.lastPosition : raidGoal;
                     if (threatMap != null) {
+                        if (actualFrame - lastSteerMoveFrame < STEER_MOVE_COOLDOWN_FRAMES) return false;
                         Position safeStep = threatMap.computeSafeSteering(myPos, dodgeGoal, true, safelyCloaked, 0.05, 96);
                         if (safeStep != null) {
                             UtilMicro.move(unit, safeStep);
+                            lastSteerMoveFrame = actualFrame;
                             return false;
                         }
                     }
@@ -202,9 +206,11 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                             UtilMicro.attack(unitInfo, bestTarget);
                         } else {
                             // Skirt around AA while closing into weapon range
+                            if (actualFrame - lastSteerMoveFrame < STEER_MOVE_COOLDOWN_FRAMES) return false;
                             Position approach = threatMap.computeSafeSteering(myPos, bestTarget.lastPosition, true, false, 0.25, 80);
                             if (approach != null) {
                                 UtilMicro.move(unit, approach);
+                                lastSteerMoveFrame = actualFrame;
                             } else {
                                 UtilMicro.attack(unitInfo, bestTarget);
                             }
@@ -218,15 +224,20 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     if (cachedPath != null && cachedPath.reachable) {
                         Position wp = cachedPath.getLookaheadWaypoint(5);
                         if (wp != null && wp.getDistance(myPos) > 48) {
-                            UtilMicro.move(unit, wp);
+                            if (actualFrame - lastSteerMoveFrame >= STEER_MOVE_COOLDOWN_FRAMES) {
+                                UtilMicro.move(unit, wp);
+                                lastSteerMoveFrame = actualFrame;
+                            }
                             return false;
                         }
                     }
                     if (raidGoal != null) {
                         if (threatMap != null) {
+                            if (actualFrame - lastSteerMoveFrame < STEER_MOVE_COOLDOWN_FRAMES) return false;
                             Position steer = threatMap.computeSafeSteering(myPos, raidGoal, true, safelyCloaked, 0.25, 96);
                             if (steer != null) {
                                 UtilMicro.move(unit, steer);
+                                lastSteerMoveFrame = actualFrame;
                                 return false;
                             }
                         }

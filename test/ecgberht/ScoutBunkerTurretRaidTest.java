@@ -257,4 +257,36 @@ public class ScoutBunkerTurretRaidTest {
         assertFalse(StrategyManager.shouldTransitionBioToBioMechForLurkers("BioMech", Race.Zerg, true, 1, 2));
         assertFalse(StrategyManager.shouldTransitionBioToBioMechForLurkers("FullBio", Race.Protoss, true, 1, 2));
     }
+
+    @Test
+    void tscmoop2ReplayFixes_stopGasDeadlockRegroupPingPongAndMechMineralBanking() {
+        // Per-refinery gas eviction: never evict from an under-saturated refinery (assigned <= target)
+        assertFalse(GameState.shouldEvictGasWorker(1, 2, false));
+        assertFalse(GameState.shouldEvictGasWorker(2, 2, false));
+        assertTrue(GameState.shouldEvictGasWorker(3, 2, false));
+        assertFalse(GameState.shouldEvictGasWorker(3, 2, true),
+                "Wait until SCV exits geyser before pulling off gas");
+
+        // updateAttack() must not overwrite REGROUP or DEFENSE squads back into ATTACK
+        assertFalse(GameState.canOverwriteSquadStatusWithAttack(Squad.Status.REGROUP));
+        assertFalse(GameState.canOverwriteSquadStatusWithAttack(Squad.Status.DEFENSE));
+        assertTrue(GameState.canOverwriteSquadStatusWithAttack(Squad.Status.IDLE));
+        assertTrue(GameState.canOverwriteSquadStatusWithAttack(Squad.Status.ADVANCE));
+        assertTrue(GameState.canOverwriteSquadStatusWithAttack(Squad.Status.ATTACK));
+
+        // FullMech scales Factories when banking 500+/650+ minerals even with only 100-150 gas
+        ecgberht.Modules.MacroManager mm = new ecgberht.Modules.MacroManager();
+        ecgberht.Modules.MacroManager.MacroContext ctx = new ecgberht.Modules.MacroManager.MacroContext();
+        ctx.stratName = "FullMech";
+        ctx.facPerCC = 2;
+        ctx.availMinerals = 700;
+        ctx.availGas = 120;
+        ctx.idleFactories = 0;
+        ctx.pendingFactories = 0;
+        ctx.supplyLeft = 10;
+        assertTrue(mm.shouldBuildDuplicateFactory(ctx, 2, 4),
+                "FullMech banking 700m/120g should scale to 3rd Factory");
+        assertTrue(mm.shouldBuildDuplicateFactory(ctx, 4, 4),
+                "FullMech banking 700m/120g at nominal cap should allow overflow Factory");
+    }
 }
