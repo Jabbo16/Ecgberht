@@ -56,6 +56,25 @@ public class ChooseBay extends BrainAction {
         return frameCount >= 24 * 240;
     }
 
+    /**
+     * In non-proxy TvP, start Engineering Bay proactively when Protoss Citadel/Templar Archives
+     * is scouted, or around 05:00-05:20 once Refinery + tech is up, so a choke Missile Turret
+     * is ready before unscouted Fast Dark Templars arrive (~05:45-06:30).
+     */
+    public static boolean needsProactiveTvPBay(
+            Race enemyRace,
+            boolean isProxy,
+            int frameCount,
+            boolean hasRefinery,
+            boolean hasFactoryOrAcademy,
+            boolean enemyHasCitadelOrArchives,
+            int numCCs) {
+        if (enemyRace != Race.Protoss || isProxy || !hasRefinery) return false;
+        if (enemyHasCitadelOrArchives && (hasFactoryOrAcademy || frameCount >= 24 * 240)) return true;
+        if (!hasFactoryOrAcademy) return false;
+        return (numCCs >= 2 && frameCount >= 24 * 300) || frameCount >= 24 * 320;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -64,10 +83,15 @@ public class ChooseBay extends BrainAction {
             boolean hasFactory = Util.countBuildingAll(UnitType.Terran_Factory) > 0;
             boolean hasRefinery = Util.countBuildingAll(UnitType.Terran_Refinery) > 0;
             boolean enemyHasLair = IntelligenceAgency.enemyHasType(UnitType.Zerg_Lair, UnitType.Zerg_Spire);
+            boolean enemyHasProtossCloakTech = IntelligenceAgency.enemyHasType(
+                    UnitType.Protoss_Citadel_of_Adun, UnitType.Protoss_Templar_Archives);
             boolean proactiveTvZ = needsProactiveTvZBay(
                     gameState.enemyRace, gameState.getStrat().proxy, gameState.frameCount,
                     hasAcademy, hasFactory, hasRefinery, enemyHasLair);
-            boolean urgentNeed = airOrCloak || proactiveTvZ;
+            boolean proactiveTvP = needsProactiveTvPBay(
+                    gameState.enemyRace, gameState.getStrat().proxy, gameState.frameCount,
+                    hasRefinery, hasAcademy || hasFactory, enemyHasProtossCloakTech, Util.getNumberCCs());
+            boolean urgentNeed = airOrCloak || proactiveTvZ || proactiveTvP;
             // Do not starve Refinery / first production building for an early Engineering Bay before 04:00
             // unless confirmed cloaked/air combat units are already on the map.
             boolean confirmedActiveThreat = IntelligenceAgency.enemyHasType(

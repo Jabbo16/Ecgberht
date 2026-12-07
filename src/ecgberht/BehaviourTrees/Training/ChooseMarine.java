@@ -23,19 +23,23 @@ public class ChooseMarine extends BrainAction {
         try {
             if (!gameState.tech.MBs.isEmpty() && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Marine)) {
                 String strat = gameState.getStrat().name;
-                Player self = gameState.getPlayer();
-                boolean hasIdleTankFactory = gameState.getStrat().trainUnits.contains(UnitType.Terran_Siege_Tank_Tank_Mode)
-                        && !gameState.macro.shouldSaveGasForCriticalTech(gameState)
+                boolean wantsTanks = gameState.getStrat().trainUnits.contains(UnitType.Terran_Siege_Tank_Tank_Mode);
+                boolean savingGas = gameState.macro.shouldSaveGasForCriticalTech(gameState);
+                boolean hasIdleTankFactory = wantsTanks && !savingGas
                         && gameState.tech.Fs.stream().anyMatch(
                                 f -> gameState.macro.canFacilityTrainNow(gameState, f, UnitType.Terran_Siege_Tank_Tank_Mode));
                 int totalTanks = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
                 int marines = Util.countUnitTypeSelf(UnitType.Terran_Marine);
-                if (hasIdleTankFactory && (self.isResearching(TechType.Tank_Siege_Mode) || self.hasResearched(TechType.Tank_Siege_Mode))
-                        && gameState.macro.getAvailableGas(gameState) >= UnitType.Terran_Siege_Tank_Tank_Mode.gasPrice()
-                        && gameState.macro.getAvailableMinerals(gameState) < UnitType.Terran_Siege_Tank_Tank_Mode.mineralPrice() + 50) {
-                    if (ecgberht.Modules.MacroManager.canTrainTankByRatio(strat, totalTanks, marines)) {
-                        return BrainStatus.FAILURE;
-                    }
+                if (ecgberht.Modules.MacroManager.shouldYieldBioForTank(
+                        wantsTanks,
+                        hasIdleTankFactory,
+                        savingGas,
+                        ecgberht.Modules.MacroManager.canTrainTankByRatio(strat, totalTanks, marines),
+                        gameState.macro.getAvailableMinerals(gameState),
+                        gameState.macro.getAvailableGas(gameState),
+                        marines,
+                        gameState.mil.defense)) {
+                    return BrainStatus.FAILURE;
                 }
                 if ((strat.equals("FullMech") || strat.equals("MechGreedyFE") || strat.equals("2PortWraith") || strat.equals("TwoPortWraith"))
                         && marines > (gameState.enemyRace == Race.Zerg ? 4 : 2) && !gameState.mil.defense)

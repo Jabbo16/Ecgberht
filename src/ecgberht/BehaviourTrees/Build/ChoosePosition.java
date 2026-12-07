@@ -83,13 +83,17 @@ public class ChoosePosition extends BrainAction {
         if (enemyType.isFlyer()) return false;
         boolean siegeOrLurker = enemyType == UnitType.Zerg_Lurker
                 || enemyType == UnitType.Terran_Siege_Tank_Siege_Mode
-                || enemyType == UnitType.Protoss_Reaver;
+                || enemyType == UnitType.Protoss_Reaver
+                || enemyType == UnitType.Protoss_Dark_Templar;
         int maxStaleFrames = siegeOrLurker ? 24 * 45 : 24 * 12;
+        if (enemyType == UnitType.Protoss_Dark_Templar) maxStaleFrames = 24 * 30;
         if (framesSinceSeen > maxStaleFrames) return false;
         if (!enemyType.canAttack() && !siegeOrLurker) return false;
         double dangerRadius;
         if (enemyType == UnitType.Zerg_Lurker) {
             dangerRadius = 256.0;
+        } else if (enemyType == UnitType.Protoss_Dark_Templar) {
+            dangerRadius = 224.0;
         } else if (enemyType == UnitType.Terran_Siege_Tank_Siege_Mode) {
             dangerRadius = 416.0;
         } else if (enemyType == UnitType.Protoss_Reaver) {
@@ -99,6 +103,14 @@ public class ChoosePosition extends BrainAction {
             dangerRadius = Math.max(160.0, groundRange + 96.0);
         }
         return distPx <= dangerRadius;
+    }
+
+    /**
+     * Prevents feeding unfinished Missile Turrets directly underneath an overwhelming enemy air flock
+     * (e.g. 10+ Mutalisks camping a choke with no friendly anti-air cover).
+     */
+    public static boolean isTileUnderHeavyAirFlock(int nearbyEnemyCombatFlyers, int nearbyFriendlyAntiAir) {
+        return nearbyEnemyCombatFlyers >= 4 && nearbyFriendlyAntiAir < 4;
     }
 
     private boolean isTileSafeFromEnemyGround(TilePosition tp, UnitType buildingType) {
@@ -155,7 +167,8 @@ public class ChoosePosition extends BrainAction {
                     for (Entry<VespeneGeyser, Boolean> g : gameState.vespeneGeysers.entrySet()) {
                         if (!g.getValue()
                                 && !ecgberht.BuildingMap.isPlacementBlacklisted(
-                                        g.getKey().getTilePosition(), gameState.chosenToBuild, gameState.frameCount)) {
+                                        g.getKey().getTilePosition(), gameState.chosenToBuild, gameState.frameCount)
+                                && isTileSafeFromEnemyGround(g.getKey().getTilePosition(), gameState.chosenToBuild)) {
                             gameState.chosenPosition = g.getKey().getTilePosition();
                             return BrainStatus.SUCCESS;
                         }
@@ -541,7 +554,28 @@ public class ChoosePosition extends BrainAction {
         if (gameState.getGame().getBWMap().hasCreep(tp)) return false;
         if (!isWellSpacedFromTurrets(tp, existingTurrets, minSpacingTiles)) return false;
         if (!isTileSafeFromEnemyGround(tp, UnitType.Terran_Missile_Turret)) return false;
+        if (isTurretTileUnderAirFlock(tp)) return false;
         return gameState.testMap.tileBuildableExact(tp, UnitType.Terran_Missile_Turret);
+    }
+
+    private boolean isTurretTileUnderAirFlock(TilePosition tp) {
+        Position bCenter = new Position(tp.getX() * 32 + 32, tp.getY() * 32 + 32);
+        int enemyFlyers = 0;
+        for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
+            if (e == null || e.lastPosition == null || e.unitType == null) continue;
+            if (!e.unitType.isFlyer() || !e.unitType.canAttack()) continue;
+            if (gameState.frameCount - e.lastVisibleFrame > 24 * 8) continue;
+            if (e.lastPosition.getDistance(bCenter) <= 224.0) enemyFlyers++;
+        }
+        if (enemyFlyers < 4) return false;
+        int friendlyAA = 0;
+        for (UnitInfo a : gameState.unitStorage.getAllyUnits().values()) {
+            if (a == null || a.unit == null || !a.unit.exists() || a.unitType == null) continue;
+            if (a.unitType.airWeapon() == null || a.unitType.airWeapon() == org.openbw.bwapi4j.type.WeaponType.None) continue;
+            if (a.unitType.isBuilding() && !a.unit.isCompleted()) continue;
+            if (a.unit.getPosition().getDistance(bCenter) <= 256.0) friendlyAA++;
+        }
+        return isTileUnderHeavyAirFlock(enemyFlyers, friendlyAA);
     }
 
     private TilePosition findSpacedTurretPosition(

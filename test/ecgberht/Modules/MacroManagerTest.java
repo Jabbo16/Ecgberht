@@ -448,4 +448,39 @@ public class MacroManagerTest {
         assertFalse(macro.isFacilityRecentlyOrdered(77, 1005, 2));
         assertFalse(macro.isFacilityRecentlyOrdered(88, 1002, 2));
     }
+
+    @Test
+    void oneBaseTankSiegeAndLateExpand_neverDeadlockOnBioProduction() {
+        // 1-base Siege Mode saving is enabled once a Machine Shop is already built and idle
+        assertTrue(MacroManager.shouldConsiderSiegeModeSaving(true, 1, true));
+        assertFalse(MacroManager.shouldConsiderSiegeModeSaving(true, 1, false));
+        assertTrue(MacroManager.shouldConsiderSiegeModeSaving(true, 2, false));
+        assertFalse(MacroManager.shouldConsiderSiegeModeSaving(false, 2, true));
+
+        // Bio yields minerals briefly to an idle Tank Factory with >=100 gas even before Siege starts
+        assertTrue(MacroManager.shouldYieldBioForTank(true, true, false, true, 100, 120, 8, false));
+        assertTrue(MacroManager.shouldYieldBioForTank(true, true, false, true, 100, 120, 6, true));
+        // Emergency defense with <4 Marines must still train Marines
+        assertFalse(MacroManager.shouldYieldBioForTank(true, true, false, true, 100, 120, 2, true));
+        // Do not yield when already floating >=200 minerals or lacking 100 gas
+        assertFalse(MacroManager.shouldYieldBioForTank(true, true, false, true, 220, 120, 8, false));
+        assertFalse(MacroManager.shouldYieldBioForTank(true, true, false, true, 100, 80, 8, false));
+
+        // 1-base FullBio/BioMech past 06:00 with healthy army pauses training briefly to expand
+        MacroContext late1Base = standardBioCtx();
+        late1Base.stratName = "FullBio";
+        late1Base.myBases = 1;
+        late1Base.frameCount = 24 * 60 * 6;
+        late1Base.myArmySize = 12;
+        late1Base.availMinerals = 200;
+        late1Base.underAttack = false;
+        late1Base.enemyIsRushing = false;
+        assertTrue(macro.shouldPauseTrainingForExpand(late1Base));
+
+        late1Base.underAttack = true;
+        assertFalse(macro.shouldPauseTrainingForExpand(late1Base));
+        late1Base.underAttack = false;
+        late1Base.proxy = true;
+        assertFalse(macro.shouldPauseTrainingForExpand(late1Base));
+    }
 }

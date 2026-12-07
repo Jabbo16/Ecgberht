@@ -606,14 +606,20 @@ public class MacroManager {
     }
 
     /**
-     * Only pause unit training to bank 400m for intentional 1-base Fast Expansions when safe.
+     * Only pause unit training to bank 400m for intentional 1-base Fast Expansions when safe,
+     * OR when stuck on 1 base past 06:00 with a healthy army so continuous Marine production
+     * cannot trap us on 1 base forever.
      */
     public boolean shouldPauseTrainingForExpand(MacroContext ctx) {
         if (ctx.myBases != 1) return false;
         if (ctx.underAttack || ctx.enemyIsRushing) return false;
-        return "14CC".equals(ctx.stratName)
+        if ("14CC".equals(ctx.stratName)
                 || ctx.stratName.contains("GreedyFE")
-                || ctx.iReallyWantToExpand;
+                || ctx.iReallyWantToExpand) {
+            return true;
+        }
+        return !ctx.proxy && ctx.frameCount >= 24 * 60 * 6
+                && ctx.myArmySize >= 10 && ctx.availMinerals >= 150;
     }
 
     /**
@@ -645,6 +651,7 @@ public class MacroManager {
     }
 
     private static final int SUPPLY_DEPOT_MINERAL_PRICE = 100;
+    private static final int TANK_MINERAL_PRICE = 150;
     private static final int TANK_GAS_PRICE = 100;
 
     /**
@@ -756,6 +763,41 @@ public class MacroManager {
     }
 
     /**
+     * Pure helper: allows saving for Siege Mode on 2+ bases, OR on 1 base once a Machine Shop
+     * is already completed and idle (e.g. BioMech vs Lurkers or FullMech after losing natural),
+     * preventing 6+ minute Siege/Tank deadlocks on 1 base.
+     */
+    public static boolean shouldConsiderSiegeModeSaving(
+            boolean wantsSiege,
+            int numCCs,
+            boolean hasIdleMachineShop) {
+        if (!wantsSiege) return false;
+        return numCCs >= 2 || hasIdleMachineShop;
+    }
+
+    /**
+     * Pure helper: decides whether Barracks bio production (Marines/Medics) should yield minerals
+     * briefly so an idle Machine-Shop Factory can train a Siege Tank (150m/100g) instead of
+     * starving Tanks on 1-base income. Does not require Siege Mode to already be researching
+     * (unlike the old gate that deadlocked 1-base BioMech at 0 Tanks).
+     */
+    public static boolean shouldYieldBioForTank(
+            boolean wantsTanks,
+            boolean hasIdleTankFactory,
+            boolean savingGasForTech,
+            boolean canTrainTankByRatio,
+            int availMinerals,
+            int availGas,
+            int marines,
+            boolean underDefense) {
+        if (!wantsTanks || !hasIdleTankFactory || savingGasForTech || !canTrainTankByRatio) return false;
+        if (availGas < TANK_GAS_PRICE) return false;
+        if (availMinerals >= TANK_MINERAL_PRICE + 50) return false;
+        // Never starve emergency early defense when we have almost no Marines to fill Bunkers/fight
+        return marines >= 4 || !underDefense;
+    }
+
+    /**
      * Returns true if we should avoid spending gas on non-critical units/upgrades while saving for Stim or Siege Mode.
      */
     public boolean shouldSaveGasForCriticalTech(GameState gs) {
@@ -771,12 +813,16 @@ public class MacroManager {
                 TechType.Stim_Packs.gasPrice())) {
             return true;
         }
+        boolean idleShop = hasIdleMachineShop(gs);
         boolean hasFactoryReadyForShop = gs.tech.Fs.stream()
                 .anyMatch(f -> f != null && f.exists() && f.isCompleted() && !f.isFlying() && f.getAddon() == null && !f.isBuildingAddon());
-        boolean canStartSiege = hasIdleMachineShop(gs)
+        boolean canStartSiege = idleShop
                 || (gs.tech.UBs.stream().noneMatch(u -> u instanceof MachineShop) && hasFactoryReadyForShop);
         if (shouldSaveGasForTech(
-                strat.techToResearch.contains(TechType.Tank_Siege_Mode) && Util.getNumberCCs() >= 2,
+                shouldConsiderSiegeModeSaving(
+                        strat.techToResearch.contains(TechType.Tank_Siege_Mode),
+                        Util.getNumberCCs(),
+                        idleShop),
                 gs.getPlayer().hasResearched(TechType.Tank_Siege_Mode),
                 gs.getPlayer().isResearching(TechType.Tank_Siege_Mode),
                 canStartSiege,

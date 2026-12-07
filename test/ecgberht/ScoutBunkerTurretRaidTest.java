@@ -325,4 +325,43 @@ public class ScoutBunkerTurretRaidTest {
         assertEquals(Squad.Status.ATTACK, GameState.nextStatusAfterAttackOrder(Squad.Status.IDLE));
         assertEquals(Squad.Status.ATTACK, GameState.nextStatusAfterAttackOrder(Squad.Status.ATTACK));
     }
+
+    @Test
+    void aiide2026AndNovaFixes_stuckBuilderTvPDtAndRebuildGuards() {
+        // Stuck builder SCVs abort after 28s for local buildings and 60s for CC/proxy
+        assertFalse(ecgberht.BehaviourTrees.Build.Build.shouldAbortStuckAssignment(24 * 20, false, false));
+        assertTrue(ecgberht.BehaviourTrees.Build.Build.shouldAbortStuckAssignment(24 * 28, false, false));
+        assertFalse(ecgberht.BehaviourTrees.Build.Build.shouldAbortStuckAssignment(24 * 35, true, false));
+        assertTrue(ecgberht.BehaviourTrees.Build.Build.shouldAbortStuckAssignment(24 * 60, true, false));
+        assertFalse(ecgberht.BehaviourTrees.Build.Build.shouldAbortStuckAssignment(24 * 35, false, true));
+        assertTrue(ecgberht.BehaviourTrees.Build.Build.shouldAbortStuckAssignment(24 * 60, false, true));
+
+        // Urgent late 1-base natural expand saving past 06:00
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseExpand.shouldSaveForLateNaturalExpand(
+                "BioMech", 1, 24 * 60 * 6, 12, 200, false, false, false, false));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseExpand.shouldSaveForLateNaturalExpand(
+                "BioMech", 1, 24 * 60 * 6, 12, 200, false, false, true, false));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseExpand.shouldSaveForLateNaturalExpand(
+                "ProxyEightRax", 1, 24 * 60 * 6, 12, 200, false, false, false, false));
+
+        // Proactive TvP Engineering Bay vs Citadel/Templar Archives or 05:00 2-base timing
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseBay.needsProactiveTvPBay(Race.Protoss, false, 24 * 240, true, true, true, 1));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseBay.needsProactiveTvPBay(Race.Protoss, false, 24 * 300, true, true, false, 2));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseBay.needsProactiveTvPBay(Race.Protoss, false, 24 * 200, true, true, false, 2));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseBay.needsProactiveTvPBay(Race.Protoss, false, 24 * 300, false, true, true, 2));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseBay.needsProactiveTvPBay(Race.Protoss, true, 24 * 330, true, true, true, 2));
+
+        // Urgent Science Facility yields when under active base attack with low minerals/army
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseScience.shouldAllowUrgentScienceFacility(true, false, 200, 8));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseScience.shouldAllowUrgentScienceFacility(true, true, 200, 14));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseScience.shouldAllowUrgentScienceFacility(true, true, 400, 8));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseScience.shouldAllowUrgentScienceFacility(true, true, 400, 15));
+
+        // Dark Templar threat guard and heavy air flock turret guard
+        assertTrue(ChoosePosition.isTileUnderEnemyGroundThreat(180.0, UnitType.Protoss_Dark_Templar, 24 * 20));
+        assertFalse(ChoosePosition.isTileUnderEnemyGroundThreat(260.0, UnitType.Protoss_Dark_Templar, 24 * 5));
+        assertTrue(ChoosePosition.isTileUnderHeavyAirFlock(6, 1));
+        assertFalse(ChoosePosition.isTileUnderHeavyAirFlock(6, 4));
+        assertFalse(ChoosePosition.isTileUnderHeavyAirFlock(3, 0));
+    }
 }

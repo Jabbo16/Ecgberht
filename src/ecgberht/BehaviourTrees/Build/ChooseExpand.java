@@ -61,7 +61,7 @@ public class ChooseExpand extends BrainAction {
 
     /**
      * Prevents getting trapped on 1 base past 06:00 after surviving an early rush or air harass
-     * (when SCV count was trimmed below 16 and continuous unit production keeps minerals < 550).
+     * (when SCV count was trimmed below 16 and continuous unit production keeps minerals < 400).
      */
     public static boolean shouldForceLateNaturalExpand(
             String stratName,
@@ -76,6 +76,26 @@ public class ChooseExpand extends BrainAction {
         if ("ProxyBBS".equals(stratName) || "ProxyEightRax".equals(stratName)) return false;
         if (underDefense || enemyNearNatural || simLosing) return false;
         return armySize >= 8;
+    }
+
+    /**
+     * Triggers urgent saving for a natural CC when trapped on 1 base past 06:00 with a solid army
+     * and safe natural so Barracks production pauses briefly to reach 400 minerals.
+     */
+    public static boolean shouldSaveForLateNaturalExpand(
+            String stratName,
+            int completedCCs,
+            int frameCount,
+            int armySize,
+            int availableMinerals,
+            boolean underDefense,
+            boolean enemyIsRushing,
+            boolean enemyNearNatural,
+            boolean simLosing) {
+        if (completedCCs != 1 || frameCount < 24 * 60 * 6 || availableMinerals < 150) return false;
+        if ("ProxyBBS".equals(stratName) || "ProxyEightRax".equals(stratName)) return false;
+        if (underDefense || enemyIsRushing || enemyNearNatural || simLosing) return false;
+        return armySize >= 10;
     }
 
     private boolean isNaturalThreatened() {
@@ -119,6 +139,7 @@ public class ChooseExpand extends BrainAction {
                     || gameState.mil.myArmy.stream().anyMatch(u -> u.unit instanceof SiegeTank);
             boolean simLosing = gameState.sqManager != null
                     && gameState.sqManager.squads.values().stream().anyMatch(s -> s != null && s.status == ecgberht.Squad.Status.REGROUP);
+            boolean natThreatened = isNaturalThreatened();
             boolean safeEarlyNat = isSafeToTakeEarlyNatural(
                     strat,
                     gameState.CCs.size(),
@@ -128,7 +149,7 @@ public class ChooseExpand extends BrainAction {
                     gameState.tech.MBs.size(),
                     ctx.underAttack || gameState.mil.defense,
                     ctx.enemyIsRushing || IntelligenceAgency.enemyIsRushing(),
-                    isNaturalThreatened(),
+                    natThreatened,
                     simLosing,
                     hasTankOrBunker);
 
@@ -139,8 +160,19 @@ public class ChooseExpand extends BrainAction {
                 return BrainStatus.FAILURE;
             }
 
+            boolean lateNaturalSave = shouldSaveForLateNaturalExpand(
+                    strat,
+                    gameState.CCs.size(),
+                    gameState.frameCount,
+                    gameState.getArmySize(),
+                    ctx.availMinerals,
+                    ctx.underAttack || gameState.mil.defense,
+                    ctx.enemyIsRushing || IntelligenceAgency.enemyIsRushing(),
+                    natThreatened,
+                    simLosing);
             boolean isUrgentFastExpand = gameState.CCs.size() == 1 && !ctx.underAttack && !ctx.enemyIsRushing && (
                     gameState.iReallyWantToExpand
+                            || lateNaturalSave
                             || (strat.equals("14CC") && gameState.supplyMan.getSupplyUsed() >= 28)
                             || ((strat.equals("BioGreedyFE") || strat.equals("MechGreedyFE")
                             || strat.equals("BioMechGreedyFE") || strat.equals("PlasmaWraithHell"))
@@ -160,7 +192,7 @@ public class ChooseExpand extends BrainAction {
                     gameState.getArmySize(),
                     ctx.availMinerals,
                     ctx.underAttack || gameState.mil.defense,
-                    isNaturalThreatened(),
+                    natThreatened,
                     simLosing);
             if (isUrgentFastExpand || safeEarlyNat || lateNaturalExpand) {
                 gameState.chosenToBuild = UnitType.Terran_Command_Center;

@@ -25,6 +25,23 @@ public class ChooseMedic extends BrainAction {
             if (gameState.tech.UBs.isEmpty()
                     || !gameState.macro.canAffordUnit(gameState, UnitType.Terran_Medic)
                     || gameState.macro.shouldSaveGasForCriticalTech(gameState)) return BrainStatus.FAILURE;
+            String strat = gameState.getStrat().name;
+            boolean wantsTanks = gameState.getStrat().trainUnits.contains(UnitType.Terran_Siege_Tank_Tank_Mode);
+            boolean hasIdleTankFactory = wantsTanks && gameState.tech.Fs.stream().anyMatch(
+                    f -> gameState.macro.canFacilityTrainNow(gameState, f, UnitType.Terran_Siege_Tank_Tank_Mode));
+            int totalTanks = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
+            int marines = Util.countUnitTypeSelf(UnitType.Terran_Marine);
+            if (ecgberht.Modules.MacroManager.shouldYieldBioForTank(
+                    wantsTanks,
+                    hasIdleTankFactory,
+                    false,
+                    ecgberht.Modules.MacroManager.canTrainTankByRatio(strat, totalTanks, marines),
+                    gameState.macro.getAvailableMinerals(gameState),
+                    gameState.macro.getAvailableGas(gameState),
+                    marines,
+                    gameState.mil.defense)) {
+                return BrainStatus.FAILURE;
+            }
             else {
                 for (ResearchingFacility u : gameState.tech.UBs) {
                     if (u instanceof Academy) {

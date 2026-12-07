@@ -326,7 +326,6 @@ public class StrategyManager {
             double bestUCBStrategyVal = Double.NEGATIVE_INFINITY;
             for (Map.Entry<String, MutablePair<Integer, Integer>> strat : strategies.entrySet()) {
                 double val = computeUCB(strat.getValue().first, strat.getValue().second, totalGamesPlayed, C);
-                if (totalGamesPlayed > 0 && nameStrat.get(strat.getKey()).proxy && getGs().mapSize == 2) val += 0.03;
                 if (totalGamesPlayed > 0 && strat.getKey().equals("14CC") && getGs().mapSize == 4) val += 0.03;
                 if (val > bestUCBStrategyVal) {
                     bestUCBStrategy = strat.getKey();

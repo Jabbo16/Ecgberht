@@ -24,6 +24,7 @@ public class Build extends BrainAction {
     private static final int MAX_BUILD_ATTEMPTS = 4;
     private static final int MAX_UNBUILDABLE_ATTEMPTS = 3;
     private static final int MAX_NEAR_SITE_FRAMES = 24 * 25;
+    private static final int MAX_LOCAL_ASSIGNMENT_FRAMES = 24 * 28;
     private static final int MAX_TOTAL_ASSIGNMENT_FRAMES = 24 * 60;
 
     private final Map<Integer, Integer> buildAttemptCount = new HashMap<>();
@@ -31,6 +32,19 @@ public class Build extends BrainAction {
 
     public Build(String name, GameState gh) {
         super(name, gh);
+    }
+
+    /**
+     * Unconditional timeout guard for pending builder SCVs: catches SCVs stuck indefinitely
+     * in Order.PlaceBuilding or permanently blocked by friendly units (which previously caused
+     * 90+ second supply blocks when a Supply Depot tile was unreachable).
+     */
+    public static boolean shouldAbortStuckAssignment(
+            int elapsedFrames,
+            boolean isCommandCenter,
+            boolean isProxy) {
+        int limit = (isCommandCenter || isProxy) ? MAX_TOTAL_ASSIGNMENT_FRAMES : MAX_LOCAL_ASSIGNMENT_FRAMES;
+        return elapsedFrames >= limit;
     }
 
     /**
@@ -69,7 +83,10 @@ public class Build extends BrainAction {
                 boolean isVisible = gameState.getGame().getBWMap().isVisible(tp);
                 boolean canAfford = gameState.canAfford(type);
 
-                if (elapsed >= MAX_TOTAL_ASSIGNMENT_FRAMES && chosen.getOrder() != Order.PlaceBuilding) {
+                if (shouldAbortStuckAssignment(
+                        elapsed,
+                        type == UnitType.Terran_Command_Center,
+                        gameState.getStrat().proxy && type == UnitType.Terran_Barracks)) {
                     abortAndBlacklist(chosen, tp, type, toRemove);
                     continue;
                 }

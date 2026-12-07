@@ -21,6 +21,20 @@ public class ChooseScience extends BrainAction {
         this.urgentOnly = urgentOnly;
     }
 
+    /**
+     * Prevents urgent Science Facility rebuilds from starving unit production and feeding SCVs
+     * while cloaked/air enemies are actively attacking our base.
+     */
+    public static boolean shouldAllowUrgentScienceFacility(
+            boolean urgentCloakThreat,
+            boolean underAttack,
+            int availMinerals,
+            int myArmySize) {
+        if (!urgentCloakThreat) return false;
+        if (underAttack && (availMinerals < 350 || myArmySize < 12)) return false;
+        return true;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -28,15 +42,19 @@ public class ChooseScience extends BrainAction {
                     UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives,
                     UnitType.Protoss_Arbiter, UnitType.Protoss_Arbiter_Tribunal,
                     UnitType.Zerg_Lurker, UnitType.Zerg_Defiler);
-            if (urgentOnly && !urgentDtScience) {
+            ecgberht.Modules.MacroManager.MacroContext ctx = gameState.macro.buildContext(gameState);
+            if (urgentOnly && !shouldAllowUrgentScienceFacility(
+                    urgentDtScience,
+                    ctx.underAttack || gameState.mil.defense,
+                    ctx.availMinerals,
+                    ctx.myArmySize)) {
                 return BrainStatus.FAILURE;
             }
             if (gameState.tech.MBs.isEmpty() || gameState.tech.Fs.isEmpty() || gameState.tech.Ps.isEmpty()
                     || (!urgentDtScience && gameState.getStrat().numCCForScience > Util.getNumberCCs())) {
                 return BrainStatus.FAILURE;
             }
-            if (!urgentOnly && !urgentDtScience
-                    && gameState.macro.shouldDelayNonEssentialTech(gameState.macro.buildContext(gameState))) {
+            if (!urgentOnly && gameState.macro.shouldDelayNonEssentialTech(ctx)) {
                 return BrainStatus.FAILURE;
             }
             if (Util.countBuildingAll(UnitType.Terran_Science_Facility) == 0) {

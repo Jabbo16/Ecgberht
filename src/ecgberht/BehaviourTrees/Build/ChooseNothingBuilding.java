@@ -31,12 +31,16 @@ public class ChooseNothingBuilding extends BrainAction {
                 gameState.chosenToBuild = UnitType.None;
                 return BrainStatus.SUCCESS;
             }
-            // Mech builds and no siege (never block buildings if we have no refinery or already have large mineral surplus)
-            boolean siege = gameState.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode);
-            if (siege && Util.getNumberCCs() >= 2
+            // Mech/BioMech builds and no siege (never block buildings if we have no refinery or already have large mineral surplus)
+            boolean idleShop = gameState.macro.hasIdleMachineShop(gameState);
+            boolean siege = ecgberht.Modules.MacroManager.shouldConsiderSiegeModeSaving(
+                    gameState.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode),
+                    Util.getNumberCCs(),
+                    idleShop);
+            if (siege
                     && !gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode)
                     && !gameState.getPlayer().isResearching(TechType.Tank_Siege_Mode)
-                    && gameState.macro.hasIdleMachineShop(gameState)
+                    && idleShop
                     && gameState.macro.hasGasIncomeOrGas(gameState, TechType.Tank_Siege_Mode.gasPrice())
                     && availGas >= TechType.Tank_Siege_Mode.gasPrice() - 40
                     && availMinerals < TechType.Tank_Siege_Mode.mineralPrice() + 150) {

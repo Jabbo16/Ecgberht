@@ -784,7 +784,8 @@ public class IntelligenceAgency {
                 cloakedThreats = mainEnemyHasType(UnitType.Terran_Wraith);
                 break;
             case Protoss:
-                cloakedThreats = mainEnemyHasType(UnitType.Protoss_Dark_Templar) || mainEnemyHasType(UnitType.Protoss_Carrier);
+                cloakedThreats = mainEnemyHasType(UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives)
+                        || mainEnemyHasType(UnitType.Protoss_Carrier);
                 break;
         }
         if (cloakedThreats && getGs().getStrat().numBays == 0) getGs().getStrat().numBays++;

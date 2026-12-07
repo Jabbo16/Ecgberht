@@ -36,13 +36,17 @@ public class ChooseNothingTrain extends BrainAction {
                 gameState.chosenUnit = UnitType.None;
                 return BrainStatus.SUCCESS;
             }
-            // Mech builds and no siege: only pause 0-gas production if MachineShop is idle, gas is ready/close, and not under defense
-            boolean siege = gameState.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode) && Util.getNumberCCs() >= 2;
+            // Mech/BioMech builds and no siege: pause 0-gas production if MachineShop is idle, gas is ready/close, and not under defense
+            boolean idleShop = gameState.macro.hasIdleMachineShop(gameState);
+            boolean siege = ecgberht.Modules.MacroManager.shouldConsiderSiegeModeSaving(
+                    gameState.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode),
+                    Util.getNumberCCs(),
+                    idleShop);
             if (ecgberht.Modules.MacroManager.shouldPauseForCriticalTech(
                     siege,
                     gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode),
                     gameState.getPlayer().isResearching(TechType.Tank_Siege_Mode),
-                    gameState.macro.hasIdleMachineShop(gameState),
+                    idleShop,
                     gameState.macro.hasGasIncomeOrGas(gameState, TechType.Tank_Siege_Mode.gasPrice()),
                     availMinerals,
                     availGas,
