@@ -2,12 +2,21 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
+import pytest
+
+from bw_test_mcp import scdocker
+from bw_test_mcp.config import EnvConfig
 from bw_test_mcp.scdocker import (
     _analyze_local_scdocker_dir,
+    _is_nostart_result,
+    _LaunchStagger,
     _parse_frames_csv,
     _parse_unit_events_csv,
     _to_wsl_path,
+    run_scdocker_batch,
+    run_scdocker_match,
 )
 
 
@@ -82,3 +91,171 @@ def test_analyze_local_scdocker_dir_with_trace(tmp_path: Path) -> None:
 def test_to_wsl_path() -> None:
     p = _to_wsl_path(Path("D:/Users/jabbo/test.jar"))
     assert p.endswith("/test.jar")
+
+
+def test_is_nostart_result_detection() -> None:
+    assert _is_nostart_result({"nostart": True}) is True
+    assert _is_nostart_result({"opponent_nostart": True}) is True
+    assert _is_nostart_result({"scores": {"ecgberht": {"is_nostart": True}}}) is True
+    assert _is_nostart_result({"scores": {"opponent": {"is_nostart": True}}}) is True
+    assert _is_nostart_result({"nostart": False, "scores": {"ecgberht": {"is_nostart": False}}}) is False
+
+
+def test_launch_stagger_paces_consecutive_slots(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [100.0]
+    sleeps: list[float] = []
+
+    monkeypatch.setattr(scdocker.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(scdocker.time, "sleep", lambda s: sleeps.append(s))
+
+    stagger = _LaunchStagger(3.0)
+    d0 = stagger.wait_for_slot()
+    d1 = stagger.wait_for_slot()
+    d2 = stagger.wait_for_slot()
+    assert [d0, d1, d2] == [0.0, 3.0, 6.0]
+    assert sleeps == [3.0, 6.0]
+
+    # Once wall clock advances past the reserved slots, next launch is immediate
+    now[0] = 120.0
+    assert stagger.wait_for_slot() == 0.0
+
+
+def test_run_scdocker_match_retries_once_on_nostart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scdocker, "RUNS_DIR", tmp_path)
+    monkeypatch.setattr(scdocker.time, "sleep", lambda _s: None)
+
+    attempts: list[dict[str, Any]] = [
+        {
+            "ok": True,
+            "win": False,
+            "crashed": True,
+            "nostart": True,
+            "opponent_nostart": False,
+            "meta": {"run_id": "run_nostart_1"},
+            "scores": {"ecgberht": {"is_nostart": True}, "opponent": {"is_nostart": False}},
+        },
+        {
+            "ok": True,
+            "win": True,
+            "crashed": False,
+            "nostart": False,
+            "opponent_nostart": False,
+            "meta": {"run_id": "run_ok_2"},
+            "scores": {"ecgberht": {"is_nostart": False}, "opponent": {"is_nostart": False}},
+        },
+    ]
+    (tmp_path / "run_ok_2").mkdir()
+
+    calls = 0
+
+    def fake_attempt(**_kwargs: Any) -> dict[str, Any]:
+        nonlocal calls
+        res = attempts[calls]
+        calls += 1
+        return res
+
+    monkeypatch.setattr(scdocker, "_run_scdocker_attempt", fake_attempt)
+    cfg = EnvConfig(repo_dir=tmp_path)
+
+    out = run_scdocker_match(
+        cfg=cfg,
+        opponent_bot="NLPRbot",
+        skip_sync=True,
+        nostart_retries=1,
+        retry_backoff_seconds=0.1,
+    )
+    assert calls == 2
+    assert out["win"] is True
+    assert out["nostart_retries_used"] == 1
+    assert out["meta"]["previous_nostart_run_ids"] == ["run_nostart_1"]
+    saved_meta = json.loads((tmp_path / "run_ok_2" / "meta.json").read_text(encoding="utf-8"))
+    assert saved_meta["nostart_retries_used"] == 1
+    assert saved_meta["previous_nostart_run_ids"] == ["run_nostart_1"]
+
+
+def test_run_scdocker_match_does_not_retry_normal_loss(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scdocker, "RUNS_DIR", tmp_path)
+    calls = 0
+
+    def fake_attempt(**_kwargs: Any) -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        return {
+            "ok": True,
+            "win": False,
+            "crashed": False,
+            "nostart": False,
+            "opponent_nostart": False,
+            "meta": {"run_id": "run_loss_1"},
+            "scores": {"ecgberht": {"is_nostart": False}, "opponent": {"is_nostart": False}},
+        }
+
+    monkeypatch.setattr(scdocker, "_run_scdocker_attempt", fake_attempt)
+    cfg = EnvConfig(repo_dir=tmp_path)
+
+    out = run_scdocker_match(cfg=cfg, opponent_bot="NLPRbot", skip_sync=True, nostart_retries=2)
+    assert calls == 1
+    assert out["win"] is False
+    assert out["nostart_retries_used"] == 0
+
+
+def test_run_scdocker_batch_staggers_and_reports_nostart_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scdocker, "RUNS_DIR", tmp_path)
+    monkeypatch.setattr(scdocker, "sync_ecgberht_to_scdocker", lambda **_k: {"bot_name": "Ecgberht"})
+    monkeypatch.setattr(
+        scdocker,
+        "sync_opponent_and_map_to_scdocker",
+        lambda **_k: {"opponent_bot": "NLPRbot", "scbw_map_rel": "sscait/(2)Benzene.scx", "synced_from_local": True},
+    )
+
+    stagger_slots = 0
+    orig_wait = _LaunchStagger.wait_for_slot
+
+    def counting_wait(self: _LaunchStagger) -> float:
+        nonlocal stagger_slots
+        stagger_slots += 1
+        return orig_wait(self)
+
+    monkeypatch.setattr(_LaunchStagger, "wait_for_slot", counting_wait)
+    monkeypatch.setattr(scdocker.time, "sleep", lambda _s: None)
+
+    attempt_num = 0
+
+    def fake_attempt(**_kwargs: Any) -> dict[str, Any]:
+        nonlocal attempt_num
+        attempt_num += 1
+        is_ns = attempt_num == 1
+        return {
+            "ok": True,
+            "win": not is_ns,
+            "crashed": is_ns,
+            "opponent_crashed": False,
+            "nostart": is_ns,
+            "opponent_nostart": False,
+            "timed_out": False,
+            "meta": {"run_id": f"r{attempt_num}", "has_trace": False},
+            "scores": {"ecgberht": {"is_nostart": is_ns}, "opponent": {"is_nostart": False}},
+        }
+
+    monkeypatch.setattr(scdocker, "_run_scdocker_attempt", fake_attempt)
+    cfg = EnvConfig(repo_dir=tmp_path)
+
+    summary = run_scdocker_batch(
+        cfg=cfg,
+        opponent_bot="NLPRbot",
+        games=2,
+        parallel=2,
+        persist_learning=False,
+        stagger_seconds=3.0,
+        nostart_retries=1,
+    )
+    assert summary["wins"] == 2
+    assert summary["nostarts"] == 0
+    assert summary["nostart_retries_total"] == 1
+    assert stagger_slots == 3  # 2 initial launches + 1 retry slot

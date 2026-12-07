@@ -8,9 +8,11 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from collections import Counter
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
@@ -547,6 +549,8 @@ def _analyze_local_scdocker_dir(
         "win": win,
         "crashed": bool(scores_0.get("is_crashed", False)),
         "opponent_crashed": bool(scores_1.get("is_crashed", False)),
+        "nostart": bool(scores_0.get("is_nostart", False)),
+        "opponent_nostart": bool(scores_1.get("is_nostart", False)),
         "timed_out": bool(scores_0.get("timed_out", False)),
         "start_strat": start_strat,
         "end_strat": end_strat,
@@ -624,49 +628,50 @@ def _import_scdocker_game(
     return out
 
 
-def run_scdocker_match(
-    cfg: EnvConfig,
-    opponent_bot: str,
-    map_path: str = "sscait/(2)Benzene.scx",
-    force_strat: str | None = None,
-    build_jar: bool = False,
-    timeout_seconds: int = 300,
-    max_frames: int | None = 36000,
-    persist_learning: bool = False,
-    clean_learning: bool = False,
-    enable_cherryvis: bool = True,
-    game_speed: int = 0,
-    seed_override: int | None = None,
-    bot_profile_name: str | None = None,
-    skip_sync: bool = False,
-    scbw_map_rel_override: str | None = None,
-) -> dict[str, Any]:
-    """
-    Launch a single match in ByteKeeper/sc-docker (BASIL Linux/Wine containers),
-    import replay + CherryVis trace.json + TM CSVs + logs into tools/bw-test-mcp/runs/<run_id>/, and analyze it.
-    """
-    ecg_bot_name = bot_profile_name or (
-        f"Ecgberht_{_sanitize_name(force_strat)}" if force_strat else "Ecgberht"
+def _is_nostart_result(analysis: dict[str, Any]) -> bool:
+    """Return True if either bot's TM scores.json flagged is_nostart (e.g. Wine/Java startup timeout)."""
+    if analysis.get("nostart") or analysis.get("opponent_nostart"):
+        return True
+    scores = analysis.get("scores") or {}
+    return bool(
+        (scores.get("ecgberht") or {}).get("is_nostart")
+        or (scores.get("opponent") or {}).get("is_nostart")
     )
 
-    if not skip_sync:
-        sync_ecgberht_to_scdocker(
-            cfg=cfg,
-            bot_name=ecg_bot_name,
-            force_strat=force_strat,
-            build_jar=build_jar,
-            clean_learning=clean_learning,
-            enable_cherryvis=enable_cherryvis,
-        )
-        sync_info = sync_opponent_and_map_to_scdocker(
-            cfg=cfg,
-            opponent_bot=opponent_bot,
-            map_path=map_path,
-        )
-        scbw_map_rel = sync_info["scbw_map_rel"]
-    else:
-        scbw_map_rel = scbw_map_rel_override or map_path
 
+class _LaunchStagger:
+    """Thread-safe launch pacemaker ensuring container pairs start at least `stagger_seconds` apart."""
+
+    def __init__(self, stagger_seconds: float) -> None:
+        self._stagger = max(0.0, float(stagger_seconds))
+        self._lock = threading.Lock()
+        self._next_launch = 0.0
+
+    def wait_for_slot(self) -> float:
+        if self._stagger <= 0.0:
+            return 0.0
+        with self._lock:
+            now = time.monotonic()
+            slot = max(now, self._next_launch)
+            self._next_launch = slot + self._stagger
+            delay = slot - now
+        if delay > 0.0:
+            time.sleep(delay)
+        return delay
+
+
+def _run_scdocker_attempt(
+    cfg: EnvConfig,
+    ecg_bot_name: str,
+    opponent_bot: str,
+    scbw_map_rel: str,
+    force_strat: str | None,
+    timeout_seconds: int,
+    max_frames: int | None,
+    persist_learning: bool,
+    game_speed: int,
+    seed_override: int | None,
+) -> dict[str, Any]:
     tag = uuid.uuid4().hex[:8].upper()
     game_name = f"GAME_{tag}"
     map_stem = _sanitize_name(Path(scbw_map_rel).stem)
@@ -739,6 +744,95 @@ def run_scdocker_match(
     return analysis
 
 
+def run_scdocker_match(
+    cfg: EnvConfig,
+    opponent_bot: str,
+    map_path: str = "sscait/(2)Benzene.scx",
+    force_strat: str | None = None,
+    build_jar: bool = False,
+    timeout_seconds: int = 300,
+    max_frames: int | None = 36000,
+    persist_learning: bool = False,
+    clean_learning: bool = False,
+    enable_cherryvis: bool = True,
+    game_speed: int = 0,
+    seed_override: int | None = None,
+    bot_profile_name: str | None = None,
+    skip_sync: bool = False,
+    scbw_map_rel_override: str | None = None,
+    nostart_retries: int = 1,
+    retry_backoff_seconds: float = 3.0,
+    before_launch: Callable[[], Any] | None = None,
+) -> dict[str, Any]:
+    """
+    Launch a single match in ByteKeeper/sc-docker (BASIL Linux/Wine containers),
+    import replay + CherryVis trace.json + TM CSVs + logs into tools/bw-test-mcp/runs/<run_id>/, and analyze it.
+    Automatically retries up to `nostart_retries` times when TM reports `is_nostart == True`.
+    """
+    ecg_bot_name = bot_profile_name or (
+        f"Ecgberht_{_sanitize_name(force_strat)}" if force_strat else "Ecgberht"
+    )
+
+    if not skip_sync:
+        sync_ecgberht_to_scdocker(
+            cfg=cfg,
+            bot_name=ecg_bot_name,
+            force_strat=force_strat,
+            build_jar=build_jar,
+            clean_learning=clean_learning,
+            enable_cherryvis=enable_cherryvis,
+        )
+        sync_info = sync_opponent_and_map_to_scdocker(
+            cfg=cfg,
+            opponent_bot=opponent_bot,
+            map_path=map_path,
+        )
+        scbw_map_rel = sync_info["scbw_map_rel"]
+    else:
+        scbw_map_rel = scbw_map_rel_override or map_path
+
+    max_retries = max(0, int(nostart_retries))
+    previous_nostart_run_ids: list[str] = []
+    analysis: dict[str, Any] = {}
+
+    for attempt in range(max_retries + 1):
+        if before_launch is not None:
+            before_launch()
+        elif attempt > 0 and retry_backoff_seconds > 0:
+            time.sleep(float(retry_backoff_seconds))
+
+        analysis = _run_scdocker_attempt(
+            cfg=cfg,
+            ecg_bot_name=ecg_bot_name,
+            opponent_bot=opponent_bot,
+            scbw_map_rel=scbw_map_rel,
+            force_strat=force_strat,
+            timeout_seconds=timeout_seconds,
+            max_frames=max_frames,
+            persist_learning=persist_learning,
+            game_speed=game_speed,
+            seed_override=seed_override,
+        )
+        if not _is_nostart_result(analysis) or attempt >= max_retries:
+            meta = analysis.setdefault("meta", {})
+            meta["nostart_retries_used"] = attempt
+            if previous_nostart_run_ids:
+                meta["previous_nostart_run_ids"] = previous_nostart_run_ids
+            run_id = meta.get("run_id")
+            if run_id:
+                meta_path = RUNS_DIR / run_id / "meta.json"
+                if meta_path.parent.exists():
+                    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+            analysis["nostart_retries_used"] = attempt
+            return analysis
+
+        prev_id = (analysis.get("meta") or {}).get("run_id")
+        if prev_id:
+            previous_nostart_run_ids.append(str(prev_id))
+
+    return analysis
+
+
 def run_scdocker_batch(
     cfg: EnvConfig,
     opponent_bot: str,
@@ -753,10 +847,13 @@ def run_scdocker_batch(
     timeout_seconds: int = 300,
     max_frames: int | None = 36000,
     game_speed: int = 0,
+    stagger_seconds: float = 3.0,
+    nostart_retries: int = 1,
 ) -> dict[str, Any]:
     """
     Run a batch of N matches in sc-docker (parallel across Docker containers when persist_learning=False,
     or sequential with --read_overwrite when persist_learning=True to mimic BASIL UCB learning).
+    Staggers parallel container launches by `stagger_seconds` and retries `is_nostart` games automatically.
     """
     games = max(1, min(int(games), 50))
     workers = 1 if persist_learning else max(1, min(int(parallel), 6, games))
@@ -779,6 +876,7 @@ def run_scdocker_batch(
 
     t0 = time.time()
     results: list[dict[str, Any]] = [{} for _ in range(games)]
+    pacemaker = _LaunchStagger(stagger_seconds) if workers > 1 else None
 
     def _run_one(idx: int) -> tuple[int, dict[str, Any]]:
         res = run_scdocker_match(
@@ -796,6 +894,9 @@ def run_scdocker_batch(
             bot_profile_name=ecg_bot_name,
             skip_sync=True,
             scbw_map_rel_override=scbw_map_rel,
+            nostart_retries=nostart_retries,
+            retry_backoff_seconds=stagger_seconds,
+            before_launch=pacemaker.wait_for_slot if pacemaker is not None else None,
         )
         return idx, res
 
@@ -815,6 +916,8 @@ def run_scdocker_batch(
     losses = sum(1 for r in results if r.get("win") is False)
     crashes = sum(1 for r in results if r.get("crashed"))
     opp_crashes = sum(1 for r in results if r.get("opponent_crashed"))
+    nostarts = sum(1 for r in results if _is_nostart_result(r))
+    nostart_retries_total = sum(int(r.get("nostart_retries_used") or 0) for r in results)
     timeouts = sum(1 for r in results if r.get("timed_out"))
     total_exceptions = sum((r.get("bot_log_errors") or {}).get("exception_count", 0) for r in results)
 
@@ -848,6 +951,9 @@ def run_scdocker_batch(
                 "win": r.get("win"),
                 "crashed": r.get("crashed"),
                 "opponent_crashed": r.get("opponent_crashed"),
+                "nostart": r.get("nostart"),
+                "opponent_nostart": r.get("opponent_nostart"),
+                "nostart_retries_used": r.get("nostart_retries_used", 0),
                 "timed_out": r.get("timed_out"),
                 "duration_frames": ft.get("final_frame") or rep.get("duration_frames"),
                 "duration_time": ft.get("duration_time") or rep.get("duration_time"),
@@ -884,6 +990,8 @@ def run_scdocker_batch(
         "winrate_pct": round(100.0 * wins / max(1, wins + losses), 1),
         "crashes": crashes,
         "opponent_crashes": opp_crashes,
+        "nostarts": nostarts,
+        "nostart_retries_total": nostart_retries_total,
         "timeouts": timeouts,
         "total_java_exceptions": total_exceptions,
         "avg_duration_frames": avg_frames,

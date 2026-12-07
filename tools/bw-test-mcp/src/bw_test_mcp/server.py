@@ -439,12 +439,14 @@ def run_scdocker_match(
     enable_cherryvis: bool = True,
     game_speed: int = 0,
     seed_override: int | None = None,
+    nostart_retries: int = 1,
     screp_exe: str | None = None,
 ) -> dict[str, Any]:
     """
     Launch a fast StarCraft match in ByteKeeper/sc-docker (BASIL Linux/Wine Docker containers via WSL),
     importing replay.rep, CherryVis trace.json, TM scores.json, frames.csv, unit_events.csv, and bot.log
     into tools/bw-test-mcp/runs/ and returning a complete diagnostic analysis.
+    Automatically retries up to `nostart_retries` times if TM flags `is_nostart`.
     """
     cfg = resolve_config(screp_exe=screp_exe)
     return _run_scdocker_match(
@@ -460,6 +462,7 @@ def run_scdocker_match(
         enable_cherryvis=enable_cherryvis,
         game_speed=game_speed,
         seed_override=seed_override,
+        nostart_retries=nostart_retries,
     )
 
 
@@ -477,12 +480,15 @@ def run_scdocker_batch(
     timeout_seconds: int = 300,
     max_frames: int | None = 36000,
     game_speed: int = 0,
+    stagger_seconds: float = 3.0,
+    nostart_retries: int = 1,
     screp_exe: str | None = None,
 ) -> dict[str, Any]:
     """
     Run a batch of N matches against an opponent bot in ByteKeeper/sc-docker (up to 6 parallel container pairs
     when persist_learning=False, or sequential with --read_overwrite when persist_learning=True for BASIL UCB learning).
-    Returns winrate, crash/timeout stats, strategy breakdown, CherryVis telemetry, and per-game replay summaries.
+    Staggers parallel launches by `stagger_seconds` and retries `is_nostart` games up to `nostart_retries` times.
+    Returns winrate, crash/timeout/nostart stats, strategy breakdown, CherryVis telemetry, and per-game replay summaries.
     """
     cfg = resolve_config(screp_exe=screp_exe)
     return _run_scdocker_batch(
@@ -499,6 +505,8 @@ def run_scdocker_batch(
         timeout_seconds=timeout_seconds,
         max_frames=max_frames,
         game_speed=game_speed,
+        stagger_seconds=stagger_seconds,
+        nostart_retries=nostart_retries,
     )
 
 
