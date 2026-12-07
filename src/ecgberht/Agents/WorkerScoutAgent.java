@@ -94,6 +94,21 @@ public class WorkerScoutAgent extends Agent {
     }
 
     /**
+     * When blocking a Zerg 12-Hatch at the enemy natural, an SCV (60 HP) wins 1v1 against
+     * a lone Drone (40 HP): attack it to kill or force a retreat while keeping the natural blocked.
+     */
+    public static boolean shouldAttackNaturalDrone(
+            int myHp,
+            int dronesNearNatural,
+            boolean enemyCombatNearby,
+            double distToNaturalCenter,
+            int droneHp) {
+        if (enemyCombatNearby || dronesNearNatural != 1) return false;
+        if (distToNaturalCenter > 160.0) return false;
+        return myHp > SCOUT_RETREAT_HP && myHp >= droneHp;
+    }
+
+    /**
      * Decide when a surviving scout watching outside the enemy natural should safely re-poke
      * to gather updated tech timings (Pool, Gas, Lair, Hydralisk Den, Spire, expansion).
      */
@@ -458,8 +473,34 @@ public class WorkerScoutAgent extends Agent {
         totalBlockFrames++;
         Position natCenter = Util.getUnitCenterPosition(
                 getGs().enemyNaturalBase.getLocation().toPosition(), UnitType.Zerg_Hatchery);
+        double distToNat = unit.getPosition().getDistance(natCenter);
+
+        // If we are blocking the natural and a lone Zerg Drone is trying to expand/fight, attack it (SCV 60 HP > Drone 40 HP)
+        if (mySim != null && mySim.enemies != null) {
+            int dronesNearNat = 0;
+            boolean combatNearby = false;
+            UnitInfo natDrone = null;
+            for (UnitInfo e : mySim.enemies) {
+                if (e == null || e.unitType == null || !e.visible || e.lastPosition == null) continue;
+                if (Util.isStaticDefense(e) || (!e.unitType.isWorker() && e.unitType.canAttack())) {
+                    if (e.lastPosition.getDistance(natCenter) <= 320.0) {
+                        combatNearby = true;
+                        break;
+                    }
+                } else if (e.unitType == UnitType.Zerg_Drone && e.lastPosition.getDistance(natCenter) <= 176.0) {
+                    dronesNearNat++;
+                    natDrone = e;
+                }
+            }
+            if (natDrone != null && natDrone.unit != null
+                    && shouldAttackNaturalDrone(unit.getHitPoints(), dronesNearNat, combatNearby, distToNat, natDrone.health)) {
+                UtilMicro.attack(unitInfo, natDrone);
+                return;
+            }
+        }
+
         // Dance slightly inside the Hatchery footprint so a Zerg Drone cannot drop a 12-Hatch
-        if (unit.getPosition().getDistance(natCenter) <= 40 && getGs().frameCount % 16 == 0) {
+        if (distToNat <= 40 && getGs().frameCount % 16 == 0) {
             blockDancePhase = (blockDancePhase + 1) % 4;
         }
         int ox = (blockDancePhase == 0 || blockDancePhase == 1) ? 20 : -20;
@@ -540,7 +581,12 @@ public class WorkerScoutAgent extends Agent {
 
         ThreatScan scan = scanThreats();
         int hp = unit.getHitPoints();
-        boolean singleWorkerLowHp = scan.attackingWorkers >= 1 && hp <= 38;
+        // While 1v1 fighting a lone Zerg Drone during natural block, stay in the fight down to SCOUT_RETREAT_HP
+        boolean fightingLoneNaturalDrone = status == Status.BLOCK_NATURAL
+                && getGs().enemyRace == Race.Zerg
+                && scan.attackingWorkers == 1
+                && !scan.enemyCombatClose && !scan.rangedThreatClose && !scan.enemyStaticDefClose;
+        boolean singleWorkerLowHp = !fightingLoneNaturalDrone && scan.attackingWorkers >= 1 && hp <= 38;
         boolean mustRetreat = shouldRetreatFromMain(
                 hp,
                 scan.enemyCombatClose,

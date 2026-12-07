@@ -49,6 +49,18 @@ public class ScoutBunkerTurretRaidTest {
                 "Cap block duration so scout returns to check tech");
         assertFalse(WorkerScoutAgent.shouldBlockEnemyNatural(Race.Protoss, 24 * 90, 1, false, false, 0, 60, false));
 
+        // Attack lone Zerg Drone at natural during 12-Hatch block (SCV 60 HP beats Drone 40 HP)
+        assertTrue(WorkerScoutAgent.shouldAttackNaturalDrone(60, 1, false, 48.0, 40));
+        assertTrue(WorkerScoutAgent.shouldAttackNaturalDrone(35, 1, false, 120.0, 20));
+        assertFalse(WorkerScoutAgent.shouldAttackNaturalDrone(60, 2, false, 48.0, 40),
+                "Do not take 1v2 against multiple Drones");
+        assertFalse(WorkerScoutAgent.shouldAttackNaturalDrone(60, 1, true, 48.0, 40),
+                "Do not fight Drone when Zerglings/combat units are present");
+        assertFalse(WorkerScoutAgent.shouldAttackNaturalDrone(28, 1, false, 48.0, 25),
+                "Retreat at low HP to preserve scout");
+        assertFalse(WorkerScoutAgent.shouldAttackNaturalDrone(60, 1, false, 220.0, 40),
+                "Do not chase Drone far away from the natural");
+
         // Safe re-poke and escape vector
         assertFalse(WorkerScoutAgent.shouldRepokeMain(24 * 10, 50, false, 24 * 180));
         assertTrue(WorkerScoutAgent.shouldRepokeMain(24 * 22, 50, false, 24 * 180));
