@@ -2,7 +2,15 @@ import json
 import subprocess
 from pathlib import Path
 
-from bw_test_mcp.replay import analyze_screp_data, run_screp
+from bw_test_mcp.replay import (
+    analyze_screp_data,
+    classify_protoss_build,
+    classify_terran_build,
+    classify_tvz_bio_sequence,
+    classify_zerg_build,
+    run_screp,
+    select_opening_events,
+)
 
 
 def test_analyze_screp_extracts_build_order_and_spam_bursts():
@@ -155,3 +163,104 @@ def test_analyze_screp_extracts_chat_and_bot_forensics():
     assert stats["stop_commands"] == 7
     assert stats["repeated_build_bursts"] == 1
     assert stats["cancel_build_bursts"] == 1
+
+
+def _b(unit: str, seconds: int) -> dict:
+    return {"kind": "building", "unit": unit, "frame": seconds * 24, "seconds": seconds, "time": f"{seconds // 60:02d}:{seconds % 60:02d}"}
+
+
+def test_opening_classifiers_terran_protoss_zerg_and_tvz_bio():
+    assert classify_terran_build([_b("Supply Depot", 40), _b("Command Center", 95), _b("Barracks", 110)]) == "CC first"
+    assert classify_terran_build([_b("Supply Depot", 40), _b("Barracks", 75), _b("Command Center", 140)]) == "Early CC / 1-Rax expand"
+    assert classify_terran_build([_b("Barracks", 70), _b("Refinery", 90), _b("Academy", 160), _b("Factory", 260)]) == "Fast Academy / bio"
+    assert classify_terran_build([_b("Barracks", 70), _b("Factory", 140), _b("Factory", 180), _b("Command Center", 240)]) == "2-Fac before expand"
+    assert classify_terran_build([_b("Barracks", 70), _b("Factory", 140), _b("Starport", 210), _b("Command Center", 280)]) == "1-1-1 / Starport before expand"
+
+    assert classify_protoss_build([_b("Pylon", 35), _b("Forge", 70), _b("Nexus", 110), _b("Gateway", 160)]) == "Forge expand"
+    assert classify_protoss_build([_b("Pylon", 35), _b("Gateway", 65), _b("Gateway", 105), _b("Nexus", 200)]) == "2-Gate before expand"
+    assert classify_protoss_build([_b("Pylon", 35), _b("Nexus", 90), _b("Gateway", 115)]) == "Nexus first"
+
+    assert classify_zerg_build([_b("Hatchery", 75), _b("Spawning Pool", 95)]) == "Hatch before Pool"
+    assert classify_zerg_build([_b("Spawning Pool", 70), _b("Lair", 150), _b("Hatchery", 210)]) == "1-Hatch Lair before expand"
+    assert classify_zerg_build([_b("Spawning Pool", 65), _b("Hatchery", 110)]) == "Pool before expand"
+
+    tvz_events = [_b("Barracks", 70), _b("Academy", 180), _b("Engineering Bay", 220)]
+    seq = classify_tvz_bio_sequence(tvz_events, "T", "Z", {"Marine": 14, "Medic": 4})
+    assert seq is not None
+    assert seq["name"] == "Academy -> Engineering Bay"
+
+    tvz_ebay_first = [_b("Barracks", 70), _b("Engineering Bay", 160), _b("Academy", 200)]
+    seq2 = classify_tvz_bio_sequence(tvz_ebay_first, "T", "Z", {"Marine": 12})
+    assert seq2 is not None
+    assert seq2["name"] == "Engineering Bay -> Academy"
+    assert classify_tvz_bio_sequence(tvz_events, "T", "P", {"Marine": 20}) is None
+
+    # EVENT_LIMITS caps Supply Depot to 1 and drops post-8min buildings
+    many_events = [
+        _b("Supply Depot", 40),
+        _b("Supply Depot", 110),
+        _b("Barracks", 75),
+        _b("Barracks", 150),
+        _b("Barracks", 210),
+        _b("Command Center", 140),
+        _b("Factory", 520),  # > 8 min
+    ]
+    opening = select_opening_events(many_events, "T")
+    assert [e["unit"] for e in opening] == ["Supply Depot", "Barracks", "Barracks", "Command Center"]
+    assert opening[-1]["label"] == "02:20 Command Center (expansion 1)"
+
+
+def test_analyze_screp_summarizes_both_players_and_deduplicates_build_retries():
+    fake_screp = {
+        "Header": {
+            "Map": "Polypoid",
+            "Frames": 9600,
+            "Type": {"Name": "Melee"},
+            "Players": [
+                {"SlotID": 1, "ID": 0, "Name": "Ecgberht", "Race": {"Name": "Terran"}, "Type": {"Name": "Human"}, "Team": 1},
+                {"SlotID": 2, "ID": 1, "Name": "MadMixZ", "Race": {"Name": "Zerg"}, "Type": {"Name": "Human"}, "Team": 2},
+            ],
+        },
+        "Computed": {"WinnerTeam": 2, "PlayerDescs": []},
+        "Commands": {
+            "Cmds": [
+                # Ecgberht: Barracks + duplicate Build retry at same tile + Academy + EBay + Stim + Marines
+                {"Frame": 1600, "PlayerID": 0, "Type": {"Name": "Build"}, "Unit": {"Name": "Barracks"}, "Pos": {"X": 10, "Y": 10}},
+                {"Frame": 1624, "PlayerID": 0, "Type": {"Name": "Build"}, "Unit": {"Name": "Barracks"}, "Pos": {"X": 10, "Y": 10}},
+                {"Frame": 1648, "PlayerID": 0, "Type": {"Name": "Build"}, "Unit": {"Name": "Barracks"}, "Pos": {"X": 10, "Y": 10}},
+                {"Frame": 3800, "PlayerID": 0, "Type": {"Name": "Build"}, "Unit": {"Name": "Academy"}, "Pos": {"X": 15, "Y": 10}},
+                {"Frame": 4400, "PlayerID": 0, "Type": {"Name": "Build"}, "Unit": {"Name": "Engineering Bay"}, "Pos": {"X": 18, "Y": 10}},
+                {"Frame": 5000, "PlayerID": 0, "Type": {"Name": "Tech"}, "Tech": {"Name": "Stim Packs"}},
+                {"Frame": 5002, "PlayerID": 0, "Type": {"Name": "Tech"}, "Tech": {"Name": "Stim Packs"}},  # deduped
+                *[{"Frame": 2000 + i * 100, "PlayerID": 0, "Type": {"Name": "Train"}, "Unit": {"Name": "Marine"}} for i in range(12)],
+                # MadMixZ: 12 Hatch before Pool + Lair + Hydras
+                {"Frame": 1700, "PlayerID": 1, "Type": {"Name": "Build"}, "Unit": {"Name": "Hatchery"}, "Pos": {"X": 100, "Y": 100}},
+                {"Frame": 2200, "PlayerID": 1, "Type": {"Name": "Build"}, "Unit": {"Name": "Spawning Pool"}, "Pos": {"X": 95, "Y": 95}},
+                {"Frame": 4200, "PlayerID": 1, "Type": {"Name": "Select"}, "UnitTags": [901]},
+                {"Frame": 4201, "PlayerID": 1, "Type": {"Name": "Building Morph"}, "Unit": {"Name": "Lair"}},
+                {"Frame": 5200, "PlayerID": 1, "Type": {"Name": "Upgrade"}, "Upgrade": {"Name": "Metabolic Boost"}},
+                *[{"Frame": 3000 + i * 50, "PlayerID": 1, "Type": {"Name": "Unit Morph"}, "Unit": {"Name": "Zergling"}} for i in range(8)],
+            ]
+        },
+    }
+
+    res = analyze_screp_data(fake_screp)
+    tb = res["target_build"]
+    ob = res["opponent_build"]
+    assert tb is not None and ob is not None
+
+    assert tb["name"] == "Ecgberht"
+    assert tb["opening_classification"] == "Fast Academy / bio"
+    assert tb["tvz_bio_sequence"]["name"] == "Academy -> Engineering Bay"
+    # Duplicate Barracks retries on (10, 10) collapsed to 1 opening event
+    assert sum(1 for e in tb["opening_events"] if e["unit"] == "Barracks") == 1
+    assert len(tb["research_timings"]) == 1
+    assert tb["research_timings"][0]["item"] == "Stim Packs"
+    assert tb["units_produced"]["Marine"] == 12
+    assert tb["army_produced"] == ["12 Marines"]
+
+    assert ob["name"] == "MadMixZ"
+    assert ob["opening_classification"] == "Hatch before Pool"
+    assert [e["unit"] for e in ob["opening_events"]] == ["Hatchery", "Spawning Pool", "Lair"]
+    assert ob["research_timings"][0]["item"] == "Metabolic Boost"
+    assert ob["units_produced"]["Zergling"] == 8

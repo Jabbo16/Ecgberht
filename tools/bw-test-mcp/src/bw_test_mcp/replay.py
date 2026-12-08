@@ -10,6 +10,468 @@ from typing import Any
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f]")
 _CHOSE_STRAT_RE = re.compile(r"^Chose:\s*(.+)$", re.IGNORECASE)
 
+CORE_BUILDINGS: dict[str, set[str]] = {
+    "T": {
+        "Supply Depot",
+        "Barracks",
+        "Refinery",
+        "Command Center",
+        "Factory",
+        "Machine Shop",
+        "Starport",
+        "Control Tower",
+        "Academy",
+        "Engineering Bay",
+        "Armory",
+        "Science Facility",
+        "Covert Ops",
+        "Physics Lab",
+        "Bunker",
+    },
+    "P": {
+        "Pylon",
+        "Gateway",
+        "Assimilator",
+        "Nexus",
+        "Cybernetics Core",
+        "Forge",
+        "Citadel of Adun",
+        "Templar Archives",
+        "Robotics Facility",
+        "Observatory",
+        "Robotics Support Bay",
+        "Stargate",
+        "Fleet Beacon",
+        "Arbiter Tribunal",
+        "Shield Battery",
+        "Photon Cannon",
+    },
+    "Z": {
+        "Hatchery",
+        "Extractor",
+        "Spawning Pool",
+        "Lair",
+        "Hive",
+        "Hydralisk Den",
+        "Evolution Chamber",
+        "Spire",
+        "Greater Spire",
+        "Queen's Nest",
+        "Ultralisk Cavern",
+        "Defiler Mound",
+        "Nydus Canal",
+        "Creep Colony",
+        "Sunken Colony",
+        "Spore Colony",
+    },
+}
+
+EVENT_LIMITS: dict[str, int] = {
+    "Supply Depot": 1,
+    "Pylon": 1,
+    "Barracks": 2,
+    "Gateway": 4,
+    "Refinery": 2,
+    "Assimilator": 2,
+    "Extractor": 2,
+    "Command Center": 3,
+    "Nexus": 3,
+    "Hatchery": 3,
+    "Factory": 4,
+    "Machine Shop": 4,
+    "Starport": 2,
+    "Stargate": 2,
+    "Robotics Facility": 2,
+    "Control Tower": 2,
+    "Bunker": 2,
+    "Photon Cannon": 2,
+    "Creep Colony": 2,
+    "Sunken Colony": 2,
+    "Spore Colony": 2,
+}
+
+EXPANSION_BUILDINGS: set[str] = {"Command Center", "Nexus", "Hatchery"}
+WORKER_UNITS: set[str] = {"SCV", "Probe", "Drone", "Overlord"}
+TERRAN_BIO_UNITS: set[str] = {"Marine", "Firebat", "Medic"}
+TERRAN_BIO_RESEARCH: set[str] = {
+    "Stim Packs",
+    "U-238 Shells",
+    "Terran Infantry Weapons",
+    "Terran Infantry Armor",
+}
+
+
+def _race_code(race_name: str | None) -> str:
+    if not race_name:
+        return ""
+    r = race_name.strip().lower()
+    if r in ("t", "terran"):
+        return "T"
+    if r in ("p", "protoss"):
+        return "P"
+    if r in ("z", "zerg"):
+        return "Z"
+    return ""
+
+
+def _first_building_event(events: list[dict[str, Any]], unit: str) -> dict[str, Any] | None:
+    for ev in events:
+        if ev.get("kind") == "building" and ev.get("unit") == unit:
+            return ev
+    return None
+
+
+def _building_events_for(events: list[dict[str, Any]], unit: str) -> list[dict[str, Any]]:
+    return [ev for ev in events if ev.get("kind") == "building" and ev.get("unit") == unit]
+
+
+def classify_terran_build(events: list[dict[str, Any]]) -> str:
+    barracks = _first_building_event(events, "Barracks")
+    refinery = _first_building_event(events, "Refinery")
+    command_center = _first_building_event(events, "Command Center")
+    factory = _first_building_event(events, "Factory")
+    factories = _building_events_for(events, "Factory")
+    second_factory = factories[1] if len(factories) > 1 else None
+    starport = _first_building_event(events, "Starport")
+    academy = _first_building_event(events, "Academy")
+
+    if academy and (not factory or academy["frame"] < factory["frame"]):
+        return "Fast Academy / bio"
+
+    if command_center and (not factory or command_center["frame"] < factory["frame"]):
+        if not barracks or command_center["frame"] < barracks["frame"]:
+            return "CC first"
+        if not refinery or command_center["seconds"] <= 150:
+            return "Early CC / 1-Rax expand"
+        return "1-Rax expand"
+
+    if factory:
+        starport_before_expand = bool(
+            starport and (not command_center or starport["frame"] < command_center["frame"])
+        )
+        second_fac_before_expand = bool(
+            second_factory and (not command_center or second_factory["frame"] < command_center["frame"])
+        )
+        if starport_before_expand and (
+            not second_fac_before_expand or (starport and second_factory and starport["frame"] <= second_factory["frame"])
+        ):
+            return "1-1-1 / Starport before expand" if command_center else "1-1-1 / no expand observed"
+        if second_fac_before_expand:
+            return "2-Fac before expand" if command_center else "2-Fac / no expand observed"
+        return "1-Fac expand" if command_center else "1-Fac / no expand observed"
+
+    if command_center:
+        return "Barracks expand / no Factory observed"
+    if barracks:
+        return "Barracks opening / short game"
+    return "No Terran opening detected"
+
+
+def classify_protoss_build(events: list[dict[str, Any]]) -> str:
+    nexus = _first_building_event(events, "Nexus")
+    gateway = _first_building_event(events, "Gateway")
+    gateways = _building_events_for(events, "Gateway")
+    second_gateway = gateways[1] if len(gateways) > 1 else None
+    forge = _first_building_event(events, "Forge")
+    robotics = _first_building_event(events, "Robotics Facility")
+    stargate = _first_building_event(events, "Stargate")
+    citadel = _first_building_event(events, "Citadel of Adun")
+
+    if forge and (not gateway or forge["frame"] < gateway["frame"]) and (not nexus or forge["frame"] < nexus["frame"]):
+        return "Forge expand" if nexus else "Forge opening / no expand observed"
+    if nexus and (not gateway or nexus["frame"] < gateway["frame"]):
+        return "Nexus first"
+    if nexus:
+        if second_gateway and second_gateway["frame"] < nexus["frame"]:
+            return "2-Gate before expand"
+        if robotics and robotics["frame"] < nexus["frame"]:
+            return "Robo before expand"
+        if stargate and stargate["frame"] < nexus["frame"]:
+            return "Stargate before expand"
+        if citadel and citadel["frame"] < nexus["frame"]:
+            return "Citadel before expand"
+        return "1-Gate expand"
+    if robotics:
+        return "Robo / no expand observed"
+    if stargate:
+        return "Stargate / no expand observed"
+    if citadel:
+        return "Citadel / no expand observed"
+    if second_gateway:
+        return "2-Gate / no expand observed"
+    if gateway:
+        return "1-Gate / no expand observed"
+    return "No Protoss opening detected"
+
+
+def classify_zerg_build(events: list[dict[str, Any]]) -> str:
+    hatchery = _first_building_event(events, "Hatchery")
+    pool = _first_building_event(events, "Spawning Pool")
+    lair = _first_building_event(events, "Lair")
+    hydra_den = _first_building_event(events, "Hydralisk Den")
+    spire = _first_building_event(events, "Spire")
+
+    if hatchery:
+        if not pool or hatchery["frame"] < pool["frame"]:
+            return "Hatch before Pool"
+        if lair and lair["frame"] < hatchery["frame"]:
+            return "1-Hatch Lair before expand"
+        if hydra_den and hydra_den["frame"] < hatchery["frame"]:
+            return "Hydra before expand"
+        return "Pool before expand"
+    if lair:
+        return "1-Hatch Lair / no expand observed"
+    if hydra_den:
+        return "Hydra / no expand observed"
+    if spire:
+        return "Spire / no expand observed"
+    if pool:
+        return "Pool / no expand observed"
+    return "No Zerg opening detected"
+
+
+def classify_build(events: list[dict[str, Any]], race_code: str) -> str:
+    if race_code == "T":
+        return classify_terran_build(events)
+    if race_code == "P":
+        return classify_protoss_build(events)
+    if race_code == "Z":
+        return classify_zerg_build(events)
+    return "Unknown race opening"
+
+
+def classify_tvz_bio_sequence(
+    events: list[dict[str, Any]],
+    race_code: str,
+    opponent_race_code: str,
+    units_produced: dict[str, int],
+) -> dict[str, Any] | None:
+    if race_code != "T" or opponent_race_code != "Z":
+        return None
+    bio_units = sum(units_produced.get(u, 0) for u in TERRAN_BIO_UNITS)
+    bio_research = any(
+        ev.get("kind") in ("tech", "upgrade") and ev.get("unit") in TERRAN_BIO_RESEARCH for ev in events
+    )
+    if bio_units < 10 and not bio_research:
+        return None
+    academy = _first_building_event(events, "Academy")
+    if not academy:
+        return None
+    ebay = _first_building_event(events, "Engineering Bay")
+    if not ebay:
+        return {
+            "name": "Academy only",
+            "label": f"Academy {_format_frames(academy['frame'])}; Engineering Bay not observed",
+            "academy_seconds": academy["seconds"],
+            "engineering_bay_seconds": None,
+        }
+    academy_first = academy["frame"] <= ebay["frame"]
+    return {
+        "name": "Academy -> Engineering Bay" if academy_first else "Engineering Bay -> Academy",
+        "label": (
+            f"Academy {_format_frames(academy['frame'])} -> Engineering Bay {_format_frames(ebay['frame'])}"
+            if academy_first
+            else f"Engineering Bay {_format_frames(ebay['frame'])} -> Academy {_format_frames(academy['frame'])}"
+        ),
+        "academy_seconds": academy["seconds"],
+        "engineering_bay_seconds": ebay["seconds"],
+    }
+
+
+def select_opening_events(events: list[dict[str, Any]], race_code: str, max_seconds: int = 8 * 60) -> list[dict[str, Any]]:
+    """Select up to 16 core opening building milestones within the first `max_seconds`."""
+    core = CORE_BUILDINGS.get(race_code, set())
+    selected: list[dict[str, Any]] = []
+    counts: Counter[str] = Counter()
+
+    for ev in events:
+        if ev.get("kind") != "building":
+            continue
+        unit = str(ev.get("unit") or "")
+        if unit not in core:
+            continue
+        if int(ev.get("seconds", 0)) > max_seconds:
+            continue
+        counts[unit] += 1
+        occ = counts[unit]
+        limit = EVENT_LIMITS.get(unit, 1)
+        if occ > limit:
+            continue
+        if unit in EXPANSION_BUILDINGS:
+            name_label = f"{unit} (expansion {occ})"
+        elif occ > 1:
+            name_label = f"{unit} #{occ}"
+        else:
+            name_label = unit
+        selected.append(
+            {
+                "frame": ev["frame"],
+                "time": ev["time"],
+                "seconds": ev["seconds"],
+                "unit": unit,
+                "occurrence": occ,
+                "label": f"{ev['time']} {name_label}",
+            }
+        )
+        if len(selected) >= 16:
+            break
+    return selected
+
+
+def _summarize_all_player_builds(
+    raw_cmds: list[dict[str, Any]],
+    players: list[dict[str, Any]],
+    target_player_id: int | None,
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None, dict[str, Any] | None]:
+    """Build compact opening, tech/upgrade, and production summaries for every player."""
+    by_pid: dict[int, dict[str, Any]] = {p["id"]: p for p in players}
+    events_by_pid: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    units_by_pid: dict[int, Counter[str]] = defaultdict(Counter)
+    selection_by_pid: dict[int, tuple[int, ...]] = defaultdict(tuple)
+
+    # Deduplication trackers per player
+    last_build_tile: dict[tuple[int, str, int, int], int] = {}
+    last_morph_sel: dict[tuple[int, str, tuple[int, ...]], int] = {}
+    last_research_frame: dict[tuple[int, str], int] = {}
+
+    for cmd in raw_cmds:
+        if not isinstance(cmd, dict):
+            continue
+        pid = int(cmd.get("PlayerID", -1))
+        if pid not in by_pid:
+            continue
+        frame = int(cmd.get("Frame", 0))
+        ctype = _cmd_type_name(cmd)
+
+        if ctype in ("Select", "Select Delta"):
+            tags = cmd.get("UnitTags")
+            selection_by_pid[pid] = tuple(int(t) for t in tags) if isinstance(tags, list) else ()
+            continue
+
+        if ctype == "Build":
+            unit = _nested_name(cmd.get("Unit"))
+            if not unit or unit == "None":
+                continue
+            pos = cmd.get("Pos")
+            if isinstance(pos, dict) and "X" in pos and "Y" in pos:
+                tkey = (pid, unit, int(pos["X"]), int(pos["Y"]))
+                prev_f = last_build_tile.get(tkey)
+                if prev_f is not None and 0 <= frame - prev_f <= 720:
+                    continue
+                last_build_tile[tkey] = frame
+            events_by_pid[pid].append(
+                {
+                    "frame": frame,
+                    "seconds": frame // 24,
+                    "time": _format_frames(frame),
+                    "kind": "building",
+                    "unit": unit,
+                }
+            )
+        elif ctype == "Building Morph":
+            unit = _nested_name(cmd.get("Unit"))
+            if not unit or unit == "None":
+                continue
+            mkey = (pid, unit, selection_by_pid[pid])
+            prev_f = last_morph_sel.get(mkey)
+            if prev_f is not None and 0 <= frame - prev_f <= 120:
+                continue
+            last_morph_sel[mkey] = frame
+            events_by_pid[pid].append(
+                {
+                    "frame": frame,
+                    "seconds": frame // 24,
+                    "time": _format_frames(frame),
+                    "kind": "building",
+                    "unit": unit,
+                }
+            )
+        elif ctype in ("Tech", "Upgrade"):
+            item = _nested_name(cmd.get("Tech")) or _nested_name(cmd.get("Upgrade"))
+            if not item or item == "None":
+                continue
+            rkey = (pid, item)
+            prev_f = last_research_frame.get(rkey)
+            if prev_f is not None and 0 <= frame - prev_f <= 120:
+                continue
+            last_research_frame[rkey] = frame
+            events_by_pid[pid].append(
+                {
+                    "frame": frame,
+                    "seconds": frame // 24,
+                    "time": _format_frames(frame),
+                    "kind": ctype.lower(),
+                    "unit": item,
+                }
+            )
+        elif ctype in ("Train", "Unit Morph"):
+            unit = _nested_name(cmd.get("Unit"))
+            if unit and unit != "None":
+                units_by_pid[pid][unit] += 1
+
+    player_builds: list[dict[str, Any]] = []
+    for p in players:
+        pid = p["id"]
+        rc = _race_code(p.get("race"))
+        opp_rc = ""
+        for other in players:
+            if other["id"] != pid and other.get("team") != p.get("team"):
+                opp_rc = _race_code(other.get("race"))
+                break
+        if not opp_rc:
+            for other in players:
+                if other["id"] != pid:
+                    opp_rc = _race_code(other.get("race"))
+                    break
+
+        evs = events_by_pid.get(pid, [])
+        u_counts = dict(units_by_pid.get(pid, Counter()).most_common(15))
+        opening_events = select_opening_events(evs, rc)
+        research_timings = [
+            {
+                "frame": ev["frame"],
+                "time": ev["time"],
+                "kind": ev["kind"],
+                "item": ev["unit"],
+            }
+            for ev in evs
+            if ev["kind"] in ("tech", "upgrade")
+        ][:16]
+        army_produced = [
+            f"{cnt} {unit}" if cnt == 1 else f"{cnt} {unit}s"
+            for unit, cnt in units_by_pid.get(pid, Counter()).most_common(10)
+            if unit not in WORKER_UNITS
+        ][:6]
+
+        player_builds.append(
+            {
+                "player_id": pid,
+                "name": p["name"],
+                "race": p["race"],
+                "race_code": rc,
+                "team": p.get("team"),
+                "apm": p.get("apm"),
+                "eapm": p.get("eapm"),
+                "opening_classification": classify_build(evs, rc),
+                "tvz_bio_sequence": classify_tvz_bio_sequence(evs, rc, opp_rc, u_counts),
+                "opening_events": opening_events,
+                "research_timings": research_timings,
+                "units_produced": u_counts,
+                "army_produced": army_produced,
+            }
+        )
+
+    target_build = next((b for b in player_builds if b["player_id"] == target_player_id), None)
+    opponent_build = next(
+        (
+            b
+            for b in player_builds
+            if b["player_id"] != target_player_id and (target_build is None or b.get("team") != target_build.get("team"))
+        ),
+        next((b for b in player_builds if b["player_id"] != target_player_id), None),
+    )
+    return player_builds, target_build, opponent_build
+
 
 def run_screp(screp_exe: Path, replay_path: Path, include_cmds: bool = True) -> dict[str, Any]:
     """Execute screp.exe and parse its JSON output (UTF-8 safe for Korean map names)."""
@@ -578,6 +1040,11 @@ def analyze_screp_data(
         raw_cmds=raw_cmds,
         target_player_id=target_player_id,
     )
+    player_builds, target_build, opponent_build = _summarize_all_player_builds(
+        raw_cmds=raw_cmds,
+        players=players,
+        target_player_id=target_player_id,
+    )
 
     anomalies: list[dict[str, Any]] = []
     if spam_bursts:
@@ -607,6 +1074,9 @@ def analyze_screp_data(
         "winner_team": computed.get("WinnerTeam"),
         "players": players,
         "analyzed_player_id": target_player_id,
+        "target_build": target_build,
+        "opponent_build": opponent_build,
+        "player_builds": player_builds,
         "command_type_counts": dict(cmd_type_counts.most_common(20)),
         "bot_micro_stats": bot_micro_stats,
         "chat_highlights": chat_highlights,
