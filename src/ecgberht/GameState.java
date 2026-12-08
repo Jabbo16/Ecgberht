@@ -381,6 +381,34 @@ public class GameState {
         }
     }
 
+    /**
+     * Pure lifecycle check for eco.workerTask: keeps an SCV assigned while walking to resume
+     * an unfinished building (FinishBuilding), releasing only once the building finishes/dies
+     * or the SCV genuinely goes idle/harvesting after command latency grace.
+     */
+    public static boolean shouldReleaseWorkerTask(
+            boolean scvExists,
+            boolean buildingExists,
+            boolean buildingCompleted,
+            boolean scvConstructing,
+            boolean scvIdleOrGathering,
+            int framesSinceLastCmd) {
+        if (!scvExists || !buildingExists || buildingCompleted) return true;
+        if (scvConstructing) return false;
+        return scvIdleOrGathering && framesSinceLastCmd >= 24;
+    }
+
+    /**
+     * Pure safety-net check identifying an orphan SCV sitting idle outside every worker pool/agent.
+     */
+    public static boolean isOrphanIdleWorker(
+            boolean exists,
+            boolean isIdle,
+            boolean inTransport,
+            boolean trackedInAnyPool) {
+        return exists && isIdle && !inTransport && !trackedInAnyPool;
+    }
+
     void fix() {
         enemyCombatUnitMemory.removeIf(u -> u == null || !u.exists() || !u.isVisible());
         if (mil.defense && enemyInBase.isEmpty()) mil.defense = false;
@@ -395,11 +423,21 @@ public class GameState {
         tech.DBs.values().forEach(s -> s.removeIf(u -> !u.unit.exists()));
         List<Worker> removeGas = new ArrayList<>();
         for (Entry<Worker, GasMiningFacility> w : eco.workerGas.entrySet()) {
-            if (!w.getKey().isGatheringGas()) {
-                removeGas.add(w.getKey());
-                eco.refineriesAssigned.put(w.getValue(), eco.refineriesAssigned.get(w.getValue()) - 1);
-                w.getKey().stop(false);
-                workerIdle.add(w.getKey());
+            Worker gw = w.getKey();
+            if (gw == null || !gw.exists() || w.getValue() == null || !w.getValue().exists()) {
+                removeGas.add(gw);
+                if (w.getValue() != null && eco.refineriesAssigned.containsKey(w.getValue())) {
+                    eco.refineriesAssigned.put(w.getValue(), Math.max(0, eco.refineriesAssigned.get(w.getValue()) - 1));
+                }
+                continue;
+            }
+            if (!gw.isGatheringGas() && frameCount - gw.getLastCommandFrame() >= 24) {
+                removeGas.add(gw);
+                if (eco.refineriesAssigned.containsKey(w.getValue())) {
+                    eco.refineriesAssigned.put(w.getValue(), Math.max(0, eco.refineriesAssigned.get(w.getValue()) - 1));
+                }
+                gw.stop(false);
+                workerIdle.add(gw);
             }
         }
         for (Worker u : removeGas) eco.workerGas.remove(u);
@@ -422,12 +460,22 @@ public class GameState {
 
         List<Worker> removeTask = new ArrayList<>();
         for (Entry<SCV, Building> w : eco.workerTask.entrySet()) {
-            if (!w.getKey().exists() || !w.getKey().isConstructing() || w.getValue().isCompleted() || !w.getValue().exists())
-                removeTask.add(w.getKey());
+            SCV scv = w.getKey();
+            Building bld = w.getValue();
+            boolean scvOk = scv != null && scv.exists();
+            boolean bldOk = bld != null && bld.exists();
+            boolean idleOrGather = scvOk && (scv.isIdle() || scv.isGatheringMinerals() || scv.isGatheringGas());
+            if (shouldReleaseWorkerTask(
+                    scvOk, bldOk, bldOk && bld.isCompleted(),
+                    scvOk && scv.isConstructing(),
+                    idleOrGather,
+                    scvOk ? frameCount - scv.getLastCommandFrame() : 999)) {
+                removeTask.add(scv);
+            }
         }
         for (Worker u : removeTask) {
             eco.workerTask.remove(u);
-            if (u.exists()) {
+            if (u != null && u.exists()) {
                 u.stop(false);
                 workerIdle.add(u);
             }
@@ -493,6 +541,31 @@ public class GameState {
             }
         }
         for (Unit u : aux5) eco.workerDefenders.remove(u);
+
+        // Safety-net sweep: reclaim any orphan idle SCV that fell out of every worker pool/agent
+        if (frameCount > 12 && frameCount % 12 == 0) {
+            workerIdle.removeIf(w -> w == null || !w.exists());
+            for (PlayerUnit u : bw.getUnits(self)) {
+                if (!(u instanceof SCV) || !u.isCompleted()) continue;
+                SCV scv = (SCV) u;
+                UnitInfo ui = unitStorage.getAllyUnits().get(scv);
+                boolean tracked = workerIdle.contains(scv)
+                        || eco.workerMining.containsKey(scv)
+                        || eco.workerGas.containsKey(scv)
+                        || eco.workerBuild.containsKey(scv)
+                        || eco.workerTask.containsKey(scv)
+                        || eco.repairerTask.containsKey(scv)
+                        || eco.workerDefenders.containsKey(scv)
+                        || scv.equals(chosenScout)
+                        || scv.equals(chosenHarasser)
+                        || scv.equals(chosenWorkerDrop)
+                        || mil.agents.containsKey(scv)
+                        || (ui != null && mil.myArmy.contains(ui));
+                if (isOrphanIdleWorker(scv.exists(), scv.isIdle(), scv.getTransport() != null, tracked)) {
+                    workerIdle.add(scv);
+                }
+            }
+        }
     }
 
     void checkMainEnemyBase() {
@@ -686,11 +759,21 @@ public class GameState {
 
     void mineralLocking() {
         for (Entry<Worker, MineralPatch> u : eco.workerMining.entrySet()) {
-            if (frameCount - u.getKey().getLastCommandFrame() < 8 || u.getKey().isCarryingMinerals()) continue;
-            if (u.getKey().getTargetUnit() == null && !Order.MoveToMinerals.equals(u.getKey().getOrder())
-                    || u.getKey().getTargetUnit() != null && !u.getKey().getTargetUnit().equals(u.getValue())
-                    && u.getKey().getOrder() == Order.MoveToMinerals && !u.getKey().isCarryingMinerals())
-                u.getKey().gather(u.getValue());
+            Worker w = u.getKey();
+            if (w == null || !w.exists() || frameCount - w.getLastCommandFrame() < 8) continue;
+            if (w.isIdle()) {
+                if (w.isCarryingMinerals() || w.isCarryingGas()) {
+                    w.returnCargo();
+                } else {
+                    w.gather(u.getValue());
+                }
+                continue;
+            }
+            if (w.isCarryingMinerals()) continue;
+            if (w.getTargetUnit() == null && !Order.MoveToMinerals.equals(w.getOrder())
+                    || w.getTargetUnit() != null && !w.getTargetUnit().equals(u.getValue())
+                    && w.getOrder() == Order.MoveToMinerals)
+                w.gather(u.getValue());
         }
     }
 
@@ -1218,6 +1301,7 @@ public class GameState {
                 eco.mineralsAssigned.put(chosenMineral, eco.mineralsAssigned.get(chosenMineral) + 1);
                 eco.workerMining.put(chosen, chosenMineral);
                 workerIdle.remove(chosen);
+                if (!chosen.isCarryingMinerals()) chosen.gather(chosenMineral, false);
                 numWorkersToTransfer--;
                 continue;
             }
@@ -1232,6 +1316,7 @@ public class GameState {
                 eco.mineralsAssigned.put(oldPatch, eco.mineralsAssigned.get(oldPatch) - 1);
                 eco.mineralsAssigned.put(chosenMineral, eco.mineralsAssigned.get(chosenMineral) + 1);
                 eco.workerMining.put(chosen, chosenMineral);
+                if (!chosen.isCarryingMinerals()) chosen.gather(chosenMineral, false);
                 numWorkersToTransfer--;
                 continue;
             }
@@ -1560,8 +1645,9 @@ public class GameState {
                     workerIdle.add(w.getKey());
                     if (w.getKey().isCarryingGas()) {
                         w.getKey().returnCargo();
-                        w.getKey().stop(true);
-                    } else w.getKey().stop(false);
+                    } else {
+                        w.getKey().stop(false);
+                    }
                     eco.refineriesAssigned.put(w.getValue(), Math.max(0, assigned - 1));
                     iterGas.remove();
                     workersAtGas--;

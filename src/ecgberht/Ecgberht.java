@@ -884,8 +884,10 @@ public class Ecgberht implements BWEventListener {
                         boolean assignedWorker = false;
                         for (Entry<SCV, Building> u : gs.eco.workerTask.entrySet()) {
                             if (u.getValue().equals(arg0)) {
-                                gs.eco.workerGas.put(u.getKey(), (GasMiningFacility) arg0);
-                                gs.eco.workerTask.remove(u.getKey());
+                                SCV refBuilder = u.getKey();
+                                gs.eco.workerGas.put(refBuilder, (GasMiningFacility) arg0);
+                                gs.eco.workerTask.remove(refBuilder);
+                                refBuilder.gather((GasMiningFacility) arg0, false);
                                 assignedWorker = true;
                                 break;
                             }

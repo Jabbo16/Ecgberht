@@ -237,6 +237,22 @@ public class ScoutBunkerTurretRaidTest {
         assertTrue(CheckBuildingFlames.isRepairerStuck(24 * 12, false, true, 48.0));
         assertTrue(CheckBuildingFlames.isRepairerStuck(24 * 12, false, false, 150.0));
 
+        // FinishBuilding workerTask grace prevents instant stop/idle loop while SCV walks to resume building
+        assertFalse(GameState.shouldReleaseWorkerTask(true, true, false, false, false, 5),
+                "Keep workerTask while SCV is walking to unfinished building");
+        assertFalse(GameState.shouldReleaseWorkerTask(true, true, false, false, true, 10),
+                "Respect 24-frame latency grace after FinishBuilding rightClick");
+        assertTrue(GameState.shouldReleaseWorkerTask(true, true, false, false, true, 24),
+                "Release if SCV actually went idle after grace period");
+        assertFalse(GameState.shouldReleaseWorkerTask(true, true, false, true, false, 200));
+        assertTrue(GameState.shouldReleaseWorkerTask(true, true, true, false, false, 5));
+
+        // Orphan idle SCV recovery sweep
+        assertTrue(GameState.isOrphanIdleWorker(true, true, false, false));
+        assertFalse(GameState.isOrphanIdleWorker(true, true, false, true));
+        assertFalse(GameState.isOrphanIdleWorker(true, false, false, false));
+        assertFalse(GameState.isOrphanIdleWorker(true, true, true, false));
+
         // ProxyEightRax / ProxyBBS SCV militia pull timing (ProxyEightRax pulls at 1 Marine to hit before 03:20 Sunken)
         assertFalse(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 0, false));
         assertTrue(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 1, false));

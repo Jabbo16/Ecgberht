@@ -245,6 +245,9 @@ public class WorkerScoutAgent extends Agent {
                 getGs().firstScout = false;
                 if (getGs().proxyBuilding != null && !getGs().proxyBuilding.isCompleted())
                     getGs().proxyBuilding.cancelConstruction();
+                if (unit != null && unit.exists()) {
+                    getGs().workerIdle.add(unit);
+                }
                 return true;
             }
             if (status == Status.EXPLORE && getGs().getStrat().proxy && mySim != null && mySim.allies.stream().anyMatch(u -> u.unit instanceof Marine)) {
