@@ -18,28 +18,52 @@ public class ChooseRepairer extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
+            if (gameState.chosenUnitRepair == null || !gameState.chosenUnitRepair.exists()) {
+                gameState.chosenUnitRepair = null;
+                return BrainStatus.FAILURE;
+            }
             SCV closestWorker = null;
+            SCV closestCarryingWorker = null;
             Position chosen = gameState.chosenUnitRepair.getPosition();
             org.openbw.bwapi4j.TilePosition chosenTile = gameState.chosenUnitRepair.getTilePosition();
+            boolean urgentBuilding = gameState.chosenUnitRepair instanceof org.openbw.bwapi4j.unit.Bunker
+                    || gameState.chosenUnitRepair instanceof org.openbw.bwapi4j.unit.CommandCenter;
+            int maxDistPx = urgentBuilding ? 1200 : 900;
             int frame = gameState.frameCount;
             for (Worker u : gameState.workerIdle) {
-                if (u.getLastCommandFrame() == frame) continue;
+                if (u == null || !u.exists() || u.getLastCommandFrame() == frame) continue;
                 if (!ecgberht.Util.Util.isConnected(u.getTilePosition(), chosenTile)) continue;
-                if ((closestWorker == null || u.getDistance(chosen) < closestWorker.getDistance(chosen))) {
+                double dist = u.getDistance(chosen);
+                if (dist > maxDistPx) continue;
+                if (closestWorker == null || dist < closestWorker.getDistance(chosen)) {
                     closestWorker = (SCV) u;
                 }
             }
             for (Worker u : gameState.eco.workerMining.keySet()) {
-                if (u.getLastCommandFrame() == frame) continue;
+                if (u == null || !u.exists() || u.getLastCommandFrame() == frame) continue;
                 if (!ecgberht.Util.Util.isConnected(u.getTilePosition(), chosenTile)) continue;
-                if ((closestWorker == null || u.getDistance(chosen) < closestWorker.getDistance(chosen)) && !u.isCarryingMinerals()) {
-                    closestWorker = (SCV) u;
+                double dist = u.getDistance(chosen);
+                if (dist > maxDistPx) continue;
+                if (!u.isCarryingMinerals()) {
+                    if (closestWorker == null || dist < closestWorker.getDistance(chosen)) {
+                        closestWorker = (SCV) u;
+                    }
+                } else if (dist <= 320.0) {
+                    if (closestCarryingWorker == null || dist < closestCarryingWorker.getDistance(chosen)) {
+                        closestCarryingWorker = (SCV) u;
+                    }
                 }
+            }
+            // Prefer a local carrying SCV over pulling a non-carrying SCV from another base far away
+            if (closestCarryingWorker != null
+                    && (closestWorker == null || closestWorker.getDistance(chosen) > 480.0)) {
+                closestWorker = closestCarryingWorker;
             }
             if (closestWorker != null) {
                 gameState.chosenRepairer = closestWorker;
                 return BrainStatus.SUCCESS;
             }
+            gameState.chosenUnitRepair = null;
             return BrainStatus.FAILURE;
         } catch (Exception e) {
             System.err.println(this.getClass().getSimpleName());

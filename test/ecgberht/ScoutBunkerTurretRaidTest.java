@@ -222,6 +222,21 @@ public class ScoutBunkerTurretRaidTest {
         assertFalse(CheckBuildingFlames.shouldIssueRepairCommand(false, false, false, 10));
         assertTrue(CheckBuildingFlames.shouldIssueRepairCommand(false, false, false, 18));
 
+        // Multi-SCV defensive repair scaling for Bunkers, Missile Turrets, and Command Centers
+        assertEquals(0, CheckBuildingFlames.computeDesiredRepairers(false, true, false, 200, 200, false, false, false));
+        assertEquals(1, CheckBuildingFlames.computeDesiredRepairers(false, true, false, 180, 200, false, false, false));
+        assertEquals(2, CheckBuildingFlames.computeDesiredRepairers(false, true, false, 180, 200, true, false, false),
+                "Turret under active attack gets 2 SCVs to survive Mutalisks/Wraiths");
+        assertEquals(2, CheckBuildingFlames.computeDesiredRepairers(false, true, false, 120, 200, false, false, false));
+        assertEquals(3, CheckBuildingFlames.computeDesiredRepairers(true, false, false, 180, 350, true, true, false));
+        assertEquals(2, CheckBuildingFlames.computeDesiredRepairers(false, false, true, 1000, 1500, true, false, false));
+
+        // Stuck repairer timeout releases idle/unreachable SCVs
+        assertFalse(CheckBuildingFlames.isRepairerStuck(24 * 15, true, false, 150.0));
+        assertFalse(CheckBuildingFlames.isRepairerStuck(24 * 8, false, true, 150.0));
+        assertTrue(CheckBuildingFlames.isRepairerStuck(24 * 12, false, true, 48.0));
+        assertTrue(CheckBuildingFlames.isRepairerStuck(24 * 12, false, false, 150.0));
+
         // ProxyEightRax / ProxyBBS SCV militia pull timing (ProxyEightRax pulls at 1 Marine to hit before 03:20 Sunken)
         assertFalse(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 0, false));
         assertTrue(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 1, false));
