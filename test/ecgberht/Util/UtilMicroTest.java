@@ -78,4 +78,29 @@ public class UtilMicroTest {
                 CommandKind.ATTACK_UNIT, 101, 99,
                 false, false, 8, 4));
     }
+
+    @Test
+    void mineralWalkCandidate_onlyAllowsWallCrossingOrNearbyStuckAndBlocksCrossMapTraps() {
+        // Open-field movement (neither crossing a wall nor stuck) must NEVER mineral-walk
+        // (prevents Lukas Moravec own-mineral bounce and Venator 100-tile main-mineral loop)
+        assertFalse(UtilMicro.isValidMineralWalkCandidate(
+                200.0, 1600.0, 0.99, 0.0, Double.MAX_VALUE, 200, false, false));
+        assertFalse(UtilMicro.isValidMineralWalkCandidate(
+                3200.0, 600.0, 0.92, 0.0, Double.MAX_VALUE, 3300, false, false));
+
+        // Stuck SCV must not latch onto a mineral patch far across the map or way past its target
+        assertFalse(UtilMicro.isValidMineralWalkCandidate(
+                3200.0, 600.0, 0.95, 0.0, Double.MAX_VALUE, 3300, false, true));
+        assertFalse(UtilMicro.isValidMineralWalkCandidate(
+                400.0, 200.0, 0.95, 0.0, Double.MAX_VALUE, 400, false, true));
+        // Stuck SCV CAN use a nearby aligned mineral patch along the way
+        assertTrue(UtilMicro.isValidMineralWalkCandidate(
+                260.0, 600.0, 0.85, 0.0, Double.MAX_VALUE, 280, false, true));
+
+        // Crossing a BWEB wall allows mineral-walking to a mineral on the other side up to 768px
+        assertTrue(UtilMicro.isValidMineralWalkCandidate(
+                420.0, 800.0, 0.50, 0.60, 150.0, 460, true, false));
+        assertFalse(UtilMicro.isValidMineralWalkCandidate(
+                2500.0, 800.0, 0.90, 0.90, 150.0, 2600, true, false));
+    }
 }
