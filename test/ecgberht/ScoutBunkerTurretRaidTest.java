@@ -384,6 +384,16 @@ public class ScoutBunkerTurretRaidTest {
         assertTrue(ChoosePosition.isTileUnderHeavyAirFlock(6, 1));
         assertFalse(ChoosePosition.isTileUnderHeavyAirFlock(6, 4));
         assertFalse(ChoosePosition.isTileUnderHeavyAirFlock(3, 0));
+        // Carriers have canAttack()==false in BWAPI but must block feeding turrets under them
+        assertEquals(4, ChoosePosition.airFlockThreatWeight(UnitType.Protoss_Carrier));
+        assertEquals(4, ChoosePosition.airFlockThreatWeight(UnitType.Terran_Battlecruiser));
+        assertEquals(2, ChoosePosition.airFlockThreatWeight(UnitType.Zerg_Guardian));
+        assertEquals(1, ChoosePosition.airFlockThreatWeight(UnitType.Zerg_Mutalisk));
+        assertEquals(1, ChoosePosition.airFlockThreatWeight(UnitType.Protoss_Interceptor));
+        assertEquals(0, ChoosePosition.airFlockThreatWeight(UnitType.Protoss_Corsair));
+        assertEquals(0, ChoosePosition.airFlockThreatWeight(UnitType.Zerg_Overlord));
+        assertTrue(ChoosePosition.isTileUnderHeavyAirFlock(
+                ChoosePosition.airFlockThreatWeight(UnitType.Protoss_Carrier), 1));
 
         // Proactive choke Missile Turret in TvP (05:15+) and TvZ (04:30+)
         assertTrue(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 315, 0));

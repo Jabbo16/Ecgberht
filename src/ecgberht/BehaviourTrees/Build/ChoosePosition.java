@@ -106,8 +106,30 @@ public class ChoosePosition extends BrainAction {
     }
 
     /**
+     * Threat weight of an enemy flying unit against an unfinished Missile Turret:
+     * Protoss Carriers have canAttack()==false in BWAPI (they attack via Interceptors), so they
+     * MUST be weighted explicitly alongside Battlecruisers/Guardians/Mutalisks, while air-only
+     * flyers (Corsairs, Valkyries, Scourge) cannot kill an unfinished Turret.
+     */
+    public static int airFlockThreatWeight(UnitType type) {
+        if (type == null) return 0;
+        if (type == UnitType.Protoss_Carrier || type == UnitType.Terran_Battlecruiser) return 4;
+        if (type == UnitType.Zerg_Guardian) return 2;
+        if (type == UnitType.Zerg_Mutalisk || type == UnitType.Terran_Wraith
+                || type == UnitType.Protoss_Scout || type == UnitType.Protoss_Interceptor
+                || type == UnitType.Protoss_Arbiter) {
+            return 1;
+        }
+        if (!type.isFlyer()) return 0;
+        if (type.groundWeapon() != null && type.groundWeapon() != org.openbw.bwapi4j.type.WeaponType.None) {
+            return 1;
+        }
+        return 0;
+    }
+
+    /**
      * Prevents feeding unfinished Missile Turrets directly underneath an overwhelming enemy air flock
-     * (e.g. 10+ Mutalisks camping a choke with no friendly anti-air cover).
+     * (e.g. 4+ Mutalisks or 1+ Carrier camping a base with insufficient friendly anti-air cover).
      */
     public static boolean isTileUnderHeavyAirFlock(int nearbyEnemyCombatFlyers, int nearbyFriendlyAntiAir) {
         return nearbyEnemyCombatFlyers >= 4 && nearbyFriendlyAntiAir < 4;
@@ -466,6 +488,10 @@ public class ChoosePosition extends BrainAction {
                             return BrainStatus.SUCCESS;
                         }
                     }
+                    // Never fall through to legacy findPositionNew for Turrets (which bypasses spacing & air-flock guards)
+                    gameState.testMap = gameState.map.clone();
+                    gameState.chosenToBuild = UnitType.None;
+                    return BrainStatus.FAILURE;
                 } else if (gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg) {
                     origin = gameState.getBunkerPositionAntiPool();
                     if (origin != null && isTileSafeFromEnemyGround(origin, UnitType.Terran_Bunker)) {
@@ -566,22 +592,25 @@ public class ChoosePosition extends BrainAction {
 
     private boolean isTurretTileUnderAirFlock(TilePosition tp) {
         Position bCenter = new Position(tp.getX() * 32 + 32, tp.getY() * 32 + 32);
-        int enemyFlyers = 0;
+        int airThreatScore = 0;
         for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
             if (e == null || e.lastPosition == null || e.unitType == null) continue;
-            if (!e.unitType.isFlyer() || !e.unitType.canAttack()) continue;
-            if (gameState.frameCount - e.lastVisibleFrame > 24 * 8) continue;
-            if (e.lastPosition.getDistance(bCenter) <= 224.0) enemyFlyers++;
+            int weight = airFlockThreatWeight(e.unitType);
+            if (weight <= 0) continue;
+            if (gameState.frameCount - e.lastVisibleFrame > 24 * 12) continue;
+            double radius = (e.unitType == UnitType.Protoss_Carrier || e.unitType == UnitType.Zerg_Guardian)
+                    ? 352.0 : 256.0;
+            if (e.lastPosition.getDistance(bCenter) <= radius) airThreatScore += weight;
         }
-        if (enemyFlyers < 4) return false;
+        if (airThreatScore < 4) return false;
         int friendlyAA = 0;
         for (UnitInfo a : gameState.unitStorage.getAllyUnits().values()) {
             if (a == null || a.unit == null || !a.unit.exists() || a.unitType == null) continue;
             if (a.unitType.airWeapon() == null || a.unitType.airWeapon() == org.openbw.bwapi4j.type.WeaponType.None) continue;
             if (a.unitType.isBuilding() && !a.unit.isCompleted()) continue;
-            if (a.unit.getPosition().getDistance(bCenter) <= 256.0) friendlyAA++;
+            if (a.unit.getPosition().getDistance(bCenter) <= 288.0) friendlyAA++;
         }
-        return isTileUnderHeavyAirFlock(enemyFlyers, friendlyAA);
+        return isTileUnderHeavyAirFlock(airThreatScore, friendlyAA);
     }
 
     private TilePosition findSpacedTurretPosition(
