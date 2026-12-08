@@ -13,6 +13,23 @@ public class CheckScout extends BrainAction {
         super(name, gh);
     }
 
+    /**
+     * Pure SCV scout launch timing check:
+     * - 2-player maps: wait for first Supply Depot (standard ~8-9 SCVs).
+     * - 3-4 player maps: wait until we actually have >= 7 SCVs (never pull a worker at frame 7 / 4 SCVs).
+     */
+    public static boolean shouldLaunchScvScout(
+            int mapSize,
+            int scvCount,
+            int supplyDepots,
+            boolean hasEnemyMainBase,
+            boolean hasScoutAlready,
+            boolean hasScoutSLs) {
+        if (hasScoutAlready || hasEnemyMainBase || !hasScoutSLs) return false;
+        if (mapSize == 2 && supplyDepots == 0) return false;
+        return scvCount >= 7;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -28,11 +45,13 @@ public class CheckScout extends BrainAction {
                     return BrainStatus.FAILURE;
                 }
             }
-            if (gameState.chosenScout == null && gameState.mapSize == 2 && Util.countUnitTypeSelf(UnitType.Terran_Supply_Depot) == 0) {
-                return BrainStatus.FAILURE;
-            }
-            if (gameState.scoutSLs.isEmpty()) return BrainStatus.FAILURE;
-            if (gameState.chosenScout == null && gameState.getPlayer().supplyUsed() >= 12 && gameState.enemyMainBase == null) {
+            if (shouldLaunchScvScout(
+                    gameState.mapSize,
+                    Util.countUnitTypeSelf(UnitType.Terran_SCV),
+                    Util.countUnitTypeSelf(UnitType.Terran_Supply_Depot),
+                    gameState.enemyMainBase != null,
+                    gameState.chosenScout != null,
+                    !gameState.scoutSLs.isEmpty())) {
                 return BrainStatus.SUCCESS;
             }
             return BrainStatus.FAILURE;

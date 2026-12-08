@@ -46,6 +46,7 @@ public class WorkerScoutAgent extends Agent {
     private int blockStartFrame = -1;
     private int totalBlockFrames = 0;
     private int holdOutsideStartFrame = -1;
+    private int escapeLockUntilFrame = -1000;
     private int lastMainScoutFrame = -1000;
     private int lastNaturalVisitFrame = -1000;
     private int blockDancePhase = 0;
@@ -54,6 +55,8 @@ public class WorkerScoutAgent extends Agent {
     public static final int SCOUT_BLOCK_MIN_HP = 34;
     public static final int MAX_NATURAL_BLOCK_FRAMES = 24 * 24; // ~24s max blocking so we still scout tech
     public static final int REPOKE_INTERVAL_FRAMES = 24 * 22;   // ~22s between safe re-pokes into main
+    public static final int ESCAPE_COMMIT_FRAMES = 28;          // ~1.2s commit after threat escape (stops 1-frame ping-pong)
+    public static final double NATURAL_PEEK_THREAT_CLEAR_DIST = 320.0;
 
     /**
      * Pure survival check: determines when the SCV scout should exit the enemy main
@@ -106,6 +109,40 @@ public class WorkerScoutAgent extends Agent {
         if (enemyCombatNearby || dronesNearNatural != 1) return false;
         if (distToNaturalCenter > 160.0) return false;
         return myHp > SCOUT_RETREAT_HP && myHp >= droneHp;
+    }
+
+    /**
+     * Pure worker hostility check: passive enemy workers mining nearby must NOT trigger
+     * a main-base retreat; only count workers actively attacking or targeting our scout.
+     */
+    public static boolean isEnemyWorkerHostileToScout(
+            boolean inAttackers,
+            boolean targetingScout,
+            boolean isAttackingAny,
+            double distPx) {
+        if (inAttackers || targetingScout) return true;
+        return isAttackingAny && distPx <= 64.0;
+    }
+
+    /**
+     * Pure hysteresis guard for peeking the enemy natural while in HOLD_OUTSIDE:
+     * requires the escape commit timer to expire and nearby threats to be safely clear
+     * so the SCV never 1-frame ping-pongs between escape vector and natural center.
+     */
+    public static boolean shouldPeekNaturalFromOutside(
+            boolean isZerg,
+            int enemyBases,
+            int framesSinceNaturalVisit,
+            int hp,
+            boolean anyThreatNearby,
+            double closestThreatDist,
+            int frameCount,
+            int escapeLockUntilFrame) {
+        if (!isZerg || enemyBases > 1) return false;
+        if (hp <= SCOUT_RETREAT_HP) return false;
+        if (anyThreatNearby || closestThreatDist <= NATURAL_PEEK_THREAT_CLEAR_DIST) return false;
+        if (frameCount < escapeLockUntilFrame) return false;
+        return framesSinceNaturalVisit >= 24 * 14;
     }
 
     /**
@@ -402,9 +439,11 @@ public class WorkerScoutAgent extends Agent {
                 continue;
             }
             if (e.unitType.isWorker()) {
-                boolean hostile = unitInfo.attackers.contains(e)
-                        || (e.visible && e.unit != null && e.unit.isAttacking())
-                        || d <= 72.0;
+                boolean targetingUs = e.visible && e.unit != null
+                        && unit.equals(e.unit.getOrderTarget());
+                boolean attackingAny = e.visible && e.unit != null && e.unit.isAttacking();
+                boolean hostile = isEnemyWorkerHostileToScout(
+                        unitInfo.attackers.contains(e), targetingUs, attackingAny, d);
                 if (hostile) {
                     if (d <= 128.0) scan.attackingWorkers++;
                     if (d <= 160.0) scan.anyThreatNearby = true;
@@ -514,10 +553,17 @@ public class WorkerScoutAgent extends Agent {
     }
 
     private void holdOutside() {
-        if (holdOutsideStartFrame < 0) holdOutsideStartFrame = getGs().frameCount;
+        int frame = getGs().frameCount;
+        if (holdOutsideStartFrame < 0) holdOutsideStartFrame = frame;
         ThreatScan scan = scanThreats();
         Position myStart = getGs().getPlayer().getStartLocation().toPosition();
-        if (scan.closestThreat != null && scan.closestThreatDist <= 224.0) {
+        boolean threatClose = scan.closestThreat != null && scan.closestThreatDist <= 224.0;
+        boolean escapeCommitted = frame < escapeLockUntilFrame
+                && scan.closestThreat != null && scan.closestThreatDist <= 300.0;
+        if (threatClose || escapeCommitted) {
+            if (threatClose) {
+                escapeLockUntilFrame = frame + ESCAPE_COMMIT_FRAMES;
+            }
             Position tp = scan.closestThreat.lastPosition;
             int[] esc = computeSafeEscapePoint(
                     unit.getPosition().getX(), unit.getPosition().getY(),
@@ -532,13 +578,17 @@ public class WorkerScoutAgent extends Agent {
                 return;
             }
         }
-        // Periodically peek at the enemy natural expansion if Zerg still has 1 base and no threats are close
-        if (getGs().enemyRace == Race.Zerg
-                && getGs().enemyNaturalBase != null
-                && IntelligenceAgency.getNumEnemyBases(getGs().getIH().enemy()) <= 1
-                && getGs().frameCount - lastNaturalVisitFrame >= 24 * 14
-                && unit.getHitPoints() > SCOUT_RETREAT_HP
-                && !scan.anyThreatNearby) {
+        // Periodically peek at the enemy natural expansion if Zerg still has 1 base and threats are safely clear
+        if (getGs().enemyNaturalBase != null
+                && shouldPeekNaturalFromOutside(
+                        getGs().enemyRace == Race.Zerg,
+                        IntelligenceAgency.getNumEnemyBases(getGs().getIH().enemy()),
+                        frame - lastNaturalVisitFrame,
+                        unit.getHitPoints(),
+                        scan.anyThreatNearby,
+                        scan.closestThreatDist,
+                        frame,
+                        escapeLockUntilFrame)) {
             UtilMicro.move(unit, getGs().enemyNaturalBase.getCenter());
             return;
         }

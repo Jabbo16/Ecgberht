@@ -13,6 +13,11 @@ public class CheckExplorer extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
+            // Always hand off the initial scout SCV to WorkerScoutAgent for proper perimeter/tech/12-Hatch scouting
+            if (gameState.firstScout) {
+                gameState.chosenUnitToHarass = null;
+                return BrainStatus.SUCCESS;
+            }
             if (!gameState.learningManager.defendHarass() && !gameState.explore && gameState.getStrat().harass)
                 return BrainStatus.FAILURE;
             else {

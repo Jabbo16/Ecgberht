@@ -71,6 +71,27 @@ public class ScoutBunkerTurretRaidTest {
 
         int[] esc = WorkerScoutAgent.computeSafeEscapePoint(500, 500, 600, 500, 200, 500, 160);
         assertTrue(esc[0] < 400, "Escape vector must move away from threat on the right");
+
+        // Passive mining workers close to scout are NOT hostile (stops premature Venator retreat)
+        assertFalse(WorkerScoutAgent.isEnemyWorkerHostileToScout(false, false, false, 48.0));
+        assertTrue(WorkerScoutAgent.isEnemyWorkerHostileToScout(true, false, false, 120.0));
+        assertTrue(WorkerScoutAgent.isEnemyWorkerHostileToScout(false, true, false, 96.0));
+        assertTrue(WorkerScoutAgent.isEnemyWorkerHostileToScout(false, false, true, 56.0));
+        assertFalse(WorkerScoutAgent.isEnemyWorkerHostileToScout(false, false, true, 96.0));
+
+        // Hold-outside natural peek respects escape-commit lock and 320px threat clearance (stops MicRobot ping-pong)
+        assertFalse(WorkerScoutAgent.shouldPeekNaturalFromOutside(true, 1, 24 * 20, 50, false, 240.0, 3100, 3000),
+                "Do not peek natural while threat is still within 320px");
+        assertFalse(WorkerScoutAgent.shouldPeekNaturalFromOutside(true, 1, 24 * 20, 50, false, 500.0, 3080, 3100),
+                "Respect escape commit timer before peeking natural");
+        assertTrue(WorkerScoutAgent.shouldPeekNaturalFromOutside(true, 1, 24 * 20, 50, false, 400.0, 3100, 3100));
+
+        // SCV scout timing: wait for 7 SCVs on 3-4p maps (never frame 7 / 4 SCVs) and Supply Depot on 2p maps
+        assertFalse(ecgberht.BehaviourTrees.Scouting.CheckScout.shouldLaunchScvScout(4, 4, 0, false, false, true));
+        assertFalse(ecgberht.BehaviourTrees.Scouting.CheckScout.shouldLaunchScvScout(4, 6, 0, false, false, true));
+        assertTrue(ecgberht.BehaviourTrees.Scouting.CheckScout.shouldLaunchScvScout(4, 7, 0, false, false, true));
+        assertFalse(ecgberht.BehaviourTrees.Scouting.CheckScout.shouldLaunchScvScout(2, 8, 0, false, false, true));
+        assertTrue(ecgberht.BehaviourTrees.Scouting.CheckScout.shouldLaunchScvScout(2, 8, 1, false, false, true));
     }
 
     @Test
