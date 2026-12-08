@@ -24,9 +24,15 @@ import static ecgberht.Ecgberht.getGs;
 public class Squad implements Comparable<Squad> {
 
     private static boolean stimResearched;
+    private static final Set<Integer> unitsRegroupingInAdvance = new HashSet<>();
+    private static final Set<Integer> unitsWaitingForStragglers = new HashSet<>();
+    private static final Map<Integer, Integer> unitRegroupRetreatUntilFrame = new HashMap<>();
 
     public static void resetStaticState() {
         stimResearched = false;
+        unitsRegroupingInAdvance.clear();
+        unitsWaitingForStragglers.clear();
+        unitRegroupRetreatUntilFrame.clear();
     }
 
     public Position attack;
@@ -415,7 +421,22 @@ public class Squad implements Comparable<Squad> {
         if (len <= 1.0) return false;
         double proj = ((u.position.getX() - center.getX()) * dx + (u.position.getY() - center.getY()) * dy) / len;
         boolean hasCloseEnemies = !squadSim.enemies.isEmpty();
-        return SquadMovement.shouldWaitForStragglers(proj, squadMedianForwardProj, hasCloseEnemies);
+        int uid = u.unit.getId();
+        boolean waiting = SquadMovement.shouldWaitForStragglersWithHysteresis(
+                proj, squadMedianForwardProj, hasCloseEnemies, unitsWaitingForStragglers.contains(uid));
+        if (waiting) unitsWaitingForStragglers.add(uid);
+        else unitsWaitingForStragglers.remove(uid);
+        return waiting;
+    }
+
+    private boolean shouldAdvanceUnitRegroupToCenter(UnitInfo u, double enterDist, double exitDist) {
+        int uid = u.unit.getId();
+        double dist = Util.broodWarDistance(u.position, center);
+        boolean regroup = SquadMovement.shouldRegroupUnitToCenter(
+                dist, unitsRegroupingInAdvance.contains(uid), enterDist, exitDist);
+        if (regroup) unitsRegroupingInAdvance.add(uid);
+        else unitsRegroupingInAdvance.remove(uid);
+        return regroup;
     }
 
     private Position getTankEscortHoldPosition(UnitInfo u) {
@@ -507,14 +528,19 @@ public class Squad implements Comparable<Squad> {
                     }
                     return;
                 }
-                if (((MobileUnit) u.unit).isDefenseMatrixed() || getGs().sim.farFromFight(u, squadSim, false)
-                        || squadSim.enemies.stream().noneMatch(e -> Util.getWeapon(e, u).maxRange() > 32)) {
+                int uid = u.unit.getId();
+                int frame = getGs().frameCount;
+                boolean retreatCommitted = frame < unitRegroupRetreatUntilFrame.getOrDefault(uid, -1000);
+                if (!retreatCommitted && (((MobileUnit) u.unit).isDefenseMatrixed()
+                        || getGs().sim.farFromFight(u, squadSim, false)
+                        || squadSim.enemies.stream().noneMatch(e -> Util.getWeapon(e, u).maxRange() > 32))) {
                     executeRangedAttackLogic(u);
                     return;
                 }
                 Position pos = getGs().getNearestCC(u.position, true);
                 if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
                 if (Util.broodWarDistance(pos, u.position) >= 400) {
+                    unitRegroupRetreatUntilFrame.put(uid, frame + 18);
                     UtilMicro.move((MobileUnit) u.unit, pos);
                 }
                 break;
@@ -528,12 +554,12 @@ public class Squad implements Comparable<Squad> {
                     UtilMicro.attack((MobileUnit) u.unit, center);
                     return;
                 }
-                double dist = Util.broodWarDistance(u.position, center);
-                if (dist >= 240 && (u.flying || getGs().getGame().getBWMap().isWalkable(center.toWalkPosition()))) {
+                if (shouldAdvanceUnitRegroupToCenter(u, 280.0, 180.0)
+                        && (u.flying || getGs().getGame().getBWMap().isWalkable(center.toWalkPosition()))) {
                     UtilMicro.attack((MobileUnit) u.unit, center);
                     return;
                 } else if (cachedAdvanceWaypoint != null) {
-                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, cachedAdvanceWaypoint, true));
+                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, cachedAdvanceWaypoint, false));
                 }
                 break;
         }
@@ -625,12 +651,12 @@ public class Squad implements Comparable<Squad> {
                     UtilMicro.attack((MobileUnit) u.unit, center);
                     return;
                 }
-                double dist = Util.broodWarDistance(u.position, center);
-                if (dist >= 260 && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
+                if (shouldAdvanceUnitRegroupToCenter(u, 300.0, 200.0)
+                        && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
                     UtilMicro.attack((MobileUnit) u.unit, center);
                     return;
                 } else if (cachedAdvanceWaypoint != null) {
-                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, cachedAdvanceWaypoint, true));
+                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, cachedAdvanceWaypoint, false));
                 }
                 break;
         }
@@ -887,11 +913,11 @@ public class Squad implements Comparable<Squad> {
                         UtilMicro.move(st, pos);
                     }
                 } else if (status == Status.ADVANCE) {
-                    double dist = Util.broodWarDistance(u.position, center);
-                    if (dist >= 300 && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
+                    if (shouldAdvanceUnitRegroupToCenter(u, 320.0, 210.0)
+                            && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
                         UtilMicro.attack(st, center);
                     } else if (cachedAdvanceWaypoint != null) {
-                        UtilMicro.attack(st, getFormationPosition(u, cachedAdvanceWaypoint, true));
+                        UtilMicro.attack(st, getFormationPosition(u, cachedAdvanceWaypoint, false));
                     }
                 }
                 break;

@@ -47,5 +47,23 @@ public class SquadMovementTest {
         assertTrue(slotLeft[0] != slotRight[0], "Concave outer slots should spread laterally");
         assertTrue((slotLeft[0] - slotMid[0]) * (slotRight[0] - slotMid[0]) < 0,
                 "Outer concave slots should flank opposite sides of center slot");
+
+        // ADVANCE regroup-to-center & straggler hysteresis (stops 690 cmds/s 1-frame AttackMove oscillation)
+        assertFalse(SquadMovement.shouldRegroupUnitToCenter(250.0, false, 280.0, 180.0));
+        assertTrue(SquadMovement.shouldRegroupUnitToCenter(285.0, false, 280.0, 180.0));
+        assertTrue(SquadMovement.shouldRegroupUnitToCenter(220.0, true, 280.0, 180.0),
+                "Stay regrouping inside hysteresis band until <= 180px");
+        assertFalse(SquadMovement.shouldRegroupUnitToCenter(175.0, true, 280.0, 180.0));
+
+        assertTrue(SquadMovement.shouldWaitForStragglersWithHysteresis(330.0, 100.0, false, false));
+        assertTrue(SquadMovement.shouldWaitForStragglersWithHysteresis(280.0, 100.0, false, true));
+        assertFalse(SquadMovement.shouldWaitForStragglersWithHysteresis(240.0, 100.0, false, true));
+
+        // Bunker boarding guard: never spam rightClick into a full Bunker (4/4)
+        assertFalse(ecgberht.SquadManager.shouldOrderMarineIntoBunker(4, false, false, 30));
+        assertFalse(ecgberht.SquadManager.shouldOrderMarineIntoBunker(2, true, false, 30));
+        assertFalse(ecgberht.SquadManager.shouldOrderMarineIntoBunker(2, false, true, 30));
+        assertFalse(ecgberht.SquadManager.shouldOrderMarineIntoBunker(2, false, false, 10));
+        assertTrue(ecgberht.SquadManager.shouldOrderMarineIntoBunker(2, false, false, 16));
     }
 }

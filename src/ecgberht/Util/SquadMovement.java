@@ -56,8 +56,33 @@ public class SquadMovement {
             double unitForwardProjPx,
             double medianForwardProjPx,
             boolean hasCloseEnemies) {
+        return shouldWaitForStragglersWithHysteresis(unitForwardProjPx, medianForwardProjPx, hasCloseEnemies, false);
+    }
+
+    /**
+     * Hysteresis-backed vanguard pacing check (220px enter / 150px exit) so units hovering on
+     * the threshold do not ping-pong between squad center and advance waypoint every frame.
+     */
+    public static boolean shouldWaitForStragglersWithHysteresis(
+            double unitForwardProjPx,
+            double medianForwardProjPx,
+            boolean hasCloseEnemies,
+            boolean currentlyWaiting) {
         if (hasCloseEnemies) return false;
-        return (unitForwardProjPx - medianForwardProjPx) > MAX_STRAGGLER_LEAD_PX;
+        double threshold = currentlyWaiting ? (MAX_STRAGGLER_LEAD_PX - 70.0) : MAX_STRAGGLER_LEAD_PX;
+        return (unitForwardProjPx - medianForwardProjPx) > threshold;
+    }
+
+    /**
+     * Hysteresis-backed regroup-to-center check during ADVANCE (prevents 1-frame AttackMove
+     * ping-pong when a unit hovers right on the 240-300px distance boundary).
+     */
+    public static boolean shouldRegroupUnitToCenter(
+            double distToCenterPx,
+            boolean currentlyRegrouping,
+            double enterThresholdPx,
+            double exitThresholdPx) {
+        return currentlyRegrouping ? distToCenterPx > exitThresholdPx : distToCenterPx >= enterThresholdPx;
     }
 
     /**

@@ -19,6 +19,20 @@ import static ecgberht.Ecgberht.getGs;
 public class SquadManager {
 
     public Map<Integer, Squad> squads = new TreeMap<>();
+    private final Map<Integer, Integer> lastBunkerUnloadFrame = new java.util.HashMap<>();
+
+    /**
+     * Pure guard for Bunker boarding commands: stops spamming rightClick against a full Bunker
+     * (4/4 Marines) or re-issuing EnterTransport every 8 frames.
+     */
+    public static boolean shouldOrderMarineIntoBunker(
+            int bunkerLoadedCount,
+            boolean marineInTransport,
+            boolean alreadyEnteringThisBunker,
+            int framesSinceLastCmd) {
+        if (bunkerLoadedCount >= 4 || marineInTransport || alreadyEnteringThisBunker) return false;
+        return framesSinceLastCmd >= 16;
+    }
 
     public void createSquads(List<Cluster> friendly) {
         Map<Integer, Squad> previousSquads = new TreeMap<>(squads);
@@ -240,18 +254,30 @@ public class SquadManager {
                     slotsNeeded--;
                 }
 
+                // Release overflow unloaded Marines once the Bunker is full so they fight instead of spamming rightClick
+                if (bunker.getLoadedUnits().size() >= 4) {
+                    assigned.removeIf(u -> u.unit instanceof Marine && ((Marine) u.unit).getTransport() == null);
+                }
+
                 // Actively order all assigned unloaded Marines to enter the Bunker
+                int currentLoaded = bunker.getLoadedUnits().size();
                 for (UnitInfo u : assigned) {
                     if (!(u.unit instanceof Marine)) continue;
                     Marine m = (Marine) u.unit;
-                    if (m.getTransport() != null || frame - m.getLastCommandFrame() < 8) continue;
-                    if (m.getOrder() == org.openbw.bwapi4j.type.Order.EnterTransport && bunker.equals(m.getOrderTarget())) {
+                    boolean alreadyEntering = m.getOrder() == org.openbw.bwapi4j.type.Order.EnterTransport
+                            && bunker.equals(m.getOrderTarget());
+                    if (!shouldOrderMarineIntoBunker(
+                            currentLoaded, m.getTransport() != null, alreadyEntering, frame - m.getLastCommandFrame())) {
                         continue;
                     }
                     m.rightClick(bunker, false);
                 }
             } else {
-                if (!bunker.getLoadedUnits().isEmpty() && frame - bunker.getLastCommandFrame() >= 8) {
+                int lastUnload = lastBunkerUnloadFrame.getOrDefault(bunker.getId(), -1000);
+                if (!bunker.getLoadedUnits().isEmpty()
+                        && frame - lastUnload >= 16
+                        && frame - bunker.getLastCommandFrame() >= 8) {
+                    lastBunkerUnloadFrame.put(bunker.getId(), frame);
                     bunker.unloadAll();
                 }
                 assigned.clear();

@@ -108,6 +108,12 @@ public class UtilMicro {
         if (prevFrame >= 0 && currentFrame <= prevFrame) {
             return true;
         }
+        // Prevent 1-frame MOVE <-> ATTACK_POS ping-pong while still allowing instant ATTACK_UNIT -> MOVE kiting
+        if (prevFrame >= 0 && ((prevKind == CommandKind.MOVE && newKind == CommandKind.ATTACK_POS)
+                || (prevKind == CommandKind.ATTACK_POS && newKind == CommandKind.MOVE))
+                && currentFrame - prevFrame < 4) {
+            return true;
+        }
         if (prevKind == newKind && prevFrame >= 0) {
             double distFromPrev = Math.hypot(newX - prevX, newY - prevY);
             if (currentFrame - prevFrame < minCooldownFrames && distFromPrev <= OVERRIDE_DISTANCE_PX) {
@@ -712,11 +718,19 @@ public class UtilMicro {
         }
     }
 
+    /**
+     * Pure helper: idle Medics hold Order.Medic (not Order.Stop / Order.PlayerGuard),
+     * so treating Order.Medic as already stopped prevents 160+ Stop commands per Medic.
+     */
+    public static boolean isAlreadyStoppedOrder(Order order) {
+        return order == Order.Stop || order == Order.PlayerGuard || order == Order.Medic;
+    }
+
     public static void stop(MobileUnit u) {
         if (u == null || !u.exists()) return;
         int frame = getGs().frameCount;
         if (frame == u.getLastCommandFrame()) return;
-        if (u.getOrder() == Order.Stop || u.getOrder() == Order.PlayerGuard) return;
+        if (isAlreadyStoppedOrder(u.getOrder())) return;
         CommandRecord prev = lastCommands.get(u.getId());
         if (prev != null && prev.kind == CommandKind.STOP && frame - prev.frame < getLatencyAdjustedCooldown(STOP_COOLDOWN_FRAMES)) {
             return;

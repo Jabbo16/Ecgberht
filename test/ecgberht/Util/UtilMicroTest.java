@@ -44,6 +44,26 @@ public class UtilMicroTest {
                 CommandKind.MOVE, 100, 500, 500,
                 CommandKind.MOVE, 102, 700, 500,
                 true, true, 500, 500, 6, 48));
+
+        // 1-frame MOVE <-> ATTACK_POS oscillation (Chris Coxe REGROUP spike) -> blocked for 4 frames
+        assertTrue(UtilMicro.shouldSkipPositionCommand(
+                CommandKind.MOVE, 100, 3792, 3808,
+                CommandKind.ATTACK_POS, 101, 3706, 3136,
+                false, false, 0, 0, 14, 84));
+        assertTrue(UtilMicro.shouldSkipPositionCommand(
+                CommandKind.ATTACK_POS, 100, 3706, 3136,
+                CommandKind.MOVE, 102, 3792, 3808,
+                false, false, 0, 0, 6, 48));
+        assertFalse(UtilMicro.shouldSkipPositionCommand(
+                CommandKind.MOVE, 100, 3792, 3808,
+                CommandKind.ATTACK_POS, 104, 3706, 3136,
+                false, false, 0, 0, 14, 84));
+
+        // Idle Medics hold Order.Medic -> treated as already stopped (stops 160+ Stop spam/Medic)
+        assertTrue(UtilMicro.isAlreadyStoppedOrder(org.openbw.bwapi4j.type.Order.Stop));
+        assertTrue(UtilMicro.isAlreadyStoppedOrder(org.openbw.bwapi4j.type.Order.PlayerGuard));
+        assertTrue(UtilMicro.isAlreadyStoppedOrder(org.openbw.bwapi4j.type.Order.Medic));
+        assertFalse(UtilMicro.isAlreadyStoppedOrder(org.openbw.bwapi4j.type.Order.Move));
     }
 
     @Test
