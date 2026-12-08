@@ -7,6 +7,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -16,9 +17,11 @@ from .replay import analyze_replay_file
 
 BASIL_DATA_BASE = "https://data.basil-ladder.net"
 BASIL_REPLAYS_DIR = MCP_ROOT / "basil_replays"
+CACHE_SCHEMA = 1
 _USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) bw-test-mcp/0.1"
 _GAME_HASH_RE = re.compile(r"(CTR_[0-9A-Fa-f]+)")
 _EXCEPTION_RE = re.compile(r"(Exception|Error)(:|\s|$)")
+_UCB_SUFFIX_RE = re.compile(r"\s+with\s+UCB:.*$", re.IGNORECASE)
 
 
 def _http_get_bytes(url: str, accept: str = "*/*", timeout: int = 20) -> bytes:
@@ -272,6 +275,13 @@ def download_basil_replays(
     target_hashes: list[str] = []
     if game_hashes:
         target_hashes = [h.strip() for h in game_hashes if h and h.strip()]
+        try:
+            listing = fetch_basil_games(bot_name=bot_name, days=max(days, 7), limit=200)
+            for g in listing["games"]:
+                if g["game_hash"] in target_hashes:
+                    games_meta[g["game_hash"]] = g
+        except Exception:
+            pass
     else:
         listing = fetch_basil_games(
             bot_name=bot_name,
@@ -339,6 +349,219 @@ def download_basil_replays(
     }
 
 
+def _compact_player_build(build: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(build, dict):
+        return None
+    return {
+        "name": build.get("name"),
+        "race": build.get("race"),
+        "team": build.get("team"),
+        "opening_classification": build.get("opening_classification"),
+        "tvz_bio_sequence": build.get("tvz_bio_sequence"),
+        "opening_events": [ev.get("label") for ev in (build.get("opening_events") or []) if isinstance(ev, dict)],
+        "research_timings": [
+            f"{ev.get('time')} {ev.get('item')}" for ev in (build.get("research_timings") or []) if isinstance(ev, dict)
+        ],
+        "army_produced": build.get("army_produced") or [],
+        "units_produced": build.get("units_produced") or {},
+    }
+
+
+def _compact_replay_diag(full: dict[str, Any]) -> dict[str, Any]:
+    my_player = next(
+        (p for p in full.get("players", []) if p.get("id") == full.get("analyzed_player_id")),
+        None,
+    )
+    return {
+        "map": full.get("map"),
+        "duration_time": full.get("duration_time"),
+        "winner_team": full.get("winner_team"),
+        "target_team": my_player.get("team") if my_player else None,
+        "apm": my_player.get("apm") if my_player else None,
+        "eapm": my_player.get("eapm") if my_player else None,
+        "chat_highlights": full.get("chat_highlights"),
+        "target_build": _compact_player_build(full.get("target_build")),
+        "opponent_build": _compact_player_build(full.get("opponent_build")),
+        "bot_micro_stats": full.get("bot_micro_stats"),
+        "command_type_counts": full.get("command_type_counts"),
+        "anomalies": full.get("anomalies"),
+    }
+
+
+def _cache_file_path(cache_dir: Path, game_hash: str, bot_name: str) -> Path:
+    safe_hash = re.sub(r"[^a-zA-Z0-9._-]", "_", game_hash)
+    safe_bot = re.sub(r"[^a-zA-Z0-9._-]", "_", bot_name.strip().lower())
+    return cache_dir / f"{safe_hash}_{safe_bot}.json"
+
+
+def _load_cached_replay_diag(
+    cache_dir: Path,
+    game_hash: str,
+    bot_name: str,
+    rep_path: Path,
+) -> dict[str, Any] | None:
+    cpath = _cache_file_path(cache_dir, game_hash, bot_name)
+    if not cpath.exists():
+        return None
+    try:
+        st = rep_path.stat()
+        payload = json.loads(cpath.read_text(encoding="utf-8"))
+        if (
+            isinstance(payload, dict)
+            and payload.get("schema") == CACHE_SCHEMA
+            and payload.get("bot_name") == bot_name.strip().lower()
+            and payload.get("replay_size") == st.st_size
+            and payload.get("replay_mtime_ns") == st.st_mtime_ns
+            and isinstance(payload.get("replay_analysis"), dict)
+        ):
+            return payload["replay_analysis"]
+    except Exception:
+        return None
+    return None
+
+
+def _save_cached_replay_diag(
+    cache_dir: Path,
+    game_hash: str,
+    bot_name: str,
+    rep_path: Path,
+    replay_diag: dict[str, Any],
+) -> None:
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        st = rep_path.stat()
+        cpath = _cache_file_path(cache_dir, game_hash, bot_name)
+        payload = {
+            "schema": CACHE_SCHEMA,
+            "game_hash": game_hash,
+            "bot_name": bot_name.strip().lower(),
+            "replay_size": st.st_size,
+            "replay_mtime_ns": st.st_mtime_ns,
+            "replay_analysis": replay_diag,
+        }
+        cpath.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _match_outcome(match: dict[str, Any]) -> str | None:
+    meta = match.get("meta")
+    if isinstance(meta, dict):
+        if meta.get("won"):
+            return "win"
+        if meta.get("lost"):
+            return "loss"
+    return None
+
+
+def _extract_research_item(label: str) -> str:
+    parts = str(label).strip().split(" ", 1)
+    if len(parts) == 2 and ":" in parts[0]:
+        return parts[1].strip()
+    return str(label).strip()
+
+
+def aggregate_basil_matches(matches: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate APM, exceptions, anomalies, openings, TvZ bio sequence, and common research across matches."""
+    apms: list[int] = []
+    total_exceptions = 0
+    total_spam_bursts = 0
+    wins = 0
+    losses = 0
+
+    opp_openings: dict[str, dict[str, int]] = {}
+    my_openings: dict[str, dict[str, int]] = {}
+    strategies: dict[str, dict[str, int]] = {}
+    bio_seqs: dict[str, dict[str, int]] = {}
+    my_research: Counter[str] = Counter()
+    opp_research: Counter[str] = Counter()
+    anomaly_counts: Counter[str] = Counter()
+
+    def _bump(bucket: dict[str, dict[str, int]], key: str, outcome: str | None) -> None:
+        rec = bucket.setdefault(key, {"games": 0, "wins": 0, "losses": 0})
+        rec["games"] += 1
+        if outcome == "win":
+            rec["wins"] += 1
+        elif outcome == "loss":
+            rec["losses"] += 1
+
+    for m in matches:
+        log_err = m.get("bot_log_errors") or {}
+        total_exceptions += int(log_err.get("exception_count", 0))
+
+        outcome = _match_outcome(m)
+        if outcome == "win":
+            wins += 1
+        elif outcome == "loss":
+            losses += 1
+
+        ra = m.get("replay_analysis")
+        if not isinstance(ra, dict) or "error" in ra:
+            continue
+
+        if isinstance(ra.get("apm"), int):
+            apms.append(ra["apm"])
+
+        seen_anom_types: set[str] = set()
+        for a in ra.get("anomalies") or []:
+            if not isinstance(a, dict):
+                continue
+            atype = str(a.get("type") or "unknown")
+            seen_anom_types.add(atype)
+            if atype == "duplicate_command_spam":
+                total_spam_bursts += int(a.get("burst_count", 0))
+        for atype in seen_anom_types:
+            anomaly_counts[atype] += 1
+
+        hl = ra.get("chat_highlights") or {}
+        chosen = hl.get("chosen_strategy") if isinstance(hl, dict) else None
+        if isinstance(chosen, str) and chosen.strip():
+            strat_name = _UCB_SUFFIX_RE.sub("", chosen).strip()
+            _bump(strategies, strat_name, outcome)
+
+        tb = ra.get("target_build")
+        if isinstance(tb, dict):
+            tc = tb.get("opening_classification")
+            if isinstance(tc, str) and tc:
+                _bump(my_openings, tc, outcome)
+            bseq = tb.get("tvz_bio_sequence")
+            if isinstance(bseq, dict) and bseq.get("name"):
+                _bump(bio_seqs, str(bseq["name"]), outcome)
+            seen_my_res = {_extract_research_item(r) for r in (tb.get("research_timings") or []) if r}
+            for item in seen_my_res:
+                my_research[item] += 1
+
+        ob = ra.get("opponent_build")
+        if isinstance(ob, dict):
+            oc = ob.get("opening_classification")
+            if isinstance(oc, str) and oc:
+                _bump(opp_openings, oc, outcome)
+            seen_opp_res = {_extract_research_item(r) for r in (ob.get("research_timings") or []) if r}
+            for item in seen_opp_res:
+                opp_research[item] += 1
+
+    def _sorted_bucket(bucket: dict[str, dict[str, int]], key_name: str) -> list[dict[str, Any]]:
+        return [
+            {key_name: k, **v}
+            for k, v in sorted(bucket.items(), key=lambda kv: (-kv[1]["games"], kv[0]))
+        ]
+
+    return {
+        "wins": wins,
+        "losses": losses,
+        "avg_apm": round(sum(apms) / len(apms), 1) if apms else None,
+        "total_java_exceptions": total_exceptions,
+        "total_command_spam_bursts": total_spam_bursts,
+        "by_opponent_opening": _sorted_bucket(opp_openings, "opening"),
+        "by_target_opening": _sorted_bucket(my_openings, "opening"),
+        "by_chosen_strategy": _sorted_bucket(strategies, "strategy"),
+        "tvz_bio_sequences": _sorted_bucket(bio_seqs, "name"),
+        "common_target_research": [{"item": k, "games": v} for k, v in my_research.most_common(10)],
+        "common_opponent_research": [{"item": k, "games": v} for k, v in opp_research.most_common(10)],
+        "anomaly_counts": dict(anomaly_counts.most_common()),
+    }
+
+
 def analyze_basil_games(
     screp_exe: Path | None,
     bot_name: str = "Ecgberht",
@@ -350,8 +573,10 @@ def analyze_basil_games(
     only_crashes: bool = False,
     limit: int = 5,
     include_logs: bool = True,
+    use_cache: bool = True,
+    output_dir: Path = BASIL_REPLAYS_DIR,
 ) -> dict[str, Any]:
-    """Download recent BASIL replays + logs for `bot_name` and run automated screp + exception analysis."""
+    """Download recent BASIL replays + logs for `bot_name` and run cached screp + opening/anomaly analysis."""
     dl = download_basil_replays(
         bot_name=bot_name,
         game_hashes=game_hashes,
@@ -362,12 +587,13 @@ def analyze_basil_games(
         only_crashes=only_crashes,
         limit=limit,
         include_logs=include_logs,
+        output_dir=output_dir,
     )
 
+    cache_dir = Path(dl["output_dir"]) / ".analysis_cache"
     analyzed: list[dict[str, Any]] = []
-    total_exceptions = 0
-    total_spam_bursts = 0
-    apms: list[int] = []
+    cache_hits = 0
+    cache_misses = 0
 
     for item in dl["downloaded"]:
         rep_path = Path(item["replay_path"])
@@ -375,32 +601,26 @@ def analyze_basil_games(
         log_errors = (
             _extract_log_errors(log_path) if log_path else {"exists": False, "exception_count": 0, "samples": []}
         )
-        total_exceptions += log_errors["exception_count"]
 
         replay_diag: dict[str, Any] | None = None
         if screp_exe and screp_exe.exists():
-            try:
-                full = analyze_replay_file(screp_exe, rep_path, player_name=bot_name)
-                my_player = next(
-                    (p for p in full.get("players", []) if p.get("id") == full.get("analyzed_player_id")),
-                    None,
-                )
-                if my_player and isinstance(my_player.get("apm"), int):
-                    apms.append(my_player["apm"])
-                for a in full.get("anomalies", []):
-                    if a.get("type") == "duplicate_command_spam":
-                        total_spam_bursts += int(a.get("burst_count", 0))
-                replay_diag = {
-                    "map": full.get("map"),
-                    "duration_time": full.get("duration_time"),
-                    "apm": my_player.get("apm") if my_player else None,
-                    "eapm": my_player.get("eapm") if my_player else None,
-                    "command_type_counts": full.get("command_type_counts"),
-                    "build_order_first_20": (full.get("build_order") or [])[:20],
-                    "anomalies": full.get("anomalies"),
-                }
-            except Exception as exc:
-                replay_diag = {"error": str(exc)}
+            cached = (
+                _load_cached_replay_diag(cache_dir, item["game_hash"], bot_name, rep_path)
+                if use_cache
+                else None
+            )
+            if cached is not None:
+                replay_diag = cached
+                cache_hits += 1
+            else:
+                cache_misses += 1
+                try:
+                    full = analyze_replay_file(screp_exe, rep_path, player_name=bot_name)
+                    replay_diag = _compact_replay_diag(full)
+                    if use_cache:
+                        _save_cached_replay_diag(cache_dir, item["game_hash"], bot_name, rep_path, replay_diag)
+                except Exception as exc:
+                    replay_diag = {"error": str(exc)}
 
         analyzed.append(
             {
@@ -412,14 +632,14 @@ def analyze_basil_games(
             }
         )
 
+    aggregate = aggregate_basil_matches(analyzed)
+    aggregate["cache_hits"] = cache_hits
+    aggregate["cache_misses"] = cache_misses
+
     return {
         "bot_name": bot_name,
         "analyzed_count": len(analyzed),
-        "aggregate": {
-            "avg_apm": round(sum(apms) / len(apms), 1) if apms else None,
-            "total_java_exceptions": total_exceptions,
-            "total_command_spam_bursts": total_spam_bursts,
-        },
+        "aggregate": aggregate,
         "matches": analyzed,
         "missing_hashes": dl["missing_hashes"],
     }

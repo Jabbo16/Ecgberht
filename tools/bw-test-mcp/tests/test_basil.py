@@ -1,8 +1,13 @@
 from pathlib import Path
 
+from bw_test_mcp import basil as basil_mod
 from bw_test_mcp.basil import (
     _extract_log_errors,
+    _load_cached_replay_diag,
     _normalize_race_code,
+    _save_cached_replay_diag,
+    aggregate_basil_matches,
+    analyze_basil_games,
     parse_basil_games_block,
 )
 
@@ -96,3 +101,129 @@ def test_extract_log_errors(tmp_path: Path):
     assert res["exists"] is True
     assert res["exception_count"] == 1
     assert "NullPointerException" in res["samples"][0]
+
+
+def test_aggregate_basil_matches_by_opening_strategy_research_and_anomalies():
+    matches = [
+        {
+            "game_hash": "CTR_1",
+            "meta": {"won": True, "lost": False},
+            "bot_log_errors": {"exception_count": 0},
+            "replay_analysis": {
+                "apm": 200,
+                "winner_team": 1,
+                "target_team": 1,
+                "chat_highlights": {"chosen_strategy": "14CC with UCB: 0.95"},
+                "target_build": {
+                    "opening_classification": "CC first",
+                    "tvz_bio_sequence": None,
+                    "research_timings": ["05:00 Tank Siege Mode"],
+                },
+                "opponent_build": {
+                    "opening_classification": "Forge expand",
+                    "research_timings": ["06:00 Singularity Charge"],
+                },
+                "anomalies": [{"type": "repeated_build_same_tile", "burst_count": 2}],
+            },
+        },
+        {
+            "game_hash": "CTR_2",
+            "meta": {"won": False, "lost": True},
+            "bot_log_errors": {"exception_count": 2},
+            "replay_analysis": {
+                "apm": 300,
+                "winner_team": 2,
+                "target_team": 1,
+                "chat_highlights": {"chosen_strategy": "BioMech with UCB: 0.80"},
+                "target_build": {
+                    "opening_classification": "Fast Academy / bio",
+                    "tvz_bio_sequence": {"name": "Academy -> Engineering Bay"},
+                    "research_timings": ["04:30 Stim Packs", "05:10 Tank Siege Mode"],
+                },
+                "opponent_build": {
+                    "opening_classification": "Hatch before Pool",
+                    "research_timings": ["04:00 Metabolic Boost", "06:30 Lurker Aspect"],
+                },
+                "anomalies": [
+                    {"type": "duplicate_command_spam", "burst_count": 4},
+                    {"type": "repeated_build_same_tile", "burst_count": 1},
+                ],
+            },
+        },
+    ]
+
+    agg = aggregate_basil_matches(matches)
+    assert agg["wins"] == 1
+    assert agg["losses"] == 1
+    assert agg["avg_apm"] == 250.0
+    assert agg["total_java_exceptions"] == 2
+    assert agg["total_command_spam_bursts"] == 4
+    assert {"opening": "Forge expand", "games": 1, "wins": 1, "losses": 0} in agg["by_opponent_opening"]
+    assert {"opening": "Hatch before Pool", "games": 1, "wins": 0, "losses": 1} in agg["by_opponent_opening"]
+    assert {"strategy": "14CC", "games": 1, "wins": 1, "losses": 0} in agg["by_chosen_strategy"]
+    assert agg["tvz_bio_sequences"] == [{"name": "Academy -> Engineering Bay", "games": 1, "wins": 0, "losses": 1}]
+    assert agg["common_target_research"][0] == {"item": "Tank Siege Mode", "games": 2}
+    assert agg["anomaly_counts"]["repeated_build_same_tile"] == 2
+
+
+def test_basil_analysis_cache_hit_and_invalidation(monkeypatch, tmp_path: Path):
+    rep = tmp_path / "Ecgberht_CTR_CACHE1.rep"
+    rep.write_bytes(b"fake-replay-v1")
+    fake_screp = tmp_path / "screp.exe"
+    fake_screp.write_bytes(b"")
+    cache_dir = tmp_path / ".analysis_cache"
+
+    diag = {"map": "Fighting Spirit", "apm": 150, "anomalies": []}
+    _save_cached_replay_diag(cache_dir, "CTR_CACHE1", "Ecgberht", rep, diag)
+    assert _load_cached_replay_diag(cache_dir, "CTR_CACHE1", "Ecgberht", rep) == diag
+
+    # Mutating replay size invalidates cache
+    rep.write_bytes(b"fake-replay-v2-longer")
+    assert _load_cached_replay_diag(cache_dir, "CTR_CACHE1", "Ecgberht", rep) is None
+
+    # End-to-end cache hit test via analyze_basil_games
+    calls = {"count": 0}
+
+    def fake_download(**kwargs):
+        return {
+            "bot_name": "Ecgberht",
+            "output_dir": str(tmp_path),
+            "downloaded_count": 1,
+            "downloaded": [
+                {
+                    "game_hash": "CTR_CACHE1",
+                    "replay_path": str(rep),
+                    "bot_log_path": None,
+                    "meta": {"won": True, "lost": False},
+                }
+            ],
+            "missing_hashes": [],
+        }
+
+    def fake_analyze_replay_file(screp_exe, replay_path, player_name=None):
+        calls["count"] += 1
+        return {
+            "map": "Fighting Spirit",
+            "duration_time": "10:00",
+            "winner_team": 1,
+            "players": [{"id": 0, "name": "Ecgberht", "team": 1, "apm": 210, "eapm": 170}],
+            "analyzed_player_id": 0,
+            "chat_highlights": {"chosen_strategy": "14CC with UCB: 0.9", "transitions": [], "enemy_found": None},
+            "target_build": {"name": "Ecgberht", "race": "Terran", "opening_classification": "CC first", "opening_events": [], "research_timings": [], "army_produced": [], "units_produced": {}},
+            "opponent_build": {"name": "Venator", "race": "Protoss", "opening_classification": "Forge expand", "opening_events": [], "research_timings": [], "army_produced": [], "units_produced": {}},
+            "bot_micro_stats": {},
+            "command_type_counts": {},
+            "anomalies": [],
+        }
+
+    monkeypatch.setattr(basil_mod, "download_basil_replays", fake_download)
+    monkeypatch.setattr(basil_mod, "analyze_replay_file", fake_analyze_replay_file)
+
+    first = analyze_basil_games(fake_screp, bot_name="Ecgberht", output_dir=tmp_path)
+    second = analyze_basil_games(fake_screp, bot_name="Ecgberht", output_dir=tmp_path)
+    assert calls["count"] == 1
+    assert first["aggregate"]["cache_misses"] == 1
+    assert first["aggregate"]["cache_hits"] == 0
+    assert second["aggregate"]["cache_hits"] == 1
+    assert second["aggregate"]["cache_misses"] == 0
+    assert second["aggregate"]["by_opponent_opening"] == [{"opening": "Forge expand", "games": 1, "wins": 1, "losses": 0}]

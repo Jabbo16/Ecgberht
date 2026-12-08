@@ -264,8 +264,9 @@ def analyze_replay(
 ) -> dict[str, Any]:
     """
     Parse and analyze any StarCraft: Brood War .rep replay using screp.exe:
-    header, players, APM/EAPM, build order, command breakdown, command-spam bursts,
-    and optional raw command slice over [window_start_frame, window_end_frame].
+    header, players, APM/EAPM, both-player opening classifications, research timings,
+    unit production totals, chat highlights, bot micro forensics (scout oscillation,
+    Move/AttackMove ping-pong, Stop/Build/Cancel spam), and optional raw command slice.
     """
     cfg = resolve_config(screp_exe=screp_exe)
     screp = cfg.resolved_screp_exe
@@ -405,11 +406,13 @@ def analyze_basil_games(
     only_crashes: bool = False,
     limit: int = 5,
     include_logs: bool = True,
+    use_cache: bool = True,
     screp_exe: str | None = None,
 ) -> dict[str, Any]:
     """
-    Download and automatically analyze recent BASIL ladder replays (.rep via screp) + bot logs
-    (_bot.log Java exceptions) for Ecgberht to identify bugs, crashes, APM/command spam, and weak matchups.
+    Download and automatically analyze recent BASIL ladder replays (.rep via screp, cached by game_hash)
+    + bot logs (_bot.log Java exceptions) for Ecgberht: both-player openings, tech/upgrades,
+    unit production, chat highlights, bot micro forensics, and cross-game opening/matchup aggregation.
     """
     cfg = resolve_config(screp_exe=screp_exe)
     return _analyze_basil_games(
@@ -423,6 +426,7 @@ def analyze_basil_games(
         only_crashes=only_crashes,
         limit=limit,
         include_logs=include_logs,
+        use_cache=use_cache,
     )
 
 

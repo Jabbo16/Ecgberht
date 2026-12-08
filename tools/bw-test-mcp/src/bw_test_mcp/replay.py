@@ -96,6 +96,7 @@ TERRAN_BIO_UNITS: set[str] = {"Marine", "Firebat", "Medic"}
 TERRAN_BIO_RESEARCH: set[str] = {
     "Stim Packs",
     "U-238 Shells",
+    "U-238 Shells (Marine Range)",
     "Terran Infantry Weapons",
     "Terran Infantry Armor",
 }
