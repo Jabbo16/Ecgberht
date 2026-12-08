@@ -381,7 +381,7 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
         }
         Position currentTarget = unit.getOrderTargetPosition();
         if (currentTarget != null && currentTarget.getDistance(target) <= 48) return;
-        if (unit.move(target)) {
+        if (ecgberht.Util.UnitCommands.move(unit, target)) {
             lastMoveCommandFrame = actualFrame;
             lastMoveTarget = target;
         }

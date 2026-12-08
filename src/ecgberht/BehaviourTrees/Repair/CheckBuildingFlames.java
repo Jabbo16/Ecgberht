@@ -230,7 +230,7 @@ public class CheckBuildingFlames extends BrainAction {
                             target.equals(repairer.getOrderTarget()) && !repairer.isIdle(),
                             (repairer.getOrder() == Order.Follow || repairer.getOrder() == Order.Repair) && !repairer.isIdle(),
                             frame - repairer.getLastCommandFrame())) {
-                        repairer.repair(target);
+                        ecgberht.Util.UnitCommands.repair(repairer, target);
                     }
                 } else if (keepBunkerPrePos) {
                     if (repairer.getDistance(target) > 3 * 32)

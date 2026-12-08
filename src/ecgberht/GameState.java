@@ -763,7 +763,7 @@ public class GameState {
             if (w == null || !w.exists() || frameCount - w.getLastCommandFrame() < 8) continue;
             if (w.isIdle()) {
                 if (w.isCarryingMinerals() || w.isCarryingGas()) {
-                    w.returnCargo();
+                    w.returnCargo(false);
                 } else {
                     w.gather(u.getValue());
                 }
@@ -1644,7 +1644,7 @@ public class GameState {
                     }
                     workerIdle.add(w.getKey());
                     if (w.getKey().isCarryingGas()) {
-                        w.getKey().returnCargo();
+                        w.getKey().returnCargo(false);
                     } else {
                         w.getKey().stop(false);
                     }

@@ -70,7 +70,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         this.pickingUp = null;
         for (Unit u : this.cargoWanted) {
             if (u instanceof Worker && (((Worker) u).isCarryingMinerals() || ((Worker) u).isCarryingGas())) {
-                ((Worker) u).returnCargo();
+                ((Worker) u).returnCargo(false);
                 ((MobileUnit) u).rightClick(unit, true);
             } else ((MobileUnit) u).rightClick(unit, false);
         }

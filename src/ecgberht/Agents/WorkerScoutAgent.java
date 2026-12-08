@@ -7,6 +7,7 @@ import ecgberht.IntelligenceAgency;
 import ecgberht.Simulation.SimInfo;
 import ecgberht.UnitInfo;
 import ecgberht.Util.ColorUtil;
+import ecgberht.Util.UnitCommands;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
 import org.bk.ass.path.Result;
@@ -394,19 +395,19 @@ public class WorkerScoutAgent extends Agent {
             }
         } else if (mySim.enemies.isEmpty() && disrupter != null && !finishedDisrupting) {
             if (!unit.isConstructing() && getGs().frameCount - unit.getLastCommandFrame() >= 8) {
-                unit.resumeBuilding(disrupter);
+                UnitCommands.resumeBuilding(unit, disrupter);
             }
         } else if (!mySim.enemies.isEmpty() && (unitInfo.attackers.isEmpty() || !mySim.lose)) {
             UnitInfo target = Util.getRangedTarget(unitInfo, mySim.enemies);
             if (target != null) UtilMicro.attack(unitInfo, target);
             else if (disrupter != null && !finishedDisrupting && !unit.isConstructing()
                     && getGs().frameCount - unit.getLastCommandFrame() >= 8) {
-                unit.resumeBuilding(disrupter);
+                UnitCommands.resumeBuilding(unit, disrupter);
             }
         }
         if (disrupter != null && !finishedDisrupting && !stoppedDisrupting && !unit.isConstructing()
                 && getGs().frameCount - unit.getLastCommandFrame() >= 8) {
-            unit.resumeBuilding(disrupter);
+            UnitCommands.resumeBuilding(unit, disrupter);
         }
     }
 

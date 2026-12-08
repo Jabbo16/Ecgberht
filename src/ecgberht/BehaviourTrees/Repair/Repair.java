@@ -44,7 +44,7 @@ public class Repair extends BrainAction {
                     gameState.chosenRepairer = null;
                     return BrainStatus.SUCCESS;
                 }
-            } else if (gameState.chosenRepairer.repair(gameState.chosenUnitRepair)) {
+            } else if (ecgberht.Util.UnitCommands.repair(gameState.chosenRepairer, gameState.chosenUnitRepair)) {
                 if (gameState.workerIdle.contains(gameState.chosenRepairer)) {
                     gameState.workerIdle.remove(gameState.chosenRepairer);
                 } else {
