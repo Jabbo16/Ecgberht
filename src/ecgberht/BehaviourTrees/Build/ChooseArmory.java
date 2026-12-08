@@ -31,6 +31,19 @@ public class ChooseArmory extends BrainAction {
      * to unlock Goliaths and Charon Boosters rather than optional late-game tech.
      */
     public static boolean needsUrgentAirArmory(boolean enemyHasAirThreat, int factoryCount, int existingArmories) {
+        return needsUrgentAirArmory(enemyHasAirThreat, factoryCount, existingArmories, false);
+    }
+
+    /**
+     * In BioMech (which already has Marines + Turrets for early anti-air), do not let urgent
+     * Armory steal gas before Siege Mode or the first Siege Tank is underway against Lurkers.
+     */
+    public static boolean needsUrgentAirArmory(
+            boolean enemyHasAirThreat,
+            int factoryCount,
+            int existingArmories,
+            boolean bioMechNeedsSiegeOrTankFirst) {
+        if (bioMechNeedsSiegeOrTankFirst) return false;
         return enemyHasAirThreat && factoryCount >= 1 && existingArmories == 0;
     }
 
@@ -42,7 +55,12 @@ public class ChooseArmory extends BrainAction {
                     UnitType.Protoss_Stargate, UnitType.Protoss_Carrier, UnitType.Protoss_Scout, UnitType.Protoss_Shuttle,
                     UnitType.Terran_Starport, UnitType.Terran_Wraith, UnitType.Terran_Battlecruiser);
             int existingArmories = Util.countBuildingAll(UnitType.Terran_Armory);
-            boolean urgentAir = needsUrgentAirArmory(enemyAir, gameState.tech.Fs.size(), existingArmories);
+            boolean isBioMech = gameState.getStrat().name.contains("BioMech");
+            boolean hasSiegeOrTank = gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode)
+                    || gameState.getPlayer().isResearching(TechType.Tank_Siege_Mode)
+                    || Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode) > 0;
+            boolean urgentAir = needsUrgentAirArmory(
+                    enemyAir, gameState.tech.Fs.size(), existingArmories, isBioMech && !hasSiegeOrTank);
 
             if (urgentOnly && !urgentAir) {
                 return BrainStatus.FAILURE;

@@ -116,6 +116,7 @@ public class GameState {
     public Building disrupterBuilding = null;
     public Building proxyBuilding = null;
     private final Map<Integer, Integer> lastCancelCommandFrame = new HashMap<>();
+    private int lastVespeneAdjustFrame = -1000;
     public BW bw;
     public Worker naughtySCV = null;
     public int maxVessels = 0;
@@ -1506,25 +1507,54 @@ public class GameState {
         return false;
     }
 
+    /**
+     * Pure gas-worker scaling with hysteresis & cooldown: prevents Venator's 91x Return Cargo
+     * thrashing around 100-200 gas and avoids starving Mech/BioMech Tanks & Siege Mode at 200g.
+     */
+    public static int computeTargetGasWorkers(
+            int availableGas,
+            int currentWorkerGas,
+            boolean pureBioStimOnly,
+            int framesSinceLastAdjust) {
+        int safeCurrent = Math.max(1, Math.min(3, currentWorkerGas <= 0 ? 3 : currentWorkerGas));
+        if (framesSinceLastAdjust < 24 * 8) return safeCurrent;
+        int evictThreshold = pureBioStimOnly ? 300 : 450;
+        int restoreThreshold = pureBioStimOnly ? 150 : 200;
+        int evictTarget = pureBioStimOnly ? 1 : 2;
+        if (availableGas >= evictThreshold) {
+            return Math.min(safeCurrent, evictTarget);
+        }
+        if (availableGas < restoreThreshold && safeCurrent < 3) {
+            return safeCurrent + 1;
+        }
+        return safeCurrent;
+    }
+
     void vespeneManager() {
         try {
             int workersAtGas = eco.workerGas.keySet().size();
             int refineries = eco.refineriesAssigned.size();
             if (refineries == 0) return;
-            if (getCash().second >= 200) {
-                int targetPerRefinery;
-                if (getStrat().techToResearch.contains(TechType.Stim_Packs) && !getStrat().techToResearch.contains(TechType.Tank_Siege_Mode)) {
-                    targetPerRefinery = 1;
-                    getStrat().workerGas = 1;
-                } else {
-                    targetPerRefinery = 2;
-                    getStrat().workerGas = 2;
-                }
+            boolean pureBioStimOnly = getStrat().techToResearch.contains(TechType.Stim_Packs)
+                    && !getStrat().techToResearch.contains(TechType.Tank_Siege_Mode);
+            int currentTarget = getStrat().workerGas <= 0 ? 3 : getStrat().workerGas;
+            int newTarget = computeTargetGasWorkers(
+                    getCash().second, currentTarget, pureBioStimOnly, frameCount - lastVespeneAdjustFrame);
+            if (newTarget < currentTarget) {
+                getStrat().workerGas = newTarget;
+                lastVespeneAdjustFrame = frameCount;
+            } else if (newTarget > currentTarget && workersAtGas / refineries <= currentTarget) {
+                getStrat().workerGas = newTarget;
+                lastVespeneAdjustFrame = frameCount;
+                return;
+            }
+            int activeTarget = getStrat().workerGas <= 0 ? 3 : getStrat().workerGas;
+            if (getCash().second >= (pureBioStimOnly ? 300 : 450)) {
                 Iterator<Entry<Worker, GasMiningFacility>> iterGas = eco.workerGas.entrySet().iterator();
                 while (iterGas.hasNext()) {
                     Entry<Worker, GasMiningFacility> w = iterGas.next();
                     int assigned = eco.refineriesAssigned.getOrDefault(w.getValue(), 0);
-                    if (!shouldEvictGasWorker(assigned, targetPerRefinery, w.getKey().getOrder() == Order.HarvestGas)) {
+                    if (!shouldEvictGasWorker(assigned, activeTarget, w.getKey().getOrder() == Order.HarvestGas)) {
                         continue;
                     }
                     workerIdle.add(w.getKey());
@@ -1536,8 +1566,7 @@ public class GameState {
                     iterGas.remove();
                     workersAtGas--;
                 }
-            } else if (getCash().second < 100 && getStrat().workerGas < 3 && workersAtGas / refineries == getStrat().workerGas)
-                getStrat().workerGas++;
+            }
         } catch (Exception e) {
             System.err.println("vespeneManager exception");
             e.printStackTrace();

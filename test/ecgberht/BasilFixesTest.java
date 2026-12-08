@@ -102,5 +102,20 @@ public class BasilFixesTest {
         assertFalse(ChooseArmory.needsUrgentAirArmory(true, 0, 0));
         assertFalse(ChooseArmory.needsUrgentAirArmory(true, 2, 1));
         assertFalse(ChooseArmory.needsUrgentAirArmory(false, 2, 0));
+        // BioMech transitioning vs Lurkers must not let urgent Armory starve 1st Tank / Siege Mode
+        assertFalse(ChooseArmory.needsUrgentAirArmory(true, 1, 0, true));
+        assertTrue(ChooseArmory.needsUrgentAirArmory(true, 1, 0, false));
+
+        // vespeneManager hysteresis & cooldown (stops Venator 91x Return Cargo loop and BioMech gas starvation)
+        assertEquals(3, GameState.computeTargetGasWorkers(250, 3, false, 24 * 10),
+                "Mech/BioMech must NOT evict gas workers at 250 gas");
+        assertEquals(2, GameState.computeTargetGasWorkers(460, 3, false, 24 * 10));
+        assertEquals(2, GameState.computeTargetGasWorkers(350, 2, false, 24 * 10),
+                "Hysteresis band 200..450 keeps workerGas steady");
+        assertEquals(3, GameState.computeTargetGasWorkers(180, 2, false, 24 * 10));
+        assertEquals(2, GameState.computeTargetGasWorkers(100, 2, false, 24 * 3),
+                "Cooldown prevents rapid Return Cargo thrashing");
+        assertEquals(1, GameState.computeTargetGasWorkers(320, 3, true, 24 * 10));
+        assertEquals(2, GameState.computeTargetGasWorkers(120, 1, true, 24 * 10));
     }
 }
