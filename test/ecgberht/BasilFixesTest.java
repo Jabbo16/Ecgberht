@@ -38,6 +38,23 @@ public class BasilFixesTest {
         assertFalse(BuildingMap.isPlacementBlacklisted(badTile, UnitType.Terran_Factory, 4999));
         // Expires cleanly at/after untilFrame
         assertFalse(BuildingMap.isPlacementBlacklisted(badTile, UnitType.Terran_Supply_Depot, 5000));
+
+        // Pre-nudge only runs once on retry BEFORE build() (never on the same frame as build())
+        assertFalse(Build.shouldPreNudgeBeforeRetry(0, false, 64.0, false));
+        assertFalse(Build.shouldPreNudgeBeforeRetry(1, false, 64.0, false));
+        assertTrue(Build.shouldPreNudgeBeforeRetry(2, false, 64.0, false));
+        assertFalse(Build.shouldPreNudgeBeforeRetry(2, true, 64.0, false));
+        assertFalse(Build.shouldPreNudgeBeforeRetry(2, false, 200.0, false));
+        assertFalse(Build.shouldPreNudgeBeforeRetry(2, false, 64.0, true));
+
+        // Latency-safe cancelConstruction deduplication (stops 3-frame consecutive Cancel Build spam)
+        assertTrue(GameState.shouldIssueCancelConstruction(false, true, 25, 19345, -1000, 0));
+        assertFalse(GameState.shouldIssueCancelConstruction(false, true, 25, 19346, 19345, 0),
+                "Must not resend cancelConstruction on next frame while BWAPI latency hides lastCommandFrame");
+        assertFalse(GameState.shouldIssueCancelConstruction(false, true, 25, 19347, 19345, 0));
+        assertTrue(GameState.shouldIssueCancelConstruction(false, true, 25, 19357, 19345, 19347));
+        assertFalse(GameState.shouldIssueCancelConstruction(true, true, 25, 19400, -1000, 0));
+        assertFalse(GameState.shouldIssueCancelConstruction(false, true, 40, 19400, -1000, 0));
     }
 
     @Test

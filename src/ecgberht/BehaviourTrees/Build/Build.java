@@ -29,6 +29,21 @@ public class Build extends BrainAction {
 
     private final Map<Integer, Integer> buildAttemptCount = new HashMap<>();
     private final Map<Integer, Integer> buildAssignFrame = new HashMap<>();
+    private final java.util.Set<Integer> nudgedBuilders = new java.util.HashSet<>();
+
+    /**
+     * Pure helper deciding whether a retrying builder should step aside (nudge) on its own
+     * frame BEFORE retrying build(), rather than issuing move() on the same frame as build()
+     * (which previously cancelled the just-issued build command!).
+     */
+    public static boolean shouldPreNudgeBeforeRetry(
+            int previousAttempts,
+            boolean alreadyNudged,
+            double distancePx,
+            boolean isBunker) {
+        if (isBunker || alreadyNudged) return false;
+        return previousAttempts >= 2 && distancePx <= 128.0;
+    }
 
     public Build(String name, GameState gh) {
         super(name, gh);
@@ -68,6 +83,7 @@ public class Build extends BrainAction {
         try {
             buildAttemptCount.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
             buildAssignFrame.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
+            nudgedBuilders.removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
             List<SCV> toRemove = new ArrayList<>();
             for (Entry<SCV, MutablePair<UnitType, TilePosition>> u : gameState.eco.workerBuild.entrySet()) {
                 SCV chosen = u.getKey();
@@ -158,6 +174,14 @@ public class Build extends BrainAction {
                         continue;
                     }
 
+                    int prevAttempts = buildAttemptCount.getOrDefault(scvId, 0);
+                    if (shouldPreNudgeBeforeRetry(prevAttempts, nudgedBuilders.contains(scvId), distToSite, type == UnitType.Terran_Bunker)) {
+                        // Nudge SCV on its own frame so it clears self-blocking before the next build() retry
+                        nudgedBuilders.add(scvId);
+                        nudgeBuilderWalkable(chosen, realEnd, type);
+                        continue;
+                    }
+
                     int attempts = buildAttemptCount.merge(scvId, 1, Integer::sum);
 
                     if (shouldAbortBuild(attempts, elapsed, distToSite, false)) {
@@ -173,9 +197,6 @@ public class Build extends BrainAction {
                         if (distToSite <= 128) {
                             nudgeBuilderWalkable(chosen, realEnd, type);
                         }
-                    } else if (attempts >= 2 && distToSite <= 128) {
-                        // Nudge SCV slightly on retry in case SCV's own body/pathing blocked placement
-                        nudgeBuilderWalkable(chosen, realEnd, type);
                     }
                 }
             }
@@ -195,6 +216,7 @@ public class Build extends BrainAction {
         gameState.workerIdle.add(chosen);
         buildAttemptCount.remove(chosen.getId());
         buildAssignFrame.remove(chosen.getId());
+        nudgedBuilders.remove(chosen.getId());
         int blacklistDuration = (type == UnitType.Terran_Refinery || type == UnitType.Terran_Command_Center)
                 ? 24 * 30
                 : PLACEMENT_BLACKLIST_FRAMES;

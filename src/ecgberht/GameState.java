@@ -115,6 +115,7 @@ public class GameState {
             new TilePosition(117, 7), new TilePosition(7, 118), new TilePosition(117, 118)));
     public Building disrupterBuilding = null;
     public Building proxyBuilding = null;
+    private final Map<Integer, Integer> lastCancelCommandFrame = new HashMap<>();
     public BW bw;
     public Worker naughtySCV = null;
     public int maxVessels = 0;
@@ -1436,6 +1437,22 @@ public class GameState {
         }
     }
 
+    /**
+     * Pure latency-safe guard for cancelConstruction(): tracks local issuance frame so BWAPI
+     * latency (2-3 frames before getLastCommandFrame updates) never sends duplicate Cancel Build orders.
+     */
+    public static boolean shouldIssueCancelConstruction(
+            boolean completed,
+            boolean underAttack,
+            int hitPoints,
+            int currentFrame,
+            int localLastCancelFrame,
+            int bwapiLastCommandFrame) {
+        if (completed || !underAttack || hitPoints > 30) return false;
+        if (currentFrame - localLastCancelFrame < 12) return false;
+        return currentFrame - bwapiLastCommandFrame >= 8;
+    }
+
     void cancelDyingThings() { // TODO test
         List<SCV> toRemove = new ArrayList<>();
         for (Entry<SCV, Building> b : eco.workerTask.entrySet()) {
@@ -1450,12 +1467,16 @@ public class GameState {
             workerIdle.add(s);
             eco.workerTask.remove(s);
         }
+        lastCancelCommandFrame.entrySet().removeIf(e -> frameCount - e.getValue() > 24 * 10);
         for (Building b : tech.buildingLot) {
-            if (b.isCompleted()) continue; // Is this even needed??
-            if (b.isUnderAttack() && b.getHitPoints() <= 30 && frameCount - b.getLastCommandFrame() >= 8) {
+            int localLast = lastCancelCommandFrame.getOrDefault(b.getId(), -1000);
+            if (shouldIssueCancelConstruction(
+                    b.isCompleted(), b.isUnderAttack(), b.getHitPoints(),
+                    frameCount, localLast, b.getLastCommandFrame())) {
                 if (b.getType() != UnitType.Terran_Command_Center) {
                     BuildingMap.markKilledBuildingZone(b.getTilePosition(), b.getType(), frameCount, 24 * 25);
                 }
+                lastCancelCommandFrame.put(b.getId(), frameCount);
                 b.cancelConstruction();
             }
         }
