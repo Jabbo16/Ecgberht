@@ -458,5 +458,19 @@ public class ScoutBunkerTurretRaidTest {
         assertFalse(ChooseBarracks.shouldDelayBarracksFor14CC("14CC", 1, false, true, 24 * 120));
         assertFalse(ChooseBarracks.shouldDelayBarracksFor14CC("14CC", 1, false, false, 24 * 60 * 3));
         assertFalse(ChooseBarracks.shouldDelayBarracksFor14CC("FullBio", 1, false, false, 24 * 120));
+
+        // FullMech/MechGreedyFE Academy timing: immediate vs cloak, otherwise wait for 2 CC + 3 Fac (or 08:00 + 2 Fac)
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseAcademy.shouldBuildMechAcademy(1, 1, 24 * 240, true));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseAcademy.shouldBuildMechAcademy(1, 2, 24 * 360, false));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseAcademy.shouldBuildMechAcademy(2, 2, 24 * 360, false));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseAcademy.shouldBuildMechAcademy(2, 3, 24 * 360, false));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseAcademy.shouldBuildMechAcademy(1, 2, 24 * 60 * 8, false));
+
+        // BioMech skips Infantry upgrades when Bio count < 6 or Vehicle Weapons is lagging behind with Armory up
+        assertTrue(ecgberht.BehaviourTrees.Upgrade.ChooseWeaponInfUp.shouldUpgradeInfantry("FullBio", 2, 0, 0, 0, false));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseWeaponInfUp.shouldUpgradeInfantry("BioMech", 3, 8, 0, 0, true));
+        assertTrue(ecgberht.BehaviourTrees.Upgrade.ChooseWeaponInfUp.shouldUpgradeInfantry("BioMech", 8, 4, 0, 0, true));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseWeaponInfUp.shouldUpgradeInfantry("BioMechFE", 10, 6, 1, 0, true));
+        assertTrue(ecgberht.BehaviourTrees.Upgrade.ChooseWeaponInfUp.shouldUpgradeInfantry("BioMechFE", 10, 6, 1, 1, true));
     }
 }

@@ -18,6 +18,9 @@ public class ChooseArmorInfUp extends BrainAction {
     public BrainStatus execute() {
         try {
             if (gameState.tech.UBs.isEmpty()) return BrainStatus.FAILURE;
+            if (!ChooseWeaponInfUp.canUpgradeInfantryInCurrentGame(gameState, UpgradeType.Terran_Infantry_Armor)) {
+                return BrainStatus.FAILURE;
+            }
             for (ResearchingFacility u : gameState.tech.UBs) {
                 if (!(u instanceof EngineeringBay)) continue;
                 if (u.canUpgrade(UpgradeType.Terran_Infantry_Armor) && !u.isResearching() && !u.isUpgrading() && gameState.getPlayer().getUpgradeLevel(UpgradeType.Terran_Infantry_Armor) < 3) {

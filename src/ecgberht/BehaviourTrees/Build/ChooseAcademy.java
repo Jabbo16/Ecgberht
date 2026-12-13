@@ -26,6 +26,21 @@ public class ChooseAcademy extends BrainAction {
         this.urgentOnly = urgentOnly;
     }
 
+    /**
+     * In pure Mech strategies (FullMech / MechGreedyFE), Academy is only needed for ComSat Station.
+     * Build it immediately against cloaked threats, otherwise wait until 2+ bases and 3+ Factories
+     * (or 08:00 with 2+ Factories) so early 1-base/2-Factory Mech isn't slowed down by 150m+50m/50g.
+     */
+    public static boolean shouldBuildMechAcademy(
+            int completedCCs,
+            int completedFactories,
+            int frameCount,
+            boolean urgentCloakThreat) {
+        if (urgentCloakThreat) return true;
+        if (completedCCs >= 2 && completedFactories >= 3) return true;
+        return frameCount >= 24 * 60 * 8 && completedFactories >= 2;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -33,8 +48,9 @@ public class ChooseAcademy extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             Strategy strat = gameState.getStrat();
-            boolean urgentCloakThreat = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar)
-                    || IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker)
+            boolean urgentCloakThreat = IntelligenceAgency.enemyHasType(
+                    UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives, UnitType.Protoss_Arbiter,
+                    UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg, UnitType.Terran_Wraith)
                     || IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.LurkerRush;
             if (urgentOnly && !strat.buildUnits.contains(UnitType.Terran_Academy) && !urgentCloakThreat) {
                 return BrainStatus.FAILURE;
@@ -44,7 +60,11 @@ public class ChooseAcademy extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             if (strat.name.equals("FullMech") || strat.name.equals("MechGreedyFE")) {
-                if (gameState.tech.Fs.size() >= strat.facPerCC || urgentCloakThreat) {
+                if (shouldBuildMechAcademy(
+                        gameState.CCs.size(),
+                        gameState.tech.Fs.size(),
+                        gameState.frameCount,
+                        urgentCloakThreat)) {
                     gameState.chosenToBuild = UnitType.Terran_Academy;
                     return BrainStatus.SUCCESS;
                 } else return BrainStatus.FAILURE;
