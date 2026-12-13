@@ -62,9 +62,11 @@ def parse_basil_games_block(
     bot_name: str = "Ecgberht",
 ) -> list[dict[str, Any]]:
     """Extract normalized game records involving `bot_name` from a BASIL games JSON block."""
-    bots = block.get("bots", []) or []
-    maps = block.get("maps", []) or []
-    results = block.get("results", []) or []
+    # games_block_0..13.json.gz nest {"bots", "maps", "results"} inside block["games"]
+    payload = block.get("games") if isinstance(block.get("games"), dict) else block
+    bots = payload.get("bots", []) or []
+    maps = payload.get("maps", []) or []
+    results = payload.get("results", []) or []
     needle = bot_name.strip().lower()
 
     matching_indices = {
@@ -139,9 +141,9 @@ def fetch_basil_games(
     days = max(1, min(14, int(days)))
     block_files: list[str] = ["games_24h.json.gz"]
     if days > 1:
-        # BASIL publishes rolling 12h blocks games_block_0..13 covering ~7 days
-        num_blocks = min(14, days * 2)
-        for i in range(num_blocks):
+        # BASIL publishes a 14-slot ring buffer (games_block_0..13, not newest-first);
+        # read all 14 blocks and filter by cutoff_ts afterward.
+        for i in range(14):
             block_files.append(f"games_block_{i}.json.gz")
 
     seen_hashes: set[str] = set()

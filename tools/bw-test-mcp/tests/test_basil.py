@@ -287,3 +287,52 @@ def test_inspect_basil_read_dir_and_match_slot(tmp_path: Path):
     assert slot_info["matched_game_hash"] == "CTR_FADD6861"
     assert slot_info["telemetry"]["supply_blocked_frames"] == 240
     assert slot_info["ended_at_utc"] == "2026-12-12T16:00:00Z"
+
+
+def test_parse_nested_games_block_and_ring_buffer_fetch(monkeypatch):
+    import gzip
+    import json
+    import bw_test_mcp.basil as basil_mod
+    from bw_test_mcp.basil import fetch_basil_games, parse_basil_games_block
+
+    nested = {
+        "from": 1700000000,
+        "to": 1700043200,
+        "games": {
+            "bots": [
+                {"name": "Ecgberht", "race": "T", "rank": "B", "rating": 2600},
+                {"name": "OpponentProtoss", "race": "P", "rank": "S", "rating": 2900},
+            ],
+            "maps": ["(4)Jade.scx"],
+            "results": [
+                {
+                    "gameHash": "CTR_NESTED1",
+                    "endedAt": 1700040000,
+                    "frameCount": 12000,
+                    "mapIndex": 0,
+                    "botA": {"botIndex": 0, "race": "T", "winner": True, "loser": False, "crashed": False},
+                    "botB": {"botIndex": 1, "race": "P", "winner": False, "loser": True, "crashed": False},
+                }
+            ],
+        },
+    }
+    parsed = parse_basil_games_block(nested, bot_name="Ecgberht")
+    assert len(parsed) == 1
+    assert parsed[0]["game_hash"] == "CTR_NESTED1"
+    assert parsed[0]["opponent"] == "OpponentProtoss"
+    assert parsed[0]["won"] is True
+
+    # Verify days=2 reads all 14 ring-buffer blocks (e.g. finds a recent game in block 7)
+    fetched_urls: list[str] = []
+
+    def fake_get(url: str, accept: str = "*/*", timeout: int = 20) -> bytes:
+        fetched_urls.append(url)
+        if url.endswith("games_block_7.json.gz"):
+            return gzip.compress(json.dumps(nested).encode("utf-8"))
+        return gzip.compress(json.dumps({"bots": [], "maps": [], "results": []}).encode("utf-8"))
+
+    monkeypatch.setattr(basil_mod, "_http_get_bytes", fake_get)
+    res = fetch_basil_games(bot_name="Ecgberht", days=2, limit=50)
+    assert len(fetched_urls) == 15  # games_24h + games_block_0..13
+    assert res["total_games_in_window"] == 1
+    assert res["games"][0]["game_hash"] == "CTR_NESTED1"
