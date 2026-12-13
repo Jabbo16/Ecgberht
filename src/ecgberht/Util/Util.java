@@ -344,7 +344,7 @@ public class Util {
             Position bestCombat = null;
             Position bestAny = null;
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-                if (e == null || e.lastPosition == null) continue;
+                if (e == null || e.lastPosition == null || !e.lastPositionValid) continue;
                 if (e.unitType == UnitType.Zerg_Larva || e.unitType == UnitType.Zerg_Egg) continue;
                 double dist = flying ? e.lastPosition.getDistance(p) : Util.getGroundDistance(p, e.lastPosition);
                 if (!flying && dist == Integer.MAX_VALUE) dist = e.lastPosition.getDistance(p);
@@ -586,7 +586,7 @@ public class Util {
         int highPriority = 0;
         int closestDist = Integer.MAX_VALUE;
         for (UnitInfo target : tankTargets) {
-            if (!target.visible || ((target.unit.isCloaked() || target.burrowed) && !target.unit.isDetected())) continue;
+            if (!target.visible || target.isUndetected()) continue;
             int distance = t.getDistance(target);
             int priority = getRangedAttackPriority(t, target);
             if (isStaticDefense(target)) priority *= 1.2;
@@ -606,7 +606,7 @@ public class Util {
         if (rangedUnit == null || enemies.isEmpty()) return null;
         if (pos == null) return getRangedTarget(rangedUnit, enemies);
         for (UnitInfo enemy : enemies) {
-            if (enemy.unit == null || ((enemy.unit.isCloaked() || enemy.burrowed) && !enemy.unit.isDetected()))
+            if (enemy.unit == null || enemy.isUndetected())
                 continue;
             if (enemy.flying && !(rangedUnit.unit instanceof AirAttacker)) continue;
             if (!enemy.flying && !(rangedUnit.unit instanceof GroundAttacker)) continue;
@@ -670,7 +670,7 @@ public class Util {
         UnitInfo bestTarget = null;
         if (rangedUnit == null || enemies.isEmpty()) return null;
         for (UnitInfo enemy : enemies) {
-            if (enemy.unit == null || ((enemy.unit.isCloaked() || enemy.burrowed) && !enemy.unit.isDetected()))
+            if (enemy.unit == null || enemy.isUndetected())
                 continue;
             if (enemy.flying && !(rangedUnit.unit instanceof AirAttacker)) continue;
             if (!enemy.flying && !(rangedUnit.unit instanceof GroundAttacker)) continue;
@@ -740,7 +740,7 @@ public class Util {
         } else if (rangedType == UnitType.Terran_Goliath && target.flying)
             return targetType.isFlyingBuilding() ? 8 : 10;
         if (rangedType.isFlyer() && target.unit instanceof SiegeTank) return 10;
-        if (targetType == UnitType.Zerg_Lurker && target.unit != null && target.unit.isDetected()) return 13;
+        if (targetType == UnitType.Zerg_Lurker && target.detected) return 13;
         if (targetType == UnitType.Protoss_High_Templar || targetType == UnitType.Zerg_Defiler) return 12;
         if (targetType == UnitType.Protoss_Reaver || targetType == UnitType.Protoss_Arbiter) return 11;
         if (isStaticDefense(target)) {

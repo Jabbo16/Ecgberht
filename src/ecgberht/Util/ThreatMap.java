@@ -152,6 +152,7 @@ public class ThreatMap {
 
         for (UnitInfo u : gs.unitStorage.getEnemyUnits().values()) {
             if (u == null || u.unitType == null || u.unitType == UnitType.None) continue;
+            if (!u.visible && !u.lastPositionValid) continue;
             Position pos = u.visible && u.position != null ? u.position : u.lastPosition;
             if (pos == null) continue;
 

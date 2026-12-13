@@ -570,7 +570,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private int countKnownEnemyWorkersNear(Position center, double radius) {
         int count = 0;
         for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-            if (e == null || e.lastPosition == null || !e.unitType.isWorker()) continue;
+            if (e == null || e.lastPosition == null || !e.lastPositionValid || !e.unitType.isWorker()) continue;
             if (e.lastPosition.getDistance(center) <= radius) count++;
         }
         return count;
@@ -581,7 +581,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         double bestScore = 0.0; // reject negative-value targets (Dragoons, Tanks, Cannons, Bunkers)
         for (UnitInfo e : enemies) {
             if (e == null || e.flying || !e.visible || !e.unit.exists()) continue;
-            if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) continue;
+            if (e.isUndetected()) continue;
             if (e.unitType == UnitType.Zerg_Larva || e.unitType == UnitType.Zerg_Egg) continue;
 
             double dist = unitInfo.getDistance(e);
@@ -600,7 +600,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             double closestDist = Double.MAX_VALUE;
             for (UnitInfo e : enemies) {
                 if (e == null || e.flying || !e.visible || !e.unit.exists()) continue;
-                if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) continue;
+                if (e.isUndetected()) continue;
                 if (e.unitType == UnitType.Zerg_Larva || e.unitType == UnitType.Zerg_Egg) continue;
                 double d = unitInfo.getDistance(e);
                 if (d < closestDist) {

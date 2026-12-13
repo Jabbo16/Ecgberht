@@ -88,7 +88,7 @@ public class SquadManager {
                 UnitInfo scoutInfo = null;
                 for (Squad s : squads.values()) {
                     for (UnitInfo u : s.members) {
-                        if (u.unit.getType() == org.openbw.bwapi4j.type.UnitType.Terran_Marine) {
+                        if (u.unitType == org.openbw.bwapi4j.type.UnitType.Terran_Marine) {
                             boolean assignedToBunker = getGs().tech.DBs.values().stream().anyMatch(set -> set.contains(u));
                             if (assignedToBunker) continue;
                             scoutInfo = u;
@@ -202,7 +202,7 @@ public class SquadManager {
             double approachRadius = currentlyLoaded ? 576.0 : 480.0;
             boolean hasApproachingEnemies = false;
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-                if (e == null || e.lastPosition == null || e.unitType.isBuilding() || e.unitType.isWorker()) continue;
+                if (e == null || e.lastPosition == null || !e.lastPositionValid || e.unitType.isBuilding() || e.unitType.isWorker()) continue;
                 if (!e.visible && frame - e.lastVisibleFrame > 24 * 6) continue;
                 boolean isThreat = e.unitType.canAttack() || e.unitType.isSpellcaster()
                         || e.unitType == org.openbw.bwapi4j.type.UnitType.Protoss_Carrier

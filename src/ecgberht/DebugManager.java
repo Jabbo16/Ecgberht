@@ -110,8 +110,9 @@ public class DebugManager {
             }
             for (Building b : gameState.tech.buildingLot)
                 print(b, Color.PURPLE);
-            for (Unit u : gameState.enemyInBase)
-                print(u, Color.RED);
+            for (UnitInfo u : gameState.enemyInBase) {
+                if (u != null && u.unit != null && u.visible) print(u.unit, Color.RED);
+            }
             for (Base b : gameState.islandBases)
                 mapDrawer.drawTextMap(b.getLocation().toPosition(), ColorUtil.formatText("Island", ColorUtil.White));
             for (Unit u : gameState.islandCCs.values()) {

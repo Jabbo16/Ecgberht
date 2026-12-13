@@ -731,7 +731,7 @@ public class Squad implements Comparable<Squad> {
         int visibleThreats = 0;
         for (UnitInfo e : tankEnemies) {
             if (e == null || e.flying || !e.visible) continue;
-            if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) continue;
+            if (e.isUndetected()) continue;
             boolean isStaticDef = Util.isStaticDefense(e);
             boolean isCombatThreat = isStaticDef
                     || (!e.unitType.isBuilding() && (e.unitType.canAttack() || e.unitType.isSpellcaster()));
@@ -740,7 +740,7 @@ public class Squad implements Comparable<Squad> {
 
         for (UnitInfo e : tankEnemies) {
             if (e == null || e.flying || !e.visible) continue;
-            if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) continue;
+            if (e.isUndetected()) continue;
             int distance = u.getDistance(e);
             boolean isStaticDef = Util.isStaticDefense(e);
             boolean isGroundStaticDef = e.unitType == UnitType.Protoss_Photon_Cannon
@@ -800,7 +800,7 @@ public class Squad implements Comparable<Squad> {
         // (Bounded by age and SIEGE_MAX_RANGE for static defense so tanks never deadlock permanently out of range or in fog)
         if (status == Status.ADVANCE && ctx.isSieged && !ctx.hasAnyValidSiegeTarget) {
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-                if (e == null || e.flying || e.lastPosition == null) continue;
+                if (e == null || e.flying || e.lastPosition == null || !e.lastPositionValid) continue;
                 boolean isStatic = Util.isStaticDefense(e);
                 if (isStatic || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode || e.unitType == UnitType.Zerg_Lurker) {
                     int maxDist = isStatic ? TankMicro.SIEGE_MAX_RANGE : TankMicro.SIEGE_KEEP_RANGE;
@@ -819,7 +819,7 @@ public class Squad implements Comparable<Squad> {
                 && (frame - state.lastUnsiegeFrame) >= 24 * 8) {
             int myHeight = getGs().getGame().getBWMap().getGroundHeight(u.tileposition);
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-                if (e == null || e.flying || e.lastPosition == null || e.lastTileposition == null) continue;
+                if (e == null || e.flying || e.lastPosition == null || e.lastTileposition == null || !e.lastPositionValid) continue;
                 boolean isGroundStatic = e.unitType == UnitType.Protoss_Photon_Cannon
                         || e.unitType == UnitType.Zerg_Sunken_Colony
                         || e.unitType == UnitType.Terran_Bunker;
@@ -1044,8 +1044,8 @@ public class Squad implements Comparable<Squad> {
     private UnitInfo findNearbyUndetectedLurker(UnitInfo u, int dangerRadiusPx) {
         int frame = getGs().frameCount;
         for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-            if (e == null || e.unitType != UnitType.Zerg_Lurker || e.lastPosition == null) continue;
-            if (e.burrowed && !e.unit.isDetected() && frame - e.lastVisibleFrame <= 24 * 6) {
+            if (e == null || e.unitType != UnitType.Zerg_Lurker || e.lastPosition == null || !e.lastPositionValid) continue;
+            if (e.burrowed && !e.detected && frame - e.lastVisibleFrame <= 24 * 6) {
                 if (u.position.getDistance(e.lastPosition) <= dangerRadiusPx) {
                     return e;
                 }

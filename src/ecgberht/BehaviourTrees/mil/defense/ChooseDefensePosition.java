@@ -1,11 +1,12 @@
 package ecgberht.BehaviourTrees.mil.defense;
 
 import ecgberht.GameState;
+import ecgberht.UnitInfo;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
 import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.unit.*;
+import org.openbw.bwapi4j.type.UnitType;
 
 public class ChooseDefensePosition extends BrainAction {
 
@@ -26,15 +27,14 @@ public class ChooseDefensePosition extends BrainAction {
         Position chosen = null;
         double maxScore = 0;
         Position defOrigin = getDefensePosition();
-        for (Unit b : gameState.enemyInBase) {
-            ecgberht.UnitInfo ui = gameState.unitStorage.getEnemyUnits().get(b);
-            Position pos = (b.exists() && b.isVisible()) ? b.getPosition() : (ui != null ? ui.lastPosition : null);
+        for (UnitInfo ui : gameState.enemyInBase) {
+            if (ui == null) continue;
+            Position pos = (ui.visible && ui.position != null) ? ui.position : ui.lastPosition;
             if (pos == null || !gameState.getGame().getBWMap().isValidPosition(pos)) continue;
-            double influence = getScore(b);
+            double influence = getScore(ui);
             double dist = Util.getGroundDistance(defOrigin, pos);
             if (dist == Integer.MAX_VALUE) {
-                boolean isAir = (ui != null && ui.flying) || (b.exists() && b.isFlying());
-                if (isAir) {
+                if (ui.flying) {
                     dist = Util.broodWarDistance(defOrigin, pos);
                 } else {
                     continue;
@@ -49,13 +49,15 @@ public class ChooseDefensePosition extends BrainAction {
         return chosen;
     }
 
-    private double getScore(Unit unit) {
-        if (unit instanceof Building && unit.getType().canAttack() || unit instanceof Bunker) return 6;
-        else if (unit instanceof Building) return 5;
-        else if (unit instanceof Organic) return 2;
-        else if (unit instanceof Worker) return 1;
-        else if (unit instanceof Mechanical) return 3;
-        else if (unit instanceof Transporter) return 4;
+    private double getScore(UnitInfo ui) {
+        UnitType type = ui.unitType;
+        if (type == null || type == UnitType.None || type == UnitType.Unknown) return 1;
+        if ((type.isBuilding() && type.canAttack()) || type == UnitType.Terran_Bunker) return 6;
+        else if (type.isBuilding()) return 5;
+        else if (type.spaceProvided() > 0) return 4;
+        else if (type.isWorker()) return 1;
+        else if (type.isMechanical()) return 3;
+        else if (type.isOrganic()) return 2;
         return 1;
     }
 

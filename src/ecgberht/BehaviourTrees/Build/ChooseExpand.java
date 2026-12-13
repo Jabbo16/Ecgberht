@@ -104,7 +104,7 @@ public class ChooseExpand extends BrainAction {
         }
         Base natBase = gameState.BLs.size() > 1 ? gameState.BLs.get(1) : null;
         for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
-            if (e == null || e.lastPosition == null || e.unitType == null) continue;
+            if (e == null || e.lastPosition == null || e.unitType == null || !e.lastPositionValid) continue;
             if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
             if (!e.unitType.isBuilding() && !(e.unit instanceof Attacker)) continue;
             if (gameState.frameCount - e.lastVisibleFrame > 24 * 15) continue;

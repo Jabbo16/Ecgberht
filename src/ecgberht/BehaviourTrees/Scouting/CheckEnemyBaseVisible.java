@@ -24,9 +24,9 @@ public class CheckEnemyBaseVisible extends BrainAction {
     public BrainStatus execute() {
         try {
             if (gameState.chosenScout == null || gameState.getIH().enemy() == null) return BrainStatus.FAILURE;
-            List<PlayerUnit> enemies = gameState.getGame().getUnits(gameState.getIH().enemy());
-            if (!enemies.isEmpty()) {
-                for (UnitInfo u : gameState.unitStorage.getEnemyUnits().values().stream().filter(u -> u.unitType.isBuilding()).collect(Collectors.toSet())) {
+            if (!gameState.unitStorage.getEnemyUnits().isEmpty()) {
+                for (UnitInfo u : gameState.unitStorage.getEnemyUnitsWithValidPosition()) {
+                    if (u.unitType == null || !u.unitType.isBuilding()) continue;
                     if (Util.broodWarDistance(gameState.chosenScout.getPosition(), u.lastPosition) <= 500) {
                         gameState.enemyMainBase = Util.getClosestBaseLocation(u.lastPosition);
                         gameState.scoutSLs = new HashSet<>();

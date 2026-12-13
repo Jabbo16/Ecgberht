@@ -413,7 +413,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
         }
         if ((status == Status.IRRADIATE || status == Status.DMATRIX || status == Status.EMP) && target != null) return;
         boolean needDetectionForCloaked = mySimMix.enemies.stream()
-                .anyMatch(e -> e != null && (e.unitType == UnitType.Protoss_Dark_Templar || e.burrowed || e.unit.isCloaked()));
+                .anyMatch(e -> e != null && (e.unitType == UnitType.Protoss_Dark_Templar || e.burrowed || e.cloaked));
         if (!mySimAir.enemies.isEmpty()) {
             if (unit.isUnderAttack() || chasenByScourge || sporeColony) status = Status.KITE;
             else if (Util.broodWarDistance(unit.getPosition(), center) >= 100) status = Status.FOLLOW;

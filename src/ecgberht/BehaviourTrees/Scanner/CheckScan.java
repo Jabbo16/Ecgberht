@@ -60,7 +60,7 @@ public class CheckScan extends BrainAction {
                 List<UnitInfo> undetectedCloaked = new ArrayList<>();
                 for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
                     if (e == null || e.unit == null || e.lastPosition == null) continue;
-                    if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) {
+                    if (e.isUndetected()) {
                         if (frame - e.lastVisibleFrame > 24 * 6) continue;
                         undetectedCloaked.add(e);
                     }

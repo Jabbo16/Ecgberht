@@ -81,8 +81,7 @@ public class GameState {
     public Set<Base> scoutSLs = new HashSet<>();
     public Set<Base> SLs = new HashSet<>();
                                 public Set<SupplyDepot> SBs = new TreeSet<>();
-    public Set<Unit> enemyCombatUnitMemory = new TreeSet<>();
-    public Set<Unit> enemyInBase = new TreeSet<>();
+    public Set<UnitInfo> enemyInBase = new TreeSet<>();
     public Set<Worker> workerIdle = new LinkedHashSet<>();
     public SimulationTheory sim;
     public SquadManager sqManager = new SquadManager();
@@ -410,7 +409,6 @@ public class GameState {
     }
 
     void fix() {
-        enemyCombatUnitMemory.removeIf(u -> u == null || !u.exists() || !u.isVisible());
         if (mil.defense && enemyInBase.isEmpty()) mil.defense = false;
         Iterator<Entry<Unit, UnitInfo>> allyIT = unitStorage.getAllyUnits().entrySet().iterator();
         while (allyIT.hasNext()) {
@@ -966,21 +964,21 @@ public class GameState {
         for (Unit u : aux) eco.workerMining.remove(u);
     }
 
-    public Unit getUnitToAttack(Unit myUnit, Set<Unit> closeSim) {
-        Unit chosen = null;
-        Set<Unit> workers = new TreeSet<>();
-        Set<Unit> combatUnits = new TreeSet<>();
-        Unit worker = null;
-        for (Unit u : closeSim) {
-            if (u == null || !u.exists() || !u.isVisible()) continue;
-            if (u instanceof Worker) workers.add(u);
+    public Unit getUnitToAttack(Unit myUnit, Set<UnitInfo> closeSim) {
+        UnitInfo chosen = null;
+        Set<UnitInfo> workers = new TreeSet<>();
+        Set<UnitInfo> combatUnits = new TreeSet<>();
+        UnitInfo worker = null;
+        for (UnitInfo u : closeSim) {
+            if (u == null || !u.visible || u.unit == null || !u.unit.exists() || u.lastPosition == null) continue;
+            if (u.unitType != null && u.unitType.isWorker()) workers.add(u);
             else combatUnits.add(u);
         }
         if (combatUnits.isEmpty() && workers.isEmpty()) return null;
         if (!workers.isEmpty()) {
             double distB = Double.MAX_VALUE;
-            for (Unit u : workers) {
-                double distA = Util.broodWarDistance(myUnit.getPosition(), u.getPosition());
+            for (UnitInfo u : workers) {
+                double distA = Util.broodWarDistance(myUnit.getPosition(), u.lastPosition);
                 if (worker == null || distA < distB) {
                     worker = u;
                     distB = distA;
@@ -989,16 +987,16 @@ public class GameState {
         }
         if (!combatUnits.isEmpty()) {
             double distB = Double.MAX_VALUE;
-            for (Unit u : combatUnits) {
-                double distA = Util.broodWarDistance(myUnit.getPosition(), u.getPosition());
+            for (UnitInfo u : combatUnits) {
+                double distA = Util.broodWarDistance(myUnit.getPosition(), u.lastPosition);
                 if (chosen == null || distA < distB) {
                     chosen = u;
                     distB = distA;
                 }
             }
         }
-        if (chosen != null) return chosen;
-        return worker;
+        if (chosen != null) return chosen.unit;
+        return worker != null ? worker.unit : null;
     }
 
     void runAgents() {

@@ -364,13 +364,9 @@ public class MacroManager {
         int enemyNonWorkerAttackers = 0;
         int enemyBuildings = 0;
         int enemyWorkers = 0;
-        Map<Unit, UnitInfo> enemyMemory = gs.unitStorage != null ? gs.unitStorage.getEnemyUnits() : null;
-        for (Unit u : gs.enemyInBase) {
-            if (u == null) continue;
-            // Use the enemy unit memory abstraction (last known type) instead of raw Unit.getType(),
-            // which is unreliable for enemy units that are not currently visible.
-            UnitInfo info = enemyMemory != null ? enemyMemory.get(u) : null;
-            UnitType t = info != null ? info.unitType : null;
+        for (UnitInfo info : gs.enemyInBase) {
+            if (info == null) continue;
+            UnitType t = info.unitType;
             if (t == null || t == UnitType.None || t == UnitType.Unknown) {
                 // Unknown invader: be conservative and treat it as a real threat
                 enemyNonWorkerAttackers++;

@@ -237,7 +237,7 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
         int anchorHeight = getGs().getGame().getBWMap().isValidPosition(frontAnchor.toTilePosition())
                 ? getGs().getGame().getBWMap().getGroundHeight(frontAnchor.toTilePosition()) : 0;
         for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-            if (e == null || e.flying || e.lastPosition == null) continue;
+            if (e == null || e.flying || e.lastPosition == null || !e.lastPositionValid) continue;
             boolean isKeySiegeTarget = Util.isStaticDefense(e.unitType)
                     || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
                     || e.unitType == UnitType.Terran_Siege_Tank_Tank_Mode

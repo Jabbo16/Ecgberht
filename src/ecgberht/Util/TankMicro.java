@@ -320,7 +320,7 @@ public class TankMicro {
 
         for (UnitInfo e : enemies) {
             if (e == null || e.flying || !e.visible) continue;
-            if ((e.unit.isCloaked() || e.burrowed) && !e.unit.isDetected()) continue;
+            if (e.isUndetected()) continue;
             int dist = tank.getDistance(e);
             if (dist < SIEGE_MIN_RANGE || dist > SIEGE_MAX_RANGE) continue;
 

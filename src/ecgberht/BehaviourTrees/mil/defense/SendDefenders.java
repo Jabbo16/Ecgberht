@@ -38,9 +38,9 @@ public class SendDefenders extends BrainAction {
 
     private boolean areAllInvadersCoveredByTurrets() {
         if (gameState.tech.Ts.isEmpty() || gameState.enemyInBase.isEmpty()) return false;
-        for (Unit inv : gameState.enemyInBase) {
-            if (inv == null || !inv.exists()) continue;
-            Position pos = inv.getPosition();
+        for (UnitInfo inv : gameState.enemyInBase) {
+            if (inv == null) continue;
+            Position pos = inv.visible && inv.position != null ? inv.position : inv.lastPosition;
             if (pos == null) continue;
             boolean covered = false;
             for (Unit t : gameState.tech.Ts) {
@@ -59,11 +59,11 @@ public class SendDefenders extends BrainAction {
         try {
             boolean air_only = true;
             boolean cannon_rush = false;
-            for (Unit u : gameState.enemyInBase) {
-                if (u.isFlying() || ((PlayerUnit) u).isCloaked()
-                        || (u instanceof Burrowable && ((Burrowable) u).isBurrowed()))
+            for (UnitInfo ui : gameState.enemyInBase) {
+                if (ui == null) continue;
+                if (ui.flying || ui.cloaked || ui.burrowed)
                     continue;
-                if (!cannon_rush && (u instanceof Pylon || u instanceof PhotonCannon))
+                if (!cannon_rush && (ui.unitType == UnitType.Protoss_Pylon || ui.unitType == UnitType.Protoss_Photon_Cannon))
                     cannon_rush = true;
                 air_only = false;
             }
@@ -79,7 +79,9 @@ public class SendDefenders extends BrainAction {
                 bunker = true;
             }
             int defenders = 6;
-            if (gameState.enemyInBase.size() == 1 && gameState.enemyInBase.iterator().next() instanceof Worker) {
+            UnitInfo singleInvader = gameState.enemyInBase.size() == 1 ? gameState.enemyInBase.iterator().next() : null;
+            boolean singleScoutWorker = singleInvader != null && singleInvader.unitType != null && singleInvader.unitType.isWorker();
+            if (singleScoutWorker) {
                 defenders = 1;
             }
             MutablePair<Boolean, Boolean> battleWin = new MutablePair<>(true, false);
@@ -143,9 +145,8 @@ public class SendDefenders extends BrainAction {
                         continue;
                     if (gameState.mil.attackPosition != null) {
                         gameState.eco.workerDefenders.put(u.getKey(), gameState.mil.attackPosition);
-                        if (gameState.enemyInBase.size() == 1
-                                && gameState.enemyInBase.iterator().next() instanceof Worker) {
-                            Unit scouter = gameState.enemyInBase.iterator().next();
+                        if (singleScoutWorker && singleInvader.unit != null && singleInvader.visible) {
+                            Unit scouter = singleInvader.unit;
                             Unit lastTarget = u.getKey().getOrderTarget();
                             if (lastTarget != null && lastTarget.equals(scouter))
                                 continue;

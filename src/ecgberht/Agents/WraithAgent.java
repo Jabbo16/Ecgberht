@@ -392,7 +392,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
     private int countKnownEnemyWorkersNear(Position center, double radius) {
         int count = 0;
         for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-            if (e == null || e.lastPosition == null || !e.unitType.isWorker()) continue;
+            if (e == null || e.lastPosition == null || !e.lastPositionValid || !e.unitType.isWorker()) continue;
             if (e.lastPosition.getDistance(center) <= radius) count++;
         }
         return count;
@@ -412,7 +412,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         double maxScore = -10.0; // reject strongly negative suicidal targets
         for (UnitInfo u : candidates) {
             if (u == null || !u.visible || !u.unit.exists()) continue;
-            if ((u.unit.isCloaked() || u.burrowed) && !u.unit.isDetected()) continue;
+            if (u.isUndetected()) continue;
             if (u.unitType == UnitType.Zerg_Larva || u.unitType == UnitType.Zerg_Egg) continue;
 
             WeaponType weapon = Util.getWeapon(unitInfo, u);

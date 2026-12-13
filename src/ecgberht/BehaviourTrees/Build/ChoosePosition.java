@@ -147,7 +147,7 @@ public class ChoosePosition extends BrainAction {
                 tp.getX() * 32 + buildingType.tileWidth() * 16,
                 tp.getY() * 32 + buildingType.tileHeight() * 16);
         for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
-            if (e == null || e.lastPosition == null || e.unitType == null) continue;
+            if (e == null || e.lastPosition == null || e.unitType == null || !e.lastPositionValid) continue;
             if (isTileUnderEnemyGroundThreat(
                     e.lastPosition.getDistance(bCenter), e.unitType, gameState.frameCount - e.lastVisibleFrame)) {
                 return false;
@@ -259,19 +259,16 @@ public class ChoosePosition extends BrainAction {
                         continue;
                     }
                     if (b.getArea() != gameState.naturalArea) {
-                        for (Unit u : gameState.enemyCombatUnitMemory) {
-                            if (gameState.bwem.getMap().getArea(u.getTilePosition()) == null ||
-                                    !(u instanceof Attacker) || u instanceof Worker) {
-                                continue;
-                            }
-                            if (gameState.bwem.getMap().getArea(u.getTilePosition()).equals(b.getArea())) {
-                                remove.add(b);
-                                break;
-                            }
-                        }
-                        for (UnitInfo u : gameState.unitStorage.getEnemyUnits().values().stream().filter(u -> u.unitType.isBuilding()).collect(Collectors.toSet())) {
-                            if (gameState.bwem.getMap().getArea(u.tileposition) == null) continue;
-                            if (gameState.bwem.getMap().getArea(u.tileposition).equals(b.getArea())) {
+                        for (UnitInfo ui : gameState.unitStorage.getEnemyUnits().values()) {
+                            if (ui == null || ui.unitType == null || !ui.lastPositionValid) continue;
+                            TilePosition uTile = ui.visible && ui.tileposition != null ? ui.tileposition : ui.lastTileposition;
+                            if (uTile == null || !gameState.getGame().getBWMap().isValidPosition(uTile)) continue;
+                            bwem.Area uArea = gameState.bwem.getMap().getArea(uTile);
+                            if (uArea == null || !uArea.equals(b.getArea())) continue;
+                            boolean isEnemyBuilding = ui.unitType.isBuilding();
+                            boolean isVisibleCombat = ui.visible && !ui.unitType.isWorker()
+                                    && (ui.unitType.canAttack() || ui.unitType.isSpellcaster());
+                            if (isEnemyBuilding || isVisibleCombat) {
                                 remove.add(b);
                                 break;
                             }
@@ -303,7 +300,7 @@ public class ChoosePosition extends BrainAction {
                     }
                     int nearbyThreats = 0;
                     for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
-                        if (e == null || e.lastPosition == null || e.unitType == null) continue;
+                        if (e == null || e.lastPosition == null || e.unitType == null || !e.lastPositionValid) continue;
                         if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
                         if (gameState.frameCount - e.lastVisibleFrame > 24 * 30) continue;
                         if ((e.unitType.canAttack() || e.unitType.isBuilding()) && e.lastPosition.getDistance(bCenter) <= 450.0) {
@@ -366,7 +363,7 @@ public class ChoosePosition extends BrainAction {
                 if (gameState.naturalChoke != null) {
                     org.openbw.bwapi4j.Position natChokePos = gameState.naturalChoke.getCenter().toPosition();
                     for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
-                        if (e == null || e.lastPosition == null || e.unitType == null) continue;
+                        if (e == null || e.lastPosition == null || e.unitType == null || !e.lastPositionValid) continue;
                         if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
                         if (!e.unitType.canAttack()) continue;
                         if (gameState.frameCount - e.lastVisibleFrame > 24 * 10) continue;
@@ -594,7 +591,7 @@ public class ChoosePosition extends BrainAction {
         Position bCenter = new Position(tp.getX() * 32 + 32, tp.getY() * 32 + 32);
         int airThreatScore = 0;
         for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
-            if (e == null || e.lastPosition == null || e.unitType == null) continue;
+            if (e == null || e.lastPosition == null || e.unitType == null || !e.lastPositionValid) continue;
             int weight = airFlockThreatWeight(e.unitType);
             if (weight <= 0) continue;
             if (gameState.frameCount - e.lastVisibleFrame > 24 * 12) continue;
@@ -650,7 +647,7 @@ public class ChoosePosition extends BrainAction {
         org.openbw.bwapi4j.Position center = base.getCenter();
         int enemyGround = 0;
         for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
-            if (e == null || e.lastPosition == null || e.flying || e.unitType == null) continue;
+            if (e == null || e.lastPosition == null || e.flying || e.unitType == null || !e.lastPositionValid) continue;
             if (e.unitType.isWorker() || !e.unitType.canAttack()) continue;
             if (gameState.frameCount - e.lastVisibleFrame > 24 * 12) continue;
             if (e.lastPosition.getDistance(center) <= 384.0) enemyGround++;

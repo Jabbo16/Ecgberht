@@ -152,18 +152,6 @@ public class Ecgberht implements BWEventListener {
                 gs.maxWraiths = 999;
                 transition();
             }
-            if (bw.getBWMap().mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67") && 
-                    !gs.getStrat().name.equals("PlasmaWraithHell")) {
-                for (Unit u : bw.getAllUnits()) {
-                    if (u.getType() != UnitType.Zerg_Egg && u instanceof PlayerUnit && !Util.isEnemy(((PlayerUnit) u).getPlayer()))
-                        continue;
-                    if (!u.isVisible() && gs.enemyCombatUnitMemory.contains(u)) gs.enemyCombatUnitMemory.remove(u);
-                    else if (u.getType() == UnitType.Zerg_Egg && u instanceof PlayerUnit &&
-                            !Util.isEnemy(((PlayerUnit) u).getPlayer())) {
-                        gs.enemyCombatUnitMemory.add(u);
-                    }
-                }
-            }
             if (gs.getStrat().name.equals("TwoPortWraith") && Util.countBuildingAll(UnitType.Terran_Command_Center) > 1 && gs.mil.wraithsTrained >= 4) {
                 if (gs.enemyRace == Race.Zerg) {
                     if (IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker)) gs.setStrat(new BioMechFE());
@@ -1009,7 +997,6 @@ public class Ecgberht implements BWEventListener {
             if (!type.isNeutral() && (!type.isSpecialBuilding() || type.isRefinery())) {
                 if (arg0 instanceof ResourceDepot) gs.baseManager.onDestroy((ResourceDepot) arg0);
                 if (arg0 instanceof PlayerUnit && ((PlayerUnit) arg0).getPlayer().isEnemy()) {
-                    gs.enemyCombatUnitMemory.remove(arg0);
                     IntelligenceAgency.onDestroy(arg0, type);
                     if (arg0.equals(gs.chosenUnitToHarass)) gs.chosenUnitToHarass = null;
                     if (type.isBuilding()) {
@@ -1249,9 +1236,6 @@ public class Ecgberht implements BWEventListener {
                 gs.unitStorage.onUnitMorph(arg0);
                 IntelligenceAgency.onMorph(arg0, type);
                 if (arg0 instanceof ResourceDepot) gs.baseManager.onCreate((ResourceDepot) arg0);
-                if (!type.isBuilding() && (type.canAttack() || type.isSpellcaster() || type.spaceProvided() > 0)) {
-                    gs.enemyCombatUnitMemory.add(arg0);
-                }
             }
             if (arg0 instanceof Refinery && ((PlayerUnit) arg0).getPlayer().equals(self)) {
                 for (Entry<GasMiningFacility, Integer> r : gs.eco.refineriesAssigned.entrySet()) {
@@ -1294,12 +1278,10 @@ public class Ecgberht implements BWEventListener {
 
     @Override
     public void onUnitEvade(Unit arg0) {
-        gs.enemyCombatUnitMemory.remove(arg0);
     }
 
     @Override
     public void onUnitHide(Unit arg0) {
-        gs.enemyCombatUnitMemory.remove(arg0);
     }
 
     @Override
@@ -1327,9 +1309,6 @@ public class Ecgberht implements BWEventListener {
                     gs.enemyRace = type.getRace();
                     if (gs.enemyRace == Race.Zerg && gs.getStrat().trainUnits.contains(UnitType.Terran_Firebat))
                         gs.maxBats = 3;
-                }
-                if (!type.isBuilding() && (type.canAttack() || type.isSpellcaster() || type.spaceProvided() > 0)) {
-                    gs.enemyCombatUnitMemory.add(arg0);
                 }
                 if (type.isBuilding() && isNewEnemy) {
                     gs.map.updateMap(arg0.getTilePosition(), type, false);

@@ -749,19 +749,19 @@ public class IntelligenceAgency {
         boolean raceCheck = false;
         switch (getGs().enemyRace) {
             case Zerg:
-                if (getGs().enemyInBase.stream().filter(u -> u instanceof Zergling).count() >= 4 && getGs().mil.myArmy.size() < 4)
+                if (getGs().enemyInBase.stream().filter(u -> u != null && u.unitType == UnitType.Zerg_Zergling).count() >= 4 && getGs().mil.myArmy.size() < 4)
                     raceCheck = true;
                 break;
             case Terran:
-                if (getGs().enemyInBase.stream().filter(u -> u instanceof SCV).count() >= 3 && getGs().mil.myArmy.size() < 3)
+                if (getGs().enemyInBase.stream().filter(u -> u != null && u.unitType == UnitType.Terran_SCV).count() >= 3 && getGs().mil.myArmy.size() < 3)
                     raceCheck = true;
-                else if (getGs().enemyInBase.stream().filter(u -> u instanceof Marine).count() > getGs().mil.myArmy.size())
+                else if (getGs().enemyInBase.stream().filter(u -> u != null && u.unitType == UnitType.Terran_Marine).count() > getGs().mil.myArmy.size())
                     raceCheck = true;
                 break;
             case Protoss:
-                if (getGs().enemyInBase.stream().filter(u -> u instanceof Probe).count() >= 3 && getGs().mil.myArmy.size() < 3)
+                if (getGs().enemyInBase.stream().filter(u -> u != null && u.unitType == UnitType.Protoss_Probe).count() >= 3 && getGs().mil.myArmy.size() < 3)
                     raceCheck = true;
-                else if (getGs().enemyInBase.stream().filter(u -> u instanceof Zealot).count() >= 3 && getGs().mil.myArmy.size() < 6)
+                else if (getGs().enemyInBase.stream().filter(u -> u != null && u.unitType == UnitType.Protoss_Zealot).count() >= 3 && getGs().mil.myArmy.size() < 6)
                     raceCheck = true;
                 break;
         }

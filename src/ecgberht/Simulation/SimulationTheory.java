@@ -206,12 +206,14 @@ public class SimulationTheory {
     private boolean noNeedForSim() {
         int workerThreats = 0;
         if ((friendly.isEmpty() || enemies.isEmpty()) && getGs().mil.agents.isEmpty()) return true;
-        for (Unit u : getGs().enemyCombatUnitMemory) {
-            if (u instanceof Attacker && !(u instanceof Worker) || workerThreats > 1) return false;
-            if (u instanceof Worker && ((Worker) u).isAttacking()) workerThreats++;
-        }
-        for (UnitInfo u : getGs().unitStorage.getEnemyUnits().values().stream().filter(u -> u.unitType.isBuilding()).collect(Collectors.toSet())) {
-            if (u.unit instanceof Attacker && u.visible) return false;
+        for (UnitInfo u : getGs().unitStorage.getVisibleEnemyUnits()) {
+            if (u.unitType == null) continue;
+            if (u.unitType.isBuilding()) {
+                if (u.unitType.canAttack() || u.unitType == UnitType.Terran_Bunker) return false;
+                continue;
+            }
+            if ((u.unitType.canAttack() && !u.unitType.isWorker()) || workerThreats > 1) return false;
+            if (u.unitType.isWorker() && u.unit instanceof Worker && ((Worker) u.unit).isAttacking()) workerThreats++;
         }
         return true;
     }
@@ -304,7 +306,7 @@ public class SimulationTheory {
                             || u.unitType == UnitType.Protoss_Carrier || u.unitType == UnitType.Protoss_Reaver;
                     if (u.unitType == UnitType.Zerg_Creep_Colony || !canFight)
                         continue;
-                    if (!u.unit.isDetected() && (u.unit instanceof DarkTemplar || u.burrowed)) {
+                    if (!u.detected && (u.unitType == UnitType.Protoss_Dark_Templar || u.burrowed || u.cloaked)) {
                         if (hasAllyDetector) {
                             // Friendly Science Vessel in cluster provides live detection
                         } else {
@@ -410,11 +412,15 @@ public class SimulationTheory {
     }
 
     // TODO improve and search for bunkers SimInfos
-    public MutablePair<Boolean, Boolean> simulateDefenseBattle(Set<UnitInfo> friends, Set<Unit> enemies, int frames, boolean bunker) {
+    public MutablePair<Boolean, Boolean> simulateDefenseBattle(Set<UnitInfo> friends, Set<UnitInfo> enemies, int frames, boolean bunker) {
         simulator.reset();
         MutablePair<Boolean, Boolean> result = new MutablePair<>(true, false);
-        for (UnitInfo u : friends) simulator.addAgentA(factory.of(u.unit));
-        for (Unit u : enemies) simulator.addAgentB(factory.of((PlayerUnit) u));
+        for (UnitInfo u : friends) {
+            if (u != null && u.unit != null && u.unit.exists()) simulator.addAgentA(factory.of(u.unit));
+        }
+        for (UnitInfo u : enemies) {
+            if (u != null && u.unit != null && u.visible && u.unit.exists()) simulator.addAgentB(factory.of(u.unit));
+        }
         MutablePair<Integer, Integer> presim_scores = scores();
         simulator.simulate(frames);
         MutablePair<Integer, Integer> postsim_scores = scores();
