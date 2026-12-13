@@ -60,8 +60,32 @@ public class ThreatMap {
         }
 
         public Position getLookaheadWaypoint(int tilesAhead) {
+            return getLookaheadWaypoint(null, tilesAhead);
+        }
+
+        /**
+         * Advances along the cached path from the tile closest to {@code currentPos},
+         * preventing air/hover units from braking into a stale start-relative waypoint.
+         */
+        public Position getLookaheadWaypoint(Position currentPos, int tilesAhead) {
             if (!reachable || tiles.isEmpty()) return null;
-            int idx = Math.min(Math.max(0, tilesAhead), tiles.size() - 1);
+            int closestIdx = 0;
+            if (currentPos != null) {
+                double bestDistSq = Double.MAX_VALUE;
+                int cx = currentPos.getX();
+                int cy = currentPos.getY();
+                for (int i = 0; i < tiles.size(); i++) {
+                    int[] t = tiles.get(i);
+                    double dx = (t[0] * 32 + 16) - cx;
+                    double dy = (t[1] * 32 + 16) - cy;
+                    double dSq = dx * dx + dy * dy;
+                    if (dSq < bestDistSq) {
+                        bestDistSq = dSq;
+                        closestIdx = i;
+                    }
+                }
+            }
+            int idx = Math.min(closestIdx + Math.max(0, tilesAhead), tiles.size() - 1);
             int[] t = tiles.get(idx);
             return new Position(t[0] * 32 + 16, t[1] * 32 + 16);
         }

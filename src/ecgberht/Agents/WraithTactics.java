@@ -181,8 +181,24 @@ public class WraithTactics {
             boolean targetTileDetected,
             boolean safelyCloaked,
             boolean enRouteToMineralRaid) {
+        return scoreWraithTarget(type, health, maxHealth, distancePx, weaponRangePx,
+                targetTileAirThreat, targetTileDetected, safelyCloaked, enRouteToMineralRaid, false, 1);
+    }
+
+    public static double scoreWraithTarget(
+            UnitType type,
+            int health,
+            int maxHealth,
+            double distancePx,
+            int weaponRangePx,
+            double targetTileAirThreat,
+            boolean targetTileDetected,
+            boolean safelyCloaked,
+            boolean enRouteToMineralRaid,
+            boolean cloakResearched,
+            int alliedWraithCount) {
         if (type == null || type == UnitType.None) return -1e9;
-        double baseValue = getTargetBaseValue(type);
+        double baseValue = getTargetBaseValue(type, cloakResearched, alliedWraithCount);
         if (baseValue <= 0.0) return -1e9;
 
         if (enRouteToMineralRaid && !isHighValueHarassType(type) && !type.isFlyer()) {
@@ -229,11 +245,46 @@ public class WraithTactics {
         return bestIdx;
     }
 
+    /**
+     * Scores an isolated enemy Overlord as a low-risk Wraith hunting target in TvZ.
+     * Wraiths deal full 20 explosive air damage vs Overlords (2.5x ground damage), supply-blocking
+     * Zerg and clearing mobile detectors before cloaking into mineral lines.
+     */
+    public static double scoreOverlordHuntTarget(
+            double distancePx,
+            double airThreat,
+            boolean cloakResearched,
+            int alliedWraithCount) {
+        if (airThreat >= 10.0) return -1e9;
+        double base = cloakResearched ? 125.0 : 95.0;
+        if (alliedWraithCount >= 2) base += 25.0;
+        return base - airThreat * 12.0 - distancePx * 0.03;
+    }
+
+    /**
+     * Angle-gated shooting check for fast flyers:
+     * avoids braking in place to rotate when a Wraith can stay at speed to align its heading.
+     */
+    public static boolean isHeadingAlignedForAirShot(double currentAngleRad, double dx, double dy, double distancePx) {
+        if (distancePx <= 48.0) return true;
+        double targetAngle = Math.atan2(dy, dx);
+        double diff = Math.abs(targetAngle - currentAngleRad);
+        while (diff > Math.PI) diff = Math.abs(diff - 2.0 * Math.PI);
+        return diff <= 0.35; // ~20 degrees
+    }
+
     public static double getTargetBaseValue(UnitType type) {
+        return getTargetBaseValue(type, false, 1);
+    }
+
+    public static double getTargetBaseValue(UnitType type, boolean cloakResearched, int alliedWraithCount) {
+        if (type == UnitType.Zerg_Overlord) {
+            // Prioritize Overlords above Drones when we have Cloak (removes detector!) or 2+ Wraiths (fast snipe)
+            return (cloakResearched || alliedWraithCount >= 2) ? 28.0 : 21.0;
+        }
         if (type == UnitType.Terran_SCV || type == UnitType.Protoss_Probe || type == UnitType.Zerg_Drone) return 26.0;
         if (type == UnitType.Protoss_Shuttle || type == UnitType.Terran_Dropship || type == UnitType.Protoss_Reaver
                 || type == UnitType.Protoss_High_Templar || type == UnitType.Zerg_Defiler) return 20.0;
-        if (type == UnitType.Zerg_Overlord) return 17.0;
         if (type == UnitType.Terran_Siege_Tank_Siege_Mode || type == UnitType.Terran_Siege_Tank_Tank_Mode
                 || type == UnitType.Zerg_Lurker) return 15.0;
         if (type == UnitType.Terran_Medic || type == UnitType.Protoss_Dark_Templar || type == UnitType.Protoss_Zealot

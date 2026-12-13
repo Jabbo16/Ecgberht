@@ -153,4 +153,12 @@ public class VultureTacticsTest {
         dropChase.weaponCooldown = 15;
         assertEquals(VultureAction.CHASE_TARGET, VultureTactics.decideAction(dropChase));
     }
+
+    @Test
+    void stuckDetection_flagsWedgedMovingVultureOnlyAfterThreshold() {
+        assertFalse(VultureTactics.isStuck(500, 500, 505, 505, 20, true), "Under 30 frames is not stuck yet");
+        assertFalse(VultureTactics.isStuck(500, 500, 505, 505, 45, false), "Not attempting to move is not stuck");
+        assertFalse(VultureTactics.isStuck(540, 500, 500, 500, 45, true), "Moved >=24px is making progress");
+        assertTrue(VultureTactics.isStuck(510, 505, 500, 500, 35, true), "Moved <24px over >=30 frames while moving is stuck");
+    }
 }

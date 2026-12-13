@@ -135,4 +135,25 @@ public class WraithTacticsTest {
         assertEquals(WraithAction.ATTACK_TARGET, WraithTactics.decideAction(ctx),
                 "Wraith should stay on target instead of kiting a fleeing AA unit");
     }
+
+    @Test
+    void overlordHunting_prioritizesIsolatedOverlordsAndChecksAirShotHeadingAlignment() {
+        double safeOv = WraithTactics.scoreOverlordHuntTarget(600.0, 0.0, true, 2);
+        double defendedOv = WraithTactics.scoreOverlordHuntTarget(600.0, 14.0, true, 2);
+        assertTrue(safeOv > 120.0, "Isolated Overlord with Cloak + 2 Wraiths should score strongly");
+        assertTrue(defendedOv < -1000.0, "Overlord covered by AA threat must be rejected");
+
+        // With Cloak or 2+ Wraiths, Overlord outscores Drone (removes detector + full 20 air damage)
+        double ovScore = WraithTactics.scoreWraithTarget(
+                UnitType.Zerg_Overlord, 200, 200, 140, 160, 0.0, false, false, false, true, 2);
+        double droneScore = WraithTactics.scoreWraithTarget(
+                UnitType.Zerg_Drone, 40, 40, 140, 160, 0.0, false, false, false, true, 2);
+        assertTrue(ovScore > droneScore, "Overlord should outscore Drone when Cloak or 2+ Wraiths are present");
+
+        // Angle-gated air shot alignment (<= ~20 deg when dist > 48px)
+        assertTrue(WraithTactics.isHeadingAlignedForAirShot(0.0, 120.0, 10.0, 120.4));
+        assertFalse(WraithTactics.isHeadingAlignedForAirShot(0.0, -100.0, 0.0, 100.0));
+        assertTrue(WraithTactics.isHeadingAlignedForAirShot(0.0, -30.0, 0.0, 30.0),
+                "Very close targets (<=48px) always pass alignment check");
+    }
 }

@@ -9,6 +9,7 @@ import org.openbw.bwapi4j.Position;
 import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.WalkPosition;
 import org.openbw.bwapi4j.type.Order;
+import org.openbw.bwapi4j.type.UnitType;
 import org.openbw.bwapi4j.type.WeaponType;
 import org.openbw.bwapi4j.unit.*;
 
@@ -591,7 +592,76 @@ public class UtilMicro {
         }
     }
 
+    /**
+     * Minimum move-target projection distance for air and hovering units so Brood War's flingy
+     * halting-distance physics doesn't constantly decelerate them.
+     */
+    public static int getMinCruiseOvershootPx(UnitType type) {
+        if (type == null) return 0;
+        if (type == UnitType.Terran_Dropship) return 288;
+        if (type == UnitType.Terran_Wraith || type == UnitType.Terran_Valkyrie) return 256;
+        if (type == UnitType.Terran_Science_Vessel || type == UnitType.Terran_Battlecruiser) return 192;
+        if (type == UnitType.Terran_Vulture) return 112;
+        return 0;
+    }
+
+    /**
+     * Projects a short move target beyond {@code minOvershootPx} along the unit's movement ray,
+     * clamped inside playable map bounds with {@code marginPx} so BWAPI never rejects out-of-bounds moves.
+     */
+    public static int[] computeOvershootPosition(
+            int curX,
+            int curY,
+            int targetX,
+            int targetY,
+            int minOvershootPx,
+            int mapWidthPx,
+            int mapHeightPx,
+            int marginPx) {
+        int maxX = Math.max(marginPx, mapWidthPx - marginPx - 1);
+        int maxY = Math.max(marginPx, mapHeightPx - marginPx - 1);
+        int clampedTx = Math.max(marginPx, Math.min(maxX, targetX));
+        int clampedTy = Math.max(marginPx, Math.min(maxY, targetY));
+        if (minOvershootPx <= 0) {
+            return new int[]{clampedTx, clampedTy};
+        }
+        double dx = clampedTx - curX;
+        double dy = clampedTy - curY;
+        double dist = Math.hypot(dx, dy);
+        if (dist < 1.0 || dist >= minOvershootPx) {
+            return new int[]{clampedTx, clampedTy};
+        }
+        int projX = (int) Math.round(curX + (dx / dist) * minOvershootPx);
+        int projY = (int) Math.round(curY + (dy / dist) * minOvershootPx);
+        return new int[]{
+                Math.max(marginPx, Math.min(maxX, projX)),
+                Math.max(marginPx, Math.min(maxY, projY))
+        };
+    }
+
+    private static boolean isGroundFootprintWalkable(BWMap bwMap, Position pos, int halfBoxPx) {
+        if (pos == null || !bwMap.isValidPosition(pos)) return false;
+        if (!bwMap.isWalkable(pos.toWalkPosition())) return false;
+        int[][] offsets = {{halfBoxPx, halfBoxPx}, {-halfBoxPx, halfBoxPx}, {halfBoxPx, -halfBoxPx}, {-halfBoxPx, -halfBoxPx}};
+        for (int[] o : offsets) {
+            Position corner = new Position(pos.getX() + o[0], pos.getY() + o[1]);
+            if (!bwMap.isValidPosition(corner) || !bwMap.isWalkable(corner.toWalkPosition())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static void move(MobileUnit u, Position pos) {
+        move(u, pos, true);
+    }
+
+    /** Moves without flingy overshoot (for precise stops, hover repair, or drop landing). */
+    public static void moveExact(MobileUnit u, Position pos) {
+        move(u, pos, false);
+    }
+
+    public static void move(MobileUnit u, Position pos, boolean allowOvershoot) {
         if (pos == null || u == null || !u.exists()) return;
         if (u instanceof Worker) {
             moveSCV((Worker) u, pos);
@@ -599,8 +669,39 @@ public class UtilMicro {
         }
         int frame = getGs().frameCount;
         if (frame == u.getLastCommandFrame()) return;
+        BWMap bwMap = getGs().getGame().getBWMap();
+        UnitType type = u.getType();
+        Position movePos = pos;
+        if (allowOvershoot && type != null) {
+            int overshootPx = getMinCruiseOvershootPx(type);
+            if (overshootPx > 0) {
+                Position cur = u.getPosition();
+                int margin = u.isFlying() ? 24 : 16;
+                int[] proj = computeOvershootPosition(
+                        cur.getX(), cur.getY(), pos.getX(), pos.getY(),
+                        overshootPx, bwMap.mapWidth() * 32, bwMap.mapHeight() * 32, margin);
+                Position candidate = new Position(proj[0], proj[1]);
+                if (u.isFlying()) {
+                    movePos = candidate;
+                } else if (isGroundFootprintWalkable(bwMap, candidate, 14)) {
+                    // Walkability-guarded overshoot for hovering Vultures
+                    movePos = candidate;
+                }
+            }
+        }
+        if (!bwMap.isValidPosition(movePos)) return;
+        if (!u.isFlying() && !bwMap.isWalkable(movePos.toWalkPosition())) {
+            // Snap corner-clipped ground targets to tile center before giving up
+            Position tileCenter = new Position((movePos.getX() / 32) * 32 + 16, (movePos.getY() / 32) * 32 + 16);
+            if (bwMap.isValidPosition(tileCenter) && bwMap.isWalkable(tileCenter.toWalkPosition())) {
+                movePos = tileCenter;
+            } else {
+                return;
+            }
+        }
         Position targetPos = u.getTargetPosition();
         CommandRecord prev = lastCommands.get(u.getId());
+        int baseCooldown = (type == UnitType.Terran_Wraith || type == UnitType.Terran_Dropship) ? 3 : MOVE_COOLDOWN_FRAMES;
         if (shouldSkipPositionCommand(
                 prev != null ? prev.kind : null,
                 prev != null ? prev.frame : -1,
@@ -608,20 +709,18 @@ public class UtilMicro {
                 prev != null ? prev.targetY : 0,
                 CommandKind.MOVE,
                 frame,
-                pos.getX(),
-                pos.getY(),
+                movePos.getX(),
+                movePos.getY(),
                 u.getOrder() == Order.Move,
                 targetPos != null,
                 targetPos != null ? targetPos.getX() : 0,
                 targetPos != null ? targetPos.getY() : 0,
-                getLatencyAdjustedCooldown(MOVE_COOLDOWN_FRAMES),
+                getLatencyAdjustedCooldown(baseCooldown),
                 MOVE_TOLERANCE_PX)) {
             return;
         }
-        if (!getGs().getGame().getBWMap().isValidPosition(pos)) return;
-        if (!u.isFlying() && !getGs().getGame().getBWMap().isWalkable(pos.toWalkPosition())) return;
-        if (u.move(pos)) {
-            recordCommand(u.getId(), frame, CommandKind.MOVE, pos.getX(), pos.getY(), -1);
+        if (u.move(movePos)) {
+            recordCommand(u.getId(), frame, CommandKind.MOVE, movePos.getX(), movePos.getY(), -1);
         }
     }
 

@@ -29,7 +29,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
 
     private static final int PATH_RECALC_FRAMES = 24;
     private static final int GOAL_RECALC_FRAMES = 36;
-    private static final int STEER_MOVE_COOLDOWN_FRAMES = 10;
+    private static final int STEER_MOVE_COOLDOWN_FRAMES = 4;
 
     public Wraith unit;
     public String name;
@@ -116,11 +116,13 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     ? !hasVisibleFleeingAAOnly
                     : (curAirThreat >= 18.0);
 
-            // Evaluate best harass mineral-line raid point on a staggered cadence per unit ID to avoid CPU spikes
+            int nearbyAlliedWraiths = countNearbyAlliedWraiths(myPos, 320);
+
+            // Evaluate best harass mineral-line raid point or isolated Overlord on a staggered cadence
             int staggerOffset = Math.abs(unit.getId()) % GOAL_RECALC_FRAMES;
             if (cachedGoal == null || (actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES
                     && (actualFrame % GOAL_RECALC_FRAMES == staggerOffset || actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES * 2))) {
-                refreshBestHarassGoalAndPath(threatMap, safelyCloaked);
+                refreshBestHarassGoalAndPath(threatMap, safelyCloaked, cloakResearched, nearbyAlliedWraiths);
                 lastGoalEvalFrame = actualFrame;
             } else if (threatMap != null && cachedGoal != null
                     && (cachedPath == null || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES)) {
@@ -132,7 +134,8 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             }
             Position raidGoal = cachedGoal;
             boolean enRouteToMineralRaid = raidGoal != null && myPos.getDistance(raidGoal) > 240;
-            UnitInfo bestTarget = chooseBestTarget(candidates, threatMap, safelyCloaked, enRouteToMineralRaid);
+            UnitInfo bestTarget = chooseBestTarget(candidates, threatMap, safelyCloaked, enRouteToMineralRaid,
+                    cloakResearched, nearbyAlliedWraiths);
 
             // Build decision context
             WraithTactics.WraithDecisionContext ctx = new WraithTactics.WraithDecisionContext();
@@ -187,7 +190,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     Position dodgeGoal = bestTarget != null ? bestTarget.lastPosition : raidGoal;
                     if (threatMap != null) {
                         if (actualFrame - lastSteerMoveFrame < STEER_MOVE_COOLDOWN_FRAMES) return false;
-                        Position safeStep = threatMap.computeSafeSteering(myPos, dodgeGoal, true, safelyCloaked, 0.05, 96);
+                        Position safeStep = threatMap.computeSafeSteering(myPos, dodgeGoal, true, safelyCloaked, 0.05, 144);
                         if (safeStep != null) {
                             UtilMicro.move(unit, safeStep);
                             lastSteerMoveFrame = actualFrame;
@@ -203,11 +206,26 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     attackUnit = bestTarget;
                     if (bestTarget != null) {
                         if (ctx.targetInWeaponRange || safelyCloaked || threatMap == null) {
-                            UtilMicro.attack(unitInfo, bestTarget);
+                            // Angle-gated air shot: stay at full cruise speed while aligning nose toward target
+                            double distToTarget = unitInfo.getDistance(bestTarget);
+                            if (ctx.weaponReady && ctx.targetInWeaponRange
+                                    && bestTarget.lastPosition != null
+                                    && (safelyCloaked || ctx.targetTileAirThreat < 12.0)
+                                    && actualFrame - lastSteerMoveFrame >= STEER_MOVE_COOLDOWN_FRAMES
+                                    && !WraithTactics.isHeadingAlignedForAirShot(
+                                            unit.getAngle(),
+                                            bestTarget.lastPosition.getX() - myPos.getX(),
+                                            bestTarget.lastPosition.getY() - myPos.getY(),
+                                            distToTarget)) {
+                                UtilMicro.move(unit, bestTarget.lastPosition);
+                                lastSteerMoveFrame = actualFrame;
+                            } else {
+                                UtilMicro.attack(unitInfo, bestTarget);
+                            }
                         } else {
                             // Skirt around AA while closing into weapon range
                             if (actualFrame - lastSteerMoveFrame < STEER_MOVE_COOLDOWN_FRAMES) return false;
-                            Position approach = threatMap.computeSafeSteering(myPos, bestTarget.lastPosition, true, false, 0.25, 80);
+                            Position approach = threatMap.computeSafeSteering(myPos, bestTarget.lastPosition, true, false, 0.25, 144);
                             if (approach != null) {
                                 UtilMicro.move(unit, approach);
                                 lastSteerMoveFrame = actualFrame;
@@ -222,7 +240,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     retreatingForRepair = false;
                     status = Status.ATTACK;
                     if (cachedPath != null && cachedPath.reachable) {
-                        Position wp = cachedPath.getLookaheadWaypoint(5);
+                        Position wp = cachedPath.getLookaheadWaypoint(myPos, 7);
                         if (wp != null && wp.getDistance(myPos) > 48) {
                             if (actualFrame - lastSteerMoveFrame >= STEER_MOVE_COOLDOWN_FRAMES) {
                                 UtilMicro.move(unit, wp);
@@ -234,7 +252,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     if (raidGoal != null) {
                         if (threatMap != null) {
                             if (actualFrame - lastSteerMoveFrame < STEER_MOVE_COOLDOWN_FRAMES) return false;
-                            Position steer = threatMap.computeSafeSteering(myPos, raidGoal, true, safelyCloaked, 0.25, 96);
+                            Position steer = threatMap.computeSafeSteering(myPos, raidGoal, true, safelyCloaked, 0.25, 144);
                             if (steer != null) {
                                 UtilMicro.move(unit, steer);
                                 lastSteerMoveFrame = actualFrame;
@@ -257,13 +275,17 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
     private void navigateSafelyToHome(ThreatMap threatMap, boolean safelyCloaked) {
         Position home = getHomeRepairPosition();
         if (home == null) return;
-        if (unit.getPosition().getDistance(home) <= 180) {
+        Position myPos = unit.getPosition();
+        if (myPos.getDistance(home) <= 180) {
             int hp = unit.getHitPoints();
             if (hp >= WraithTactics.REPAIRED_RESUME_THRESHOLD) {
                 retreatingForRepair = false;
                 atHomeRepairWaitStartFrame = -1;
                 lastRepairCheckHp = -1;
                 return;
+            }
+            if (myPos.getDistance(home) > 96) {
+                UtilMicro.moveExact(unit, home);
             }
             if (atHomeRepairWaitStartFrame < 0 || hp > lastRepairCheckHp) {
                 atHomeRepairWaitStartFrame = actualFrame;
@@ -279,14 +301,18 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         }
         atHomeRepairWaitStartFrame = -1;
         lastRepairCheckHp = -1;
+        if (myPos.getDistance(home) <= 280) {
+            UtilMicro.moveExact(unit, home);
+            return;
+        }
         if (threatMap != null) {
             if (cachedHomePath == null || actualFrame - lastHomePathFrame >= PATH_RECALC_FRAMES) {
-                TilePosition s = threatMap.toTile(unit.getPosition());
+                TilePosition s = threatMap.toTile(myPos);
                 TilePosition g = threatMap.toTile(home);
                 cachedHomePath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), true, safelyCloaked, 5.5, true);
                 lastHomePathFrame = actualFrame;
             }
-            Position wp = cachedHomePath != null ? cachedHomePath.getLookaheadWaypoint(5) : null;
+            Position wp = cachedHomePath != null ? cachedHomePath.getLookaheadWaypoint(myPos, 7) : null;
             if (wp != null) {
                 UtilMicro.move(unit, wp);
                 return;
@@ -323,7 +349,23 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         return getGs().getPlayer().getStartLocation().toPosition();
     }
 
-    private void refreshBestHarassGoalAndPath(ThreatMap threatMap, boolean safelyCloaked) {
+    private int countNearbyAlliedWraiths(Position pos, double radius) {
+        int count = 0;
+        for (Agent ag : getGs().mil.agents.values()) {
+            if (ag instanceof WraithAgent && ag.myUnit != null && ag.myUnit.exists()) {
+                if (ag.myUnit.getPosition().getDistance(pos) <= radius) {
+                    count++;
+                }
+            }
+        }
+        return Math.max(1, count);
+    }
+
+    private void refreshBestHarassGoalAndPath(
+            ThreatMap threatMap,
+            boolean safelyCloaked,
+            boolean cloakResearched,
+            int alliedWraithCount) {
         List<Base> candidateBases = new ArrayList<>();
         if (getGs().baseManager != null) {
             for (BaseManager.Garrison g : getGs().baseManager.getEnemyBases()) {
@@ -339,7 +381,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             candidateBases.add(getGs().enemyNaturalBase);
         }
 
-        if (!candidateBases.isEmpty() && threatMap != null) {
+        if (threatMap != null) {
             Position myPos = unit.getPosition();
             TilePosition startTile = threatMap.toTile(myPos);
             Position bestPoint = null;
@@ -377,6 +419,37 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     bestPath = path;
                 }
             }
+
+            // Also evaluate isolated enemy Overlords (via enemy memory) as high-value TvZ hunting targets
+            UnitInfo bestOverlord = null;
+            double bestOvBaseScore = -1e8;
+            for (UnitInfo ov : getGs().unitStorage.getEnemyUnitsOfType(UnitType.Zerg_Overlord)) {
+                if (ov == null || ov.lastPosition == null || !ov.lastPositionValid) continue;
+                double ovThreat = threatMap.getAirThreatAtPos(ov.lastPosition);
+                double ovDist = myPos.getDistance(ov.lastPosition);
+                double ovScore = WraithTactics.scoreOverlordHuntTarget(ovDist, ovThreat, cloakResearched, alliedWraithCount);
+                if (ovScore > bestOvBaseScore) {
+                    bestOvBaseScore = ovScore;
+                    bestOverlord = ov;
+                }
+            }
+            if (bestOverlord != null && bestOvBaseScore > bestScore) {
+                TilePosition goalTile = threatMap.toTile(bestOverlord.lastPosition);
+                ThreatMap.SafePathResult ovPath = threatMap.findSafePath(
+                        startTile.getX(), startTile.getY(),
+                        goalTile.getX(), goalTile.getY(),
+                        true, safelyCloaked, 5.0, true);
+                if (ovPath.reachable) {
+                    double effectivePathThreat = safelyCloaked ? ovPath.totalThreat * 0.25 : ovPath.totalThreat;
+                    double finalOvScore = bestOvBaseScore - effectivePathThreat * 4.0;
+                    if (finalOvScore > bestScore) {
+                        bestScore = finalOvScore;
+                        bestPoint = bestOverlord.lastPosition;
+                        bestPath = ovPath;
+                    }
+                }
+            }
+
             if (bestPoint != null) {
                 cachedGoal = bestPoint;
                 cachedPath = bestPath;
@@ -398,7 +471,13 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         return count;
     }
 
-    private UnitInfo chooseBestTarget(Set<UnitInfo> candidates, ThreatMap threatMap, boolean safelyCloaked, boolean enRouteToMineralRaid) {
+    private UnitInfo chooseBestTarget(
+            Set<UnitInfo> candidates,
+            ThreatMap threatMap,
+            boolean safelyCloaked,
+            boolean enRouteToMineralRaid,
+            boolean cloakResearched,
+            int alliedWraithCount) {
         // Check if nearby friendly Wraiths are already focusing a high-value target for 1-volley kills
         Set<UnitInfo> allyFocusTargets = new HashSet<>();
         Position myPos = unit.getPosition();
@@ -423,7 +502,8 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             boolean tileDetected = threatMap != null && threatMap.isDetectedAtPos(u.lastPosition);
             double score = WraithTactics.scoreWraithTarget(
                     u.unitType, u.health, u.unitType.maxHitPoints(),
-                    dist, weapon.maxRange(), tileThreat, tileDetected, safelyCloaked, enRouteToMineralRaid);
+                    dist, weapon.maxRange(), tileThreat, tileDetected, safelyCloaked, enRouteToMineralRaid,
+                    cloakResearched, alliedWraithCount);
             if (score > 0.0 && allyFocusTargets.contains(u) && WraithTactics.isHighValueHarassType(u.unitType)) {
                 score += 8.0;
             }

@@ -123,4 +123,27 @@ public class UtilMicroTest {
         assertFalse(UtilMicro.isValidMineralWalkCandidate(
                 2500.0, 800.0, 0.90, 0.90, 150.0, 2600, true, false));
     }
+
+    @Test
+    void cruiseOvershoot_projectsShortMovesBeyondHaltingDistanceAndClampsToMapBounds() {
+        assertEquals(288, UtilMicro.getMinCruiseOvershootPx(org.openbw.bwapi4j.type.UnitType.Terran_Dropship));
+        assertEquals(256, UtilMicro.getMinCruiseOvershootPx(org.openbw.bwapi4j.type.UnitType.Terran_Wraith));
+        assertEquals(112, UtilMicro.getMinCruiseOvershootPx(org.openbw.bwapi4j.type.UnitType.Terran_Vulture));
+        assertEquals(0, UtilMicro.getMinCruiseOvershootPx(org.openbw.bwapi4j.type.UnitType.Terran_Marine));
+
+        // Short 100px horizontal move for Wraith -> projected to 256px
+        int[] proj = UtilMicro.computeOvershootPosition(500, 500, 600, 500, 256, 4096, 4096, 24);
+        assertEquals(756, proj[0]);
+        assertEquals(500, proj[1]);
+
+        // Already far enough (400px > 256px) -> unchanged
+        int[] far = UtilMicro.computeOvershootPosition(500, 500, 900, 500, 256, 4096, 4096, 24);
+        assertEquals(900, far[0]);
+        assertEquals(500, far[1]);
+
+        // Near map edge -> clamped cleanly inside [margin, mapWidth - margin - 1]
+        int[] edge = UtilMicro.computeOvershootPosition(4000, 500, 4050, 500, 288, 4096, 4096, 24);
+        assertEquals(4096 - 24 - 1, edge[0]);
+        assertEquals(500, edge[1]);
+    }
 }

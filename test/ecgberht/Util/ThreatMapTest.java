@@ -106,4 +106,26 @@ public class ThreatMapTest {
         assertTrue(longEdge.reachable, "128x128 corner-to-corner edge-hugging air path must remain reachable");
         assertTrue(longEdge.maxTileThreat < 10.0);
     }
+
+    @Test
+    void dynamicLookaheadWaypoint_advancesFromCurrentUnitPosition() {
+        ThreatMap tm = new ThreatMap(40, 10);
+        ThreatMap.SafePathResult path = tm.findSafePath(2, 5, 30, 5, true, false, 5.0, false);
+        assertTrue(path.reachable);
+
+        // Near start -> lookahead 7 should land around tile x=9
+        Position wpNearStart = path.getLookaheadWaypoint(new Position(2 * 32 + 16, 5 * 32 + 16), 7);
+        assertNotNull(wpNearStart);
+        assertEquals(9, wpNearStart.getX() / 32);
+
+        // Midway along path (x=15) -> lookahead 7 must advance to x=22 instead of returning x=9!
+        Position wpMidway = path.getLookaheadWaypoint(new Position(15 * 32 + 16, 5 * 32 + 16), 7);
+        assertNotNull(wpMidway);
+        assertEquals(22, wpMidway.getX() / 32);
+
+        // Near end (x=27) -> clamps to final goal tile x=30
+        Position wpNearEnd = path.getLookaheadWaypoint(new Position(27 * 32 + 16, 5 * 32 + 16), 7);
+        assertNotNull(wpNearEnd);
+        assertEquals(30, wpNearEnd.getX() / 32);
+    }
 }

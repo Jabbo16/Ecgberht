@@ -264,11 +264,19 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             navigateSafelyWithThreatMap(threatMap, target);
             return;
         }
-        UtilMicro.move(unit, target);
+        if (unit.getPosition().getDistance(target) <= 180) {
+            UtilMicro.moveExact(unit, target);
+        } else {
+            UtilMicro.move(unit, target);
+        }
     }
 
     private void navigateSafelyWithThreatMap(ThreatMap threatMap, Position goal) {
         Position myPos = unit.getPosition();
+        if (myPos.getDistance(goal) <= 180) {
+            UtilMicro.moveExact(unit, goal);
+            return;
+        }
         boolean goalChanged = cachedGoal == null || cachedGoal.getDistance(goal) > 160;
         if (cachedPath == null || goalChanged || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
             TilePosition s = threatMap.toTile(myPos);
@@ -278,7 +286,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             lastPathFrame = actualFrame;
         }
         if (cachedPath != null && cachedPath.reachable) {
-            Position wp = cachedPath.getLookaheadWaypoint(5);
+            Position wp = cachedPath.getLookaheadWaypoint(myPos, 7);
             if (wp != null && wp.getDistance(myPos) > 48) {
                 UtilMicro.move(unit, wp);
                 return;
@@ -353,6 +361,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         else target = getGs().getPlayer().getStartLocation().toPosition();
         if (role == Role.VULTURE_HARASS && threatMap != null) {
             navigateSafelyWithThreatMap(threatMap, target);
+        } else if (unit.getPosition().getDistance(target) <= 180) {
+            UtilMicro.moveExact(unit, target);
         } else {
             UtilMicro.move(unit, target);
         }

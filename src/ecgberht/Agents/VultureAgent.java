@@ -58,6 +58,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private ThreatMap.SafePathResult cachedScoutPath = null;
     private Position cachedScoutGoal = null;
     private int lastScoutPathFrame = -100;
+    private Position lastProgressPos = null;
+    private int lastProgressFrame = -1;
+    private int unstickUntilFrame = -1000;
+    private Position unstickTarget = null;
     private SimInfo mySim;
 
     public VultureAgent(Unit unit) {
@@ -373,6 +377,39 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 return false;
             }
 
+            // Track movement progress and unstick Vultures wedged against terrain/buildings
+            boolean attemptingMove = (action == VultureTactics.VultureAction.RAID_SAFE_PATH
+                    || action == VultureTactics.VultureAction.MAP_CONTROL_SCOUT
+                    || action == VultureTactics.VultureAction.RETREAT_REPAIR
+                    || action == VultureTactics.VultureAction.EVADE_THREAT)
+                    && atHomeRepairWaitStartFrame < 0;
+            if (lastProgressPos == null || !attemptingMove || myPos.getDistance(lastProgressPos) >= 24.0) {
+                lastProgressPos = myPos;
+                lastProgressFrame = actualFrame;
+            } else if (actualFrame < unstickUntilFrame && unstickTarget != null) {
+                UtilMicro.moveExact(unit, unstickTarget);
+                return false;
+            } else if (VultureTactics.isStuck(
+                    myPos.getX(), myPos.getY(),
+                    lastProgressPos.getX(), lastProgressPos.getY(),
+                    actualFrame - lastProgressFrame,
+                    true)) {
+                cachedPath = null;
+                cachedHomePath = null;
+                cachedScoutPath = null;
+                Position escape = findClearUnstickPosition(myPos);
+                lastProgressPos = myPos;
+                lastProgressFrame = actualFrame;
+                if (escape != null) {
+                    unstickTarget = escape;
+                    unstickUntilFrame = actualFrame + 18;
+                    UtilMicro.moveExact(unit, escape);
+                } else {
+                    unit.stop(false);
+                }
+                return false;
+            }
+
             switch (action) {
                 case RETREAT_REPAIR:
                     retreatingForRepair = true;
@@ -444,7 +481,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     status = Status.ATTACK;
                     attackUnit = null;
                     if (cachedPath != null && cachedPath.reachable) {
-                        Position wp = cachedPath.getLookaheadWaypoint(5);
+                        Position wp = cachedPath.getLookaheadWaypoint(myPos, 6);
                         if (wp != null && wp.getDistance(myPos) > 48) {
                             UtilMicro.move(unit, wp);
                             return false;
@@ -644,13 +681,42 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 cachedHomePath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 6.0);
                 lastHomePathFrame = actualFrame;
             }
-            Position wp = cachedHomePath != null ? cachedHomePath.getLookaheadWaypoint(5) : null;
+            Position wp = cachedHomePath != null ? cachedHomePath.getLookaheadWaypoint(unit.getPosition(), 6) : null;
             if (wp != null) {
                 UtilMicro.move(unit, wp);
                 return;
             }
         }
         UtilMicro.move(unit, home);
+    }
+
+    private Position findClearUnstickPosition(Position myPos) {
+        org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
+        TilePosition curTile = myPos.toTilePosition();
+        int[][] dirs = {{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {2, 2}, {2, -2}, {-2, 2}, {-2, -2},
+                {3, 0}, {-3, 0}, {0, 3}, {0, -3}};
+        Position bestPos = null;
+        int bestClearance = -1;
+        for (int[] d : dirs) {
+            TilePosition tp = new TilePosition(curTile.getX() + d[0], curTile.getY() + d[1]);
+            Position center = new Position(tp.getX() * 32 + 16, tp.getY() * 32 + 16);
+            if (!bwMap.isValidPosition(center) || !bwMap.isWalkable(center.toWalkPosition())) continue;
+            // Count walkable surrounding walk-tiles (3x3 tile clearance proxy) to step away from choke corners
+            int clearance = 0;
+            for (int ox = -24; ox <= 24; ox += 16) {
+                for (int oy = -24; oy <= 24; oy += 16) {
+                    Position probe = new Position(center.getX() + ox, center.getY() + oy);
+                    if (bwMap.isValidPosition(probe) && bwMap.isWalkable(probe.toWalkPosition())) {
+                        clearance++;
+                    }
+                }
+            }
+            if (clearance > bestClearance) {
+                bestClearance = clearance;
+                bestPos = center;
+            }
+        }
+        return bestPos;
     }
 
     private Position getHomeRepairPosition() {
@@ -685,7 +751,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private void evadeMultiThreat(ThreatMap threatMap, Position raidGoal) {
         Position home = getHomeRepairPosition();
         if (threatMap != null) {
-            Position safeDir = threatMap.computeSafeSteering(unit.getPosition(), home, false, false, 0.08, 80);
+            Position safeDir = threatMap.computeSafeSteering(unit.getPosition(), home, false, false, 0.08, 144);
             if (safeDir != null) {
                 UtilMicro.move(unit, safeDir);
                 return;
@@ -697,7 +763,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private void kiteSafe(ThreatMap threatMap, Set<UnitInfo> nearbyEnemies) {
         Position home = getHomeRepairPosition();
         if (threatMap != null) {
-            Position safeStep = threatMap.computeSafeSteering(unit.getPosition(), home, false, false, 0.04, 72);
+            Position safeStep = threatMap.computeSafeSteering(unit.getPosition(), home, false, false, 0.04, 144);
             if (safeStep != null) {
                 UtilMicro.move(unit, safeStep);
                 return;
@@ -765,7 +831,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 cachedScoutGoal = targetPos;
                 lastScoutPathFrame = actualFrame;
             }
-            Position wp = cachedScoutPath != null ? cachedScoutPath.getLookaheadWaypoint(5) : null;
+            Position wp = cachedScoutPath != null ? cachedScoutPath.getLookaheadWaypoint(unit.getPosition(), 6) : null;
             if (wp != null && wp.getDistance(unit.getPosition()) > 48) {
                 UtilMicro.move(unit, wp);
                 return;

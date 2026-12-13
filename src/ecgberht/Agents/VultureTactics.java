@@ -287,4 +287,18 @@ public class VultureTactics {
         double effectiveRange = isBunker ? Math.max(enemyGroundRange, 192.0) : enemyGroundRange;
         return distancePx <= effectiveRange + RANGED_DANGER_BUFFER_PX;
     }
+
+    /**
+     * Detects a Vulture wedged on terrain/buildings/choke corners while attempting to move.
+     */
+    public static boolean isStuck(
+            int curX,
+            int curY,
+            int refX,
+            int refY,
+            int elapsedFrames,
+            boolean attemptingMove) {
+        if (!attemptingMove || elapsedFrames < 30) return false;
+        return Math.hypot(curX - refX, curY - refY) < 24.0;
+    }
 }
