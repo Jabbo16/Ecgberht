@@ -147,7 +147,7 @@ public class ChooseExpand extends BrainAction {
                     ctx.availMinerals,
                     gameState.tech.Fs.size(),
                     gameState.tech.MBs.size(),
-                    ctx.underAttack || gameState.mil.defense,
+                    ctx.underAttack,
                     ctx.enemyIsRushing || IntelligenceAgency.enemyIsRushing(),
                     natThreatened,
                     simLosing,
@@ -166,7 +166,7 @@ public class ChooseExpand extends BrainAction {
                     gameState.frameCount,
                     gameState.getArmySize(),
                     ctx.availMinerals,
-                    ctx.underAttack || gameState.mil.defense,
+                    ctx.underAttack,
                     ctx.enemyIsRushing || IntelligenceAgency.enemyIsRushing(),
                     natThreatened,
                     simLosing);
@@ -191,7 +191,7 @@ public class ChooseExpand extends BrainAction {
                     gameState.frameCount,
                     gameState.getArmySize(),
                     ctx.availMinerals,
-                    ctx.underAttack || gameState.mil.defense,
+                    ctx.underAttack,
                     natThreatened,
                     simLosing);
             if (isUrgentFastExpand || safeEarlyNat || lateNaturalExpand) {

@@ -450,5 +450,13 @@ public class ScoutBunkerTurretRaidTest {
         assertFalse(BuildingMap.isNearKilledBuildingZone(new TilePosition(107, 86), UnitType.Terran_Supply_Depot, 10200, 4.5));
         assertFalse(BuildingMap.isNearKilledBuildingZone(new TilePosition(120, 120), UnitType.Terran_Missile_Turret, 10200, 4.5));
         assertFalse(BuildingMap.isNearKilledBuildingZone(new TilePosition(107, 86), UnitType.Terran_Missile_Turret, 10000 + 24 * 25, 4.5));
+
+        // 14CC delays Barracks only while safe on 1 CC before 03:00; never deadlocks under attack/rush/timeout
+        assertTrue(ChooseBarracks.shouldDelayBarracksFor14CC("14CC", 1, false, false, 24 * 120));
+        assertFalse(ChooseBarracks.shouldDelayBarracksFor14CC("14CC", 2, false, false, 24 * 120));
+        assertFalse(ChooseBarracks.shouldDelayBarracksFor14CC("14CC", 1, true, false, 24 * 120));
+        assertFalse(ChooseBarracks.shouldDelayBarracksFor14CC("14CC", 1, false, true, 24 * 120));
+        assertFalse(ChooseBarracks.shouldDelayBarracksFor14CC("14CC", 1, false, false, 24 * 60 * 3));
+        assertFalse(ChooseBarracks.shouldDelayBarracksFor14CC("FullBio", 1, false, false, 24 * 120));
     }
 }

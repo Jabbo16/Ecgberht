@@ -483,4 +483,17 @@ public class MacroManagerTest {
         late1Base.proxy = true;
         assertFalse(macro.shouldPauseTrainingForExpand(late1Base));
     }
+
+    @Test
+    void singleScoutingWorkerDoesNotTriggerRealBaseAttack() {
+        // Lone scouting Probe/SCV/Drone orbiting main base must not trigger underAttack / EMERGENCY_DEFENSE
+        assertFalse(MacroManager.isUnderRealBaseAttack(false, 0, 0, 0));
+        assertFalse(MacroManager.isUnderRealBaseAttack(true, 0, 0, 0));
+        assertFalse(MacroManager.isUnderRealBaseAttack(true, 0, 0, 1));
+        // 2+ enemy workers (worker rush), any enemy building (proxy/cannon), or any combat unit DOES trigger
+        assertTrue(MacroManager.isUnderRealBaseAttack(true, 0, 0, 2));
+        assertTrue(MacroManager.isUnderRealBaseAttack(true, 0, 1, 0));
+        assertTrue(MacroManager.isUnderRealBaseAttack(true, 1, 0, 0));
+        assertFalse(MacroManager.isUnderRealBaseAttack(false, 2, 1, 3));
+    }
 }

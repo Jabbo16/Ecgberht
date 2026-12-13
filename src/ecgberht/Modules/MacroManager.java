@@ -21,6 +21,7 @@ import org.openbw.bwapi4j.unit.ResearchingFacility;
 import org.openbw.bwapi4j.unit.ScienceFacility;
 import org.openbw.bwapi4j.unit.Starport;
 import org.openbw.bwapi4j.unit.TrainingFacility;
+import org.openbw.bwapi4j.unit.Unit;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -323,7 +324,7 @@ public class MacroManager {
 
         ctx.enemyRace = gs.enemyRace;
         ctx.enemyStrat = IntelligenceAgency.getEnemyStrat();
-        ctx.underAttack = gs.mil.defense;
+        ctx.underAttack = isUnderRealBaseAttack(gs);
         ctx.enemyIsRushing = IntelligenceAgency.enemyIsRushing();
         ctx.enemyHasAirOrCloaked = IntelligenceAgency.enemyHasAirOrCloakedThreats();
 
@@ -340,6 +341,48 @@ public class MacroManager {
         cachedFrame = gs.frameCount;
         cachedContext = ctx;
         return ctx;
+    }
+
+    /**
+     * Distinguishes a genuine base attack from a single enemy scouting worker orbiting our base.
+     * A lone Probe/SCV/Drone scout should still be handled by defense micro, but must NOT trigger
+     * EMERGENCY_DEFENSE macro posture or block Fast Expand / 14CC / tech decisions.
+     */
+    public static boolean isUnderRealBaseAttack(
+            boolean defenseActive,
+            int enemyNonWorkerAttackersInBase,
+            int enemyBuildingsInBase,
+            int enemyWorkersInBase) {
+        if (!defenseActive) return false;
+        return enemyNonWorkerAttackersInBase > 0 || enemyBuildingsInBase > 0 || enemyWorkersInBase >= 2;
+    }
+
+    public static boolean isUnderRealBaseAttack(GameState gs) {
+        if (gs == null || gs.mil == null || !gs.mil.defense || gs.enemyInBase == null || gs.enemyInBase.isEmpty()) {
+            return false;
+        }
+        int enemyNonWorkerAttackers = 0;
+        int enemyBuildings = 0;
+        int enemyWorkers = 0;
+        Map<Unit, UnitInfo> enemyMemory = gs.unitStorage != null ? gs.unitStorage.getEnemyUnits() : null;
+        for (Unit u : gs.enemyInBase) {
+            if (u == null) continue;
+            // Use the enemy unit memory abstraction (last known type) instead of raw Unit.getType(),
+            // which is unreliable for enemy units that are not currently visible.
+            UnitInfo info = enemyMemory != null ? enemyMemory.get(u) : null;
+            UnitType t = info != null ? info.unitType : null;
+            if (t == null || t == UnitType.None || t == UnitType.Unknown) {
+                // Unknown invader: be conservative and treat it as a real threat
+                enemyNonWorkerAttackers++;
+            } else if (t.isBuilding()) {
+                enemyBuildings++;
+            } else if (t.isWorker()) {
+                enemyWorkers++;
+            } else {
+                enemyNonWorkerAttackers++;
+            }
+        }
+        return isUnderRealBaseAttack(gs.mil.defense, enemyNonWorkerAttackers, enemyBuildings, enemyWorkers);
     }
 
     /**

@@ -45,7 +45,7 @@ public class ChooseScience extends BrainAction {
             ecgberht.Modules.MacroManager.MacroContext ctx = gameState.macro.buildContext(gameState);
             if (urgentOnly && !shouldAllowUrgentScienceFacility(
                     urgentDtScience,
-                    ctx.underAttack || gameState.mil.defense,
+                    ctx.underAttack,
                     ctx.availMinerals,
                     ctx.myArmySize)) {
                 return BrainStatus.FAILURE;

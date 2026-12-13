@@ -58,6 +58,22 @@ public class ChooseBarracks extends BrainAction {
         return stranded;
     }
 
+    /**
+     * 14CC delays its first Barracks until the 2nd Command Center is started, EXCEPT when
+     * expansion is blocked by a real attack/rush or has failed to start past 03:00 (preventing
+     * a permanent 0-Barracks / 1-CC deadlock).
+     */
+    public static boolean shouldDelayBarracksFor14CC(
+            String stratName,
+            int totalCommandCenters,
+            boolean underAttack,
+            boolean enemyIsRushing,
+            int frameCount) {
+        if (!"14CC".equals(stratName) || totalCommandCenters >= 2) return false;
+        if (underAttack || enemyIsRushing) return false;
+        return frameCount < 24 * 60 * 3;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -74,7 +90,14 @@ public class ChooseBarracks extends BrainAction {
                     gameState.frameCount <= 24 * 240) {
                 return BrainStatus.FAILURE;
             }
-            if (strat.equals("14CC") && Util.countBuildingAll(UnitType.Terran_Command_Center) < 2) return BrainStatus.FAILURE;
+            if ("14CC".equals(strat) && shouldDelayBarracksFor14CC(
+                    strat,
+                    Util.countBuildingAll(UnitType.Terran_Command_Center),
+                    gameState.macro.buildContext(gameState).underAttack,
+                    ecgberht.IntelligenceAgency.enemyIsRushing(),
+                    gameState.frameCount)) {
+                return BrainStatus.FAILURE;
+            }
             if (!gameState.getStrat().techToResearch.contains(TechType.Stim_Packs) && gameState.getStrat().raxPerCC == 1
                     && totalRax > 0) {
                 return BrainStatus.FAILURE;

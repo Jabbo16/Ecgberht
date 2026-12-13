@@ -906,7 +906,7 @@ public class Ecgberht implements BWEventListener {
                                 else if (gs.getStrat().name.equals("BioMechGreedyFE") && Util.getNumberCCs() < 3)
                                     gs.getStrat().raxPerCC = 2;
                                 gs.addNewResources(ccBase);
-                                if (gs.frameCount != 0 && gs.firstExpand && ccBase.getArea() != null && ccBase.getArea().equals(gs.naturalArea) && !gs.mil.defense)
+                                if (gs.frameCount != 0 && gs.firstExpand && ccBase.getArea() != null && ccBase.getArea().equals(gs.naturalArea) && !ecgberht.Modules.MacroManager.isUnderRealBaseAttack(gs))
                                     gs.workerTransfer();
                                 if (gs.frameCount == 0 && gs.mainCC == null) gs.mainCC = new MutablePair<>(ccBase, arg0);
                             }
