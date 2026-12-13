@@ -54,7 +54,7 @@ public class ConfigManager {
             public boolean enableCherryVisDump = false;
             public boolean enableCherryVisDraw = true;
             public boolean enableCherryVisHeatmaps = false;
-            public int cherryVisMaxSlots = 10;
+            public int cherryVisMaxSlots = 40;
             public boolean cherryVisOnlyLosses = false;
             boolean debugDisableAttack = false;
             public boolean humanMode = false;

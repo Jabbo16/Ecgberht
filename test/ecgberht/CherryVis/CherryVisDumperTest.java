@@ -156,5 +156,8 @@ public class CherryVisDumperTest {
         assertEquals(14400, summary.get("game_duration_frames"));
         assertEquals("BioMechFE", summary.get("opening_strategy"));
         assertEquals("FullMech", summary.get("final_strategy"));
+        assertNotNull(summary.get("ended_at_utc"));
+        assertTrue(String.valueOf(summary.get("ended_at_utc")).endsWith("Z"));
+        assertTrue(ConfigManager.getConfig().ecgConfig.cherryVisMaxSlots >= 40);
     }
 }

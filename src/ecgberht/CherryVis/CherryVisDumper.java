@@ -701,7 +701,7 @@ public class CherryVisDumper {
         }
 
         int maxSlots = ConfigManager.getConfig() != null && ConfigManager.getConfig().ecgConfig != null
-                ? ConfigManager.getConfig().ecgConfig.cherryVisMaxSlots : 10;
+                ? ConfigManager.getConfig().ecgConfig.cherryVisMaxSlots : 40;
         String maxSlotsEnv = System.getenv("ECGBERHT_CHERRYVIS_MAX_SLOTS");
         if (maxSlotsEnv != null && !maxSlotsEnv.trim().isEmpty()) {
             try {
@@ -760,6 +760,7 @@ public class CherryVisDumper {
         summary.put("map", mapName != null ? mapName : "Unknown");
         summary.put("opening_strategy", startStrat != null ? startStrat : endStrat);
         summary.put("final_strategy", endStrat != null ? endStrat : "None");
+        summary.put("ended_at_utc", java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString());
         return summary;
     }
 
