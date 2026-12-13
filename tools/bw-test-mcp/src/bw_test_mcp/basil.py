@@ -3,6 +3,8 @@ from __future__ import annotations
 import gzip
 import json
 import re
+import shutil
+import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -12,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .cherryvis import summarize_trace
 from .config import MCP_ROOT
 from .replay import analyze_replay_file
 
@@ -642,4 +645,263 @@ def analyze_basil_games(
         "aggregate": aggregate,
         "matches": analyzed,
         "missing_hashes": dl["missing_hashes"],
+    }
+
+
+def _extract_7z_archive(archive_path: Path, dest_dir: Path) -> str:
+    """Extract a .7z archive using built-in `tar` (Windows/libarchive) or `7z`."""
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    tar_exe = shutil.which("tar")
+    if tar_exe:
+        proc = subprocess.run(
+            [tar_exe, "-xf", str(archive_path), "-C", str(dest_dir)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if proc.returncode == 0:
+            return "tar"
+    seven_zip = shutil.which("7z") or shutil.which("7zz")
+    if seven_zip:
+        proc = subprocess.run(
+            [seven_zip, "x", "-y", f"-o{dest_dir}", str(archive_path)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if proc.returncode == 0:
+            return "7z"
+        raise RuntimeError(f"7z extraction failed: {proc.stderr.strip() or proc.stdout.strip()}")
+    raise RuntimeError("Could not extract .7z archive (neither `tar` with 7z support nor `7z` succeeded).")
+
+
+def _norm_map_name(name: str | None) -> str:
+    if not name:
+        return ""
+    s = re.sub(r"^\(\d+\)", "", str(name).strip())
+    s = re.sub(r"\.(scx|scm)$", "", s, flags=re.IGNORECASE)
+    return re.sub(r"[^a-z0-9]+", "", s.lower())
+
+
+def match_cherryvis_slot_to_game(
+    slot_summary: dict[str, Any],
+    games: list[dict[str, Any]],
+) -> str | None:
+    """Best-effort match from a CherryVis game_summary.json to a BASIL game_hash."""
+    opp = str(slot_summary.get("p1_name") or "").strip().lower()
+    if not opp:
+        return None
+    slot_map = _norm_map_name(slot_summary.get("map"))
+    slot_win = slot_summary.get("p0_win")
+    slot_dur = int(slot_summary.get("game_duration_frames") or 0)
+
+    best_hash: str | None = None
+    best_diff = 10**9
+    for g in games:
+        if str(g.get("opponent") or "").strip().lower() != opp:
+            continue
+        if slot_win is not None and bool(g.get("won")) != bool(slot_win):
+            continue
+        g_map = _norm_map_name(g.get("map"))
+        if slot_map and g_map and slot_map not in g_map and g_map not in slot_map:
+            continue
+        g_dur = int(g.get("duration_frames") or 0)
+        diff = abs(g_dur - slot_dur)
+        if diff <= 240 and diff < best_diff:
+            best_diff = diff
+            best_hash = str(g.get("game_hash") or "")
+    return best_hash or None
+
+
+def inspect_basil_read_dir(
+    extracted_dir: Path,
+    include_trace_summaries: bool = True,
+    recent_games: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Summarize extracted BASIL bwapi-data/read contents (CherryVis slots + learning files)."""
+    total_bytes = 0
+    learning_files = 0
+    cherryvis_bytes = 0
+    cvis_dir = extracted_dir / "cherryvis"
+
+    if extracted_dir.exists():
+        for p in extracted_dir.rglob("*"):
+            if not p.is_file():
+                continue
+            sz = p.stat().st_size
+            total_bytes += sz
+            try:
+                p.relative_to(cvis_dir)
+                cherryvis_bytes += sz
+            except ValueError:
+                if p.suffix.lower() == ".json":
+                    learning_files += 1
+
+    next_slot: int | None = None
+    next_slot_file = cvis_dir / "next_slot.txt"
+    if next_slot_file.exists():
+        try:
+            next_slot = int(next_slot_file.read_text(encoding="utf-8", errors="replace").strip())
+        except ValueError:
+            next_slot = None
+
+    slots: list[dict[str, Any]] = []
+    if cvis_dir.exists():
+        slot_dirs = sorted(
+            [d for d in cvis_dir.iterdir() if d.is_dir() and d.name.endswith(".rep.cvis")],
+            key=lambda d: d.name,
+        )
+        for sdir in slot_dirs:
+            summary_path = sdir / "game_summary.json"
+            trace_path = sdir / "trace.json"
+            summary: dict[str, Any] = {}
+            if summary_path.exists():
+                try:
+                    loaded = json.loads(summary_path.read_text(encoding="utf-8", errors="replace"))
+                    if isinstance(loaded, dict):
+                        summary = loaded
+                except Exception:
+                    summary = {}
+
+            entry: dict[str, Any] = {
+                "slot": sdir.name,
+                "opponent": summary.get("p1_name"),
+                "opponent_race": summary.get("p1_race"),
+                "map": summary.get("map"),
+                "win": summary.get("p0_win"),
+                "duration_frames": summary.get("game_duration_frames"),
+                "duration_time": _format_frames(int(summary.get("game_duration_frames") or 0)),
+                "opening_strategy": summary.get("opening_strategy"),
+                "final_strategy": summary.get("final_strategy"),
+                "ended_at_utc": summary.get("ended_at_utc"),
+                "trace_path": str(trace_path) if trace_path.exists() else None,
+                "trace_bytes": trace_path.stat().st_size if trace_path.exists() else 0,
+                "matched_game_hash": match_cherryvis_slot_to_game(summary, recent_games or []),
+            }
+
+            if include_trace_summaries and trace_path.exists():
+                try:
+                    tsum = summarize_trace(trace_path)
+                    gv = tsum.get("game_values", {}) or {}
+                    entry["telemetry"] = {
+                        "supply_blocked_frames": gv.get("supplyBlockedFrames"),
+                        "production_idle_frames": gv.get("productionIdleFrames"),
+                        "total_commands": gv.get("totalCommandsIssued"),
+                        "own_units_lost": gv.get("ownUnitsLost"),
+                        "enemy_units_destroyed": gv.get("enemyUnitsDestroyed"),
+                        "anomalies": tsum.get("anomalies", []),
+                    }
+                except Exception as exc:
+                    entry["telemetry_error"] = str(exc)
+
+            slots.append(entry)
+
+    return {
+        "extracted_dir": str(extracted_dir),
+        "total_uncompressed_bytes": total_bytes,
+        "total_uncompressed_mb": round(total_bytes / 1_000_000, 2),
+        "cherryvis_bytes": cherryvis_bytes,
+        "cherryvis_mb": round(cherryvis_bytes / 1_000_000, 2),
+        "basil_limit_mb": 100.0,
+        "learning_json_count": learning_files,
+        "next_slot": next_slot,
+        "cherryvis_slot_count": len(slots),
+        "cherryvis_slots": slots,
+    }
+
+
+def fetch_basil_read_archive(
+    bot_name: str = "Ecgberht",
+    force_refresh: bool = False,
+    include_trace_summaries: bool = True,
+    match_recent_days: int = 7,
+    output_dir: Path = BASIL_REPLAYS_DIR,
+) -> dict[str, Any]:
+    """
+    Download and extract BASIL's published bwapi-data/read archive
+    (`https://data.basil-ladder.net/bots/<bot_name>/read.7z`) with ETag caching,
+    returning CherryVis slot summaries, trace paths (queryable via `query_cherryvis`),
+    disk-budget usage, and best-effort matching to recent BASIL game hashes.
+    """
+    bot_dir = output_dir / bot_name / "read_archive"
+    bot_dir.mkdir(parents=True, exist_ok=True)
+    archive_path = bot_dir / "read.7z"
+    extracted_dir = bot_dir / "extracted"
+    meta_path = bot_dir / "read_meta.json"
+
+    prev_meta: dict[str, Any] = {}
+    if meta_path.exists():
+        try:
+            loaded = json.loads(meta_path.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(loaded, dict):
+                prev_meta = loaded
+        except Exception:
+            prev_meta = {}
+
+    url = f"{BASIL_DATA_BASE}/bots/{urllib.parse.quote(bot_name)}/read.7z"
+    headers = {"User-Agent": _USER_AGENT, "Accept": "*/*"}
+    if not force_refresh and prev_meta.get("etag") and archive_path.exists() and extracted_dir.exists():
+        headers["If-None-Match"] = str(prev_meta["etag"])
+
+    downloaded = False
+    extractor_used: str | None = prev_meta.get("extractor")
+    etag = prev_meta.get("etag")
+    last_modified = prev_meta.get("last_modified")
+
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            raw = resp.read()
+            etag = resp.headers.get("ETag") or etag
+            last_modified = resp.headers.get("Last-Modified") or last_modified
+            archive_path.write_bytes(raw)
+            downloaded = True
+    except urllib.error.HTTPError as exc:
+        if exc.code == 304 and extracted_dir.exists():
+            downloaded = False
+        else:
+            raise
+
+    if downloaded or not extracted_dir.exists():
+        if extracted_dir.exists():
+            shutil.rmtree(extracted_dir)
+        extractor_used = _extract_7z_archive(archive_path, extracted_dir)
+        meta_path.write_text(
+            json.dumps(
+                {
+                    "url": url,
+                    "etag": etag,
+                    "last_modified": last_modified,
+                    "archive_bytes": archive_path.stat().st_size,
+                    "extractor": extractor_used,
+                    "fetched_at_utc": datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
+    recent_games: list[dict[str, Any]] = []
+    if match_recent_days > 0:
+        try:
+            recent = fetch_basil_games(bot_name=bot_name, days=match_recent_days, limit=100)
+            recent_games = recent.get("games", []) or []
+        except Exception:
+            recent_games = []
+
+    inspection = inspect_basil_read_dir(
+        extracted_dir=extracted_dir,
+        include_trace_summaries=include_trace_summaries,
+        recent_games=recent_games,
+    )
+    return {
+        "bot_name": bot_name,
+        "url": url,
+        "cache_hit": not downloaded,
+        "etag": etag,
+        "last_modified": last_modified,
+        "archive_path": str(archive_path),
+        "archive_bytes": archive_path.stat().st_size if archive_path.exists() else 0,
+        "extractor": extractor_used,
+        **inspection,
     }

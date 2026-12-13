@@ -227,3 +227,63 @@ def test_basil_analysis_cache_hit_and_invalidation(monkeypatch, tmp_path: Path):
     assert second["aggregate"]["cache_hits"] == 1
     assert second["aggregate"]["cache_misses"] == 0
     assert second["aggregate"]["by_opponent_opening"] == [{"opening": "Forge expand", "games": 1, "wins": 1, "losses": 0}]
+
+
+def test_inspect_basil_read_dir_and_match_slot(tmp_path: Path):
+    import json
+    import zstandard as zstd
+    from bw_test_mcp.basil import inspect_basil_read_dir, match_cherryvis_slot_to_game
+
+    extracted = tmp_path / "extracted"
+    cvis = extracted / "cherryvis"
+    slot0 = cvis / "slot_0.rep.cvis"
+    slot0.mkdir(parents=True)
+    (extracted / "OpponentP_Protoss.json").write_text("{}", encoding="utf-8")
+    (cvis / "next_slot.txt").write_text("1", encoding="utf-8")
+    summary = {
+        "p0_name": "Ecgberht",
+        "p1_name": "OpponentP",
+        "p1_race": "Protoss",
+        "p0_win": True,
+        "game_duration_frames": 26352,
+        "map": "(4)Andromeda.scx",
+        "opening_strategy": "14CC",
+        "final_strategy": "FullMech",
+        "ended_at_utc": "2026-12-12T16:00:00Z",
+    }
+    (slot0 / "game_summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    trace_payload = {
+        "game_values": {
+            "supplyBlockedFrames": 240,
+            "productionIdleFrames": 120,
+            "totalCommandsIssued": 500,
+            "ownUnitsLost": 5,
+            "enemyUnitsDestroyed": 20,
+            "durationFrames": 26352,
+        },
+        "board_updates": {"0": {"minerals": "50"}},
+        "logs": [],
+        "units_first_seen": {},
+    }
+    (slot0 / "trace.json").write_bytes(zstd.ZstdCompressor().compress(json.dumps(trace_payload).encode("utf-8")))
+
+    recent_games = [
+        {
+            "game_hash": "CTR_FADD6861",
+            "opponent": "OpponentP",
+            "map": "Andromeda",
+            "won": True,
+            "duration_frames": 26310,
+        }
+    ]
+    assert match_cherryvis_slot_to_game(summary, recent_games) == "CTR_FADD6861"
+
+    report = inspect_basil_read_dir(extracted, include_trace_summaries=True, recent_games=recent_games)
+    assert report["learning_json_count"] == 1
+    assert report["next_slot"] == 1
+    assert report["cherryvis_slot_count"] == 1
+    slot_info = report["cherryvis_slots"][0]
+    assert slot_info["slot"] == "slot_0.rep.cvis"
+    assert slot_info["matched_game_hash"] == "CTR_FADD6861"
+    assert slot_info["telemetry"]["supply_blocked_frames"] == 240
+    assert slot_info["ended_at_utc"] == "2026-12-12T16:00:00Z"

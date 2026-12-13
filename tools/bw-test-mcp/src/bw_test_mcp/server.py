@@ -16,6 +16,7 @@ from .basil import (
 )
 from .basil import (
     fetch_basil_games as _fetch_basil_games,
+    fetch_basil_read_archive as _fetch_basil_read_archive,
 )
 from .cherryvis import query_trace
 from .config import LOCAL_CONFIG_PATH, RUNS_DIR, resolve_config, save_local_config
@@ -427,6 +428,27 @@ def analyze_basil_games(
         limit=limit,
         include_logs=include_logs,
         use_cache=use_cache,
+    )
+
+
+@mcp.tool()
+def fetch_basil_read_archive(
+    bot_name: str = "Ecgberht",
+    force_refresh: bool = False,
+    include_trace_summaries: bool = True,
+    match_recent_days: int = 7,
+) -> dict[str, Any]:
+    """
+    Download and extract BASIL's published bwapi-data/read archive
+    (`https://data.basil-ladder.net/bots/<bot_name>/read.7z`, cached by ETag),
+    summarizing all saved CherryVis slots (with trace_path ready for `query_cherryvis`),
+    disk budget vs BASIL's 100 MB limit, learning JSON count, and matched BASIL game hashes.
+    """
+    return _fetch_basil_read_archive(
+        bot_name=bot_name,
+        force_refresh=force_refresh,
+        include_trace_summaries=include_trace_summaries,
+        match_recent_days=match_recent_days,
     )
 
 
