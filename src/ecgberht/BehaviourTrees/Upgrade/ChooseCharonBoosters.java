@@ -18,7 +18,9 @@ public class ChooseCharonBoosters extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.tech.UBs.isEmpty() || !gameState.getStrat().trainUnits.contains(UnitType.Terran_Goliath) || gameState.maxGoliaths == 0) {
+            if (gameState.tech.UBs.isEmpty() || !gameState.getStrat().trainUnits.contains(UnitType.Terran_Goliath)
+                    || gameState.maxGoliaths == 0
+                    || ecgberht.Util.Util.countUnitTypeSelf(UnitType.Terran_Goliath) == 0) {
                 return BrainStatus.FAILURE;
             }
             for (ResearchingFacility u : gameState.tech.UBs) {

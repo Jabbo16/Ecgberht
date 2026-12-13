@@ -101,4 +101,25 @@ public class BehaviorUpgradesTest {
         assertFalse(ChooseExpand.isSafeToTakeEarlyNatural(
                 "FullMech", 2, 6, 500, 1, 1, false, false, false, false, true));
     }
+
+    @Test
+    void bioMechGoliathsAndSiegeModeUnderAttackGuardsWork() {
+        // BioMech* strategies unlock Goliaths + Charon Boosters against air threats (e.g. Carriers),
+        // while staying tank-focused when no air threat is present
+        assertTrue(new ecgberht.Strategies.BioMech().trainUnits.contains(UnitType.Terran_Goliath));
+        assertTrue(new ecgberht.Strategies.BioMechFE().trainUnits.contains(UnitType.Terran_Goliath));
+        assertTrue(new ecgberht.Strategies.BioMechGreedyFE().trainUnits.contains(UnitType.Terran_Goliath));
+        assertTrue(new ecgberht.Strategies.BioMechGreedyFE().upgradesToResearch.contains(
+                org.openbw.bwapi4j.type.UpgradeType.Charon_Boosters));
+        assertFalse(ecgberht.BehaviourTrees.Training.ChooseGoliath.shouldTrainGoliath(0, 8, 4, true, false, 300, true));
+        assertTrue(ecgberht.BehaviourTrees.Training.ChooseGoliath.shouldTrainGoliath(0, 8, 4, false, true, 100, true));
+
+        // Do not spend 150m/150g on Siege Mode with 0 Tanks & <2 Factory units while under attack/rush
+        assertTrue(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldDelaySiegeModeForFirstUnits(true, 0, 0, 200, 150));
+        assertTrue(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldDelaySiegeModeForFirstUnits(true, 0, 1, 200, 150));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldDelaySiegeModeForFirstUnits(false, 0, 0, 200, 150));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldDelaySiegeModeForFirstUnits(true, 1, 1, 200, 150));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldDelaySiegeModeForFirstUnits(true, 0, 2, 200, 150));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldDelaySiegeModeForFirstUnits(true, 0, 0, 350, 300));
+    }
 }

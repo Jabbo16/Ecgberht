@@ -45,6 +45,7 @@ public class BioMechFE extends Strategy {
         trainUnits.add(UnitType.Terran_Medic);
         trainUnits.add(UnitType.Terran_Siege_Tank_Tank_Mode);
         trainUnits.add(UnitType.Terran_Wraith);
+        trainUnits.add(UnitType.Terran_Goliath);
     }
 
     @Override
@@ -77,6 +78,7 @@ public class BioMechFE extends Strategy {
         upgradesToResearch.add(UpgradeType.Terran_Infantry_Armor);
         upgradesToResearch.add(UpgradeType.U_238_Shells);
         upgradesToResearch.add(UpgradeType.Terran_Vehicle_Weapons);
+        upgradesToResearch.add(UpgradeType.Charon_Boosters);
     }
 
     @Override

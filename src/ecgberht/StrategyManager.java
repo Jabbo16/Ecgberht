@@ -140,7 +140,8 @@ public class StrategyManager {
         List<String> validTransitions = new ArrayList<>();
         switch (getGs().enemyRace) {
             case Zerg:
-                validTransitions.addAll(Arrays.asList(bGFE.name, bMGFE.name, tPW.name));
+                // Never transition a 2-base 14CC opening into 1-base TwoPortWraith (late 05:35 Starport dies to Mutas)
+                validTransitions.addAll(Arrays.asList(bGFE.name, bMGFE.name, bMFE.name));
                 break;
             case Terran:
             case Protoss:

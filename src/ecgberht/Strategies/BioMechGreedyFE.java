@@ -44,6 +44,7 @@ public class BioMechGreedyFE extends Strategy {
         trainUnits.add(UnitType.Terran_Marine);
         trainUnits.add(UnitType.Terran_Medic);
         trainUnits.add(UnitType.Terran_Siege_Tank_Tank_Mode);
+        trainUnits.add(UnitType.Terran_Goliath);
     }
 
     @Override
@@ -74,6 +75,7 @@ public class BioMechGreedyFE extends Strategy {
     public void initUpgradesToResearch() {
         upgradesToResearch.add(UpgradeType.Terran_Infantry_Weapons);
         upgradesToResearch.add(UpgradeType.Terran_Vehicle_Weapons);
+        upgradesToResearch.add(UpgradeType.Charon_Boosters);
         upgradesToResearch.add(UpgradeType.Terran_Infantry_Armor);
         upgradesToResearch.add(UpgradeType.U_238_Shells);
     }
