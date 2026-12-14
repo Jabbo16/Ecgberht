@@ -33,7 +33,11 @@ public class SendToDrop extends BrainAction {
                     }
                 }
                 gameState.mil.chosenDropShip.setCargo(new TreeSet<>(Collections.singletonList(gameState.chosenWorker)));
-                gameState.mil.chosenDropShip.setTarget(gameState.chosenIsland.getLocation().toPosition());
+                org.openbw.bwapi4j.Position ccCenter = ecgberht.Util.Util.getUnitCenterPosition(
+                        gameState.chosenIsland.getLocation().toPosition(),
+                        org.openbw.bwapi4j.type.UnitType.Terran_Command_Center);
+                org.openbw.bwapi4j.Position safeDrop = gameState.mil.chosenDropShip.findWalkableUnloadPosition(ccCenter, 0);
+                gameState.mil.chosenDropShip.setTarget(safeDrop != null ? safeDrop : ccCenter);
                 gameState.chosenWorkerDrop = gameState.chosenWorker;
                 gameState.chosenWorker = null;
                 return BrainStatus.SUCCESS;

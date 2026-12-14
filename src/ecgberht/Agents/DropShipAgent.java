@@ -477,24 +477,30 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             if (!cargoLoaded.isEmpty() && target != null) return Status.MOVING;
         }
         if (status == Status.PICKING) {
+            int elapsed = pickupStartFrame >= 0 ? (actualFrame - pickupStartFrame) : 0;
             if (role == Role.VULTURE_HARASS) {
-                int elapsed = pickupStartFrame >= 0 ? (actualFrame - pickupStartFrame) : 0;
                 if (VultureDropTactics.shouldLaunchDrop(cargoLoaded.size(), cargoWanted.size(), elapsed) && target != null) {
                     for (Unit u : new HashSet<>(cargoWanted)) releaseVultureControl(u);
                     cargoWanted.clear();
                     pickingUp = null;
                     return Status.MOVING;
                 }
-                if (elapsed > 24 * 16 && cargoLoaded.isEmpty()) {
+                if (elapsed > 24 * 16 && !hasAnyLoadedCargo()) {
                     // Timeout if pickup stalled -> release all Vultures cleanly
                     releaseWantedVultures();
                     cargoWanted.clear();
                     pickingUp = null;
                     return Status.IDLE;
                 }
+            } else if (role == Role.ISLAND_EXPANSION && elapsed > 24 * 25 && !hasAnyLoadedCargo()) {
+                // Prevent permanent islandExpand deadlock if SCV cannot reach Dropship
+                cargoWanted.clear();
+                pickingUp = null;
+                target = null;
+                return Status.IDLE;
             }
             if (!cargoWanted.isEmpty() && unit.getSpaceRemaining() > 0) return Status.PICKING;
-            else if (!cargoLoaded.isEmpty() && target != null) return Status.MOVING;
+            else if (hasAnyLoadedCargo() && target != null) return Status.MOVING;
         }
         if (status == Status.MOVING) {
             if (target == null) return Status.IDLE;
@@ -514,7 +520,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 target = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
                 return Status.RETREAT;
             }
-            if (dropStartFrame >= 0 && actualFrame - dropStartFrame > 24 * 6) {
+            int maxDropFrames = role == Role.ISLAND_EXPANSION ? 24 * 12 : 24 * 6;
+            if (dropStartFrame >= 0 && actualFrame - dropStartFrame > maxDropFrames) {
                 // Drop timed out (e.g., over un-droppable terrain) -> abort safely home
                 dropStartFrame = -1;
                 unloadAttempts = 0;

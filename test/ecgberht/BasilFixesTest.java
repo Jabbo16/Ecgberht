@@ -118,4 +118,35 @@ public class BasilFixesTest {
         assertEquals(1, GameState.computeTargetGasWorkers(320, 3, true, 24 * 10));
         assertEquals(2, GameState.computeTargetGasWorkers(120, 1, true, 24 * 10));
     }
+
+    @Test
+    void islandCheckDropped_releasesOnDeadShipOrIdleAbortAndProceedsOnceOnIsland() {
+        // SCV unloaded on island -> immediately ready to build even before ship transitions to RETREAT
+        assertEquals(
+                ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.DropCheckOutcome.READY_TO_BUILD,
+                ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.evaluateDropState(true, true, false, true, "DROP"));
+        assertEquals(
+                ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.DropCheckOutcome.READY_TO_BUILD,
+                ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.evaluateDropState(true, true, false, false, "DEAD"));
+
+        // Dropship dies while carrying/approaching -> must abort & release islandExpand instead of deadlocking!
+        assertEquals(
+                ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.DropCheckOutcome.ABORT_AND_RELEASE,
+                ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.evaluateDropState(true, false, false, false, "DEAD"));
+
+        // Dropship pickup timed out back to IDLE -> abort & release SCV
+        assertEquals(
+                ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.DropCheckOutcome.ABORT_AND_RELEASE,
+                ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.evaluateDropState(true, false, false, true, "IDLE"));
+
+        // Dropship aborted back to RETREAT and unloaded SCV at home -> abort & release
+        assertEquals(
+                ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.DropCheckOutcome.ABORT_AND_RELEASE,
+                ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.evaluateDropState(true, false, false, true, "RETREAT"));
+
+        // In flight -> WAIT
+        assertEquals(
+                ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.DropCheckOutcome.WAIT,
+                ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.evaluateDropState(true, false, true, true, "MOVING"));
+    }
 }

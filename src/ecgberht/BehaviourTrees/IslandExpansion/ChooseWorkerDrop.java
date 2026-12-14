@@ -17,23 +17,39 @@ public class ChooseWorkerDrop extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
+            if (gameState.mil.chosenDropShip == null || gameState.mil.chosenDropShip.unit == null
+                    || !gameState.mil.chosenDropShip.unit.exists()) {
+                gameState.mil.chosenDropShip = null;
+                gameState.chosenWorker = null;
+                gameState.chosenIsland = null;
+                return BrainStatus.FAILURE;
+            }
             Worker closestWorker = null;
             int frame = gameState.frameCount;
             Position chosen = gameState.mil.chosenDropShip.unit.getPosition();
+            bwem.Area startArea = (gameState.bwem != null && gameState.bwem.getMap() != null
+                    && gameState.getPlayer() != null)
+                    ? gameState.bwem.getMap().getArea(gameState.getPlayer().getStartLocation()) : null;
+            int totalAreas = (gameState.bwem != null && gameState.bwem.getMap() != null)
+                    ? gameState.bwem.getMap().getAreas().size() : 0;
             if (!gameState.workerIdle.isEmpty()) {
                 for (Worker u : gameState.workerIdle) {
-                    if (u.isCarryingMinerals()) continue;
+                    if (u == null || !u.exists() || u.getTransport() != null) continue;
+                    if (u.isCarryingMinerals() || u.isCarryingGas()) continue;
                     if (u.getLastCommandFrame() == frame) continue;
-                    if ((closestWorker == null || u.getDistance(chosen) < closestWorker.getDistance(chosen))) {
+                    if (isWorkerOnIsland(u, totalAreas, startArea)) continue;
+                    if (closestWorker == null || u.getDistance(chosen) < closestWorker.getDistance(chosen)) {
                         closestWorker = u;
                     }
                 }
             }
             if (!gameState.eco.workerMining.isEmpty()) {
                 for (Worker u : gameState.eco.workerMining.keySet()) {
-                    if (u.isCarryingMinerals()) continue;
+                    if (u == null || !u.exists() || u.getTransport() != null) continue;
+                    if (u.isCarryingMinerals() || u.isCarryingGas()) continue;
                     if (u.getLastCommandFrame() == frame) continue;
-                    if ((closestWorker == null || u.getDistance(chosen) < closestWorker.getDistance(chosen)) && !u.isCarryingMinerals()) {
+                    if (isWorkerOnIsland(u, totalAreas, startArea)) continue;
+                    if (closestWorker == null || u.getDistance(chosen) < closestWorker.getDistance(chosen)) {
                         closestWorker = u;
                     }
                 }
@@ -51,6 +67,15 @@ public class ChooseWorkerDrop extends BrainAction {
             e.printStackTrace();
             return BrainStatus.ERROR;
         }
+    }
+
+    private boolean isWorkerOnIsland(Worker u, int totalAreas, bwem.Area startArea) {
+        if (gameState.bwem == null || gameState.bwem.getMap() == null || totalAreas <= 1) return false;
+        bwem.Area area = gameState.bwem.getMap().getArea(u.getTilePosition());
+        if (area == null) return false;
+        boolean sameAsStart = area.equals(startArea);
+        int neighbors = area.getAccessibleNeighbors().size();
+        return ecgberht.Util.ScenarioDetector.isIslandArea(totalAreas, neighbors, sameAsStart);
     }
 }
 

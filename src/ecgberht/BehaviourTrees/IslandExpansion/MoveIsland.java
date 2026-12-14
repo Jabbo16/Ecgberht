@@ -28,11 +28,21 @@ public class MoveIsland extends BrainAction {
             Position realEnd = Util.getUnitCenterPosition(chosenTile.toPosition(), chosenType);
             boolean movedOrNear = chosen.getDistance(realEnd) <= 96 || chosen.move(realEnd);
             if (movedOrNear) {
+                gameState.workerIdle.remove(chosen);
+                if (gameState.eco.workerMining.containsKey(chosen)) {
+                    org.openbw.bwapi4j.unit.MineralPatch mineral = gameState.eco.workerMining.remove(chosen);
+                    if (mineral != null && gameState.eco.mineralsAssigned.containsKey(mineral)) {
+                        gameState.eco.mining = Math.max(0, gameState.eco.mining - 1);
+                        gameState.eco.mineralsAssigned.put(mineral,
+                                Math.max(0, gameState.eco.mineralsAssigned.get(mineral) - 1));
+                    }
+                }
                 gameState.eco.workerBuild.put((SCV) chosen, new MutablePair<>(chosenType, chosenTile));
                 gameState.eco.deltaCash.first += chosenType.mineralPrice();
                 gameState.eco.deltaCash.second += chosenType.gasPrice();
                 gameState.chosenWorkerDrop = null;
                 gameState.chosenIsland = null;
+                gameState.mil.chosenDropShip = null;
                 gameState.islandExpand = false;
                 return BrainStatus.SUCCESS;
             }
