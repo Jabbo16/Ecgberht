@@ -1,10 +1,20 @@
 package ecgberht.Util;
 
+import java.util.List;
+
 /**
- * Pure, unit-testable stutter-step kiting and bunker garrison decision logic
+ * Pure, unit-testable stutter-step kiting, anti-Lurker micro, and bunker garrison decision logic
  * for ranged bio/mech units (Marines, Goliaths, Firebats, unsieged Tanks).
  */
 public class RangedMicro {
+
+    public static final double LURKER_RANGE_PX = 192.0;          // 6 tiles Lurker attack range
+    public static final double LURKER_SPINE_LENGTH_PX = 216.0;   // spine corridor reach including end splash
+    public static final double LURKER_SPINE_HALF_WIDTH_PX = 40.0; // 40px half-width spine splash corridor
+    public static final double LURKER_SIDESTEP_DIST_PX = 64.0;   // 2 tiles perpendicular step out of spine line
+    public static final double LURKER_WAIT_MARGIN_PX = 96.0;     // 3 tiles safe staging margin outside Lurker range
+    public static final double LURKER_SAFE_STAGE_RADIUS_PX = LURKER_RANGE_PX + LURKER_WAIT_MARGIN_PX; // 288px (9 tiles)
+    public static final int LURKER_BIO_MEMORY_FRAMES = 24 * 15;  // 15s memory of remembered burrowed Lurkers
 
     public enum RangedAction {
         WAIT_ATTACK_ANIMATION,
@@ -272,5 +282,226 @@ public class RangedMicro {
             int targetMaxHp,
             int medicEnergy) {
         return isOrderMedicHeal && targetExists && medicEnergy >= 1 && targetHp > 0 && targetHp < targetMaxHp;
+    }
+
+    /**
+     * Returns true if a unit at (unitX, unitY) lies inside a Lurker's 40px-half-width spine corridor
+     * running from (lurkerX, lurkerY) through (targetX, targetY) up to {@link #LURKER_SPINE_LENGTH_PX}.
+     */
+    public static boolean isInLurkerSpineLine(
+            int unitX,
+            int unitY,
+            int lurkerX,
+            int lurkerY,
+            int targetX,
+            int targetY,
+            double halfWidthPx) {
+        double dx = targetX - lurkerX;
+        double dy = targetY - lurkerY;
+        double rayLen = Math.hypot(dx, dy);
+        if (rayLen < 1.0) return false;
+        double rx = dx / rayLen;
+        double ry = dy / rayLen;
+        double ux = unitX - lurkerX;
+        double uy = unitY - lurkerY;
+        double proj = ux * rx + uy * ry;
+        if (proj < 0.0 || proj > LURKER_SPINE_LENGTH_PX) return false;
+        double perpDist = Math.abs(ux * (-ry) + uy * rx);
+        return perpDist <= halfWidthPx;
+    }
+
+    /**
+     * Computes a perpendicular sidestep out of a Lurker spine corridor, stepping toward the side
+     * the unit already leans toward (or splitting left/right deterministically by unitId if dead-center)
+     * with a slight backward component away from the Lurker.
+     */
+    public static int[] computePerpendicularSpineSidestep(
+            int unitX,
+            int unitY,
+            int lurkerX,
+            int lurkerY,
+            int targetX,
+            int targetY,
+            int unitId,
+            double stepPx) {
+        double dx = targetX - lurkerX;
+        double dy = targetY - lurkerY;
+        double rayLen = Math.hypot(dx, dy);
+        if (rayLen < 1.0) {
+            return new int[]{unitX + (unitId % 2 == 0 ? (int) stepPx : -(int) stepPx), unitY};
+        }
+        double rx = dx / rayLen;
+        double ry = dy / rayLen;
+        double perpX = -ry;
+        double perpY = rx;
+        double signedPerp = (unitX - lurkerX) * perpX + (unitY - lurkerY) * perpY;
+        double side;
+        if (Math.abs(signedPerp) >= 6.0) {
+            side = signedPerp > 0.0 ? 1.0 : -1.0;
+        } else {
+            side = (unitId % 2 == 0) ? 1.0 : -1.0;
+        }
+        // Combine perpendicular escape (1.0) with slight backward retreat (+0.25 along lurker->target)
+        double moveX = perpX * side + rx * 0.25;
+        double moveY = perpY * side + ry * 0.25;
+        double norm = Math.hypot(moveX, moveY);
+        double dist = Math.max(48.0, stepPx);
+        return new int[]{
+                (int) Math.round(unitX + (moveX / norm) * dist),
+                (int) Math.round(unitY + (moveY / norm) * dist)
+        };
+    }
+
+    /**
+     * Returns true if a remembered burrowed/undetected Lurker should be treated as an active staging hazard for bio.
+     */
+    public static boolean isRememberedUndetectedLurkerForBio(
+            boolean isLurker,
+            boolean burrowed,
+            boolean visible,
+            boolean detected,
+            boolean lastPositionValid,
+            int framesSinceLastSeen,
+            double distPx) {
+        if (!isLurker || !lastPositionValid) return false;
+        if (framesSinceLastSeen < 0 || framesSinceLastSeen > LURKER_BIO_MEMORY_FRAMES) return false;
+        if (distPx > LURKER_SAFE_STAGE_RADIUS_PX + 192.0) return false;
+        return (burrowed || !visible) && (!visible || !detected);
+    }
+
+    /**
+     * Returns true if (x, y) lies inside {@code safeRadiusPx} of any remembered Lurker position.
+     */
+    public static boolean isInsideAnyLurkerDanger(int x, int y, List<int[]> lurkerPositions, double safeRadiusPx) {
+        if (lurkerPositions == null || lurkerPositions.isEmpty()) return false;
+        for (int[] lp : lurkerPositions) {
+            if (lp != null && lp.length >= 2 && Math.hypot(x - lp[0], y - lp[1]) < safeRadiusPx) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns true when a bio unit is already safely staged outside ALL remembered undetected Lurkers
+     * (waiting for Scan/Vessel) without fleeing all the way back to the main base.
+     */
+    public static boolean shouldHoldLurkerStaging(
+            int unitX,
+            int unitY,
+            List<int[]> undetectedLurkerPositions,
+            boolean hasCloseNonLurkerThreat) {
+        if (hasCloseNonLurkerThreat || undetectedLurkerPositions == null || undetectedLurkerPositions.isEmpty()) {
+            return false;
+        }
+        double minSafeDist = LURKER_SAFE_STAGE_RADIUS_PX - 32.0; // 256px (safely outside 192px spine reach)
+        double maxWatchDist = LURKER_SAFE_STAGE_RADIUS_PX + 160.0; // 448px (14 tiles)
+        boolean anyWithinWatchRange = false;
+        for (int[] lp : undetectedLurkerPositions) {
+            if (lp == null || lp.length < 2) continue;
+            double d = Math.hypot(unitX - lp[0], unitY - lp[1]);
+            if (d < minSafeDist) {
+                return false; // still too close -> must step back to safe staging position first!
+            }
+            if (d <= maxWatchDist) {
+                anyWithinWatchRange = true;
+            }
+        }
+        return anyWithinWatchRange;
+    }
+
+    /**
+     * Computes a nearby safe staging position outside {@code safeRadiusPx} of ALL remembered Lurkers
+     * by combining repulsive vectors from every nearby Lurker with a mild pull toward home,
+     * keeping bio poised right outside spine range instead of fleeing across the map to Main.
+     */
+    public static int[] computeMultiLurkerSafeStagePos(
+            int unitX,
+            int unitY,
+            int homeX,
+            int homeY,
+            List<int[]> lurkerPositions,
+            double safeRadiusPx) {
+        if (lurkerPositions == null || lurkerPositions.isEmpty()) {
+            return new int[]{unitX, unitY};
+        }
+        double repX = 0.0;
+        double repY = 0.0;
+        double maxDeficit = 0.0;
+        for (int[] lp : lurkerPositions) {
+            if (lp == null || lp.length < 2) continue;
+            double dx = unitX - lp[0];
+            double dy = unitY - lp[1];
+            double d = Math.hypot(dx, dy);
+            if (d < safeRadiusPx + 128.0) {
+                double safeD = Math.max(16.0, d);
+                double weight = 1.0 / safeD;
+                if (d < 1.0) {
+                    // Dead on top of lurker -> push toward home
+                    dx = homeX - unitX;
+                    dy = homeY - unitY;
+                    double hLen = Math.hypot(dx, dy);
+                    if (hLen < 1.0) {
+                        dx = 1.0;
+                        dy = 0.0;
+                    } else {
+                        dx /= hLen;
+                        dy /= hLen;
+                    }
+                    repX += dx * weight;
+                    repY += dy * weight;
+                } else {
+                    repX += (dx / d) * weight;
+                    repY += (dy / d) * weight;
+                }
+                double deficit = safeRadiusPx - d;
+                if (deficit > maxDeficit) maxDeficit = deficit;
+            }
+        }
+        double repLen = Math.hypot(repX, repY);
+        double hx = homeX - unitX;
+        double hy = homeY - unitY;
+        double hLen = Math.hypot(hx, hy);
+        double dirX;
+        double dirY;
+        if (repLen > 1e-6) {
+            dirX = repX / repLen;
+            dirY = repY / repLen;
+            if (hLen > 1.0) {
+                dirX = dirX * 0.78 + (hx / hLen) * 0.22;
+                dirY = dirY * 0.78 + (hy / hLen) * 0.22;
+                double n = Math.hypot(dirX, dirY);
+                if (n > 1e-6) {
+                    dirX /= n;
+                    dirY /= n;
+                }
+            }
+        } else if (hLen > 1.0) {
+            dirX = hx / hLen;
+            dirY = hy / hLen;
+        } else {
+            return new int[]{unitX, unitY};
+        }
+
+        double baseAngle = Math.atan2(dirY, dirX);
+        double step = Math.max(80.0, maxDeficit + 32.0);
+        // Prefer the smallest angular deviation that clears ALL remembered Lurkers
+        double[] angleOffsets = {0.0, Math.PI / 6, -Math.PI / 6, Math.PI / 3, -Math.PI / 3,
+                Math.PI / 2, -Math.PI / 2, 2 * Math.PI / 3, -2 * Math.PI / 3};
+        for (double mult : new double[]{1.0, 1.35}) {
+            double r = step * mult;
+            for (double off : angleOffsets) {
+                double a = baseAngle + off;
+                int cx = (int) Math.round(unitX + Math.cos(a) * r);
+                int cy = (int) Math.round(unitY + Math.sin(a) * r);
+                if (!isInsideAnyLurkerDanger(cx, cy, lurkerPositions, safeRadiusPx)) {
+                    return new int[]{cx, cy};
+                }
+            }
+        }
+        return new int[]{
+                (int) Math.round(unitX + Math.cos(baseAngle) * Math.max(128.0, step * 1.5)),
+                (int) Math.round(unitY + Math.sin(baseAngle) * Math.max(128.0, step * 1.5))
+        };
     }
 }

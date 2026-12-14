@@ -62,6 +62,8 @@ public class Squad implements Comparable<Squad> {
     private boolean squadInPushZone = false;
     private boolean squadTanksShellingStaticDef = false;
     private Set<Integer> vanguardTankIds = new HashSet<>();
+    private List<int[]> squadUndetectedLurkerCoords = new ArrayList<>();
+    private List<int[]> squadActiveSpineRays = new ArrayList<>();
 
     Squad(int id, Position center, SimInfo squadSim) {
         this.id = id;
@@ -322,6 +324,7 @@ public class Squad implements Comparable<Squad> {
     void runSquad() {
         computeTankPushState();
         computeSquadMovementState();
+        computeSquadLurkerState();
         List<Position> activeFriendlyMineHazards = collectActiveFriendlyMineHazards();
         Set<Unit> marinesToHeal = new HashSet<>();
         Map<Integer, Integer> reservedSiegeDamage = new HashMap<>();
@@ -652,6 +655,13 @@ public class Squad implements Comparable<Squad> {
                     executeRangedAttackLogic(u);
                     return;
                 }
+                // If only waiting out undetected burrowed Lurkers (no close non-Lurker combat threats),
+                // stage safely outside ALL remembered Lurkers instead of fleeing all the way back to Main!
+                if (!squadUndetectedLurkerCoords.isEmpty() && !hasCloseNonLurkerCombatThreat(u, 288.0)) {
+                    if (handleBioLurkerMicro(u, true)) {
+                        return;
+                    }
+                }
                 Position pos = getGs().getNearestCC(u.position, true);
                 if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
                 if (Util.broodWarDistance(pos, u.position) >= 400) {
@@ -660,6 +670,9 @@ public class Squad implements Comparable<Squad> {
                 }
                 break;
             case ADVANCE:
+                if (handleBioLurkerMicro(u, true)) {
+                    return;
+                }
                 UnitInfo advMine = findSafeEnemyMineToClear(u);
                 if (advMine != null) {
                     UtilMicro.attack(u, advMine);
@@ -699,14 +712,9 @@ public class Squad implements Comparable<Squad> {
                 if (dodgePsionicStorm(u)) {
                     return;
                 }
-                // Pull melee units (Firebats) away from undetected burrowed Lurkers instead of suiciding on spines
-                UnitInfo undetectedMeleeLurker = findNearbyUndetectedLurker(u, 250);
-                if (undetectedMeleeLurker != null) {
-                    Position away = UtilMicro.kiteAwayAlt(u.position, undetectedMeleeLurker.lastPosition);
-                    if (away != null) {
-                        UtilMicro.move((MobileUnit) u.unit, away);
-                        return;
-                    }
+                // Pull melee units (Firebats) away from undetected burrowed Lurkers and spine lines
+                if (handleBioLurkerMicro(u, true)) {
+                    return;
                 }
                 if (attack != null && !u.unit.isStartingAttack() && !u.unit.isAttacking()) {
                     UnitInfo target = Util.getRangedTarget(u, squadSim.enemies, attack);
@@ -761,6 +769,9 @@ public class Squad implements Comparable<Squad> {
                 }
                 break;
             case ADVANCE:
+                if (handleBioLurkerMicro(u, true)) {
+                    return;
+                }
                 Position meleeHold = getTankEscortHoldPosition(u);
                 if (meleeHold != null) {
                     UtilMicro.attack((MobileUnit) u.unit, meleeHold);
@@ -1190,6 +1201,9 @@ public class Squad implements Comparable<Squad> {
         if (dodgePsionicStorm(uInfo)) {
             return;
         }
+        if (handleBioLurkerMicro(uInfo, false)) {
+            return;
+        }
         // Keep healing an active injured organic patient instead of interrupting with HealMove/Move
         Unit currentPatient = u.getOrderTarget();
         if (currentPatient instanceof PlayerUnit) {
@@ -1316,17 +1330,163 @@ public class Squad implements Comparable<Squad> {
         return aux;
     }
 
-    private UnitInfo findNearbyUndetectedLurker(UnitInfo u, int dangerRadiusPx) {
+    /**
+     * Collects all remembered burrowed/undetected Lurkers (15s memory) and active/predicted spine
+     * corridors once per frame for squad bio and BioMech units.
+     * Spine ray tuple format: {lurkerX, lurkerY, targetX, targetY, isActiveBulletFlag}.
+     */
+    private void computeSquadLurkerState() {
+        squadUndetectedLurkerCoords.clear();
+        squadActiveSpineRays.clear();
+        if (center == null) return;
         int frame = getGs().frameCount;
+
         for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-            if (e == null || e.unitType != UnitType.Zerg_Lurker || e.lastPosition == null || !e.lastPositionValid) continue;
-            if (e.burrowed && !e.detected && frame - e.lastVisibleFrame <= 24 * 6) {
-                if (u.position.getDistance(e.lastPosition) <= dangerRadiusPx) {
-                    return e;
+            if (e == null || e.unitType != UnitType.Zerg_Lurker || e.lastPosition == null || !e.lastPositionValid) {
+                continue;
+            }
+            int age = frame - e.lastVisibleFrame;
+            double distToCenter = center.getDistance(e.lastPosition);
+            if (RangedMicro.isRememberedUndetectedLurkerForBio(
+                    true, e.burrowed, e.visible, e.detected, e.lastPositionValid, age, distToCenter)) {
+                squadUndetectedLurkerCoords.add(new int[]{e.lastPosition.getX(), e.lastPosition.getY()});
+            }
+            if ((e.burrowed || !e.visible) && age <= RangedMicro.LURKER_BIO_MEMORY_FRAMES && distToCenter <= 640.0) {
+                Position spineTarget = null;
+                if (e.visible && e.target != null && e.target.exists()) {
+                    spineTarget = e.target.getPosition();
+                } else {
+                    // Predict spine line toward closest friendly ground unit within Lurker range
+                    double bestD = RangedMicro.LURKER_RANGE_PX + 24.0;
+                    for (UnitInfo m : members) {
+                        if (m == null || m.flying || m.position == null) continue;
+                        double d = e.lastPosition.getDistance(m.position);
+                        if (d < bestD) {
+                            bestD = d;
+                            spineTarget = m.position;
+                        }
+                    }
+                }
+                if (spineTarget != null) {
+                    squadActiveSpineRays.add(new int[]{
+                            e.lastPosition.getX(), e.lastPosition.getY(),
+                            spineTarget.getX(), spineTarget.getY(), 0
+                    });
                 }
             }
         }
-        return null;
+
+        // Also capture live Subterranean Spines bullets in flight for immediate perpendicular sidestep
+        if (getGs().getGame() != null && getGs().getGame().getBullets() != null) {
+            for (org.openbw.bwapi4j.Bullet b : getGs().getGame().getBullets()) {
+                if (b == null || !b.isExists()
+                        || b.getType() != org.openbw.bwapi4j.type.BulletType.Subterranean_Spines) {
+                    continue;
+                }
+                Position bp = b.getPosition();
+                if (bp == null || bp.getDistance(center) > 640.0) continue;
+                Position src = (b.getSource() != null && b.getSource().exists()) ? b.getSource().getPosition() : bp;
+                Position tgt = b.getTargetPosition();
+                if (tgt == null || tgt.getDistance(src) < 1.0) {
+                    tgt = new Position(
+                            bp.getX() + (int) Math.round(b.getVelocityX() * 16.0),
+                            bp.getY() + (int) Math.round(b.getVelocityY() * 16.0));
+                }
+                if (src != null && tgt != null && src.getDistance(tgt) >= 1.0) {
+                    squadActiveSpineRays.add(new int[]{
+                            src.getX(), src.getY(), tgt.getX(), tgt.getY(), 1
+                    });
+                }
+            }
+        }
+    }
+
+    private boolean hasCloseNonLurkerCombatThreat(UnitInfo u, double radiusPx) {
+        if (u == null || u.position == null) return false;
+        for (UnitInfo e : squadSim.enemies) {
+            if (e == null || !e.visible || e.isUndetected() || e.unitType == UnitType.Zerg_Lurker) continue;
+            if (!Util.canAttack(e, u)) continue;
+            if (u.getDistance(e) <= radiusPx) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Multi-Lurker staging & 40px spine-corridor perpendicular sidestep for Bio and BioMech escorts.
+     */
+    private boolean handleBioLurkerMicro(UnitInfo u, boolean allowStagingHold) {
+        if (u == null || u.unit == null || u.position == null || u.flying) return false;
+        if (!(u.unit instanceof MobileUnit) || u.unit instanceof SiegeTank) return false;
+        if (u.unit.isAttackFrame() || u.unit.isStartingAttack()) return false;
+        if (squadUndetectedLurkerCoords.isEmpty() && squadActiveSpineRays.isEmpty()) return false;
+
+        int ux = u.position.getX();
+        int uy = u.position.getY();
+
+        // 1. Inside danger radius of ANY remembered undetected Lurker -> move to safe multi-Lurker stage spot
+        if (!squadUndetectedLurkerCoords.isEmpty()
+                && RangedMicro.isInsideAnyLurkerDanger(ux, uy, squadUndetectedLurkerCoords, RangedMicro.LURKER_SAFE_STAGE_RADIUS_PX)) {
+            Position home = getGs().getNearestCC(u.position, false);
+            if (home == null) home = getGs().getPlayer().getStartLocation().toPosition();
+            int[] stage = RangedMicro.computeMultiLurkerSafeStagePos(
+                    ux, uy, home.getX(), home.getY(),
+                    squadUndetectedLurkerCoords, RangedMicro.LURKER_SAFE_STAGE_RADIUS_PX);
+            Position stagePos = Util.cropPosition(new Position(stage[0], stage[1]));
+            if (getGs().getGame().getBWMap().isValidPosition(stagePos)
+                    && getGs().getGame().getBWMap().isWalkable(stagePos.toWalkPosition())) {
+                UtilMicro.move((MobileUnit) u.unit, stagePos);
+                return true;
+            }
+            int[] closest = squadUndetectedLurkerCoords.get(0);
+            Position fallback = UtilMicro.kiteAwayAlt(u.position, new Position(closest[0], closest[1]));
+            if (fallback != null) {
+                UtilMicro.move((MobileUnit) u.unit, fallback);
+                return true;
+            }
+        }
+
+        // 2. Inside a 40px Lurker spine corridor -> step perpendicularly out of the spine line (also in BioMech!)
+        if (!squadActiveSpineRays.isEmpty()) {
+            int cd = (u.unit instanceof GroundAttacker) ? ((GroundAttacker) u.unit).getGroundWeaponCooldown() : 99;
+            boolean isMedic = u.unit instanceof Medic;
+            for (int[] ray : squadActiveSpineRays) {
+                if (!RangedMicro.isInLurkerSpineLine(
+                        ux, uy, ray[0], ray[1], ray[2], ray[3], RangedMicro.LURKER_SPINE_HALF_WIDTH_PX)) {
+                    continue;
+                }
+                boolean activeBullet = ray[4] == 1;
+                double myDistToLurker = Math.hypot(ux - ray[0], uy - ray[1]);
+                double primaryDistToLurker = Math.hypot(ray[2] - ray[0], ray[3] - ray[1]);
+                boolean standingBehindPrimary = myDistToLurker > primaryDistToLurker + 12.0;
+                if (activeBullet || isMedic || cd > 1 || standingBehindPrimary) {
+                    int[] side = RangedMicro.computePerpendicularSpineSidestep(
+                            ux, uy, ray[0], ray[1], ray[2], ray[3],
+                            u.unit.getId(), RangedMicro.LURKER_SIDESTEP_DIST_PX);
+                    Position sidePos = Util.cropPosition(new Position(side[0], side[1]));
+                    if (getGs().getGame().getBWMap().isValidPosition(sidePos)
+                            && getGs().getGame().getBWMap().isWalkable(sidePos.toWalkPosition())) {
+                        UtilMicro.move((MobileUnit) u.unit, sidePos);
+                        return true;
+                    }
+                }
+            }
+        }
+
+        // 3. Safely outside ALL remembered undetected Lurkers -> hold poised staging position for Scan/Vessel
+        if (allowStagingHold && !squadUndetectedLurkerCoords.isEmpty()) {
+            double checkRadius = Math.max(192.0, u.groundRange + 32.0);
+            boolean hasCloseNonLurker = hasCloseNonLurkerCombatThreat(u, checkRadius);
+            if (RangedMicro.shouldHoldLurkerStaging(ux, uy, squadUndetectedLurkerCoords, hasCloseNonLurker)) {
+                if (u.currentOrder != Order.Stop && u.currentOrder != Order.PlayerGuard
+                        && u.currentOrder != Order.MedicHeal) {
+                    UtilMicro.stop((MobileUnit) u.unit);
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean dodgePsionicStorm(UnitInfo u) {
@@ -1473,13 +1633,8 @@ public class Squad implements Comparable<Squad> {
             UtilMicro.attack(u, safeEnemyMine);
             return;
         }
-        UnitInfo undetectedLurker = !u.flying ? findNearbyUndetectedLurker(u, 250) : null;
-        if (undetectedLurker != null && u.unitType != UnitType.Terran_Siege_Tank_Siege_Mode) {
-            Position safeBack = UtilMicro.kiteAwayAlt(u.position, undetectedLurker.lastPosition);
-            if (safeBack != null) {
-                UtilMicro.move((MobileUnit) u.unit, safeBack);
-                return;
-            }
+        if (handleBioLurkerMicro(u, true)) {
+            return;
         }
         UnitInfo target = Util.getRangedTarget(u, squadSim.enemies, attack);
         if (target == null) {
@@ -1552,7 +1707,10 @@ public class Squad implements Comparable<Squad> {
         ctx.targetMovingAway = targetMovingAway;
         ctx.hasCloseMeleeThreat = hasCloseMelee;
         ctx.closestMeleeDist = closestMeleeDist;
-        ctx.nearUndetectedLurker = undetectedLurker != null;
+        ctx.nearUndetectedLurker = !u.flying && !squadUndetectedLurkerCoords.isEmpty()
+                && RangedMicro.isInsideAnyLurkerDanger(
+                        u.position.getX(), u.position.getY(),
+                        squadUndetectedLurkerCoords, RangedMicro.LURKER_SAFE_STAGE_RADIUS_PX);
         ctx.targetIsBurrowedLurker = target.unitType == UnitType.Zerg_Lurker && target.burrowed;
         if (ctx.targetIsBurrowedLurker) {
             int attackersNear = 0;
