@@ -108,12 +108,8 @@ public class Build extends BrainAction {
                 }
 
                 if (!specialCCWalk && distToSite > 128) {
-                    if (!isVisible || !canAfford || distToSite > 192
-                            || chosen.getOrder() == Order.PlayerGuard
-                            || ecgberht.Util.UtilMicro.shouldMineralWalkNow(chosen, realEnd)) {
-                        ecgberht.Util.UtilMicro.moveSCV(chosen, realEnd);
-                        continue;
-                    }
+                    ecgberht.Util.UtilMicro.moveSCV(chosen, realEnd);
+                    continue;
                 }
 
                 if (chosen.getOrder() != Order.PlaceBuilding && isVisible && canAfford) {
@@ -171,7 +167,7 @@ public class Build extends BrainAction {
                     }
                     if (allyBlocking) continue;
 
-                    if (gameState.frameCount - chosen.getLastCommandFrame() < 14) {
+                    if (gameState.frameCount - chosen.getLastCommandFrame() < 24) {
                         continue;
                     }
 

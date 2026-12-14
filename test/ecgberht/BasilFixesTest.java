@@ -354,4 +354,21 @@ public class BasilFixesTest {
         assertFalse(GameState.shouldResetAttackingSquadToIdle(Squad.Status.ATTACK, false, false, false, false, 3));
         assertTrue(GameState.shouldResetAttackingSquadToIdle(Squad.Status.ATTACK, false, false, false, false, 24));
     }
+
+    @Test
+    void tvZAcademyBeforeBayAndMedicCap_preventEarlyBayDelayAndMedicBloat() {
+        // TvZ bio/biomech starts Academy before proactive E-Bay even if raw Lair is seen early (< 04:20)
+        assertTrue(ChooseBay.shouldDeferBayForAcademyInTvZ(Race.Zerg, true, false, false, 24 * 210));
+        // Once Academy is started, or Spire/Mutas/Lurkers confirmed, or past 04:20 -> build Bay immediately
+        assertFalse(ChooseBay.shouldDeferBayForAcademyInTvZ(Race.Zerg, true, true, false, 24 * 210));
+        assertFalse(ChooseBay.shouldDeferBayForAcademyInTvZ(Race.Zerg, true, false, true, 24 * 210));
+        assertFalse(ChooseBay.shouldDeferBayForAcademyInTvZ(Race.Zerg, true, false, false, 24 * 265));
+        assertFalse(ChooseBay.shouldDeferBayForAcademyInTvZ(Race.Zerg, false, false, false, 24 * 210));
+
+        // Medic cap: respects 1:4 ratio and hard-caps at 14 alive Medics
+        assertTrue(ecgberht.BehaviourTrees.Training.ChooseMedic.canTrainMoreMedics(2, 16, 4));
+        assertFalse(ecgberht.BehaviourTrees.Training.ChooseMedic.canTrainMoreMedics(3, 16, 4));
+        assertFalse(ecgberht.BehaviourTrees.Training.ChooseMedic.canTrainMoreMedics(14, 80, 0),
+                "Alive Medics must be hard-capped at 14 to prevent gas starvation");
+    }
 }

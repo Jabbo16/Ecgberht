@@ -75,6 +75,22 @@ public class ChooseBay extends BrainAction {
         return (numCCs >= 2 && frameCount >= 24 * 300) || frameCount >= 24 * 320;
     }
 
+    /**
+     * In TvZ Bio/BioMech (Academy->E-Bay 87.5% WR vs E-Bay->Academy 54.1%), defer proactive Engineering Bay
+     * until Academy is started unless Spire or confirmed Mutas/Lurkers are already seen or past 04:20.
+     * A raw Lair alone still has ~2 minutes before Mutas/Lurkers arrive, so starting Academy first is safer.
+     */
+    public static boolean shouldDeferBayForAcademyInTvZ(
+            Race enemyRace,
+            boolean stratWantsAcademy,
+            boolean hasAcademy,
+            boolean enemyHasSpireOrConfirmedThreat,
+            int frameCount) {
+        if (enemyRace != Race.Zerg || !stratWantsAcademy || hasAcademy) return false;
+        if (enemyHasSpireOrConfirmedThreat) return false;
+        return frameCount < 24 * 260;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -101,11 +117,12 @@ public class ChooseBay extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             // In TvZ Bio/BioMech (Academy->E-Bay 87.5% WR vs E-Bay->Academy 54.1%), start Academy before proactive E-Bay
-            // unless Lair/Mutas/Lurkers are already confirmed or we are past 04:20.
+            // unless Spire or confirmed Mutas/Lurkers are already on the map or we are past 04:20.
             boolean stratWantsAcademy = gameState.getStrat().buildUnits.contains(UnitType.Terran_Academy);
-            if (gameState.enemyRace == Race.Zerg && stratWantsAcademy && !hasAcademy
-                    && !enemyHasLair && !confirmedActiveThreat && !airOrCloak
-                    && gameState.frameCount < 24 * 260) {
+            boolean enemyHasSpire = IntelligenceAgency.enemyHasType(UnitType.Zerg_Spire);
+            if (shouldDeferBayForAcademyInTvZ(
+                    gameState.enemyRace, stratWantsAcademy, hasAcademy,
+                    enemyHasSpire || confirmedActiveThreat, gameState.frameCount)) {
                 return BrainStatus.FAILURE;
             }
             int existingBays = Util.countBuildingAll(UnitType.Terran_Engineering_Bay);

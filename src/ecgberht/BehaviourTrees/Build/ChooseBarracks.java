@@ -46,6 +46,8 @@ public class ChooseBarracks extends BrainAction {
         int stranded = 0;
         for (Barracks b : gameState.tech.MBs) {
             if (b == null || !b.exists()) continue;
+            // Flying/agent-controlled scouting Barracks (e.g. FullMech floating spotter) are NOT stranded proxies!
+            if (b.isFlying() || gameState.mil.agents.containsKey(b)) continue;
             bwem.Area area = (gameState.bwem != null && gameState.bwem.getMap() != null)
                     ? gameState.bwem.getMap().getArea(b.getTilePosition()) : null;
             boolean inMainOrNat = area != null && (area.equals(gameState.naturalArea)

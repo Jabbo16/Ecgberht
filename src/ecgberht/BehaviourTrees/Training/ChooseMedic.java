@@ -15,8 +15,20 @@ import java.util.Set;
 
 public class ChooseMedic extends BrainAction {
 
+    public static final int MAX_ALIVE_MEDICS = 14;
+
     public ChooseMedic(String name, GameState gh) {
         super(name, gh);
+    }
+
+    /**
+     * Enforces both a 1:4 Medic-to-free-Marine ratio and a hard cap of 14 alive Medics
+     * so long TvZ bio games never drain 900+ gas into excess Medics at the expense of Tanks/upgrades.
+     */
+    public static boolean canTrainMoreMedics(int aliveMedics, int aliveMarines, int bunkeredMarines) {
+        if (aliveMedics >= MAX_ALIVE_MEDICS) return false;
+        int freeMarines = Math.max(0, aliveMarines - Math.max(0, bunkeredMarines));
+        return aliveMedics * 4 < freeMarines;
     }
 
     @Override
@@ -49,7 +61,11 @@ public class ChooseMedic extends BrainAction {
                         if (!gameState.tech.DBs.isEmpty()) {
                             marine_count = gameState.tech.DBs.values().stream().mapToInt(Set::size).sum();
                         }
-                        if (!gameState.tech.MBs.isEmpty() && Util.countUnitTypeSelf(UnitType.Terran_Medic) * 4 < Util.countUnitTypeSelf(UnitType.Terran_Marine) - marine_count) {
+                        if (!gameState.tech.MBs.isEmpty()
+                                && canTrainMoreMedics(
+                                        Util.countUnitTypeSelf(UnitType.Terran_Medic),
+                                        Util.countUnitTypeSelf(UnitType.Terran_Marine),
+                                        marine_count)) {
                             for (Barracks b : gameState.tech.MBs) {
                                 if (!gameState.mil.agents.containsKey(b)
                                         && gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Medic)) {

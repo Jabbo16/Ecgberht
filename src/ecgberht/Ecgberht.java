@@ -401,14 +401,19 @@ public class Ecgberht implements BWEventListener {
     }
 
     private static void initUpgradeTree() {
-        // Tier 1.5: Critical combat tech spikes (Stim Packs & Tank Siege Mode)
+        // Tier 1.5: Critical combat tech spikes (Stim Packs, Tank Siege Mode, and U-238 Marine Range after Stim)
         CheckResourcesUpgrade cRUUrg = new CheckResourcesUpgrade("Check Resources Urgent Upgrade", gs);
         ChooseStimUpgrade cSU = new ChooseStimUpgrade("Choose Stimpack upgrade", gs);
         ChooseSiegeMode cSM = new ChooseSiegeMode("Choose Siege Mode", gs);
+        ChooseMarineRange cMRUrg = new ChooseMarineRange("Choose Urgent Marine Range", gs);
         ResearchUpgrade rUUrg = new ResearchUpgrade("Research Urgent Upgrade", gs);
         BrainSelector chooseUrgentUp = new BrainSelector("Choose Urgent Upgrade");
         chooseUrgentUp.addSubNode(new BrainSequence("Check SU", new BrainCondition("Want SU", () -> gs.getStrat().techToResearch.contains(TechType.Stim_Packs)), cSU, cRUUrg));
         chooseUrgentUp.addSubNode(new BrainSequence("Check SM", new BrainCondition("Want SM", () -> gs.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode)), cSM, cRUUrg));
+        chooseUrgentUp.addSubNode(new BrainSequence("Check MR Urgent",
+                new BrainCondition("Want MR Urgent", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.U_238_Shells)
+                        && Util.countUnitTypeSelf(UnitType.Terran_Marine) >= 6),
+                cMRUrg, cRUUrg));
         BrainSequence urgentUpgrader = new BrainSequence("Urgent Upgrader", chooseUrgentUp, rUUrg);
         urgentUpgradeTree = new BrainTree("Urgent Technology");
         urgentUpgradeTree.addSubNode(urgentUpgrader);
@@ -431,12 +436,12 @@ public class Ecgberht implements BWEventListener {
         BrainSelector ChooseUP = new BrainSelector("Choose Upgrade");
         ChooseUP.addSubNode(new BrainSequence("Try Irr", cI, cRU));
         ChooseUP.addSubNode(new BrainSequence("Try EMP", cEMP, cRU));
+        ChooseUP.addSubNode(new BrainSequence("Check MR", new BrainCondition("Want MR", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.U_238_Shells)), cMR, cRU));
         ChooseUP.addSubNode(new BrainSequence("Check WIU", new BrainCondition("Want WIU", () -> gs.getStrat().upgradesToResearch.contains(org.openbw.bwapi4j.type.UpgradeType.Terran_Infantry_Weapons)), cWIU, cRU));
         ChooseUP.addSubNode(new BrainSequence("Check AIU", new BrainCondition("Want AIU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Infantry_Armor)), cAIU, cRU));
         ChooseUP.addSubNode(new BrainSequence("Check VM", new BrainCondition("Want VM", () -> gs.getStrat().techToResearch.contains(TechType.Spider_Mines)), cVM, cRU));
         ChooseUP.addSubNode(new BrainSequence("Check CB", new BrainCondition("Want CB", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Charon_Boosters)), cCB, cRU));
         ChooseUP.addSubNode(new BrainSequence("Check WC", new BrainCondition("Want WC", () -> gs.getStrat().techToResearch.contains(TechType.Cloaking_Field)), cWC, cRU));
-        ChooseUP.addSubNode(new BrainSequence("Check MR", new BrainCondition("Want MR", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.U_238_Shells)), cMR, cRU));
         ChooseUP.addSubNode(new BrainSequence("Check VS", new BrainCondition("Want VS", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Ion_Thrusters)), cVS, cRU));
         ChooseUP.addSubNode(new BrainSequence("Check WMU", new BrainCondition("Want WMU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Vehicle_Weapons)), cWMU, cRU));
         ChooseUP.addSubNode(new BrainSequence("Check AMU", new BrainCondition("Want AMU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Vehicle_Plating)), cAMU, cRU));
