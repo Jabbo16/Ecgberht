@@ -829,11 +829,113 @@ public class MacroManager {
             int availGas,
             int marines,
             boolean underDefense) {
+        return shouldYieldBioForTank(
+                wantsTanks, hasIdleTankFactory, savingGasForTech, canTrainTankByRatio,
+                availMinerals, availGas, marines, underDefense, 1, false);
+    }
+
+    /**
+     * Pure helper: yields Barracks bio production briefly so an idle Machine-Shop Factory can
+     * train Siege Tanks (150m/100g). Against Lurkers, prioritizes getting the first 2 Tanks out
+     * even under active defense instead of feeding single Marines into burrowed Lurkers.
+     */
+    public static boolean shouldYieldBioForTank(
+            boolean wantsTanks,
+            boolean hasIdleTankFactory,
+            boolean savingGasForTech,
+            boolean canTrainTankByRatio,
+            int availMinerals,
+            int availGas,
+            int marines,
+            boolean underDefense,
+            int totalTanks,
+            boolean enemyHasLurkers) {
         if (!wantsTanks || !hasIdleTankFactory || savingGasForTech || !canTrainTankByRatio) return false;
         if (availGas < TANK_GAS_PRICE) return false;
         if (availMinerals >= TANK_MINERAL_PRICE + 50) return false;
+        if (enemyHasLurkers && totalTanks < 2) {
+            return totalTanks == 0 || marines >= 2 || !underDefense;
+        }
         // Never starve emergency early defense when we have almost no Marines to fill Bunkers/fight
         return marines >= 4 || !underDefense;
+    }
+
+    /**
+     * Pure helper: prevents ChooseTank from deadlocking at 0 Tanks while saving gas for Siege Mode
+     * (especially when ChooseSiegeMode is delaying Siege Mode for the first Tank under pressure).
+     */
+    public static boolean shouldBlockTankForCriticalTech(
+            boolean savingForStim,
+            boolean savingForSiege,
+            int totalTanks,
+            boolean enemyHasLurkers) {
+        if (totalTanks <= 0) {
+            // Never delay our very first Tank for Siege Mode; against Lurkers also prioritize Tank #1 over Stim
+            return savingForStim && !enemyHasLurkers;
+        }
+        if (enemyHasLurkers && totalTanks < 2) {
+            return false;
+        }
+        return savingForStim || savingForSiege;
+    }
+
+    /**
+     * Pure helper: yields Barracks minerals briefly when Machine Shop is idle with enough gas for
+     * Tank Siege Mode (150m/150g) so single-Marine spam cannot starve Siege Mode indefinitely.
+     */
+    public static final int SIEGE_MODE_MINERAL_PRICE = 150;
+    public static final int SIEGE_MODE_GAS_PRICE = 150;
+
+    public static boolean shouldYieldBioForSiegeMode(
+            boolean wantsSiege,
+            boolean siegeResearched,
+            boolean siegeResearching,
+            boolean hasIdleMachineShop,
+            int availMinerals,
+            int availGas,
+            int totalTanks,
+            int marines,
+            boolean underDefense) {
+        if (!wantsSiege || siegeResearched || siegeResearching || !hasIdleMachineShop) return false;
+        if (totalTanks <= 0 && underDefense) return false; // train 1st Tank first under pressure
+        if (availGas < SIEGE_MODE_GAS_PRICE) return false;
+        if (availMinerals >= SIEGE_MODE_MINERAL_PRICE + 50) return false;
+        return marines >= 3 || !underDefense;
+    }
+
+    /**
+     * Returns true if we should avoid training a Tank while saving gas for critical tech.
+     */
+    public boolean shouldSaveGasForTankTraining(GameState gs, int totalTanks) {
+        Strategy strat = gs.getStrat();
+        int availGas = getAvailableGas(gs);
+        boolean savingStim = shouldSaveGasForTech(
+                strat.techToResearch.contains(TechType.Stim_Packs),
+                gs.getPlayer().hasResearched(TechType.Stim_Packs),
+                gs.getPlayer().isResearching(TechType.Stim_Packs),
+                hasIdleAcademy(gs),
+                hasGasIncomeOrGas(gs, TechType.Stim_Packs.gasPrice()),
+                availGas,
+                TechType.Stim_Packs.gasPrice());
+        boolean idleShop = hasIdleMachineShop(gs);
+        boolean hasFactoryReadyForShop = gs.tech.Fs.stream()
+                .anyMatch(f -> f != null && f.exists() && f.isCompleted() && !f.isFlying() && f.getAddon() == null && !f.isBuildingAddon());
+        boolean canStartSiege = idleShop
+                || (gs.tech.UBs.stream().noneMatch(u -> u instanceof MachineShop) && hasFactoryReadyForShop);
+        boolean savingSiege = shouldSaveGasForTech(
+                shouldConsiderSiegeModeSaving(
+                        strat.techToResearch.contains(TechType.Tank_Siege_Mode),
+                        Util.getNumberCCs(),
+                        idleShop),
+                gs.getPlayer().hasResearched(TechType.Tank_Siege_Mode),
+                gs.getPlayer().isResearching(TechType.Tank_Siege_Mode),
+                canStartSiege,
+                hasGasIncomeOrGas(gs, TechType.Tank_Siege_Mode.gasPrice()),
+                availGas,
+                TechType.Tank_Siege_Mode.gasPrice());
+        boolean enemyLurkers = IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.LurkerRush
+                || IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg);
+        return shouldBlockTankForCriticalTech(savingStim, savingSiege, totalTanks, enemyLurkers);
     }
 
     /**

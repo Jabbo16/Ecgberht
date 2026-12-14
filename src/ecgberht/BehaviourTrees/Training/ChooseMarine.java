@@ -24,19 +24,37 @@ public class ChooseMarine extends BrainAction {
             if (!gameState.tech.MBs.isEmpty() && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Marine)) {
                 String strat = gameState.getStrat().name;
                 boolean wantsTanks = gameState.getStrat().trainUnits.contains(UnitType.Terran_Siege_Tank_Tank_Mode);
-                boolean savingGas = gameState.macro.shouldSaveGasForCriticalTech(gameState);
-                boolean hasIdleTankFactory = wantsTanks && !savingGas
-                        && gameState.tech.Fs.stream().anyMatch(
-                                f -> gameState.macro.canFacilityTrainNow(gameState, f, UnitType.Terran_Siege_Tank_Tank_Mode));
                 int totalTanks = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
                 int marines = Util.countUnitTypeSelf(UnitType.Terran_Marine);
+                boolean savingGasForTank = gameState.macro.shouldSaveGasForTankTraining(gameState, totalTanks);
+                boolean hasIdleTankFactory = wantsTanks && !savingGasForTank
+                        && gameState.tech.Fs.stream().anyMatch(
+                                f -> gameState.macro.canFacilityTrainNow(gameState, f, UnitType.Terran_Siege_Tank_Tank_Mode));
+                boolean enemyHasLurkers = ecgberht.IntelligenceAgency.getEnemyStrat() == ecgberht.IntelligenceAgency.EnemyStrats.LurkerRush
+                        || ecgberht.IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg);
+                int availMinerals = gameState.macro.getAvailableMinerals(gameState);
+                int availGas = gameState.macro.getAvailableGas(gameState);
                 if (ecgberht.Modules.MacroManager.shouldYieldBioForTank(
                         wantsTanks,
                         hasIdleTankFactory,
-                        savingGas,
+                        savingGasForTank,
                         ecgberht.Modules.MacroManager.canTrainTankByRatio(strat, totalTanks, marines),
-                        gameState.macro.getAvailableMinerals(gameState),
-                        gameState.macro.getAvailableGas(gameState),
+                        availMinerals,
+                        availGas,
+                        marines,
+                        gameState.mil.defense,
+                        totalTanks,
+                        enemyHasLurkers)) {
+                    return BrainStatus.FAILURE;
+                }
+                if (ecgberht.Modules.MacroManager.shouldYieldBioForSiegeMode(
+                        gameState.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode),
+                        gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode),
+                        gameState.getPlayer().isResearching(TechType.Tank_Siege_Mode),
+                        gameState.macro.hasIdleMachineShop(gameState),
+                        availMinerals,
+                        availGas,
+                        totalTanks,
                         marines,
                         gameState.mil.defense)) {
                     return BrainStatus.FAILURE;

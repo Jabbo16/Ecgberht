@@ -30,7 +30,7 @@ public class ChooseTank extends BrainAction {
                 int marines = Util.countUnitTypeSelf(UnitType.Terran_Marine);
                 if (ecgberht.Modules.MacroManager.canTrainTankByRatio(strat, totalTanks, marines)) {
                     if (!gameState.macro.canAffordUnit(gameState, UnitType.Terran_Siege_Tank_Tank_Mode)
-                            || gameState.macro.shouldSaveGasForCriticalTech(gameState)) return BrainStatus.FAILURE;
+                            || gameState.macro.shouldSaveGasForTankTraining(gameState, totalTanks)) return BrainStatus.FAILURE;
                     for (Factory b : gameState.tech.Fs) {
                         if (gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Siege_Tank_Tank_Mode)) {
                             gameState.chosenUnit = UnitType.Terran_Siege_Tank_Tank_Mode;

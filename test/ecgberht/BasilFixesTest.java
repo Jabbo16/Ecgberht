@@ -271,4 +271,36 @@ public class BasilFixesTest {
         assertTrue(ecgberht.BehaviourTrees.AddonBuild.ChooseTower.shouldBuildAnotherControlTower("TwoPortWraith", 1, true));
         assertTrue(ecgberht.BehaviourTrees.AddonBuild.ChooseTower.shouldBuildAnotherControlTower("FullMech", 1, false));
     }
+
+    @Test
+    void bioMechVsLurkers_neverDeadlocksAtZeroTanksAndResearchesSiegeBeforeMines() {
+        // 1st Tank must NEVER be blocked to save gas for Siege Mode (avoids deadlock with shouldDelaySiegeModeForFirstUnits)
+        assertFalse(ecgberht.Modules.MacroManager.shouldBlockTankForCriticalTech(false, true, 0, false));
+        assertFalse(ecgberht.Modules.MacroManager.shouldBlockTankForCriticalTech(true, true, 0, true),
+                "Against Lurkers, Tank #1 takes priority over Stim too");
+        assertFalse(ecgberht.Modules.MacroManager.shouldBlockTankForCriticalTech(false, true, 1, true),
+                "Against Lurkers, Tank #2 is not blocked by Siege saving");
+        assertTrue(ecgberht.Modules.MacroManager.shouldBlockTankForCriticalTech(false, true, 2, true));
+
+        // Barracks yields minerals for Tank #1 against Lurkers even under defense with <4 Marines
+        assertTrue(ecgberht.Modules.MacroManager.shouldYieldBioForTank(
+                true, true, false, true, 100, 120, 1, true, 0, true));
+        assertTrue(ecgberht.Modules.MacroManager.shouldYieldBioForTank(
+                true, true, false, true, 100, 120, 2, true, 1, true));
+        assertFalse(ecgberht.Modules.MacroManager.shouldYieldBioForTank(
+                true, true, false, true, 100, 120, 2, true, 2, false));
+
+        // Barracks also yields minerals when Machine Shop has >=150g ready for Siege Mode
+        assertTrue(ecgberht.Modules.MacroManager.shouldYieldBioForSiegeMode(
+                true, false, false, true, 100, 160, 1, 3, true));
+        assertFalse(ecgberht.Modules.MacroManager.shouldYieldBioForSiegeMode(
+                true, false, false, true, 100, 160, 0, 3, true),
+                "With 0 Tanks under defense, train Tank #1 before yielding for Siege Mode");
+
+        // TvZ vs Lurkers must research Siege Mode before Spider Mines on 1 Machine Shop
+        assertTrue(ecgberht.BehaviourTrees.Upgrade.ChooseVultureMines.shouldDelayMinesForSiegeMode(
+                Race.Zerg, true, false, false, 1, true));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseVultureMines.shouldDelayMinesForSiegeMode(
+                Race.Zerg, true, false, false, 1, false));
+    }
 }

@@ -15,8 +15,8 @@ public class ChooseVultureMines extends BrainAction {
     }
 
     /**
-     * In TvT mech openings, always research Tank Siege Mode before Spider Mines
-     * on a single Machine Shop so we don't fall behind in tank siege line control.
+     * In TvT mech openings or vs Lurkers, always research Tank Siege Mode before Spider Mines
+     * on a single Machine Shop so we don't fall behind in tank siege line control or Lurker range.
      */
     public static boolean shouldDelayMinesForSiegeMode(
             org.openbw.bwapi4j.type.Race enemyRace,
@@ -24,7 +24,18 @@ public class ChooseVultureMines extends BrainAction {
             boolean siegeResearched,
             boolean siegeResearching,
             int machineShopCount) {
-        if (enemyRace != org.openbw.bwapi4j.type.Race.Terran) return false;
+        return shouldDelayMinesForSiegeMode(
+                enemyRace, stratWantsSiege, siegeResearched, siegeResearching, machineShopCount, false);
+    }
+
+    public static boolean shouldDelayMinesForSiegeMode(
+            org.openbw.bwapi4j.type.Race enemyRace,
+            boolean stratWantsSiege,
+            boolean siegeResearched,
+            boolean siegeResearching,
+            int machineShopCount,
+            boolean enemyHasLurkers) {
+        if (enemyRace != org.openbw.bwapi4j.type.Race.Terran && !enemyHasLurkers) return false;
         if (!stratWantsSiege || siegeResearched || siegeResearching) return false;
         return machineShopCount < 2;
     }
@@ -37,12 +48,17 @@ public class ChooseVultureMines extends BrainAction {
             for (ResearchingFacility u : gameState.tech.UBs) {
                 if (u instanceof MachineShop && u.exists() && u.isCompleted()) machineShops++;
             }
+            boolean enemyHasLurkers = ecgberht.IntelligenceAgency.getEnemyStrat() == ecgberht.IntelligenceAgency.EnemyStrats.LurkerRush
+                    || ecgberht.IntelligenceAgency.enemyHasType(
+                            org.openbw.bwapi4j.type.UnitType.Zerg_Lurker,
+                            org.openbw.bwapi4j.type.UnitType.Zerg_Lurker_Egg);
             if (shouldDelayMinesForSiegeMode(
                     gameState.enemyRace,
                     gameState.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode),
                     gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode),
                     gameState.getPlayer().isResearching(TechType.Tank_Siege_Mode),
-                    machineShops)) {
+                    machineShops,
+                    enemyHasLurkers)) {
                 return BrainStatus.FAILURE;
             }
             for (ResearchingFacility u : gameState.tech.UBs) {
