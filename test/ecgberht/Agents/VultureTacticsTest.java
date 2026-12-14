@@ -198,4 +198,24 @@ public class VultureTacticsTest {
         assertFalse(VultureTactics.shouldLayCombatMine(3, true, true, 24 * 5, 2, true, true, false));
         assertFalse(VultureTactics.shouldLayCombatMine(0, true, false, 24 * 5, 2, true, true, false));
     }
+
+    @Test
+    void corneredOrStuckVulture_firesBackInsteadOfFreezingWhenUnableToFlee() {
+        VultureDecisionContext cornered = new VultureDecisionContext();
+        cornered.hp = 60;
+        cornered.hasEnemiesNearby = true;
+        cornered.simLose = true;
+        cornered.onlyKiteableMelees = false;
+        cornered.hasStaticDefenseThreat = true;
+        cornered.hasGoodTarget = false; // e.g. pinned by Dragoons/Cannons
+        cornered.corneredOrStuck = true;
+        cornered.anyGroundTargetInRange = true;
+        cornered.weaponCooldown = 0;
+        assertEquals(VultureAction.ATTACK_TARGET, VultureTactics.decideAction(cornered),
+                "Cornered Vulture unable to flee must shoot back when weapon is ready");
+
+        // On weapon cooldown, still try to evade/unstick
+        cornered.weaponCooldown = 12;
+        assertEquals(VultureAction.EVADE_THREAT, VultureTactics.decideAction(cornered));
+    }
 }

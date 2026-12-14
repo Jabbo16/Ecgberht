@@ -406,6 +406,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 }
             }
 
+            // Detect cornered/stuck state early (even during KITE/EVADE) so trapped Vultures fight back instead of freezing!
+            boolean trappedOrStuck = lastProgressPos != null
+                    && actualFrame - lastProgressFrame >= 18
+                    && myPos.getDistance(lastProgressPos) < 16.0;
+            UnitInfo fallbackInRangeTarget = findClosestGroundTargetInRange(nearbyEnemies, myRange + 16);
+
             VultureTactics.VultureDecisionContext ctx = new VultureTactics.VultureDecisionContext();
             boolean canRepairAtHome = !ecgberht.Util.ScenarioDetector.shouldDisableRepairRetreat(
                     Util.countUnitTypeSelf(UnitType.Terran_SCV));
@@ -446,6 +452,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             ctx.hasViableRaidPath = hasViableRaidPath;
             ctx.raidPathTotalThreat = pathTotalThreat;
             ctx.raidPathPeakStaticThreat = pathPeakStatic;
+            ctx.corneredOrStuck = trappedOrStuck;
+            ctx.anyGroundTargetInRange = ctx.targetInRange || fallbackInRangeTarget != null;
 
             VultureTactics.VultureAction action = VultureTactics.decideAction(ctx);
             if (!ctx.allowRepairRetreat) retreatingForRepair = false;
@@ -482,12 +490,19 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     || action == VultureTactics.VultureAction.LAY_MAP_MINE
                     || action == VultureTactics.VultureAction.MAP_CONTROL_SCOUT
                     || action == VultureTactics.VultureAction.RETREAT_REPAIR
-                    || action == VultureTactics.VultureAction.EVADE_THREAT)
+                    || action == VultureTactics.VultureAction.EVADE_THREAT
+                    || action == VultureTactics.VultureAction.KITE_SAFE)
                     && atHomeRepairWaitStartFrame < 0;
             if (lastProgressPos == null || !attemptingMove || myPos.getDistance(lastProgressPos) >= 24.0) {
                 lastProgressPos = myPos;
                 lastProgressFrame = actualFrame;
             } else if (actualFrame < unstickUntilFrame && unstickTarget != null) {
+                if (cd == 0 && (bestTarget != null && ctx.targetInRange || fallbackInRangeTarget != null)) {
+                    UnitInfo shotTarget = (bestTarget != null && ctx.targetInRange) ? bestTarget : fallbackInRangeTarget;
+                    UtilMicro.attack(unitInfo, shotTarget);
+                    attackUnit = shotTarget;
+                    return false;
+                }
                 UtilMicro.moveExact(unit, unstickTarget);
                 return false;
             } else if (VultureTactics.isStuck(
@@ -498,6 +513,13 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 cachedPath = null;
                 cachedHomePath = null;
                 cachedScoutPath = null;
+                // If trapped with weapon ready and a ground enemy in range, shoot first instead of freezing!
+                if (cd == 0 && (bestTarget != null && ctx.targetInRange || fallbackInRangeTarget != null)) {
+                    UnitInfo shotTarget = (bestTarget != null && ctx.targetInRange) ? bestTarget : fallbackInRangeTarget;
+                    UtilMicro.attack(unitInfo, shotTarget);
+                    attackUnit = shotTarget;
+                    return false;
+                }
                 Position escape = findClearUnstickPosition(myPos);
                 lastProgressPos = myPos;
                 lastProgressFrame = actualFrame;
@@ -531,9 +553,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 case ATTACK_TARGET:
                     retreatingForRepair = false;
                     status = Status.COMBAT;
-                    if (bestTarget != null) {
-                        UtilMicro.attack(unitInfo, bestTarget);
-                        attackUnit = bestTarget;
+                    UnitInfo fireTarget = bestTarget != null ? bestTarget : fallbackInRangeTarget;
+                    if (fireTarget != null) {
+                        UtilMicro.attack(unitInfo, fireTarget);
+                        attackUnit = fireTarget;
                     }
                     break;
 
@@ -714,6 +737,21 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             cachedPathPeakStatic = computePathPeakStaticThreat(threatMap, cachedPath);
             lastPathFrame = actualFrame;
         }
+    }
+
+    private UnitInfo findClosestGroundTargetInRange(Set<UnitInfo> enemies, double maxRangePx) {
+        UnitInfo best = null;
+        double bestDist = maxRangePx;
+        for (UnitInfo e : enemies) {
+            if (e == null || e.flying || !e.visible || !e.unit.exists() || e.isUndetected()) continue;
+            if (e.unitType == UnitType.Zerg_Larva || e.unitType == UnitType.Zerg_Egg) continue;
+            double d = unitInfo.getDistance(e);
+            if (d <= bestDist) {
+                bestDist = d;
+                best = e;
+            }
+        }
+        return best;
     }
 
     private int countKnownEnemyWorkersNear(Position center, double radius) {

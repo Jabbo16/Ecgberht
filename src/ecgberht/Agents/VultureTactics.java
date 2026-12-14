@@ -66,6 +66,8 @@ public class VultureTactics {
         public double raidPathTotalThreat = 0.0;
         public double raidPathPeakStaticThreat = 0.0;
         public boolean inDropRaidMode = false;
+        public boolean corneredOrStuck = false;
+        public boolean anyGroundTargetInRange = false;
     }
 
     /**
@@ -130,6 +132,10 @@ public class VultureTactics {
 
         // 2. Active enemies nearby
         if (ctx.hasEnemiesNearby) {
+            // Cornered / stuck Vulture unable to move or flee: never sit frozen taking free damage — shoot back!
+            if (ctx.corneredOrStuck && ctx.anyGroundTargetInRange && ctx.weaponCooldown == 0) {
+                return VultureAction.ATTACK_TARGET;
+            }
             boolean packRunByViable = ctx.nearbyAlliedVultures >= 3
                     && ctx.speedResearched
                     && ctx.hasViableRaidPath
