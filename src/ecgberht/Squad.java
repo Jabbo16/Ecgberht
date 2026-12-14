@@ -31,12 +31,16 @@ public class Squad implements Comparable<Squad> {
     private static final Set<Integer> unitsRegroupingInAdvance = new HashSet<>();
     private static final Set<Integer> unitsWaitingForStragglers = new HashSet<>();
     private static final Map<Integer, Integer> unitRegroupRetreatUntilFrame = new HashMap<>();
+    private static final Set<Integer> unitsPullingBackLowHp = new HashSet<>();
+    private static final Map<Integer, Integer> unitLurkerDodgeUntilFrame = new HashMap<>();
 
     public static void resetStaticState() {
         stimResearched = false;
         unitsRegroupingInAdvance.clear();
         unitsWaitingForStragglers.clear();
         unitRegroupRetreatUntilFrame.clear();
+        unitsPullingBackLowHp.clear();
+        unitLurkerDodgeUntilFrame.clear();
     }
 
     public Position attack;
@@ -1574,27 +1578,39 @@ public class Squad implements Comparable<Squad> {
 
         int ux = u.position.getX();
         int uy = u.position.getY();
+        int uid = u.unit.getId();
+        int frame = getGs().frameCount;
+        boolean lurkerDodgeHeld = frame < unitLurkerDodgeUntilFrame.getOrDefault(uid, -1000);
+        double dangerRadius = lurkerDodgeHeld
+                ? RangedMicro.LURKER_SAFE_STAGE_EXIT_RADIUS_PX
+                : RangedMicro.LURKER_SAFE_STAGE_RADIUS_PX;
 
         // 1. Inside danger radius of ANY remembered undetected Lurker -> move to safe multi-Lurker stage spot
         if (!squadUndetectedLurkerCoords.isEmpty()
-                && RangedMicro.isInsideAnyLurkerDanger(ux, uy, squadUndetectedLurkerCoords, RangedMicro.LURKER_SAFE_STAGE_RADIUS_PX)) {
+                && RangedMicro.isInsideAnyLurkerDanger(ux, uy, squadUndetectedLurkerCoords, dangerRadius)) {
             Position home = getGs().getNearestCC(u.position, false);
             if (home == null) home = getGs().getPlayer().getStartLocation().toPosition();
             int[] stage = RangedMicro.computeMultiLurkerSafeStagePos(
                     ux, uy, home.getX(), home.getY(),
-                    squadUndetectedLurkerCoords, RangedMicro.LURKER_SAFE_STAGE_RADIUS_PX);
+                    squadUndetectedLurkerCoords, RangedMicro.LURKER_SAFE_STAGE_EXIT_RADIUS_PX);
             Position stagePos = Util.cropPosition(new Position(stage[0], stage[1]));
             if (getGs().getGame().getBWMap().isValidPosition(stagePos)
                     && getGs().getGame().getBWMap().isWalkable(stagePos.toWalkPosition())) {
+                unitLurkerDodgeUntilFrame.put(uid, frame + 14);
                 UtilMicro.move((MobileUnit) u.unit, stagePos);
                 return true;
             }
             int[] closest = squadUndetectedLurkerCoords.get(0);
             Position fallback = UtilMicro.kiteAwayAlt(u.position, new Position(closest[0], closest[1]));
             if (fallback != null) {
+                unitLurkerDodgeUntilFrame.put(uid, frame + 14);
                 UtilMicro.move((MobileUnit) u.unit, fallback);
                 return true;
             }
+        }
+        if (lurkerDodgeHeld) {
+            // Let an active sidestep/stage move settle for 14f instead of ping-ponging back on the next frame
+            return true;
         }
 
         // 2. Inside a 40px Lurker spine corridor -> step perpendicularly out of the spine line (also in BioMech!)
@@ -1617,6 +1633,7 @@ public class Squad implements Comparable<Squad> {
                     Position sidePos = Util.cropPosition(new Position(side[0], side[1]));
                     if (getGs().getGame().getBWMap().isValidPosition(sidePos)
                             && getGs().getGame().getBWMap().isWalkable(sidePos.toWalkPosition())) {
+                        unitLurkerDodgeUntilFrame.put(uid, frame + 14);
                         UtilMicro.move((MobileUnit) u.unit, sidePos);
                         return true;
                     }
@@ -1967,50 +1984,64 @@ public class Squad implements Comparable<Squad> {
         if (handleBioLurkerMicro(u, true)) {
             return;
         }
-        // Pull critically wounded Marines (< 20 HP) behind a nearby Medic with energy so healthier Marines soak fire
-        if (u.unit instanceof Marine && u.health < RangedMicro.MARINE_LOW_HP_PULLBACK_THRESHOLD && u.position != null) {
-            UnitInfo nearestMedic = null;
-            double nearestMedicDist = Double.MAX_VALUE;
-            for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
-                if (ally == null || ally.unit == null || !ally.unit.exists() || ally.position == null) continue;
-                if (!(ally.unit instanceof Medic) || ((Medic) ally.unit).getEnergy() < 5) continue;
-                double d = u.position.getDistance(ally.position);
-                if (d < nearestMedicDist) {
-                    nearestMedicDist = d;
-                    nearestMedic = ally;
+        // Pull critically wounded Marines (< 20 HP enter, >= 30 HP exit hysteresis) behind a nearby Medic with energy
+        if (u.unit instanceof Marine && u.position != null) {
+            int mId = u.unit.getId();
+            boolean wasPullingBack = unitsPullingBackLowHp.contains(mId);
+            int hpCap = wasPullingBack
+                    ? RangedMicro.MARINE_LOW_HP_PULLBACK_EXIT_THRESHOLD
+                    : RangedMicro.MARINE_LOW_HP_PULLBACK_THRESHOLD;
+            if (u.health >= hpCap) {
+                unitsPullingBackLowHp.remove(mId);
+            } else {
+                UnitInfo nearestMedic = null;
+                double nearestMedicDist = Double.MAX_VALUE;
+                for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
+                    if (ally == null || ally.unit == null || !ally.unit.exists() || ally.position == null) continue;
+                    if (!(ally.unit instanceof Medic) || ((Medic) ally.unit).getEnergy() < 5) continue;
+                    double d = u.position.getDistance(ally.position);
+                    if (d < nearestMedicDist) {
+                        nearestMedicDist = d;
+                        nearestMedic = ally;
+                    }
                 }
-            }
-            if (nearestMedic != null) {
-                Position closestThreatPos = null;
-                double closestThreatDist = Double.MAX_VALUE;
-                boolean insideThreatRange = false;
-                for (UnitInfo e : squadSim.enemies) {
-                    if (e == null || !e.visible || e.isUndetected() || e.lastPosition == null) continue;
-                    if (!Util.canAttack(e, u)) continue;
-                    double d = u.getDistance(e);
-                    int eRange = Util.getAttackRange(e, u);
-                    if (d <= Math.max(eRange + 32, 160)) {
-                        insideThreatRange = true;
-                        if (d < closestThreatDist) {
-                            closestThreatDist = d;
-                            closestThreatPos = e.lastPosition;
+                if (nearestMedic != null) {
+                    Position closestThreatPos = null;
+                    double closestThreatDist = Double.MAX_VALUE;
+                    boolean insideThreatRange = false;
+                    for (UnitInfo e : squadSim.enemies) {
+                        if (e == null || !e.visible || e.isUndetected() || e.lastPosition == null) continue;
+                        if (!Util.canAttack(e, u)) continue;
+                        double d = u.getDistance(e);
+                        int eRange = Util.getAttackRange(e, u);
+                        if (d <= Math.max(eRange + 32, 160)) {
+                            insideThreatRange = true;
+                            if (d < closestThreatDist) {
+                                closestThreatDist = d;
+                                closestThreatPos = e.lastPosition;
+                            }
                         }
                     }
-                }
-                if (closestThreatPos != null && RangedMicro.shouldLowHpMarinePullback(
-                        true, u.health, true, nearestMedicDist, insideThreatRange)) {
-                    int[] pull = RangedMicro.computePullbackBehindMedicPos(
-                            u.position.getX(), u.position.getY(),
-                            nearestMedic.position.getX(), nearestMedic.position.getY(),
-                            closestThreatPos.getX(), closestThreatPos.getY(), 48.0);
-                    Position pullPos = Util.cropPosition(new Position(pull[0], pull[1]));
-                    if (getGs().getGame().getBWMap().isValidPosition(pullPos)
-                            && getGs().getGame().getBWMap().isWalkable(pullPos.toWalkPosition())) {
-                        UtilMicro.move((MobileUnit) u.unit, pullPos);
+                    if (closestThreatPos != null && RangedMicro.shouldLowHpMarinePullback(
+                            true, u.health, true, nearestMedicDist, insideThreatRange, wasPullingBack)) {
+                        unitsPullingBackLowHp.add(mId);
+                        int[] pull = RangedMicro.computePullbackBehindMedicPos(
+                                u.position.getX(), u.position.getY(),
+                                nearestMedic.position.getX(), nearestMedic.position.getY(),
+                                closestThreatPos.getX(), closestThreatPos.getY(), 48.0);
+                        Position pullPos = Util.cropPosition(new Position(pull[0], pull[1]));
+                        if (getGs().getGame().getBWMap().isValidPosition(pullPos)
+                                && getGs().getGame().getBWMap().isWalkable(pullPos.toWalkPosition())) {
+                            UtilMicro.move((MobileUnit) u.unit, pullPos);
+                        } else {
+                            UtilMicro.move((MobileUnit) u.unit, nearestMedic.position);
+                        }
+                        return;
                     } else {
-                        UtilMicro.move((MobileUnit) u.unit, nearestMedic.position);
+                        unitsPullingBackLowHp.remove(mId);
                     }
-                    return;
+                } else {
+                    unitsPullingBackLowHp.remove(mId);
                 }
             }
         }

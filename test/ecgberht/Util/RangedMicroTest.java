@@ -220,9 +220,21 @@ public class RangedMicroTest {
     @Test
     void lowHpMarinePullbackAndIdleMedicBehindFront_protectBioVanguard() {
         // Wounded Marine (15 HP < 20) near Medic (120px) under enemy threat -> PULL BACK!
-        assertTrue(RangedMicro.shouldLowHpMarinePullback(true, 15, true, 120.0, true));
-        // 20 HP or healthy -> stay fighting
-        assertFalse(RangedMicro.shouldLowHpMarinePullback(true, 20, true, 120.0, true));
+        assertTrue(RangedMicro.shouldLowHpMarinePullback(true, 15, true, 120.0, true, false));
+        // Hysteresis: once pulling back, stays pulling back at 22 HP until healed >= 30 HP!
+        assertTrue(RangedMicro.shouldLowHpMarinePullback(true, 22, true, 120.0, true, true));
+        assertFalse(RangedMicro.shouldLowHpMarinePullback(true, 30, true, 120.0, true, true));
+        // 20 HP or healthy (when not already pulling back) -> stay fighting
+        assertFalse(RangedMicro.shouldLowHpMarinePullback(true, 20, true, 120.0, true, false));
+        // Stationary non-attacking building already well in range does NOT spam MOVE_CLOSER every cooldown
+        RangedDecisionContext bldg = new RangedDecisionContext();
+        bldg.myRange = 160.0;
+        bldg.distToTarget = 110.0;
+        bldg.weaponCooldown = 10;
+        bldg.remainingLatencyFrames = 2;
+        bldg.targetCanAttackMe = false;
+        bldg.targetIsNonAttackingBuilding = true;
+        assertEquals(RangedAction.SHOOT_TARGET, RangedMicro.decideRangedAction(bldg));
         // No nearby Medic with energy or Medic too far -> don't run across map
         assertFalse(RangedMicro.shouldLowHpMarinePullback(true, 15, false, 120.0, true));
         assertFalse(RangedMicro.shouldLowHpMarinePullback(true, 15, true, 320.0, true));

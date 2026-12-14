@@ -19,7 +19,9 @@ public class RangedMicro {
     public static final int LURKER_BIO_MEMORY_FRAMES = 24 * 15;  // 15s memory of remembered burrowed Lurkers
     public static final double STIM_MEDIC_RADIUS_PX = 6 * 32;    // 6 tiles Medic energy lookback for Stim budgeting
     public static final double MEDIC_ENERGY_PER_STIM = 5.0;      // 10 HP stim cost / 2 HP per Medic energy
-    public static final int MARINE_LOW_HP_PULLBACK_THRESHOLD = 20; // pull wounded Marines (< 20 HP) behind Medics
+    public static final int MARINE_LOW_HP_PULLBACK_THRESHOLD = 20;      // pull wounded Marines (< 20 HP) behind Medics
+    public static final int MARINE_LOW_HP_PULLBACK_EXIT_THRESHOLD = 30; // resume fighting once healed >= 30 HP (hysteresis)
+    public static final double LURKER_SAFE_STAGE_EXIT_RADIUS_PX = LURKER_SAFE_STAGE_RADIUS_PX + 32.0; // 320px exit hysteresis
     public static final double MEDIC_BEHIND_FRONT_OFFSET_PX = 64.0; // idle Medics stage 2 tiles behind bio front
     public static final double DEFENSIVE_LEASH_RADIUS_PX = 224.0;   // 7 tiles leash around Bunker/Tank defense anchor
     public static final double RETREAT_VOLLEY_MIN_HP_RATIO = 0.35;  // skip retreat stop-shot if critically low HP
@@ -153,12 +155,14 @@ public class RangedMicro {
             return RangedAction.KITE_BACK;
         }
 
-        // Close distance against sieged tanks, repairing bunker SCVs, or defenseless buildings
-        boolean shouldCloseIn = ctx.targetIsSiegedTank
-                || ctx.targetIsRepairingBunkerSCV
-                || ctx.targetIsNonAttackingBuilding;
-        if (shouldCloseIn) {
+        // Close distance against sieged tanks or repairing bunker SCVs; for stationary non-attacking
+        // buildings, only step closer when near the edge of range to avoid Move<->Attack1 churn!
+        if (ctx.targetIsSiegedTank || ctx.targetIsRepairingBunkerSCV) {
             return ctx.distToTarget > 32.0 ? RangedAction.MOVE_CLOSER : RangedAction.SHOOT_TARGET;
+        }
+        if (ctx.targetIsNonAttackingBuilding) {
+            return ctx.distToTarget > Math.max(32.0, ctx.myRange - 24.0)
+                    ? RangedAction.MOVE_CLOSER : RangedAction.SHOOT_TARGET;
         }
 
         // Never kite targets that cannot attack us (Overlords, Shuttles, Medics, High Templars, ground vs air, etc.)
@@ -589,10 +593,27 @@ public class RangedMicro {
             boolean hasNearbyMedicWithEnergy,
             double distToNearestMedicPx,
             boolean enemyInsideThreatRange) {
+        return shouldLowHpMarinePullback(
+                isMarine, hp, hasNearbyMedicWithEnergy, distToNearestMedicPx, enemyInsideThreatRange, false);
+    }
+
+    /**
+     * Hysteresis-backed low-HP Marine pullback (< 20 HP enter, >= 30 HP exit) preventing
+     * 19 <-> 20 HP oscillation every 2 frames while a Medic heals the retreating Marine.
+     */
+    public static boolean shouldLowHpMarinePullback(
+            boolean isMarine,
+            int hp,
+            boolean hasNearbyMedicWithEnergy,
+            double distToNearestMedicPx,
+            boolean enemyInsideThreatRange,
+            boolean currentlyPullingBack) {
         if (!isMarine || !hasNearbyMedicWithEnergy || !enemyInsideThreatRange) {
             return false;
         }
-        if (hp <= 0 || hp >= MARINE_LOW_HP_PULLBACK_THRESHOLD) {
+        if (hp <= 0) return false;
+        int threshold = currentlyPullingBack ? MARINE_LOW_HP_PULLBACK_EXIT_THRESHOLD : MARINE_LOW_HP_PULLBACK_THRESHOLD;
+        if (hp >= threshold) {
             return false;
         }
         return distToNearestMedicPx <= 256.0;
