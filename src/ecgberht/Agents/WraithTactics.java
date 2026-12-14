@@ -39,6 +39,9 @@ public class WraithTactics {
         public double currentTileAirThreat = 0.0;
         public boolean hasNonDetectorAirThreatNearby = false;
         public boolean aaThreatActivelyEngaging = true;
+        public boolean hasStaticAirDefenseNearby = false;
+        public boolean canWinLocalAirFight = false;
+        public boolean attackedByAirThreat = false;
         public boolean hasValidTarget = false;
         public boolean targetInWeaponRange = false;
         public double targetTileAirThreat = 0.0;
@@ -94,9 +97,21 @@ public class WraithTactics {
             }
         }
 
-        // 3. Anti-air evasion when NOT safely cloaked
+        // 3. Anti-air self-defense vs evasion when NOT safely cloaked (light-air hit-and-run pattern)
         if (!safelyCloaked) {
-            // Taking lethal or moderate AA exposure: dodge unless weapon is ready to snipe a safe target right now
+            boolean canFightBack = !ctx.hasStaticAirDefenseNearby
+                    && ctx.hasValidTarget
+                    && ctx.hp > LOW_HP_RETREAT_THRESHOLD
+                    && (ctx.canWinLocalAirFight || ctx.attackedByAirThreat);
+            if (canFightBack) {
+                if (ctx.weaponReady) {
+                    return WraithAction.ATTACK_TARGET;
+                }
+                if (ctx.aaThreatActivelyEngaging || ctx.currentTileAirThreat > 0.0) {
+                    return WraithAction.DODGE_AA;
+                }
+            }
+            // Otherwise fleeing is better (static AA, outnumbered/losing sim, or low HP): dodge unless safe snipe
             if (ctx.currentTileAirThreat >= 12.0) {
                 if (ctx.hasValidTarget && ctx.targetInWeaponRange && ctx.weaponReady
                         && ctx.targetIsHighValue && ctx.currentTileAirThreat < 20.0 && ctx.hp > 70) {
@@ -111,8 +126,11 @@ public class WraithTactics {
 
         // 4. Attack safe high-priority target (or any target over non-detector AA while safely cloaked!)
         if (ctx.hasValidTarget) {
-            // Allow healthy uncloaked Wraiths to engage a single medium AA unit (weight 12.0: Dragoon/Hydra/Muta/Wraith)
-            boolean targetSafe = safelyCloaked || ctx.targetTileAirThreat < 12.0
+            boolean selfDefenseEngage = !ctx.hasStaticAirDefenseNearby
+                    && ctx.hp > LOW_HP_RETREAT_THRESHOLD
+                    && (ctx.canWinLocalAirFight || ctx.attackedByAirThreat);
+            // Allow healthy uncloaked Wraiths to engage a single medium AA unit or winable air fight
+            boolean targetSafe = safelyCloaked || selfDefenseEngage || ctx.targetTileAirThreat < 12.0
                     || (ctx.targetTileAirThreat <= 12.0 && ctx.hp > 70);
             if (targetSafe) {
                 if (ctx.targetInWeaponRange || !ctx.hasSafeRaidPath) {
@@ -278,6 +296,7 @@ public class WraithTactics {
     }
 
     public static double getTargetBaseValue(UnitType type, boolean cloakResearched, int alliedWraithCount) {
+        if (type == UnitType.Zerg_Scourge) return 34.0; // must snipe Scourge immediately before impact
         if (type == UnitType.Zerg_Overlord) {
             // Prioritize Overlords above Drones when we have Cloak (removes detector!) or 2+ Wraiths (fast snipe)
             return (cloakResearched || alliedWraithCount >= 2) ? 28.0 : 21.0;
@@ -285,11 +304,13 @@ public class WraithTactics {
         if (type == UnitType.Terran_SCV || type == UnitType.Protoss_Probe || type == UnitType.Zerg_Drone) return 26.0;
         if (type == UnitType.Protoss_Shuttle || type == UnitType.Terran_Dropship || type == UnitType.Protoss_Reaver
                 || type == UnitType.Protoss_High_Templar || type == UnitType.Zerg_Defiler) return 20.0;
+        if (type == UnitType.Terran_Wraith || type == UnitType.Zerg_Mutalisk
+                || type == UnitType.Protoss_Corsair || type == UnitType.Terran_Valkyrie) return 18.0;
         if (type == UnitType.Terran_Siege_Tank_Siege_Mode || type == UnitType.Terran_Siege_Tank_Tank_Mode
                 || type == UnitType.Zerg_Lurker) return 15.0;
+        if (type == UnitType.Protoss_Observer) return 14.0;
         if (type == UnitType.Terran_Medic || type == UnitType.Protoss_Dark_Templar || type == UnitType.Protoss_Zealot
                 || type == UnitType.Zerg_Zergling || type == UnitType.Terran_Vulture) return 9.0;
-        if (type == UnitType.Terran_Wraith || type == UnitType.Zerg_Mutalisk || type == UnitType.Protoss_Observer) return 12.0;
         if (type.isBuilding() && !type.canAttack()) return 2.0;
         return 4.0;
     }

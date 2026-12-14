@@ -85,16 +85,28 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
 
             // Detect nearby active (non-fleeing) AA threats that can actually shoot air
             boolean hasNonDetectorAA = false;
+            boolean hasStaticAirDefenseNearby = false;
+            boolean attackedByAirThreat = false;
             boolean hasVisibleFleeingAAOnly = true;
             boolean sawAnyVisibleAA = false;
+            UnitInfo closestAirAttacker = null;
+            double closestAirAttackerDist = Double.MAX_VALUE;
             SimInfo airSim = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.AIR);
             if (airSim != null && airSim.enemies != null) {
                 for (UnitInfo e : airSim.enemies) {
-                    if (e == null || !e.visible || !Util.canAttack(e, unitInfo)) continue;
+                    if (e == null || !e.visible) continue;
+                    boolean isScourge = e.unitType == UnitType.Zerg_Scourge;
+                    if (!isScourge && !Util.canAttack(e, unitInfo)) continue;
                     double dist = unitInfo.getPredictedDistance(e);
-                    int eAirRange = Util.getAttackRange(e, unitInfo);
-                    if (dist <= eAirRange + 96) {
+                    int eAirRange = isScourge ? 160 : Util.getAttackRange(e, unitInfo);
+                    int dangerMargin = (e.flying || isScourge) ? 160 : 96;
+                    if (dist <= eAirRange + dangerMargin) {
                         sawAnyVisibleAA = true;
+                        if (Util.isStaticDefense(e.unitType) || e.unitType == UnitType.Terran_Missile_Turret
+                                || e.unitType == UnitType.Zerg_Spore_Colony || e.unitType == UnitType.Protoss_Photon_Cannon
+                                || e.unitType == UnitType.Terran_Bunker) {
+                            hasStaticAirDefenseNearby = true;
+                        }
                         boolean fleeing = !e.unitType.isBuilding() && e.position != null
                                 && !e.unit.isAttacking() && !e.unit.isStartingAttack()
                                 && ecgberht.Util.RangedMicro.isTargetFleeing(
@@ -106,6 +118,13 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                             if (!ThreatMap.isDetectorType(e.unitType)) {
                                 hasNonDetectorAA = true;
                             }
+                            if (e.flying || isScourge) {
+                                attackedByAirThreat = true;
+                                if (dist < closestAirAttackerDist) {
+                                    closestAirAttackerDist = dist;
+                                    closestAirAttacker = e;
+                                }
+                            }
                         }
                     }
                 }
@@ -115,6 +134,9 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             boolean aaThreatActivelyEngaging = sawAnyVisibleAA
                     ? !hasVisibleFleeingAAOnly
                     : (curAirThreat >= 18.0);
+            boolean canWinLocalAirFight = !hasStaticAirDefenseNearby
+                    && sawAnyVisibleAA && !hasVisibleFleeingAAOnly
+                    && airSim != null && !airSim.lose;
 
             int nearbyAlliedWraiths = countNearbyAlliedWraiths(myPos, 320);
 
@@ -134,8 +156,9 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             }
             Position raidGoal = cachedGoal;
             boolean enRouteToMineralRaid = raidGoal != null && myPos.getDistance(raidGoal) > 240;
+            boolean selfDefenseMode = !hasStaticAirDefenseNearby && (canWinLocalAirFight || attackedByAirThreat);
             UnitInfo bestTarget = chooseBestTarget(candidates, threatMap, safelyCloaked, enRouteToMineralRaid,
-                    cloakResearched, nearbyAlliedWraiths);
+                    cloakResearched, nearbyAlliedWraiths, selfDefenseMode);
 
             // Build decision context
             WraithTactics.WraithDecisionContext ctx = new WraithTactics.WraithDecisionContext();
@@ -154,6 +177,9 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             ctx.currentTileAirThreat = curAirThreat;
             ctx.hasNonDetectorAirThreatNearby = hasNonDetectorAA;
             ctx.aaThreatActivelyEngaging = aaThreatActivelyEngaging;
+            ctx.hasStaticAirDefenseNearby = hasStaticAirDefenseNearby;
+            ctx.canWinLocalAirFight = canWinLocalAirFight;
+            ctx.attackedByAirThreat = attackedByAirThreat;
             ctx.hasSafeRaidPath = cachedPath != null && cachedPath.reachable;
 
             if (bestTarget != null) {
@@ -187,9 +213,18 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
 
                 case DODGE_AA:
                     status = Status.KITE;
+                    if (actualFrame - lastSteerMoveFrame < STEER_MOVE_COOLDOWN_FRAMES) return false;
+                    // When kiting an air attacker (Scourge/Mutalisk/Wraith) during weapon cooldown, fly directly away at full speed
+                    if (attackedByAirThreat && closestAirAttacker != null && closestAirAttacker.lastPosition != null) {
+                        Position kiteAway = UtilMicro.kiteAwayAlt(myPos, closestAirAttacker.lastPosition);
+                        if (kiteAway != null) {
+                            UtilMicro.move(unit, kiteAway);
+                            lastSteerMoveFrame = actualFrame;
+                            return false;
+                        }
+                    }
                     Position dodgeGoal = bestTarget != null ? bestTarget.lastPosition : raidGoal;
                     if (threatMap != null) {
-                        if (actualFrame - lastSteerMoveFrame < STEER_MOVE_COOLDOWN_FRAMES) return false;
                         Position safeStep = threatMap.computeSafeSteering(myPos, dodgeGoal, true, safelyCloaked, 0.05, 144);
                         if (safeStep != null) {
                             UtilMicro.move(unit, safeStep);
@@ -464,7 +499,8 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             boolean safelyCloaked,
             boolean enRouteToMineralRaid,
             boolean cloakResearched,
-            int alliedWraithCount) {
+            int alliedWraithCount,
+            boolean selfDefenseMode) {
         // Check if nearby friendly Wraiths are already focusing a high-value target for 1-volley kills
         Set<UnitInfo> allyFocusTargets = new HashSet<>();
         Position myPos = unit.getPosition();
@@ -491,7 +527,12 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     u.unitType, u.health, u.unitType.maxHitPoints(),
                     dist, weapon.maxRange(), tileThreat, tileDetected, safelyCloaked, enRouteToMineralRaid,
                     cloakResearched, alliedWraithCount);
-            if (score > 0.0 && allyFocusTargets.contains(u) && WraithTactics.isHighValueHarassType(u.unitType)) {
+            if (selfDefenseMode && (u.unitType == UnitType.Zerg_Scourge || Util.canAttack(u, unitInfo))) {
+                // Boost actively attacking enemy AA/air threats in a winnable self-defense fight
+                score += u.flying ? 24.0 : 14.0;
+            }
+            if (score > 0.0 && allyFocusTargets.contains(u)
+                    && (WraithTactics.isHighValueHarassType(u.unitType) || selfDefenseMode)) {
                 score += 8.0;
             }
             if (score > maxScore) {

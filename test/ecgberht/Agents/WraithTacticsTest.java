@@ -156,4 +156,41 @@ public class WraithTacticsTest {
         assertTrue(WraithTactics.isHeadingAlignedForAirShot(0.0, -30.0, 0.0, 30.0),
                 "Very close targets (<=48px) always pass alignment check");
     }
+
+    @Test
+    void wraithSelfDefense_fightsBackHitAndRunWhenWinnableAndFleesWhenOutnumberedOrStaticAA() {
+        // Scourge scores above Drones/Overlords so Wraiths snipe them before impact
+        assertTrue(WraithTactics.getTargetBaseValue(UnitType.Zerg_Scourge, false, 1)
+                > WraithTactics.getTargetBaseValue(UnitType.Zerg_Drone, false, 1));
+
+        // Winnable air fight (e.g. 3 Wraiths vs 2 Mutalisks, no static AA): shoot when weaponReady, kite on cooldown!
+        WraithDecisionContext fight = new WraithDecisionContext();
+        fight.hp = 100;
+        fight.currentTileAirThreat = 24.0;
+        fight.aaThreatActivelyEngaging = true;
+        fight.hasStaticAirDefenseNearby = false;
+        fight.canWinLocalAirFight = true;
+        fight.attackedByAirThreat = true;
+        fight.hasValidTarget = true;
+        fight.targetInWeaponRange = true;
+        fight.weaponReady = true;
+        assertEquals(WraithAction.ATTACK_TARGET, WraithTactics.decideAction(fight),
+                "Wraith must shoot back in a winnable air/AA fight when weapon is ready");
+
+        fight.weaponReady = false;
+        assertEquals(WraithAction.DODGE_AA, WraithTactics.decideAction(fight),
+                "Wraith must kite at cruise speed during weapon cooldown");
+
+        // Static AA turret/spore nearby -> fleeing is better even when weaponReady!
+        fight.weaponReady = true;
+        fight.hasStaticAirDefenseNearby = true;
+        assertEquals(WraithAction.DODGE_AA, WraithTactics.decideAction(fight),
+                "Never trade uncloaked under static anti-air");
+
+        // Losing fight against ground AA (not air threat) -> flee!
+        fight.hasStaticAirDefenseNearby = false;
+        fight.canWinLocalAirFight = false;
+        fight.attackedByAirThreat = false;
+        assertEquals(WraithAction.DODGE_AA, WraithTactics.decideAction(fight));
+    }
 }
