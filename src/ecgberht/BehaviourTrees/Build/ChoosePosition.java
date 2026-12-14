@@ -70,6 +70,58 @@ public class ChoosePosition extends BrainAction {
     }
 
     /**
+     * Prevents 2x2 Missile Turrets from clogging main/natural ramps and chokes or forming a sealed
+     * diagonal wall flush against a choke Bunker (e.g. Heartbreak Ridge main choke Bunker (113,41)
+     * with adjacent Turrets at (112,39) and (111,42)).
+     */
+    public static boolean isTurretBlockingChokeOrBunker(
+            int turretX,
+            int turretY,
+            List<int[]> chokeCenters,
+            List<int[]> chokeBunkerTiles) {
+        double tx = turretX + 1.0;
+        double ty = turretY + 1.0;
+        if (chokeCenters != null) {
+            for (int[] c : chokeCenters) {
+                if (c == null || c.length < 2) continue;
+                if (Math.hypot(tx - (c[0] + 0.5), ty - (c[1] + 0.5)) < 3.2) {
+                    return true;
+                }
+            }
+        }
+        if (chokeBunkerTiles != null) {
+            for (int[] b : chokeBunkerTiles) {
+                if (b == null || b.length < 2) continue;
+                int bx = b[0];
+                int by = b[1];
+                // 2x2 Turret [turretX, turretX+2) vs 3x2 Bunker [bx, bx+3): require >=2-tile gap around choke bunkers
+                int dx = Math.max(0, Math.max(bx - (turretX + 2), turretX - (bx + 3)));
+                int dy = Math.max(0, Math.max(by - (turretY + 2), turretY - (by + 2)));
+                if (dx <= 1 && dy <= 1) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Pulls a choke turret anchor slightly behind the choke toward our base so searches naturally
+     * favor safe interior tiles instead of radiating from radius 0 inside the ramp mouth.
+     */
+    public static TilePosition pullAnchorTowardBase(TilePosition chokeAnchor, TilePosition baseAnchor, double pullTiles) {
+        if (chokeAnchor == null || baseAnchor == null) return chokeAnchor;
+        double dx = baseAnchor.getX() - chokeAnchor.getX();
+        double dy = baseAnchor.getY() - chokeAnchor.getY();
+        double dist = Math.hypot(dx, dy);
+        if (dist < 1.0) return chokeAnchor;
+        double step = Math.min(pullTiles, dist * 0.5);
+        return new TilePosition(
+                (int) Math.round(chokeAnchor.getX() + (dx / dist) * step),
+                (int) Math.round(chokeAnchor.getY() + (dy / dist) * step));
+    }
+
+    /**
      * Pure positional threat guard: rejects placing Bunkers, Missile Turrets, or other buildings
      * directly inside active enemy ground fire (especially burrowed Lurkers / Sieged Tanks).
      * Keeps Missile Turrets outside 6-tile Lurker spine range (~256px) while remaining well within
@@ -420,10 +472,13 @@ public class ChoosePosition extends BrainAction {
                         chokeOrigin = gameState.tech.DBs.keySet().stream().findFirst().map(UnitImpl::getTilePosition).orElse(self.getStartLocation());
                     }
 
-                    origin = chokeOrigin;
-                    // Tier 1: Front choke turret (anti-Lurker / DT / front air)
+                    TilePosition mainBaseTile = (gameState.mainCC != null && gameState.mainCC.first != null)
+                            ? gameState.mainCC.first.getLocation() : self.getStartLocation();
+                    TilePosition pulledChokeOrigin = pullAnchorTowardBase(chokeOrigin, mainBaseTile, 3.0);
+                    origin = pulledChokeOrigin;
+                    // Tier 1: Front choke turret (anti-Lurker / DT / front air), pulled cleanly behind the ramp
                     if (getTurretsNear(chokeOrigin, 9.5) == 0) {
-                        TilePosition chokeSpot = findSpacedTurretPosition(chokeOrigin, allTurrets, 4.5, 12);
+                        TilePosition chokeSpot = findSpacedTurretPosition(pulledChokeOrigin, allTurrets, 4.5, 12);
                         if (chokeSpot != null) {
                             gameState.testMap = gameState.map.clone();
                             gameState.chosenPosition = chokeSpot;
@@ -582,9 +637,75 @@ public class ChoosePosition extends BrainAction {
         if (!gameState.getGame().getBWMap().isValidPosition(tp)) return false;
         if (gameState.getGame().getBWMap().hasCreep(tp)) return false;
         if (!isWellSpacedFromTurrets(tp, existingTurrets, minSpacingTiles)) return false;
+        if (isTurretBlockingMapChokeOrRamp(tp)) return false;
         if (!isTileSafeFromEnemyGround(tp, UnitType.Terran_Missile_Turret)) return false;
         if (isTurretTileUnderAirFlock(tp)) return false;
         return gameState.testMap.tileBuildableExact(tp, UnitType.Terran_Missile_Turret);
+    }
+
+    private boolean isTurretBlockingMapChokeOrRamp(TilePosition tp) {
+        List<int[]> chokes = new ArrayList<>();
+        if (gameState.mainChoke != null) {
+            TilePosition mc = gameState.mainChoke.getCenter().toTilePosition();
+            chokes.add(new int[]{mc.getX(), mc.getY()});
+        }
+        if (gameState.naturalChoke != null) {
+            TilePosition nc = gameState.naturalChoke.getCenter().toTilePosition();
+            chokes.add(new int[]{nc.getX(), nc.getY()});
+        }
+        List<int[]> chokeBunkers = new ArrayList<>();
+        for (Bunker b : gameState.tech.DBs.keySet()) {
+            if (b == null || !b.exists()) continue;
+            TilePosition bt = b.getTilePosition();
+            if (isNearAnyChoke(bt, chokes, 7.5)) {
+                chokeBunkers.add(new int[]{bt.getX(), bt.getY()});
+            }
+        }
+        for (MutablePair<UnitType, TilePosition> wb : gameState.eco.workerBuild.values()) {
+            if (wb.first == UnitType.Terran_Bunker && wb.second != null && isNearAnyChoke(wb.second, chokes, 7.5)) {
+                chokeBunkers.add(new int[]{wb.second.getX(), wb.second.getY()});
+            }
+        }
+        if (isTurretBlockingChokeOrBunker(tp.getX(), tp.getY(), chokes, chokeBunkers)) {
+            return true;
+        }
+        // Check exact BWEM choke geometry points for narrow main/natural ramps
+        double cx = tp.getX() + 1.0;
+        double cy = tp.getY() + 1.0;
+        bwem.ChokePoint[] keyChokes = {gameState.mainChoke, gameState.naturalChoke};
+        for (bwem.ChokePoint cp : keyChokes) {
+            if (cp == null || cp.getGeometry() == null) continue;
+            for (org.openbw.bwapi4j.WalkPosition wp : cp.getGeometry()) {
+                double gx = wp.getX() / 4.0;
+                double gy = wp.getY() / 4.0;
+                if (Math.hypot(cx - gx, cy - gy) < 2.5) {
+                    return true;
+                }
+            }
+        }
+        // Avoid ramp lips: reject if walkable tiles in a 1-tile halo around the 2x2 turret change elevation
+        org.openbw.bwapi4j.BWMap bwMap = gameState.getGame().getBWMap();
+        int baseHeight = bwMap.getGroundHeight(tp);
+        for (int dx = -1; dx <= 2; dx++) {
+            for (int dy = -1; dy <= 2; dy++) {
+                TilePosition n = new TilePosition(tp.getX() + dx, tp.getY() + dy);
+                if (!bwMap.isValidPosition(n)) continue;
+                org.openbw.bwapi4j.WalkPosition w = new org.openbw.bwapi4j.WalkPosition(n.getX() * 4 + 2, n.getY() * 4 + 2);
+                if (bwMap.isValidPosition(w) && bwMap.isWalkable(w) && bwMap.getGroundHeight(n) != baseHeight) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isNearAnyChoke(TilePosition tp, List<int[]> chokes, double maxDistTiles) {
+        for (int[] c : chokes) {
+            if (Math.hypot(tp.getX() + 1.5 - c[0], tp.getY() + 1.0 - c[1]) <= maxDistTiles) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isTurretTileUnderAirFlock(TilePosition tp) {

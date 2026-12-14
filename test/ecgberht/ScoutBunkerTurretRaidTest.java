@@ -472,5 +472,20 @@ public class ScoutBunkerTurretRaidTest {
         assertTrue(ecgberht.BehaviourTrees.Upgrade.ChooseWeaponInfUp.shouldUpgradeInfantry("BioMech", 8, 4, 0, 0, true));
         assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseWeaponInfUp.shouldUpgradeInfantry("BioMechFE", 10, 6, 1, 0, true));
         assertTrue(ecgberht.BehaviourTrees.Upgrade.ChooseWeaponInfUp.shouldUpgradeInfantry("BioMechFE", 10, 6, 1, 1, true));
+
+        // Heartbreak Ridge main choke regression: never wall off main choke around Bunker (113,41)
+        java.util.List<int[]> chokes = Collections.singletonList(new int[]{114, 41});
+        java.util.List<int[]> chokeBunkers = Collections.singletonList(new int[]{113, 41});
+        assertTrue(ChoosePosition.isTurretBlockingChokeOrBunker(112, 39, chokes, chokeBunkers),
+                "Turret (112,39) touching NW corner of choke Bunker (113,41) must be blocked");
+        assertTrue(ChoosePosition.isTurretBlockingChokeOrBunker(111, 42, chokes, chokeBunkers),
+                "Turret (111,42) touching SW edge of choke Bunker (113,41) must be blocked");
+        assertTrue(ChoosePosition.isTurretBlockingChokeOrBunker(113, 40, chokes, Collections.emptyList()),
+                "Turret inside <3.2 tiles of choke center must be blocked");
+        assertFalse(ChoosePosition.isTurretBlockingChokeOrBunker(117, 45, chokes, chokeBunkers),
+                "Turret safely behind the choke with >=2-tile clearance must be allowed");
+
+        TilePosition pulled = ChoosePosition.pullAnchorTowardBase(new TilePosition(114, 41), new TilePosition(117, 56), 3.0);
+        assertTrue(pulled.getY() > 41, "Pulled choke anchor should shift back toward main base");
     }
 }
