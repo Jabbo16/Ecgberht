@@ -617,6 +617,7 @@ public class Ecgberht implements BWEventListener {
             Squad.resetStaticState();
             ecgberht.Util.UtilMicro.resetStaticState();
             ecgberht.Util.TankMicro.resetStaticState();
+            ecgberht.Util.FocusFire.resetStaticState();
             ecgberht.Util.ScanLogic.resetStaticState();
             self = bw.getInteractionHandler().self();
             skycladObserver = new CameraModule(self.getStartLocation(), bw);

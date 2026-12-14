@@ -4,6 +4,7 @@ import bwem.CPPath;
 import bwem.ChokePoint;
 import ecgberht.Agents.VultureTactics;
 import ecgberht.Simulation.SimInfo;
+import ecgberht.Util.FocusFire;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.RangedMicro;
 import ecgberht.Util.SquadMovement;
@@ -1145,10 +1146,13 @@ public class Squad implements Comparable<Squad> {
             case FIRE_SIEGED:
                 if (siegeTarget != null) {
                     UtilMicro.attack(u, siegeTarget);
-                    if (reservedSiegeDamage != null && siegeTarget.unit != null) {
+                    if (siegeTarget.unit != null) {
                         int tid = siegeTarget.unit.getId();
                         int dmg = TankMicro.estimateSiegeShellDamage(siegeTarget.unitType);
-                        reservedSiegeDamage.put(tid, reservedSiegeDamage.getOrDefault(tid, 0) + dmg);
+                        if (reservedSiegeDamage != null) {
+                            reservedSiegeDamage.put(tid, reservedSiegeDamage.getOrDefault(tid, 0) + dmg);
+                        }
+                        FocusFire.reserveDamage(tid, dmg, frame);
                     }
                 }
                 break;
@@ -1897,6 +1901,10 @@ public class Squad implements Comparable<Squad> {
                 return;
             case SHOOT_TARGET:
                 UtilMicro.attack(u, target);
+                if (rawCooldown <= 3) {
+                    int shotDmg = FocusFire.estimateShotDamage(u.unitType, target.unitType, target.flying);
+                    FocusFire.reserveDamage(target.id, shotDmg, getGs().frameCount);
+                }
                 return;
             case MOVE_CLOSER:
                 if (target.unitType == UnitType.Terran_Vulture_Spider_Mine && target.burrowed

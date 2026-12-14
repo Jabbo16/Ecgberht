@@ -4,6 +4,7 @@ import bwem.Base;
 import ecgberht.BaseManager;
 import ecgberht.Simulation.SimInfo;
 import ecgberht.UnitInfo;
+import ecgberht.Util.FocusFire;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
@@ -741,6 +742,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     if (fireTarget != null) {
                         UtilMicro.attack(unitInfo, fireTarget);
                         attackUnit = fireTarget;
+                        if (cd <= 2) {
+                            int dmg = FocusFire.estimateShotDamage(UnitType.Terran_Vulture, fireTarget.unitType, false);
+                            FocusFire.reserveDamage(fireTarget.id, dmg, actualFrame);
+                        }
                     }
                     break;
 
@@ -961,6 +966,11 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             double score = VultureTactics.scoreVultureTarget(
                     e.unitType, e.health, e.unitType.maxHitPoints(),
                     dist, staticThreat, groundThreat, inDropRaidMode);
+            int reserved = FocusFire.getReservedDamage(e.id, actualFrame);
+            if (reserved > 0) {
+                int shotDmg = FocusFire.estimateShotDamage(UnitType.Terran_Vulture, e.unitType, false);
+                score = FocusFire.adjustVultureScoreForFocusFire(score, e.health, e.shields, reserved, shotDmg);
+            }
             if (score > bestScore) {
                 bestScore = score;
                 chosen = e;

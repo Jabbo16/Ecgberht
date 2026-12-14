@@ -597,15 +597,18 @@ public class Util {
 
     // Credits to SH
     public static UnitInfo getRangedTarget(UnitInfo rangedUnit, Set<UnitInfo> enemies, Position pos) {
-        int bestScore = -999999;
+        int bestScore = Integer.MIN_VALUE;
         UnitInfo bestTarget = null;
         if (rangedUnit == null || enemies.isEmpty()) return null;
         if (pos == null) return getRangedTarget(rangedUnit, enemies);
+        int currentFrame = getGs() != null ? getGs().frameCount : -1;
         for (UnitInfo enemy : enemies) {
             if (enemy.unit == null || enemy.isUndetected())
                 continue;
             if (enemy.flying && !(rangedUnit.unit instanceof AirAttacker)) continue;
             if (!enemy.flying && !(rangedUnit.unit instanceof GroundAttacker)) continue;
+            boolean underSwarm = enemy.visible && enemy.unit instanceof MobileUnit && ((MobileUnit) enemy.unit).isUnderDarkSwarm();
+            if (isIneffectiveUnderDarkSwarm(rangedUnit.unitType, enemy.flying, underSwarm)) continue;
             int priority = getRangedAttackPriority(rangedUnit, enemy);
             int distance = rangedUnit.getDistance(enemy);
             double closerToGoal = rangedUnit.getDistance(pos) - enemy.getDistance(pos);
@@ -641,12 +644,20 @@ public class Util {
                 if (enemy.unitType.size() == UnitSizeType.Small) score += 32;
                 else if (enemy.unitType.size() == UnitSizeType.Large) score -= 32;
             }
+            if (score <= 0) continue;
+            if (currentFrame >= 0) {
+                int reserved = FocusFire.getReservedDamage(enemy.id, currentFrame);
+                if (reserved > 0) {
+                    int shotDmg = FocusFire.estimateShotDamage(rangedUnit.unitType, enemy.unitType, enemy.flying);
+                    score = FocusFire.adjustRangedScoreForFocusFire(score, enemy.health, enemy.shields, reserved, shotDmg);
+                }
+            }
             if (score > bestScore) {
                 bestScore = score;
                 bestTarget = enemy;
             }
         }
-        return bestScore > 0 ? bestTarget : null;
+        return bestTarget;
     }
 
     /**
@@ -662,15 +673,16 @@ public class Util {
 
     // Credits to SH
     public static UnitInfo getRangedTarget(UnitInfo rangedUnit, Set<UnitInfo> enemies) {
-        int bestScore = -999999;
+        int bestScore = Integer.MIN_VALUE;
         UnitInfo bestTarget = null;
         if (rangedUnit == null || enemies.isEmpty()) return null;
+        int currentFrame = getGs() != null ? getGs().frameCount : -1;
         for (UnitInfo enemy : enemies) {
             if (enemy.unit == null || enemy.isUndetected())
                 continue;
             if (enemy.flying && !(rangedUnit.unit instanceof AirAttacker)) continue;
             if (!enemy.flying && !(rangedUnit.unit instanceof GroundAttacker)) continue;
-            boolean underSwarm = enemy.unit instanceof MobileUnit && ((MobileUnit) enemy.unit).isUnderDarkSwarm();
+            boolean underSwarm = enemy.visible && enemy.unit instanceof MobileUnit && ((MobileUnit) enemy.unit).isUnderDarkSwarm();
             if (isIneffectiveUnderDarkSwarm(rangedUnit.unitType, enemy.flying, underSwarm)) continue;
             int priority = getRangedAttackPriority(rangedUnit, enemy);
             int distance = rangedUnit.getDistance(enemy);
@@ -704,16 +716,35 @@ public class Util {
                 if (enemy.unitType.size() == UnitSizeType.Small) score += 32;
                 else if (enemy.unitType.size() == UnitSizeType.Large) score -= 32;
             }
+            if (score <= 0) continue;
+            if (currentFrame >= 0) {
+                int reserved = FocusFire.getReservedDamage(enemy.id, currentFrame);
+                if (reserved > 0) {
+                    int shotDmg = FocusFire.estimateShotDamage(rangedUnit.unitType, enemy.unitType, enemy.flying);
+                    score = FocusFire.adjustRangedScoreForFocusFire(score, enemy.health, enemy.shields, reserved, shotDmg);
+                }
+            }
             if (score > bestScore) {
                 bestScore = score;
                 bestTarget = enemy;
             }
         }
-        return bestScore > 0 ? bestTarget : null;
+        return bestTarget;
     }
 
     // Credits to SH
     private static int getRangedAttackPriority(UnitInfo rangedUnit, UnitInfo target) {
+        int base = getBaseRangedAttackPriority(rangedUnit, target);
+        boolean workerBuildingOrRepairing = target.unitType.isWorker()
+                && (target.currentOrder == Order.ConstructingBuilding
+                || target.currentOrder == Order.PlaceBuilding
+                || target.currentOrder == Order.Repair
+                || (target.visible && target.unit instanceof SCV
+                && (((SCV) target.unit).isConstructing() || ((SCV) target.unit).isRepairing())));
+        return base + FocusFire.getPriorityBoost(target.unitType, workerBuildingOrRepairing, !target.isUndetected());
+    }
+
+    private static int getBaseRangedAttackPriority(UnitInfo rangedUnit, UnitInfo target) {
         UnitType rangedType = rangedUnit.unitType;
         UnitType targetType = target.unitType;
         if (targetType == UnitType.Terran_Ghost && target.currentOrder == Order.NukePaint || target.currentOrder == Order.NukeTrack) {
