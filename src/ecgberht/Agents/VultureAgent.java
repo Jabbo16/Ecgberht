@@ -331,6 +331,61 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         return false;
     }
 
+    /**
+     * Scatters this Vulture away from an incoming enemy Reaver Scarab (dragging away from allies if targeted).
+     */
+    private boolean dodgeIncomingScarab(Position myPos) {
+        if (myPos == null) return false;
+        int ux = myPos.getX();
+        int uy = myPos.getY();
+        for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+            if (e == null || !e.visible || e.unitType != UnitType.Protoss_Scarab || e.lastPosition == null) continue;
+            int sx = e.lastPosition.getX();
+            int sy = e.lastPosition.getY();
+            int ix = sx;
+            int iy = sy;
+            boolean amTarget = e.target != null && e.target.exists() && e.target.getId() == unit.getId();
+            if (e.target != null && e.target.exists() && e.target.getPosition() != null) {
+                ix = e.target.getPosition().getX();
+                iy = e.target.getPosition().getY();
+            }
+            double distToScarab = Math.hypot(ux - sx, uy - sy);
+            double distToImpact = Math.hypot(ux - ix, uy - iy);
+            if (!ecgberht.Util.RangedMicro.shouldScatterFromScarab(false, false, distToImpact, distToScarab)) {
+                continue;
+            }
+            int allyCx = ux, allyCy = uy;
+            if (amTarget) {
+                long asx = 0, asy = 0;
+                int cnt = 0;
+                for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
+                    if (ally == null || ally.unit == null || !ally.unit.exists() || ally.flying
+                            || ally.id == unit.getId() || ally.position == null) continue;
+                    if (myPos.getDistance(ally.position) <= 160.0) {
+                        asx += ally.position.getX();
+                        asy += ally.position.getY();
+                        cnt++;
+                    }
+                }
+                if (cnt > 0) {
+                    allyCx = (int) (asx / cnt);
+                    allyCy = (int) (asy / cnt);
+                }
+            }
+            int[] scatter = ecgberht.Util.RangedMicro.computeScarabScatterPos(
+                    ux, uy, ix, iy, sx, sy, amTarget, allyCx, allyCy,
+                    unit.getId(), ecgberht.Util.RangedMicro.SCARAB_STEP_DIST_PX);
+            Position dest = Util.cropPosition(new Position(scatter[0], scatter[1]));
+            if (getGs().getGame().getBWMap().isValidPosition(dest)
+                    && getGs().getGame().getBWMap().isWalkable(dest.toWalkPosition())) {
+                UtilMicro.move(unit, dest);
+                status = Status.RETREAT;
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void placeMine(Position pos) {
         if (mines > 0) issueSpiderMine(pos);
     }
@@ -403,6 +458,11 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
 
             // Pull back immediately if an unburrowed friendly Spider Mine is chasing an enemy within 6 tiles
             if (dodgeFriendlySpiderMine(myPos)) {
+                return false;
+            }
+
+            // Scatter immediately from incoming enemy Reaver Scarabs
+            if (dodgeIncomingScarab(myPos)) {
                 return false;
             }
 

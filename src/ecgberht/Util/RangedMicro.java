@@ -1,5 +1,7 @@
 package ecgberht.Util;
 
+import org.openbw.bwapi4j.type.UnitType;
+
 import java.util.List;
 
 /**
@@ -21,6 +23,16 @@ public class RangedMicro {
     public static final double MEDIC_BEHIND_FRONT_OFFSET_PX = 64.0; // idle Medics stage 2 tiles behind bio front
     public static final double DEFENSIVE_LEASH_RADIUS_PX = 224.0;   // 7 tiles leash around Bunker/Tank defense anchor
     public static final double RETREAT_VOLLEY_MIN_HP_RATIO = 0.35;  // skip retreat stop-shot if critically low HP
+    public static final double SCARAB_SCATTER_RADIUS_PX = 96.0;     // 3 tiles scatter radius around Scarab impact
+    public static final double SCARAB_STEP_DIST_PX = 80.0;
+    public static final double IRRADIATE_ALLY_ISOLATION_RADIUS_PX = 96.0; // 3 tiles isolation from own organics
+    public static final double IRRADIATE_RUSH_ENEMY_RANGE_PX = 320.0;     // 10 tiles range to rush enemy organics
+
+    public enum IrradiateAction {
+        NONE,
+        ISOLATE_FROM_ALLIES,
+        RUSH_ENEMY_ORGANIC
+    }
 
     public enum RangedAction {
         WAIT_ATTACK_ANIMATION,
@@ -696,5 +708,150 @@ public class RangedMicro {
             return false;
         }
         return distToTargetPx <= myRangePx;
+    }
+
+    /**
+     * Returns true when a mobile ground unit is inside an incoming Reaver Scarab's splash zone
+     * and should immediately scatter away from the impact point.
+     */
+    public static boolean shouldScatterFromScarab(
+            boolean myUnitIsFlying,
+            boolean myUnitIsSiegedTank,
+            double distToImpactPx,
+            double distToScarabPx) {
+        if (myUnitIsFlying || myUnitIsSiegedTank) return false;
+        return distToImpactPx <= SCARAB_SCATTER_RADIUS_PX || distToScarabPx <= 80.0;
+    }
+
+    /**
+     * Computes a Scarab scatter destination:
+     * - Bystanders scatter radially away from the targeted impact point.
+     * - The targeted unit drags the Scarab away from the friendly army centroid (never into allies!).
+     */
+    public static int[] computeScarabScatterPos(
+            int myX,
+            int myY,
+            int impactX,
+            int impactY,
+            int scarabX,
+            int scarabY,
+            boolean amIScarabTarget,
+            int allyCentroidX,
+            int allyCentroidY,
+            int unitId,
+            double stepPx) {
+        double dx;
+        double dy;
+        if (amIScarabTarget) {
+            double ax = myX - allyCentroidX;
+            double ay = myY - allyCentroidY;
+            double aLen = Math.hypot(ax, ay);
+            if (aLen > 1e-6) {
+                ax /= aLen;
+                ay /= aLen;
+            }
+            double sx = myX - scarabX;
+            double sy = myY - scarabY;
+            double sLen = Math.hypot(sx, sy);
+            if (sLen > 1e-6) {
+                sx /= sLen;
+                sy /= sLen;
+            }
+            dx = ax * 0.65 + sx * 0.35;
+            dy = ay * 0.65 + sy * 0.35;
+        } else {
+            dx = myX - impactX;
+            dy = myY - impactY;
+        }
+        double len = Math.hypot(dx, dy);
+        double minLen = amIScarabTarget ? 0.05 : 4.0;
+        if (len < minLen) {
+            double angle = (Math.abs(unitId) % 8) * (Math.PI / 4.0);
+            dx = Math.cos(angle);
+            dy = Math.sin(angle);
+            len = 1.0;
+        }
+        double step = Math.max(64.0, stepPx);
+        return new int[]{
+                (int) Math.round(myX + (dx / len) * step),
+                (int) Math.round(myY + (dy / len) * step)
+        };
+    }
+
+    /**
+     * Checks whether a unit type is organic (vulnerable to Irradiate splash), with explicit fallback
+     * for standalone unit tests without native BWAPI metadata initialization.
+     */
+    public static boolean isOrganicUnitType(UnitType type) {
+        if (type == null || type == UnitType.None || type == UnitType.Unknown) return false;
+        if (type.isOrganic()) return true;
+        return type == UnitType.Terran_Marine
+                || type == UnitType.Terran_Firebat
+                || type == UnitType.Terran_Medic
+                || type == UnitType.Terran_Ghost
+                || type == UnitType.Terran_SCV
+                || type == UnitType.Protoss_Zealot
+                || type == UnitType.Protoss_High_Templar
+                || type == UnitType.Protoss_Dark_Templar
+                || type == UnitType.Protoss_Dark_Archon
+                || type == UnitType.Zerg_Drone
+                || type == UnitType.Zerg_Zergling
+                || type == UnitType.Zerg_Hydralisk
+                || type == UnitType.Zerg_Lurker
+                || type == UnitType.Zerg_Mutalisk
+                || type == UnitType.Zerg_Scourge
+                || type == UnitType.Zerg_Queen
+                || type == UnitType.Zerg_Defiler
+                || type == UnitType.Zerg_Ultralisk
+                || type == UnitType.Zerg_Guardian
+                || type == UnitType.Zerg_Devourer
+                || type == UnitType.Zerg_Overlord;
+    }
+
+    /**
+     * Decides micro for an irradiated friendly unit: rush into nearby enemy organic clusters when
+     * the path does not cross our own organic allies; otherwise isolate cleanly away from friendly organics.
+     */
+    public static IrradiateAction decideIrradiatedUnitAction(
+            boolean isIrradiated,
+            boolean hasNearbyEnemyOrganic,
+            double distToEnemyOrganicPx,
+            boolean pathPassesNearFriendlyOrganic,
+            boolean hasFriendlyOrganicNearby) {
+        if (!isIrradiated) return IrradiateAction.NONE;
+        if (hasNearbyEnemyOrganic && distToEnemyOrganicPx <= IRRADIATE_RUSH_ENEMY_RANGE_PX
+                && !pathPassesNearFriendlyOrganic) {
+            return IrradiateAction.RUSH_ENEMY_ORGANIC;
+        }
+        if (hasFriendlyOrganicNearby) {
+            return IrradiateAction.ISOLATE_FROM_ALLIES;
+        }
+        return IrradiateAction.NONE;
+    }
+
+    /**
+     * Computes an isolation destination stepping radially away from the nearby friendly organic centroid.
+     */
+    public static int[] computeIrradiateIsolatePos(
+            int myX,
+            int myY,
+            int allyOrganicCentroidX,
+            int allyOrganicCentroidY,
+            int unitId,
+            double stepPx) {
+        double dx = myX - allyOrganicCentroidX;
+        double dy = myY - allyOrganicCentroidY;
+        double len = Math.hypot(dx, dy);
+        if (len < 4.0) {
+            double angle = (Math.abs(unitId) % 8) * (Math.PI / 4.0);
+            dx = Math.cos(angle);
+            dy = Math.sin(angle);
+            len = 1.0;
+        }
+        double step = Math.max(80.0, stepPx);
+        return new int[]{
+                (int) Math.round(myX + (dx / len) * step),
+                (int) Math.round(myY + (dy / len) * step)
+        };
     }
 }

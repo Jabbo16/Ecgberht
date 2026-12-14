@@ -1,8 +1,10 @@
 package ecgberht.Util;
 
+import ecgberht.Util.RangedMicro.IrradiateAction;
 import ecgberht.Util.RangedMicro.RangedAction;
 import ecgberht.Util.RangedMicro.RangedDecisionContext;
 import org.junit.jupiter.api.Test;
+import org.openbw.bwapi4j.type.UnitType;
 
 import java.util.Arrays;
 import java.util.List;
@@ -278,5 +280,50 @@ public class RangedMicroTest {
         assertFalse(RangedMicro.canFireRetreatVolley(false, false, 0, 2, 100.0, 128.0, 0.25, false));
         // Inside Psionic Storm or undetected Lurker hazard -> never stop to shoot
         assertFalse(RangedMicro.canFireRetreatVolley(false, false, 0, 2, 100.0, 128.0, 0.90, true));
+    }
+
+    @Test
+    void scarabScatter_movesBystandersAwayFromImpactAndDragsTargetAwayFromAllies() {
+        // Mobile ground unit within 96px of impact scatters; flyers and sieged tanks do not
+        assertTrue(RangedMicro.shouldScatterFromScarab(false, false, 60.0, 150.0));
+        assertTrue(RangedMicro.shouldScatterFromScarab(false, false, 150.0, 60.0));
+        assertFalse(RangedMicro.shouldScatterFromScarab(false, false, 140.0, 150.0));
+        assertFalse(RangedMicro.shouldScatterFromScarab(true, false, 20.0, 20.0));
+        assertFalse(RangedMicro.shouldScatterFromScarab(false, true, 20.0, 20.0));
+
+        // Bystander east of impact (540, 500 vs impact 500, 500) scatters further east (> 600)
+        int[] bystanderDest = RangedMicro.computeScarabScatterPos(540, 500, 500, 500, 400, 500, false, 520, 500, 3, 80.0);
+        assertTrue(bystanderDest[0] >= 615, "Bystander should scatter east away from impact, got x=" + bystanderDest[0]);
+
+        // Targeted unit at (500, 500) with allies to the west at (440, 500) drags Scarab EAST away from allies!
+        int[] targetDest = RangedMicro.computeScarabScatterPos(500, 500, 500, 500, 480, 450, true, 440, 500, 4, 80.0);
+        assertTrue(targetDest[0] > 540, "Targeted unit must drag Scarab away from allies, got x=" + targetDest[0]);
+    }
+
+    @Test
+    void irradiateMicro_rushesEnemyOrganicsWhenSafeOrIsolatesAwayFromAllies() {
+        assertTrue(RangedMicro.isOrganicUnitType(UnitType.Terran_Marine));
+        assertTrue(RangedMicro.isOrganicUnitType(UnitType.Zerg_Hydralisk));
+        assertTrue(RangedMicro.isOrganicUnitType(UnitType.Protoss_High_Templar));
+        assertFalse(RangedMicro.isOrganicUnitType(UnitType.Terran_Siege_Tank_Tank_Mode));
+        assertFalse(RangedMicro.isOrganicUnitType(UnitType.Protoss_Dragoon));
+
+        // Irradiated Marine near enemy Hydras without crossing own Marines -> RUSH_ENEMY_ORGANIC!
+        assertEquals(IrradiateAction.RUSH_ENEMY_ORGANIC,
+                RangedMicro.decideIrradiatedUnitAction(true, true, 180.0, false, true));
+        // Path to enemy crosses friendly Marines -> ISOLATE_FROM_ALLIES instead!
+        assertEquals(IrradiateAction.ISOLATE_FROM_ALLIES,
+                RangedMicro.decideIrradiatedUnitAction(true, true, 180.0, true, true));
+        // No enemy organics nearby, friendly Marines close -> ISOLATE_FROM_ALLIES!
+        assertEquals(IrradiateAction.ISOLATE_FROM_ALLIES,
+                RangedMicro.decideIrradiatedUnitAction(true, false, Double.MAX_VALUE, false, true));
+        // Already safely isolated away from allies -> NONE (can keep shooting from isolation)
+        assertEquals(IrradiateAction.NONE,
+                RangedMicro.decideIrradiatedUnitAction(true, false, Double.MAX_VALUE, false, false));
+
+        // Isolation steps directly away from friendly organic centroid
+        int[] iso = RangedMicro.computeIrradiateIsolatePos(540, 500, 500, 500, 7, 96.0);
+        assertEquals(636, iso[0]);
+        assertEquals(500, iso[1]);
     }
 }

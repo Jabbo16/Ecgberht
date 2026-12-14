@@ -327,6 +327,7 @@ public class Squad implements Comparable<Squad> {
         computeSquadMovementState();
         computeSquadLurkerState();
         List<Position> activeFriendlyMineHazards = collectActiveFriendlyMineHazards();
+        List<int[]> activeScarabHazards = collectActiveScarabHazards();
         Set<Unit> marinesToHeal = new HashSet<>();
         Map<Integer, Integer> reservedSiegeDamage = new HashMap<>();
         int[] activeTankTransitions = new int[]{ squadTransitioningTankCount };
@@ -339,6 +340,10 @@ public class Squad implements Comparable<Squad> {
                 if (u.unit instanceof Marine && isAssignedToBunker(u))
                     continue;
                 if (!activeFriendlyMineHazards.isEmpty() && dodgeFriendlySpiderMine(u, activeFriendlyMineHazards))
+                    continue;
+                if (!activeScarabHazards.isEmpty() && dodgeIncomingScarab(u, activeScarabHazards))
+                    continue;
+                if (u.unit.isIrradiated() && handleIrradiatedUnit(u))
                     continue;
                 if ((u.unit instanceof Marine || u.unit instanceof Firebat) && shouldStim(u, stimsIssuedThisFrame)) {
                     UtilMicro.stim(u.unit);
@@ -1456,7 +1461,7 @@ public class Squad implements Comparable<Squad> {
     private Set<PlayerUnit> getHealable(final Unit medic) {
         Set<PlayerUnit> aux = new HashSet<>();
         for (UnitInfo u : this.members) {
-            if (u.unit instanceof Marine || u.unit instanceof Firebat)
+            if ((u.unit instanceof Marine || u.unit instanceof Firebat) && !u.unit.isIrradiated())
                 aux.add(u.unit);
         }
         // Also allow healing injured friendly infantry from neighboring squads within 256px
@@ -1465,6 +1470,7 @@ public class Squad implements Comparable<Squad> {
                 if (other == this || other == null) continue;
                 for (UnitInfo u : other.members) {
                     if ((u.unit instanceof Marine || u.unit instanceof Firebat)
+                            && !u.unit.isIrradiated()
                             && u.unit.exists() && u.unit.getDistance(medic) <= 256) {
                         aux.add(u.unit);
                     }
@@ -1738,6 +1744,187 @@ public class Squad implements Comparable<Squad> {
         if (safe != null) {
             UtilMicro.move((MobileUnit) u.unit, safe);
             return true;
+        }
+        return false;
+    }
+
+    /**
+     * Collects active enemy Reaver Scarabs and their predicted impact points once per frame.
+     * Tuple format: {scarabX, scarabY, impactX, impactY, targetUnitId}.
+     */
+    private List<int[]> collectActiveScarabHazards() {
+        List<int[]> hazards = new ArrayList<>();
+        for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+            if (e == null || !e.visible || e.unitType != UnitType.Protoss_Scarab || e.lastPosition == null) {
+                continue;
+            }
+            int sx = e.lastPosition.getX();
+            int sy = e.lastPosition.getY();
+            int ix = sx;
+            int iy = sy;
+            int targetId = -1;
+            if (e.target != null && e.target.exists()) {
+                Position tp = e.target.getPosition();
+                if (tp != null) {
+                    ix = tp.getX();
+                    iy = tp.getY();
+                    targetId = e.target.getId();
+                }
+            } else {
+                // Fallback: closest friendly ground unit to the incoming Scarab within 256px
+                double bestD = 256.0;
+                for (UnitInfo m : members) {
+                    if (m == null || m.flying || m.position == null) continue;
+                    double d = e.lastPosition.getDistance(m.position);
+                    if (d < bestD) {
+                        bestD = d;
+                        ix = m.position.getX();
+                        iy = m.position.getY();
+                        targetId = m.id;
+                    }
+                }
+            }
+            hazards.add(new int[]{sx, sy, ix, iy, targetId});
+        }
+        return hazards;
+    }
+
+    /**
+     * Scatters ground units away from an incoming Reaver Scarab's target/impact point, while
+     * dragging the targeted unit away from nearby friendly units.
+     */
+    private boolean dodgeIncomingScarab(UnitInfo u, List<int[]> hazards) {
+        if (u == null || u.unit == null || u.position == null || !(u.unit instanceof MobileUnit)) return false;
+        boolean isSiegedTank = u.unitType == UnitType.Terran_Siege_Tank_Siege_Mode;
+        if (u.flying || isSiegedTank) return false;
+        if (u.unit instanceof SiegeTank && TankMicro.isTransitioning((SiegeTank) u.unit, u.currentOrder)) {
+            return false;
+        }
+        int ux = u.position.getX();
+        int uy = u.position.getY();
+        for (int[] h : hazards) {
+            double distToScarab = Math.hypot(ux - h[0], uy - h[1]);
+            double distToImpact = Math.hypot(ux - h[2], uy - h[3]);
+            if (!RangedMicro.shouldScatterFromScarab(false, false, distToImpact, distToScarab)) {
+                continue;
+            }
+            boolean amTarget = (u.id == h[4]);
+            int allyCx = center != null ? center.getX() : ux;
+            int allyCy = center != null ? center.getY() : uy;
+            if (amTarget) {
+                long sx = 0, sy = 0;
+                int cnt = 0;
+                for (UnitInfo ally : members) {
+                    if (ally == null || ally == u || ally.flying || ally.position == null) continue;
+                    if (u.position.getDistance(ally.position) <= 160.0) {
+                        sx += ally.position.getX();
+                        sy += ally.position.getY();
+                        cnt++;
+                    }
+                }
+                if (cnt > 0) {
+                    allyCx = (int) (sx / cnt);
+                    allyCy = (int) (sy / cnt);
+                }
+            }
+            int[] scatter = RangedMicro.computeScarabScatterPos(
+                    ux, uy, h[2], h[3], h[0], h[1], amTarget, allyCx, allyCy,
+                    u.unit.getId(), RangedMicro.SCARAB_STEP_DIST_PX);
+            Position dest = Util.cropPosition(new Position(scatter[0], scatter[1]));
+            if (getGs().getGame().getBWMap().isValidPosition(dest)
+                    && getGs().getGame().getBWMap().isWalkable(dest.toWalkPosition())) {
+                UtilMicro.move((MobileUnit) u.unit, dest);
+                return true;
+            }
+            Position fallback = UtilMicro.kiteAwayAlt(u.position, new Position(h[2], h[3]));
+            if (fallback != null) {
+                UtilMicro.move((MobileUnit) u.unit, fallback);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Isolates an irradiated friendly unit away from own organic allies, or rushes it into nearby
+     * enemy organic clusters when doing so does not drag Irradiate across our own infantry.
+     */
+    private boolean handleIrradiatedUnit(UnitInfo u) {
+        if (u == null || u.unit == null || u.position == null || !(u.unit instanceof MobileUnit)) return false;
+        if (u.unitType == UnitType.Terran_Siege_Tank_Siege_Mode) return false;
+        if (u.unit instanceof SiegeTank && TankMicro.isTransitioning((SiegeTank) u.unit, u.currentOrder)) {
+            return false;
+        }
+        int ux = u.position.getX();
+        int uy = u.position.getY();
+
+        // Compute nearby friendly organic centroid within isolation radius
+        long allySx = 0, allySy = 0;
+        int allyOrganicCount = 0;
+        for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
+            if (ally == null || ally == u || ally.unit == null || !ally.unit.exists() || ally.position == null) continue;
+            if (!RangedMicro.isOrganicUnitType(ally.unitType) || ally.unit.isIrradiated()) continue;
+            if (u.position.getDistance(ally.position) <= RangedMicro.IRRADIATE_ALLY_ISOLATION_RADIUS_PX) {
+                allySx += ally.position.getX();
+                allySy += ally.position.getY();
+                allyOrganicCount++;
+            }
+        }
+
+        // Find closest visible enemy organic unit within rush range
+        UnitInfo closestEnemyOrg = null;
+        double closestEnemyOrgDist = Double.MAX_VALUE;
+        for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+            if (e == null || !e.visible || e.isUndetected() || e.lastPosition == null) continue;
+            if (e.flying && !u.flying) continue;
+            if (!RangedMicro.isOrganicUnitType(e.unitType)) continue;
+            double d = u.position.getDistance(e.lastPosition);
+            if (d <= RangedMicro.IRRADIATE_RUSH_ENEMY_RANGE_PX && d < closestEnemyOrgDist) {
+                closestEnemyOrgDist = d;
+                closestEnemyOrg = e;
+            }
+        }
+
+        // Check if rushing toward that enemy organic would drag Irradiate through our own organic cluster
+        boolean pathCrossesAllies = false;
+        if (closestEnemyOrg != null && allyOrganicCount > 0) {
+            int acx = (int) (allySx / allyOrganicCount);
+            int acy = (int) (allySy / allyOrganicCount);
+            double ex = closestEnemyOrg.lastPosition.getX() - ux;
+            double ey = closestEnemyOrg.lastPosition.getY() - uy;
+            double ax = acx - ux;
+            double ay = acy - uy;
+            if (ex * ax + ey * ay > 0.0) {
+                pathCrossesAllies = true;
+            }
+        }
+
+        RangedMicro.IrradiateAction action = RangedMicro.decideIrradiatedUnitAction(
+                true,
+                closestEnemyOrg != null,
+                closestEnemyOrgDist,
+                pathCrossesAllies,
+                allyOrganicCount > 0);
+        if (action == RangedMicro.IrradiateAction.RUSH_ENEMY_ORGANIC && closestEnemyOrg != null) {
+            UtilMicro.move((MobileUnit) u.unit, closestEnemyOrg.lastPosition);
+            return true;
+        }
+        if (action == RangedMicro.IrradiateAction.ISOLATE_FROM_ALLIES && allyOrganicCount > 0) {
+            int acx = (int) (allySx / allyOrganicCount);
+            int acy = (int) (allySy / allyOrganicCount);
+            int[] iso = RangedMicro.computeIrradiateIsolatePos(
+                    ux, uy, acx, acy, u.unit.getId(), RangedMicro.IRRADIATE_ALLY_ISOLATION_RADIUS_PX);
+            Position isoPos = Util.cropPosition(new Position(iso[0], iso[1]));
+            if (getGs().getGame().getBWMap().isValidPosition(isoPos)
+                    && (u.flying || getGs().getGame().getBWMap().isWalkable(isoPos.toWalkPosition()))) {
+                UtilMicro.move((MobileUnit) u.unit, isoPos);
+                return true;
+            }
+            Position fallback = UtilMicro.kiteAwayAlt(u.position, new Position(acx, acy));
+            if (fallback != null) {
+                UtilMicro.move((MobileUnit) u.unit, fallback);
+                return true;
+            }
         }
         return false;
     }
