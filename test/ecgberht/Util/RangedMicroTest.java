@@ -194,4 +194,49 @@ public class RangedMicroTest {
         assertFalse(RangedMicro.isRememberedUndetectedLurkerForBio(true, true, true, true, true, 10, 300.0));
         assertFalse(RangedMicro.isRememberedUndetectedLurkerForBio(true, true, false, false, true, 24 * 16, 300.0));
     }
+
+    @Test
+    void medicEnergyBudgetedStim_respectsSpareEnergyAndAllowsEmergencyFullHpStim() {
+        // 1 Medic with 40 energy and 30 missing organic HP -> 15 energy needed for wounds, 25 spare -> 5 Stims!
+        assertEquals(5, RangedMicro.computeAvailableStimBudget(40.0, 30));
+        // 1 Medic with 12 energy and 30 missing HP -> 0 spare Stims
+        assertEquals(0, RangedMicro.computeAvailableStimBudget(12.0, 30));
+
+        // Healthy Marine with nearby Medic and spare budget -> STIM
+        assertTrue(RangedMicro.shouldStimWithMedicBudget(40, 40, false, true, 1, 3, false));
+        // Marine with nearby Medic out of spare energy (non-emergency) -> DO NOT STIM
+        assertFalse(RangedMicro.shouldStimWithMedicBudget(40, 40, false, true, 1, 0, false));
+        // Same full-HP Marine in emergency fight -> STIM allowed!
+        assertTrue(RangedMicro.shouldStimWithMedicBudget(40, 40, false, true, 1, 0, true));
+        // Already wounded 30 HP Marine with 0 Medics even in emergency -> DO NOT burn down to 20 HP!
+        assertFalse(RangedMicro.shouldStimWithMedicBudget(30, 40, false, true, 0, 0, true));
+        // Already stimmed or <= 25 HP -> never stim
+        assertFalse(RangedMicro.shouldStimWithMedicBudget(25, 40, false, true, 2, 10, true));
+        assertFalse(RangedMicro.shouldStimWithMedicBudget(40, 40, true, true, 2, 10, true));
+    }
+
+    @Test
+    void lowHpMarinePullbackAndIdleMedicBehindFront_protectBioVanguard() {
+        // Wounded Marine (15 HP < 20) near Medic (120px) under enemy threat -> PULL BACK!
+        assertTrue(RangedMicro.shouldLowHpMarinePullback(true, 15, true, 120.0, true));
+        // 20 HP or healthy -> stay fighting
+        assertFalse(RangedMicro.shouldLowHpMarinePullback(true, 20, true, 120.0, true));
+        // No nearby Medic with energy or Medic too far -> don't run across map
+        assertFalse(RangedMicro.shouldLowHpMarinePullback(true, 15, false, 120.0, true));
+        assertFalse(RangedMicro.shouldLowHpMarinePullback(true, 15, true, 320.0, true));
+
+        // Threat at east (700, 500), Medic at (500, 500) -> pullback point is west behind Medic (~452, 500)
+        int[] pull = RangedMicro.computePullbackBehindMedicPos(580, 500, 500, 500, 700, 500, 48.0);
+        assertEquals(452, pull[0]);
+        assertEquals(500, pull[1]);
+
+        // Idle Medic staging behind vanguard: vanguard at (500, 500), threat at (700, 500) -> rear at (436, 500)
+        int[] rear = RangedMicro.computeMedicBehindFrontPosition(500, 500, 700, 500, RangedMicro.MEDIC_BEHIND_FRONT_OFFSET_PX);
+        assertEquals(436, rear[0]);
+        assertEquals(500, rear[1]);
+
+        // Medic at (520, 500) is ahead of vanguard toward east threat; Medic at (440, 500) is safely behind
+        assertTrue(RangedMicro.isMedicAheadOfVanguard(520, 500, 500, 500, 700, 500));
+        assertFalse(RangedMicro.isMedicAheadOfVanguard(440, 500, 500, 500, 700, 500));
+    }
 }

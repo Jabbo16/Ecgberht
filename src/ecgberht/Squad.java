@@ -329,6 +329,7 @@ public class Squad implements Comparable<Squad> {
         Set<Unit> marinesToHeal = new HashSet<>();
         Map<Integer, Integer> reservedSiegeDamage = new HashMap<>();
         int[] activeTankTransitions = new int[]{ squadTransitioningTankCount };
+        int stimsIssuedThisFrame = 0;
         for (UnitInfo u : members) {
             try {
                 if (u.unit.isLockedDown() || u.unit.isMaelstrommed() || ((MobileUnit) u.unit).isStasised()
@@ -338,10 +339,10 @@ public class Squad implements Comparable<Squad> {
                     continue;
                 if (!activeFriendlyMineHazards.isEmpty() && dodgeFriendlySpiderMine(u, activeFriendlyMineHazards))
                     continue;
-                if (u.unit instanceof Marine && shouldStim(u))
+                if ((u.unit instanceof Marine || u.unit instanceof Firebat) && shouldStim(u, stimsIssuedThisFrame)) {
                     UtilMicro.stim(u.unit);
-                if (u.unit instanceof Firebat && shouldStim(u))
-                    UtilMicro.stim(u.unit);
+                    stimsIssuedThisFrame++;
+                }
                 if (u.unit instanceof Medic)
                     microMedic(u, marinesToHeal);
                 else if (u.unit instanceof SiegeTank)
@@ -1223,7 +1224,17 @@ public class Squad implements Comparable<Squad> {
             UtilMicro.heal(u, healTarget);
             marinesToHeal.add(healTarget);
         } else if (status == Status.IDLE) {
-            if (getGs().mil.defendPosition != null) {
+            Position bioFront = getBioVanguardCenter();
+            Position threatRef = getGs().mil.defendPosition != null ? getGs().mil.defendPosition
+                    : (getGs().mainChoke != null ? getGs().mainChoke.getCenter().toPosition() : null);
+            if (bioFront != null && threatRef != null && bioFront.getDistance(threatRef) > 16.0) {
+                Position rearIdle = getMedicRearGuardPosition(bioFront, threatRef);
+                if (rearIdle != null && u.getPosition().getDistance(rearIdle) > 48.0) {
+                    UtilMicro.move(u, rearIdle);
+                } else if (Util.shouldIStop(u.getPosition())) {
+                    UtilMicro.stop(u);
+                }
+            } else if (getGs().mil.defendPosition != null) {
                 int range = UnitType.Terran_Marine.groundWeapon().maxRange();
                 if (getGs().mil.defendPosition.getDistance(u.getPosition()) <= range * getDeterministicIdleStopFactor(u.getId())
                         && Util.shouldIStop(u.getPosition())) {
@@ -1254,8 +1265,37 @@ public class Squad implements Comparable<Squad> {
             if (Util.broodWarDistance(pos, u.getPosition()) >= 400)
                 UtilMicro.heal(u, pos);
         } else if (status == Status.ADVANCE && attack != null) {
-            UtilMicro.heal(u, getFormationPosition(uInfo, cachedAdvanceWaypoint != null ? cachedAdvanceWaypoint : attack, true));
+            Position bioFront = getBioVanguardCenter();
+            Position advGoal = cachedAdvanceWaypoint != null ? cachedAdvanceWaypoint : attack;
+            if (bioFront != null && RangedMicro.isMedicAheadOfVanguard(
+                    u.getPosition().getX(), u.getPosition().getY(),
+                    bioFront.getX(), bioFront.getY(),
+                    advGoal.getX(), advGoal.getY())) {
+                Position rearPos = getMedicRearGuardPosition(bioFront, advGoal);
+                if (rearPos != null) {
+                    UtilMicro.move(u, rearPos);
+                    return;
+                }
+            }
+            UtilMicro.heal(u, getFormationPosition(uInfo, advGoal, true));
         } else if ((status == Status.ATTACK || status == Status.DEFENSE) && attack != null) {
+            Position bioFront = getBioVanguardCenter();
+            Position threatRef = getClosestVisibleCombatEnemyPos(bioFront != null ? bioFront : u.getPosition());
+            if (threatRef == null) threatRef = attack;
+            if (bioFront != null && threatRef != null) {
+                Position rearPos = getMedicRearGuardPosition(bioFront, threatRef);
+                if (rearPos != null) {
+                    if (RangedMicro.isMedicAheadOfVanguard(
+                            u.getPosition().getX(), u.getPosition().getY(),
+                            bioFront.getX(), bioFront.getY(),
+                            threatRef.getX(), threatRef.getY())) {
+                        UtilMicro.move(u, rearPos);
+                    } else if (u.getPosition().getDistance(rearPos) > 48.0) {
+                        UtilMicro.heal(u, rearPos);
+                    }
+                    return;
+                }
+            }
             UtilMicro.heal(u, center != null && center.getDistance(u.getPosition()) > 32 * 4 ? center : attack);
         } else if (center != null && center.getDistance(u.getPosition()) > 32 * 6
                 && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
@@ -1263,14 +1303,56 @@ public class Squad implements Comparable<Squad> {
         }
     }
 
-    private boolean shouldStim(UnitInfo stimmer) {
+    private Position getBioVanguardCenter() {
+        long sx = 0, sy = 0;
+        int count = 0;
+        for (UnitInfo m : members) {
+            if (m != null && m.unit != null && m.unit.exists() && m.position != null
+                    && (m.unit instanceof Marine || m.unit instanceof Firebat)) {
+                sx += m.position.getX();
+                sy += m.position.getY();
+                count++;
+            }
+        }
+        return count > 0 ? new Position((int) (sx / count), (int) (sy / count)) : center;
+    }
+
+    private Position getClosestVisibleCombatEnemyPos(Position ref) {
+        if (ref == null) return null;
+        Position best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (UnitInfo e : squadSim.enemies) {
+            if (e == null || !e.visible || e.isUndetected() || e.lastPosition == null) continue;
+            if (!e.unitType.canAttack() && !e.unitType.isSpellcaster() && !Util.isStaticDefense(e)) continue;
+            double d = ref.getDistance(e.lastPosition);
+            if (d < bestDist) {
+                bestDist = d;
+                best = e.lastPosition;
+            }
+        }
+        return best;
+    }
+
+    private Position getMedicRearGuardPosition(Position bioFront, Position threatRef) {
+        if (bioFront == null || threatRef == null) return null;
+        int[] pt = RangedMicro.computeMedicBehindFrontPosition(
+                bioFront.getX(), bioFront.getY(),
+                threatRef.getX(), threatRef.getY(),
+                RangedMicro.MEDIC_BEHIND_FRONT_OFFSET_PX);
+        Position candidate = Util.cropPosition(new Position(pt[0], pt[1]));
+        if (getGs().getGame().getBWMap().isValidPosition(candidate)
+                && getGs().getGame().getBWMap().isWalkable(candidate.toWalkPosition())) {
+            return candidate;
+        }
+        return bioFront;
+    }
+
+    private boolean shouldStim(UnitInfo stimmer, int stimsIssuedThisFrame) {
         if (!stimResearched)
             return false;
-        if (stimmer.health <= 25)
-            return false;
-        if (stimmer.unitType == UnitType.Terran_Marine && ((Marine) stimmer.unit).isStimmed())
-            return false;
-        if (stimmer.unitType == UnitType.Terran_Firebat && ((Firebat) stimmer.unit).isStimmed())
+        boolean alreadyStimmed = (stimmer.unitType == UnitType.Terran_Marine && ((Marine) stimmer.unit).isStimmed())
+                || (stimmer.unitType == UnitType.Terran_Firebat && ((Firebat) stimmer.unit).isStimmed());
+        if (alreadyStimmed || stimmer.health <= 25)
             return false;
         Unit target = stimmer.target;
         if (target == null)
@@ -1279,14 +1361,52 @@ public class Squad implements Comparable<Squad> {
         boolean targetFlying = targetUI != null ? targetUI.flying : target.isFlying();
         double range = targetFlying ? stimmer.airRange : stimmer.groundRange;
         if (range <= 0) range = stimmer.groundRange;
-        double distToTarget;
-        if (targetUI != null)
-            distToTarget = stimmer.getDistance(targetUI);
-        else
-            distToTarget = stimmer.getDistance(target);
+        double distToTarget = targetUI != null ? stimmer.getDistance(targetUI) : stimmer.getDistance(target);
         UnitType targetType = targetUI != null ? targetUI.unitType : target.getType();
-        return distToTarget <= (range + 48) && (target instanceof Attacker || target instanceof SpellCaster
-                || Util.isStaticDefense(targetType));
+        boolean hasCombatTargetInRange = distToTarget <= (range + 48)
+                && (target instanceof Attacker || target instanceof SpellCaster || Util.isStaticDefense(targetType));
+        if (!hasCombatTargetInRange)
+            return false;
+
+        // Budget Stim against nearby Medic energy (<= 6 tiles) minus existing organic wounds
+        int nearbyMedics = 0;
+        double nearbyMedicEnergy = 0.0;
+        int nearbyOrganicMissingHp = 0;
+        if (stimmer.position != null) {
+            for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
+                if (ally == null || ally.unit == null || !ally.unit.exists() || ally.position == null) continue;
+                if (stimmer.position.getDistance(ally.position) > RangedMicro.STIM_MEDIC_RADIUS_PX) continue;
+                if (ally.unit instanceof Medic) {
+                    nearbyMedics++;
+                    nearbyMedicEnergy += ((Medic) ally.unit).getEnergy();
+                } else if (ally.unit instanceof Marine || ally.unit instanceof Firebat) {
+                    int maxHp = ally.unitType.maxHitPoints();
+                    int hp = ally.health;
+                    if (maxHp > hp) {
+                        nearbyOrganicMissingHp += (maxHp - hp);
+                    }
+                }
+            }
+        }
+        double effectiveEnergy = Math.max(0.0, nearbyMedicEnergy - stimsIssuedThisFrame * RangedMicro.MEDIC_ENERGY_PER_STIM);
+        int remainingBudget = RangedMicro.computeAvailableStimBudget(effectiveEnergy, nearbyOrganicMissingHp);
+        boolean urgentThreat = targetType == UnitType.Zerg_Mutalisk
+                || targetType == UnitType.Zerg_Lurker
+                || targetType == UnitType.Protoss_Reaver
+                || targetType == UnitType.Protoss_High_Templar
+                || targetType == UnitType.Protoss_Dark_Templar
+                || targetType == UnitType.Terran_Siege_Tank_Siege_Mode
+                || (targetType == UnitType.Protoss_Zealot && distToTarget <= 96.0)
+                || (targetType == UnitType.Zerg_Zergling && distToTarget <= 80.0);
+        boolean isEmergency = status == Status.DEFENSE || stimmer.unit.isUnderAttack() || urgentThreat;
+        return RangedMicro.shouldStimWithMedicBudget(
+                stimmer.health,
+                stimmer.unitType.maxHitPoints(),
+                false,
+                true,
+                nearbyMedics,
+                remainingBudget,
+                isEmergency);
     }
 
     private PlayerUnit getHealTarget(final Unit u, final Set<Unit> marinesToHeal) {
@@ -1635,6 +1755,53 @@ public class Squad implements Comparable<Squad> {
         }
         if (handleBioLurkerMicro(u, true)) {
             return;
+        }
+        // Pull critically wounded Marines (< 20 HP) behind a nearby Medic with energy so healthier Marines soak fire
+        if (u.unit instanceof Marine && u.health < RangedMicro.MARINE_LOW_HP_PULLBACK_THRESHOLD && u.position != null) {
+            UnitInfo nearestMedic = null;
+            double nearestMedicDist = Double.MAX_VALUE;
+            for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
+                if (ally == null || ally.unit == null || !ally.unit.exists() || ally.position == null) continue;
+                if (!(ally.unit instanceof Medic) || ((Medic) ally.unit).getEnergy() < 5) continue;
+                double d = u.position.getDistance(ally.position);
+                if (d < nearestMedicDist) {
+                    nearestMedicDist = d;
+                    nearestMedic = ally;
+                }
+            }
+            if (nearestMedic != null) {
+                Position closestThreatPos = null;
+                double closestThreatDist = Double.MAX_VALUE;
+                boolean insideThreatRange = false;
+                for (UnitInfo e : squadSim.enemies) {
+                    if (e == null || !e.visible || e.isUndetected() || e.lastPosition == null) continue;
+                    if (!Util.canAttack(e, u)) continue;
+                    double d = u.getDistance(e);
+                    int eRange = Util.getAttackRange(e, u);
+                    if (d <= Math.max(eRange + 32, 160)) {
+                        insideThreatRange = true;
+                        if (d < closestThreatDist) {
+                            closestThreatDist = d;
+                            closestThreatPos = e.lastPosition;
+                        }
+                    }
+                }
+                if (closestThreatPos != null && RangedMicro.shouldLowHpMarinePullback(
+                        true, u.health, true, nearestMedicDist, insideThreatRange)) {
+                    int[] pull = RangedMicro.computePullbackBehindMedicPos(
+                            u.position.getX(), u.position.getY(),
+                            nearestMedic.position.getX(), nearestMedic.position.getY(),
+                            closestThreatPos.getX(), closestThreatPos.getY(), 48.0);
+                    Position pullPos = Util.cropPosition(new Position(pull[0], pull[1]));
+                    if (getGs().getGame().getBWMap().isValidPosition(pullPos)
+                            && getGs().getGame().getBWMap().isWalkable(pullPos.toWalkPosition())) {
+                        UtilMicro.move((MobileUnit) u.unit, pullPos);
+                    } else {
+                        UtilMicro.move((MobileUnit) u.unit, nearestMedic.position);
+                    }
+                    return;
+                }
+            }
         }
         UnitInfo target = Util.getRangedTarget(u, squadSim.enemies, attack);
         if (target == null) {

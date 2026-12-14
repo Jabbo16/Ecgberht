@@ -15,6 +15,10 @@ public class RangedMicro {
     public static final double LURKER_WAIT_MARGIN_PX = 96.0;     // 3 tiles safe staging margin outside Lurker range
     public static final double LURKER_SAFE_STAGE_RADIUS_PX = LURKER_RANGE_PX + LURKER_WAIT_MARGIN_PX; // 288px (9 tiles)
     public static final int LURKER_BIO_MEMORY_FRAMES = 24 * 15;  // 15s memory of remembered burrowed Lurkers
+    public static final double STIM_MEDIC_RADIUS_PX = 6 * 32;    // 6 tiles Medic energy lookback for Stim budgeting
+    public static final double MEDIC_ENERGY_PER_STIM = 5.0;      // 10 HP stim cost / 2 HP per Medic energy
+    public static final int MARINE_LOW_HP_PULLBACK_THRESHOLD = 20; // pull wounded Marines (< 20 HP) behind Medics
+    public static final double MEDIC_BEHIND_FRONT_OFFSET_PX = 64.0; // idle Medics stage 2 tiles behind bio front
 
     public enum RangedAction {
         WAIT_ATTACK_ANIMATION,
@@ -503,5 +507,128 @@ public class RangedMicro {
                 (int) Math.round(unitX + Math.cos(baseAngle) * Math.max(128.0, step * 1.5)),
                 (int) Math.round(unitY + Math.sin(baseAngle) * Math.max(128.0, step * 1.5))
         };
+    }
+
+    /**
+     * Computes how many Stims nearby Medics can afford to heal back up after accounting for
+     * existing organic wounds (1 Medic energy heals 2 HP; 1 Stim costs 10 HP = 5 energy).
+     */
+    public static int computeAvailableStimBudget(double totalNearbyMedicEnergy, int totalNearbyOrganicMissingHp) {
+        double energyForWounds = Math.max(0, totalNearbyOrganicMissingHp) * 0.5;
+        double spareEnergy = totalNearbyMedicEnergy - energyForWounds;
+        if (spareEnergy < MEDIC_ENERGY_PER_STIM) {
+            return 0;
+        }
+        return (int) Math.floor(spareEnergy / MEDIC_ENERGY_PER_STIM);
+    }
+
+    /**
+     * Decides whether a Marine/Firebat should Stim given nearby Medic energy budget.
+     * Prevents draining Marines down to 10-20 HP when Medics are absent or out of energy,
+     * while allowing an emergency Stim for near-full-HP infantry in urgent fights.
+     */
+    public static boolean shouldStimWithMedicBudget(
+            int unitHp,
+            int unitMaxHp,
+            boolean alreadyStimmed,
+            boolean hasCombatTargetInRange,
+            int nearbyMedicCount,
+            int remainingStimBudget,
+            boolean isEmergencyCombat) {
+        if (alreadyStimmed || !hasCombatTargetInRange || unitHp <= 25) {
+            return false;
+        }
+        if (nearbyMedicCount > 0 && remainingStimBudget > 0) {
+            return true;
+        }
+        return isEmergencyCombat && unitHp >= Math.max(30, unitMaxHp - 5);
+    }
+
+    /**
+     * Returns true when a wounded Marine (< 20 HP) under active close threat should step back
+     * behind a nearby Medic with energy so healthier Marines soak front-line fire.
+     */
+    public static boolean shouldLowHpMarinePullback(
+            boolean isMarine,
+            int hp,
+            boolean hasNearbyMedicWithEnergy,
+            double distToNearestMedicPx,
+            boolean enemyInsideThreatRange) {
+        if (!isMarine || !hasNearbyMedicWithEnergy || !enemyInsideThreatRange) {
+            return false;
+        }
+        if (hp <= 0 || hp >= MARINE_LOW_HP_PULLBACK_THRESHOLD) {
+            return false;
+        }
+        return distToNearestMedicPx <= 256.0;
+    }
+
+    /**
+     * Computes a safe pullback position tucked behind a nearby Medic away from the closest threat.
+     */
+    public static int[] computePullbackBehindMedicPos(
+            int marineX,
+            int marineY,
+            int medicX,
+            int medicY,
+            int threatX,
+            int threatY,
+            double behindOffsetPx) {
+        double dx = medicX - threatX;
+        double dy = medicY - threatY;
+        double len = Math.hypot(dx, dy);
+        if (len < 1.0) {
+            dx = marineX - threatX;
+            dy = marineY - threatY;
+            len = Math.hypot(dx, dy);
+        }
+        if (len < 1.0) {
+            return new int[]{medicX, medicY};
+        }
+        double offset = Math.max(32.0, behindOffsetPx);
+        return new int[]{
+                (int) Math.round(medicX + (dx / len) * offset),
+                (int) Math.round(medicY + (dy / len) * offset)
+        };
+    }
+
+    /**
+     * Computes an idle Medic staging position tucked behind the bio vanguard relative to the threat/attack axis.
+     */
+    public static int[] computeMedicBehindFrontPosition(
+            int vanguardX,
+            int vanguardY,
+            int threatOrAttackX,
+            int threatOrAttackY,
+            double behindOffsetPx) {
+        double dx = vanguardX - threatOrAttackX;
+        double dy = vanguardY - threatOrAttackY;
+        double dist = Math.hypot(dx, dy);
+        if (dist < 1.0) {
+            return new int[]{vanguardX, vanguardY};
+        }
+        double offset = Math.max(48.0, behindOffsetPx);
+        return new int[]{
+                (int) Math.round(vanguardX + (dx / dist) * offset),
+                (int) Math.round(vanguardY + (dy / dist) * offset)
+        };
+    }
+
+    /**
+     * Returns true if an idle Medic has drifted onto or ahead of the bio vanguard toward the threat.
+     */
+    public static boolean isMedicAheadOfVanguard(
+            int medicX,
+            int medicY,
+            int vanguardX,
+            int vanguardY,
+            int threatOrAttackX,
+            int threatOrAttackY) {
+        double tx = threatOrAttackX - vanguardX;
+        double ty = threatOrAttackY - vanguardY;
+        double len = Math.hypot(tx, ty);
+        if (len < 1.0) return false;
+        double forwardProj = ((medicX - vanguardX) * tx + (medicY - vanguardY) * ty) / len;
+        return forwardProj > -24.0;
     }
 }
