@@ -225,12 +225,12 @@ public class BasilFixesTest {
 
     @Test
     void supplyReservationAddonThrottleAndTvTSiegePriority_workCleanly() {
-        // Reserve 100m at 9/10 (18/20) and 16/18 (32/36) when 0 depots in progress so ChooseSCV doesn't cause 10/10 block
-        assertFalse(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(16, 20, 0, 1, 0, 0, 0, 60, false, false));
-        assertTrue(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(18, 20, 0, 1, 0, 0, 0, 60, false, false));
-        assertFalse(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(18, 20, 1, 1, 0, 0, 0, 60, false, false));
-        assertTrue(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(32, 36, 0, 1, 1, 0, 0, 75, false, false));
-        assertFalse(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(18, 20, 0, 1, 0, 0, 0, 100, false, false));
+        // Reserve 100m at 8/10 (16/20) and 15/18 (30/36) when 0 depots in progress so 10/10 & 18/18 blocks disappear
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(14, 20, 0, 1, 0, 0, 0, 60, false, false));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(16, 20, 0, 1, 0, 0, 0, 60, false, false));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(16, 20, 1, 1, 0, 0, 0, 60, false, false));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(30, 36, 0, 1, 1, 0, 0, 75, false, false));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(16, 20, 0, 1, 0, 0, 0, 100, false, false));
 
         // Addon build cooldown stops 13x consecutive ComSat addon spam
         assertTrue(ecgberht.BehaviourTrees.AddonBuild.BuildAddon.shouldIssueAddonBuild(false, false, 5000, -1000, 4900));
@@ -326,9 +326,13 @@ public class BasilFixesTest {
 
     @Test
     void squadStatusHysteresis_preventsShortIdleAttackAndDefenseFlapping() {
-        // ATTACK -> IDLE is held for ATTACK_MIN_HOLD_FRAMES and never reset while actively fighting sim enemies
+        // ATTACK -> IDLE and ATTACK -> ADVANCE are held for ATTACK_MIN_HOLD_FRAMES
         assertEquals(Squad.Status.ATTACK,
                 ecgberht.Util.SquadMovement.resolveStatusWithHysteresis(Squad.Status.ATTACK, Squad.Status.IDLE, 3, false));
+        assertEquals(Squad.Status.ATTACK,
+                ecgberht.Util.SquadMovement.resolveStatusWithHysteresis(Squad.Status.ATTACK, Squad.Status.ADVANCE, 2, false));
+        assertEquals(Squad.Status.ADVANCE,
+                ecgberht.Util.SquadMovement.resolveStatusWithHysteresis(Squad.Status.ATTACK, Squad.Status.ADVANCE, 24, false));
         assertEquals(Squad.Status.IDLE,
                 ecgberht.Util.SquadMovement.resolveStatusWithHysteresis(Squad.Status.ATTACK, Squad.Status.IDLE, 24, false));
 

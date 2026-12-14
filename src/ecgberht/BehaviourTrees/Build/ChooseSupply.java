@@ -76,8 +76,8 @@ public class ChooseSupply extends BrainAction {
         if (underDefense) {
             return effectiveFree <= 2;
         }
-        // At 9/10 (18/20, effectiveFree=2) or 16/18 (32/36, effectiveFree=4): hold 100m so Depot starts immediately!
-        int reserveThreshold = (supplyTotal <= 20) ? 2 : 4;
+        // At 8/10 (16/20, effectiveFree=4) or 15/18 (30/36, effectiveFree=6): hold 100m so Depot starts on time!
+        int reserveThreshold = (supplyTotal <= 20) ? 4 : 6;
         return effectiveFree <= reserveThreshold;
     }
 

@@ -36,7 +36,8 @@ public class SquadMovement {
         if (previousStatus == Squad.Status.REGROUP && framesSinceLastChange < REGROUP_MIN_HOLD_FRAMES) {
             return Squad.Status.REGROUP;
         }
-        if (previousStatus == Squad.Status.ATTACK && desiredStatus == Squad.Status.IDLE
+        if (previousStatus == Squad.Status.ATTACK
+                && (desiredStatus == Squad.Status.IDLE || desiredStatus == Squad.Status.ADVANCE)
                 && framesSinceLastChange < ATTACK_MIN_HOLD_FRAMES) {
             return Squad.Status.ATTACK;
         }
