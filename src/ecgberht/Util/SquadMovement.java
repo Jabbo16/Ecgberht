@@ -126,4 +126,60 @@ public class SquadMovement {
         int py = (int) Math.round(targetY + Math.sin(angle) * radius);
         return new int[]{px, py};
     }
+
+    public static final double CHOKE_ARRIVAL_RADIUS_PX = 112.0;
+    public static final double DIRECT_MOVE_MAX_DIST_PX = 384.0;
+
+    /**
+     * Returns true only once a unit/squad has actually reached a choke (within 112px)
+     * so we do not prematurely skip chokes and cut corners into neutral blocking buildings.
+     */
+    public static boolean shouldAdvancePastChoke(double distToChokePx, boolean hasNextChoke) {
+        if (!hasNextChoke) {
+            return distToChokePx <= CHOKE_ARRIVAL_RADIUS_PX;
+        }
+        return distToChokePx <= CHOKE_ARRIVAL_RADIUS_PX;
+    }
+
+    /**
+     * Direct ground movement is safe only within the same BWEM area, with no neutral static
+     * blocker along the segment, and within short-to-medium range.
+     */
+    public static boolean shouldUseDirectGroundMove(
+            boolean sameArea,
+            boolean lineCrossesStaticBlocker,
+            double straightDistPx) {
+        if (lineCrossesStaticBlocker) return false;
+        return sameArea && straightDistPx <= DIRECT_MOVE_MAX_DIST_PX;
+    }
+
+    /**
+     * Identifies a neutral static building or neutral egg that can be destroyed by explicit attack.
+     * Excludes invincible map doodads, minerals, and vespene geysers.
+     */
+    public static boolean isDestructibleNeutralBlocker(
+            boolean exists,
+            boolean isNeutral,
+            boolean isInvincible,
+            int hitPoints,
+            boolean isBuildingOrEgg,
+            boolean isMineralOrGeyser) {
+        return exists && isNeutral && !isInvincible && hitPoints > 0 && isBuildingOrEgg && !isMineralOrGeyser;
+    }
+
+    /**
+     * Decides whether a ground combat unit should explicitly attack a destructible neutral blocker
+     * (AttackMove ignores neutrals). Only triggers when NO unblocked ground path exists to the goal
+     * (never shoots optional or stacked neutral blockers when a pathfinding detour exists).
+     */
+    public static boolean shouldAttackNeutralBlocker(
+            boolean destructible,
+            boolean noUnblockedPathToGoal,
+            boolean isStackedNeutral,
+            double distToBlockerPx,
+            double weaponRangePx,
+            boolean hasCombatEnemyInRange) {
+        if (!destructible || isStackedNeutral || hasCombatEnemyInRange || !noUnblockedPathToGoal) return false;
+        return distToBlockerPx <= Math.max(weaponRangePx + 320.0, 512.0);
+    }
 }

@@ -638,6 +638,7 @@ public class Ecgberht implements BWEventListener {
             }
             try {
                 bwem.initialize();
+                bwem.getMap().enableAutomaticPathAnalysis();
                 if (!bw.getBWMap().mapHash().equals("e6d0144e14315118d916905ff5e7045f68db541e")) // Aztec KSL crash fix
                     bwem.getMap().assignStartingLocationsToSuitableBases();
             } catch (Exception bwemEx) {
@@ -728,6 +729,7 @@ public class Ecgberht implements BWEventListener {
             gs.silentCartographer = new Cartographer(bw.getBWMap().mapWidth(), bw.getBWMap().mapHeight());
             gs.threatMap = new ecgberht.Util.ThreatMap(bw.getBWMap().mapWidth(), bw.getBWMap().mapHeight());
             gs.threatMap.initWalkability(bw.getBWMap());
+            gs.threatMap.initNeutralBlockers(bwem, bw);
             ecgberht.bweb.BWEB.onStart(bwem);
             if (ConfigManager.getConfig().ecgConfig.enableSkyCladObserver) skycladObserver.toggle();
             cherryVisDumper = new CherryVisDumper(gs);
@@ -1003,7 +1005,12 @@ public class Ecgberht implements BWEventListener {
                     gs.mil.myArmy.add(gs.unitStorage.getAllyUnits().get(arg0));
                     if (arg0 instanceof org.openbw.bwapi4j.unit.MobileUnit) {
                         if (gs.enemyMainBase != null && gs.silentCartographer.mapCenter.getDistance(gs.enemyMainBase.getLocation()) < arg0.getTilePosition().getDistance(gs.enemyMainBase.getLocation())) {
-                            ((org.openbw.bwapi4j.unit.MobileUnit) arg0).move(gs.silentCartographer.mapCenter.toPosition());
+                            Position targetPos = gs.silentCartographer.mapCenter.toPosition();
+                            if (!type.isFlyer()) {
+                                Position wp = ecgberht.Util.UtilMicro.resolveGroundWaypoint(arg0.getPosition(), targetPos);
+                                if (wp != null) targetPos = wp;
+                            }
+                            ((org.openbw.bwapi4j.unit.MobileUnit) arg0).move(targetPos);
                         }
                     }
                 }
@@ -1021,6 +1028,18 @@ public class Ecgberht implements BWEventListener {
             if (cherryVisDumper != null) cherryVisDumper.onUnitDestroy(arg0);
             ecgberht.bweb.BWEB.onUnitDestroy(arg0);
             UnitType type = arg0.getType();
+            if (gs.threatMap != null) {
+                gs.threatMap.onNeutralUnitDestroyed(arg0);
+            }
+            if (bwem != null && bwem.getMap() != null
+                    && (type.isMineralField() || type.isNeutral() || type.isSpecialBuilding()
+                    || type == UnitType.Zerg_Egg)) {
+                try {
+                    bwem.getMap().onUnitDestroyed(arg0);
+                } catch (Exception ignored) {
+                    // BWEM throws if the mineral/static building was not registered at map start
+                }
+            }
             if (type.isMineralField()) {
                 if (gs.eco.mineralsAssigned.containsKey(arg0)) {
                     gs.map.updateMap(arg0.getTilePosition(), type, true);

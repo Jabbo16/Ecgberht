@@ -33,6 +33,8 @@ public class Squad implements Comparable<Squad> {
     private static final Map<Integer, Integer> unitRegroupRetreatUntilFrame = new HashMap<>();
     private static final Set<Integer> unitsPullingBackLowHp = new HashSet<>();
     private static final Map<Integer, Integer> unitLurkerDodgeUntilFrame = new HashMap<>();
+    // unitId -> {lastProgressFrame, lastX, lastY} for detecting ground units jammed on neutral blockers
+    private static final Map<Integer, int[]> unitGroundProgress = new HashMap<>();
 
     public static void resetStaticState() {
         stimResearched = false;
@@ -41,6 +43,7 @@ public class Squad implements Comparable<Squad> {
         unitRegroupRetreatUntilFrame.clear();
         unitsPullingBackLowHp.clear();
         unitLurkerDodgeUntilFrame.clear();
+        unitGroundProgress.clear();
     }
 
     public Position attack;
@@ -147,18 +150,62 @@ public class Squad implements Comparable<Squad> {
     }
 
     private Position computeAdvanceWaypoint(Position from, Position to) {
-        if (from == null || to == null || getGs().bwem == null) return to;
-        if (from.getDistance(to) <= 320) return to;
-        CPPath path = getGs().bwem.getMap().getPath(from, to);
-        if (path == null || path.isEmpty()) return to;
-        for (ChokePoint cp : path) {
-            if (cp == null || cp.getCenter() == null) continue;
-            Position cpPos = cp.getCenter().toPosition();
-            if (from.getDistance(cpPos) > 192) {
-                return cpPos;
-            }
+        if (from == null || to == null) return to;
+        Position wp = UtilMicro.resolveGroundWaypoint(from, to);
+        return wp != null ? wp : to;
+    }
+
+    /**
+     * Resolves a neutral-blocker-aware waypoint for an individual unit moving toward {@code goal}.
+     * Flying units move directly; ground units route via unblocked BWEM chokes and ThreatMap detours.
+     */
+    private Position resolveUnitGroundGoal(UnitInfo u, Position goal) {
+        if (u == null || goal == null || u.flying || u.position == null) return goal;
+        Position wp = UtilMicro.resolveGroundWaypoint(u.position, goal);
+        return wp != null ? wp : goal;
+    }
+
+    /**
+     * Tracks whether a ground unit attempting to advance has failed to move >= 16px for >= 36 frames.
+     */
+    private boolean isGroundUnitStuck(UnitInfo u) {
+        if (u == null || u.flying || u.unit == null || u.position == null) return false;
+        int uid = u.unit.getId();
+        int frame = getGs().frameCount;
+        int[] st = unitGroundProgress.get(uid);
+        if (st == null || frame < st[0] || frame - st[0] > 180) {
+            unitGroundProgress.put(uid, new int[]{frame, u.position.getX(), u.position.getY()});
+            return false;
         }
-        return to;
+        int dx = u.position.getX() - st[1];
+        int dy = u.position.getY() - st[2];
+        if (dx * dx + dy * dy >= 16 * 16) {
+            st[0] = frame;
+            st[1] = u.position.getX();
+            st[2] = u.position.getY();
+            return false;
+        }
+        return frame - st[0] >= 36;
+    }
+
+    /**
+     * If a ground combat unit has no unblocked path to {@code goal} OR is stuck right beside a
+     * destructible neutral building blocking its path (with no enemy combat threat in range),
+     * issues an explicit attack against the neutral blocker so the squad clears the choke.
+     */
+    private boolean tryClearDestructibleNeutralBlocker(UnitInfo u, Position goal, boolean hasEnemyInRange) {
+        if (u == null || u.flying || u.position == null || goal == null || hasEnemyInRange) return false;
+        if (!(u.unit instanceof Attacker) || u.unit instanceof Medic) return false;
+        boolean noUnblockedPath = Util.getGroundDistance(u.position, goal) == Integer.MAX_VALUE;
+        boolean stuck = isGroundUnitStuck(u);
+        if (!noUnblockedPath && !stuck) return false;
+        double range = u.groundRange > 0 ? u.groundRange : 128.0;
+        Unit blocker = UtilMicro.findDestructibleNeutralBlocker(
+                u.position, goal, range, stuck, noUnblockedPath, false);
+        if (blocker != null) {
+            return UtilMicro.attackNeutral(u, blocker);
+        }
+        return false;
     }
 
     public Position getSquadCenter() {
@@ -644,7 +691,7 @@ public class Squad implements Comparable<Squad> {
                             return;
                         }
                     } else if (u.getDistance(move) > range2) {
-                        UtilMicro.attack((MobileUnit) u.unit, move);
+                        UtilMicro.attack((MobileUnit) u.unit, resolveUnitGroundGoal(u, move));
                         return;
                     }
                 }
@@ -687,7 +734,7 @@ public class Squad implements Comparable<Squad> {
                 if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
                 if (Util.broodWarDistance(pos, u.position) >= 400) {
                     unitRegroupRetreatUntilFrame.put(uid, frame + 18);
-                    UtilMicro.move((MobileUnit) u.unit, pos);
+                    UtilMicro.move((MobileUnit) u.unit, resolveUnitGroundGoal(u, pos));
                 }
                 break;
             case ADVANCE:
@@ -708,12 +755,16 @@ public class Squad implements Comparable<Squad> {
                     UtilMicro.attack((MobileUnit) u.unit, center);
                     return;
                 }
+                if (tryClearDestructibleNeutralBlocker(u, attack, false)) {
+                    return;
+                }
                 if (shouldAdvanceUnitRegroupToCenter(u, 280.0, 180.0)
                         && (u.flying || getGs().getGame().getBWMap().isWalkable(center.toWalkPosition()))) {
-                    UtilMicro.attack((MobileUnit) u.unit, center);
+                    UtilMicro.attack((MobileUnit) u.unit, resolveUnitGroundGoal(u, center));
                     return;
-                } else if (cachedAdvanceWaypoint != null) {
-                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, cachedAdvanceWaypoint, false));
+                } else if (attack != null || cachedAdvanceWaypoint != null) {
+                    Position unitGoal = attack != null ? resolveUnitGroundGoal(u, attack) : cachedAdvanceWaypoint;
+                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, unitGoal, false));
                 }
                 break;
         }
@@ -726,7 +777,9 @@ public class Squad implements Comparable<Squad> {
                 if (u.unit.isAttackFrame() || u.unit.isStartingAttack())
                     return;
                 if (squadSim.enemies.isEmpty() && attack != null) {
-                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, attack));
+                    if (!tryClearDestructibleNeutralBlocker(u, attack, false)) {
+                        UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, resolveUnitGroundGoal(u, attack)));
+                    }
                     return;
                 }
                 // Dodge Psionic Storm immediately by stepping radially outside its AoE
@@ -741,8 +794,8 @@ public class Squad implements Comparable<Squad> {
                     UnitInfo target = Util.getRangedTarget(u, squadSim.enemies, attack);
                     if (target != null)
                         UtilMicro.attack(u, target);
-                    else if (attack != null)
-                        UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, attack));
+                    else if (attack != null && !tryClearDestructibleNeutralBlocker(u, attack, false))
+                        UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, resolveUnitGroundGoal(u, attack)));
                 }
                 break;
             case IDLE:
@@ -769,7 +822,7 @@ public class Squad implements Comparable<Squad> {
                 if (move != null) {
                     int range2 = UnitType.Terran_Marine.groundWeapon().maxRange();
                     if (u.getDistance(move) > range2) {
-                        UtilMicro.attack((MobileUnit) u.unit, move);
+                        UtilMicro.attack((MobileUnit) u.unit, resolveUnitGroundGoal(u, move));
                         return;
                     } else if ((u.currentOrder == Order.AttackMove || u.currentOrder == Order.Move
                             || u.currentOrder == Order.PlayerGuard)
@@ -786,28 +839,32 @@ public class Squad implements Comparable<Squad> {
                 Position pos = getGs().getNearestCC(u.position, true);
                 if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
                 if (Util.broodWarDistance(pos, u.position) >= 400) {
-                    UtilMicro.move((MobileUnit) u.unit, pos);
+                    UtilMicro.move((MobileUnit) u.unit, resolveUnitGroundGoal(u, pos));
                 }
                 break;
             case ADVANCE:
                 if (handleBioLurkerMicro(u, true)) {
                     return;
                 }
+                if (tryClearDestructibleNeutralBlocker(u, attack, false)) {
+                    return;
+                }
                 Position meleeHold = getTankEscortHoldPosition(u);
                 if (meleeHold != null) {
-                    UtilMicro.attack((MobileUnit) u.unit, meleeHold);
+                    UtilMicro.attack((MobileUnit) u.unit, resolveUnitGroundGoal(u, meleeHold));
                     return;
                 }
                 if (isUnitOverextendedInAdvance(u) && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
-                    UtilMicro.attack((MobileUnit) u.unit, center);
+                    UtilMicro.attack((MobileUnit) u.unit, resolveUnitGroundGoal(u, center));
                     return;
                 }
                 if (shouldAdvanceUnitRegroupToCenter(u, 300.0, 200.0)
                         && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
-                    UtilMicro.attack((MobileUnit) u.unit, center);
+                    UtilMicro.attack((MobileUnit) u.unit, resolveUnitGroundGoal(u, center));
                     return;
-                } else if (cachedAdvanceWaypoint != null) {
-                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, cachedAdvanceWaypoint, false));
+                } else if (attack != null || cachedAdvanceWaypoint != null) {
+                    Position unitGoal = attack != null ? resolveUnitGroundGoal(u, attack) : cachedAdvanceWaypoint;
+                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, unitGoal, false));
                 }
                 break;
         }
@@ -1197,9 +1254,9 @@ public class Squad implements Comparable<Squad> {
                     } else if (moveTarget != null) {
                         if (ctx.blockingChoke) {
                             Position retreatPos = getGs().getNearestCC(u.position, false);
-                            if (retreatPos != null) UtilMicro.move(st, retreatPos);
+                            if (retreatPos != null) UtilMicro.move(st, resolveUnitGroundGoal(u, retreatPos));
                         } else {
-                            UtilMicro.attack(st, moveTarget);
+                            UtilMicro.attack(st, resolveUnitGroundGoal(u, moveTarget));
                         }
                     }
                 } else if (status == Status.REGROUP) {
@@ -1216,14 +1273,18 @@ public class Squad implements Comparable<Squad> {
                     Position pos = getGs().getNearestCC(u.position, true);
                     if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
                     if (Util.broodWarDistance(pos, u.position) >= 400) {
-                        UtilMicro.move(st, pos);
+                        UtilMicro.move(st, resolveUnitGroundGoal(u, pos));
                     }
                 } else if (status == Status.ADVANCE) {
+                    if (tryClearDestructibleNeutralBlocker(u, attack, false)) {
+                        return;
+                    }
                     if (shouldAdvanceUnitRegroupToCenter(u, 320.0, 210.0)
                             && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
-                        UtilMicro.attack(st, center);
-                    } else if (cachedAdvanceWaypoint != null) {
-                        UtilMicro.attack(st, getFormationPosition(u, cachedAdvanceWaypoint, false));
+                        UtilMicro.attack(st, resolveUnitGroundGoal(u, center));
+                    } else if (attack != null || cachedAdvanceWaypoint != null) {
+                        Position unitGoal = attack != null ? resolveUnitGroundGoal(u, attack) : cachedAdvanceWaypoint;
+                        UtilMicro.attack(st, getFormationPosition(u, unitGoal, false));
                     }
                 }
                 break;
@@ -1296,10 +1357,10 @@ public class Squad implements Comparable<Squad> {
             Position pos = getGs().getNearestCC(u.getPosition(), true);
             if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
             if (Util.broodWarDistance(pos, u.getPosition()) >= 400)
-                UtilMicro.heal(u, pos);
+                UtilMicro.heal(u, resolveUnitGroundGoal(uInfo, pos));
         } else if (status == Status.ADVANCE && attack != null) {
             Position bioFront = getBioVanguardCenter();
-            Position advGoal = cachedAdvanceWaypoint != null ? cachedAdvanceWaypoint : attack;
+            Position advGoal = resolveUnitGroundGoal(uInfo, attack);
             if (bioFront != null && RangedMicro.isMedicAheadOfVanguard(
                     u.getPosition().getX(), u.getPosition().getY(),
                     bioFront.getX(), bioFront.getY(),
@@ -2052,8 +2113,8 @@ public class Squad implements Comparable<Squad> {
             if (u.currentOrder == Order.AttackUnit && curTgt != null && curTgt.exists() && curTgt.isVisible()) {
                 return;
             }
-            if (attack != null)
-                UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, attack));
+            if (attack != null && !tryClearDestructibleNeutralBlocker(u, attack, false))
+                UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, resolveUnitGroundGoal(u, attack)));
             return;
         }
         double distToTarget = u.getDistance(target);
@@ -2181,10 +2242,10 @@ public class Squad implements Comparable<Squad> {
                     UtilMicro.attack(u, target);
                     return;
                 }
-                if (predictedPosition != null && getGs().getGame().getBWMap().isValidPosition(predictedPosition)) {
-                    UtilMicro.move((MobileUnit) u.unit, predictedPosition);
-                } else {
-                    UtilMicro.move((MobileUnit) u.unit, target.lastPosition);
+                Position moveGoal = (predictedPosition != null && getGs().getGame().getBWMap().isValidPosition(predictedPosition))
+                        ? predictedPosition : target.lastPosition;
+                if (moveGoal != null && !tryClearDestructibleNeutralBlocker(u, moveGoal, false)) {
+                    UtilMicro.move((MobileUnit) u.unit, resolveUnitGroundGoal(u, moveGoal));
                 }
                 return;
             case KITE_BACK:

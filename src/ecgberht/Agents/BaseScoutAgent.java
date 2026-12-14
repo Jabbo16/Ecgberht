@@ -76,11 +76,9 @@ public class BaseScoutAgent extends Agent {
 
             if (status == Status.RETREAT) {
                 Position CC = getGs().getNearestCC(myUnit.getPosition(), true);
-                if (CC != null)
-                    UtilMicro.move((MobileUnit) myUnit, CC);
-                else
-                    UtilMicro.move((MobileUnit) myUnit,
-                            getGs().getPlayer().getStartLocation().toPosition());
+                Position dest = CC != null ? CC : getGs().getPlayer().getStartLocation().toPosition();
+                Position nav = unitInfo.flying ? dest : UtilMicro.resolveGroundWaypoint(myUnit.getPosition(), dest);
+                UtilMicro.move((MobileUnit) myUnit, nav != null ? nav : dest);
                 return false;
             } else if (status == Status.COMBAT) {
                 UnitInfo target = Util.getRangedTarget(unitInfo, mySim.enemies);
@@ -117,7 +115,9 @@ public class BaseScoutAgent extends Agent {
                                 || (!g.island && Util.getGroundDistance(myUnit.getPosition(), g.tile.toPosition()) != Integer.MAX_VALUE))
                         .collect(Collectors.toList());
                 if (bases.isEmpty()) {
-                    UtilMicro.move((MobileUnit) myUnit, getGs().mapCenter);
+                    Position dest = getGs().mapCenter;
+                    Position nav = unitInfo.flying ? dest : UtilMicro.resolveGroundWaypoint(myUnit.getPosition(), dest);
+                    UtilMicro.move((MobileUnit) myUnit, nav != null ? nav : dest);
                     return false;
                 }
 
@@ -127,11 +127,15 @@ public class BaseScoutAgent extends Agent {
                     if (bases.size() > 1) {
                         targetGarrison = bases.get(1);
                     } else {
-                        UtilMicro.move((MobileUnit) myUnit, getGs().mapCenter);
+                        Position dest = getGs().mapCenter;
+                        Position nav = unitInfo.flying ? dest : UtilMicro.resolveGroundWaypoint(myUnit.getPosition(), dest);
+                        UtilMicro.move((MobileUnit) myUnit, nav != null ? nav : dest);
                         return false;
                     }
                 }
-                UtilMicro.move((MobileUnit) myUnit, targetGarrison.tile.toPosition());
+                Position dest = targetGarrison.tile.toPosition();
+                Position nav = unitInfo.flying ? dest : UtilMicro.resolveGroundWaypoint(myUnit.getPosition(), dest);
+                UtilMicro.move((MobileUnit) myUnit, nav != null ? nav : dest);
             }
         } catch (Exception e) {
             e.printStackTrace();

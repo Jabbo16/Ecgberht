@@ -765,6 +765,18 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     attackUnit = shotTarget;
                     return false;
                 }
+                // If wedged next to a destructible neutral blocker with no enemy in range, clear it
+                Position navGoal = raidGoal != null ? raidGoal : getHomeRepairPosition();
+                if (navGoal != null && nearbyEnemies.isEmpty()) {
+                    boolean noUnblockedPath = Util.getGroundDistance(myPos, navGoal) == Integer.MAX_VALUE;
+                    Unit blocker = UtilMicro.findDestructibleNeutralBlocker(
+                            myPos, navGoal, myRange, true, noUnblockedPath, false);
+                    if (blocker != null && UtilMicro.attackNeutral(unitInfo, blocker)) {
+                        lastProgressPos = myPos;
+                        lastProgressFrame = actualFrame;
+                        return false;
+                    }
+                }
                 Position escape = findClearUnstickPosition(myPos);
                 lastProgressPos = myPos;
                 lastProgressFrame = actualFrame;
@@ -861,8 +873,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                         }
                     }
                     if (raidGoal != null) {
-                        if (raidGoal.getDistance(myPos) > 160) UtilMicro.move(unit, raidGoal);
-                        else UtilMicro.attack(unit, raidGoal);
+                        if (raidGoal.getDistance(myPos) > 160) {
+                            Position wp = UtilMicro.resolveGroundWaypoint(myPos, raidGoal);
+                            UtilMicro.move(unit, wp != null ? wp : raidGoal);
+                        } else {
+                            UtilMicro.attack(unit, raidGoal);
+                        }
                     }
                     break;
 
@@ -1091,11 +1107,13 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 return;
             }
         }
-        UtilMicro.move(unit, home);
+        Position homeWp = UtilMicro.resolveGroundWaypoint(unit.getPosition(), home);
+        UtilMicro.move(unit, homeWp != null ? homeWp : home);
     }
 
     private Position findClearUnstickPosition(Position myPos) {
         org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
+        ThreatMap tm = getGs().threatMap;
         TilePosition curTile = myPos.toTilePosition();
         int[][] dirs = {{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {2, 2}, {2, -2}, {-2, 2}, {-2, -2},
                 {3, 0}, {-3, 0}, {0, 3}, {0, -3}};
@@ -1105,12 +1123,14 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             TilePosition tp = new TilePosition(curTile.getX() + d[0], curTile.getY() + d[1]);
             Position center = new Position(tp.getX() * 32 + 16, tp.getY() * 32 + 16);
             if (!bwMap.isValidPosition(center) || !bwMap.isWalkable(center.toWalkPosition())) continue;
+            if (tm != null && !tm.isWalkable(tp.getX(), tp.getY())) continue;
             // Count walkable surrounding walk-tiles (3x3 tile clearance proxy) to step away from choke corners
             int clearance = 0;
             for (int ox = -24; ox <= 24; ox += 16) {
                 for (int oy = -24; oy <= 24; oy += 16) {
                     Position probe = new Position(center.getX() + ox, center.getY() + oy);
-                    if (bwMap.isValidPosition(probe) && bwMap.isWalkable(probe.toWalkPosition())) {
+                    if (bwMap.isValidPosition(probe) && bwMap.isWalkable(probe.toWalkPosition())
+                            && (tm == null || tm.isWalkable(probe.getX() / 32, probe.getY() / 32))) {
                         clearance++;
                     }
                 }
@@ -1299,7 +1319,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 return;
             }
         }
-        UtilMicro.move(unit, targetPos);
+        Position wp = UtilMicro.resolveGroundWaypoint(unit.getPosition(), targetPos);
+        UtilMicro.move(unit, wp != null ? wp : targetPos);
     }
 
     private void scoutAndMineBases(ThreatMap threatMap) {

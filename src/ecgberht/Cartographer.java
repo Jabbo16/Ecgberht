@@ -46,8 +46,37 @@ public class Cartographer {
                 tileWalkableGrid[ii][jj] = getGs().getGame().getBWMap().isWalkable(ii * 4, jj * 4);
             }
         }
+        if (getGs().bwem != null && getGs().bwem.getMap() != null
+                && getGs().bwem.getMap().getNeutralData() != null) {
+            for (bwem.StaticBuilding sb : getGs().bwem.getMap().getNeutralData().getStaticBuildings()) {
+                if (sb == null || sb.getTopLeft() == null || sb.getSize() == null) continue;
+                markTileFootprintUnwalkable(sb.getTopLeft().getX(), sb.getTopLeft().getY(),
+                        sb.getSize().getX(), sb.getSize().getY());
+            }
+            for (bwem.Mineral m : getGs().bwem.getMap().getNeutralData().getMinerals()) {
+                if (m == null || !m.isBlocking() || m.getTopLeft() == null || m.getSize() == null) continue;
+                markTileFootprintUnwalkable(m.getTopLeft().getX(), m.getTopLeft().getY(),
+                        m.getSize().getX(), m.getSize().getY());
+            }
+        }
         mapJPS = new Jps(PPMap.fromBooleanArray(walkableGrid));
         mapJPSTile = new Jps(PPMap.fromBooleanArray(tileWalkableGrid));
+    }
+
+    private void markTileFootprintUnwalkable(int topLeftTx, int topLeftTy, int tileW, int tileH) {
+        int w = Math.max(1, tileW);
+        int h = Math.max(1, tileH);
+        for (int tx = topLeftTx; tx < topLeftTx + w; tx++) {
+            for (int ty = topLeftTy; ty < topLeftTy + h; ty++) {
+                if (tx < 0 || ty < 0 || tx >= mapTileWidth || ty >= mapTileHeight) continue;
+                tileWalkableGrid[tx][ty] = false;
+                for (int wx = tx * 4; wx < (tx + 1) * 4; wx++) {
+                    for (int wy = ty * 4; wy < (ty + 1) * 4; wy++) {
+                        walkableGrid[wx][wy] = false;
+                    }
+                }
+            }
+        }
     }
 
     enum Resolution {

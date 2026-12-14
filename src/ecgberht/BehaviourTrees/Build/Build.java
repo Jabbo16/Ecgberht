@@ -108,7 +108,8 @@ public class Build extends BrainAction {
                 }
 
                 if (!specialCCWalk && distToSite > 128) {
-                    if (!isVisible || !canAfford || chosen.getOrder() == Order.PlayerGuard
+                    if (!isVisible || !canAfford || distToSite > 192
+                            || chosen.getOrder() == Order.PlayerGuard
                             || ecgberht.Util.UtilMicro.shouldMineralWalkNow(chosen, realEnd)) {
                         ecgberht.Util.UtilMicro.moveSCV(chosen, realEnd);
                         continue;

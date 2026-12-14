@@ -1,6 +1,9 @@
 package ecgberht.Util;
 
 import bwem.Area;
+import bwem.CPPath;
+import bwem.ChokePoint;
+import bwem.StaticBuilding;
 import ecgberht.UnitInfo;
 import ecgberht.bweb.BWEB;
 import ecgberht.bweb.Wall;
@@ -29,6 +32,20 @@ public class UtilMicro {
     private static final Map<Integer, Integer> mineralWalkTimers = new HashMap<>();
     // unitId -> last issued micro command record (prevents per-frame command spam)
     private static final Map<Integer, CommandRecord> lastCommands = new HashMap<>();
+    // Cached ThreatMap A* ground detours keyed by quantized (fromTile/3, toTile/3)
+    private static final Map<Long, CachedGroundDetour> groundDetourCache = new HashMap<>();
+    // Neutral unit IDs that rejected attack() (e.g. map-editor invincible neutral buildings)
+    private static final java.util.Set<Integer> invincibleNeutralIds = new java.util.HashSet<>();
+
+    private static final class CachedGroundDetour {
+        final int frame;
+        final ThreatMap.SafePathResult path;
+
+        CachedGroundDetour(int frame, ThreatMap.SafePathResult path) {
+            this.frame = frame;
+            this.path = path;
+        }
+    }
 
     public static final int MOVE_COOLDOWN_FRAMES = 6;
     public static final int ATTACK_POS_COOLDOWN_FRAMES = 14;
@@ -88,6 +105,8 @@ public class UtilMicro {
         workerProgress.clear();
         mineralWalkTimers.clear();
         lastCommands.clear();
+        groundDetourCache.clear();
+        invincibleNeutralIds.clear();
         totalCommandsIssued = 0;
     }
 
@@ -248,6 +267,10 @@ public class UtilMicro {
         }
 
         mineralWalkTimers.remove(scv.getId());
+        Position navTarget = distToTarget > 192.0 ? resolveGroundWaypoint(scvPos, target) : target;
+        if (navTarget == null || !bwMap.isValidPosition(navTarget)) {
+            navTarget = target;
+        }
         Position targetPos = scv.getTargetPosition();
         CommandRecord prev = lastCommands.get(scv.getId());
         if (stuck && prev != null && prev.kind == CommandKind.MOVE
@@ -261,8 +284,8 @@ public class UtilMicro {
                 prev != null ? prev.targetY : 0,
                 CommandKind.MOVE,
                 frame,
-                target.getX(),
-                target.getY(),
+                navTarget.getX(),
+                navTarget.getY(),
                 scv.getOrder() == Order.Move,
                 targetPos != null,
                 targetPos != null ? targetPos.getX() : 0,
@@ -271,8 +294,8 @@ public class UtilMicro {
                 MOVE_TOLERANCE_PX)) {
             return true;
         }
-        if (scv.move(target)) {
-            recordCommand(scv.getId(), frame, CommandKind.MOVE, target.getX(), target.getY(), -1);
+        if (scv.move(navTarget)) {
+            recordCommand(scv.getId(), frame, CommandKind.MOVE, navTarget.getX(), navTarget.getY(), -1);
             return true;
         }
         return false;
@@ -343,8 +366,221 @@ public class UtilMicro {
         return best;
     }
 
+    /**
+     * Resolves an unblocked ground intermediate waypoint from {@code from} to {@code to}
+     * that respects BWEM unblocked chokes AND ThreatMap neutral static building footprints.
+     * Prevents StarCraft's built-in pathfinder from jamming ground units against neutral buildings.
+     */
+    public static Position resolveGroundWaypoint(Position from, Position to) {
+        if (from == null || to == null || getGs() == null) return to;
+        ThreatMap tm = getGs().threatMap;
+        bwem.BWMap bwemMap = (getGs().bwem != null) ? getGs().bwem.getMap() : null;
+        Area areaFrom = getAreaSafe(from);
+        Area areaTo = getAreaSafe(to);
+        boolean sameArea = areaFrom != null && areaFrom.equals(areaTo);
+        boolean directHitsNeutral = tm != null && tm.lineCrossesStaticBlocker(from, to);
+        double straightDist = from.getDistance(to);
+
+        if (SquadMovement.shouldUseDirectGroundMove(sameArea, directHitsNeutral, straightDist)) {
+            return to;
+        }
+
+        if (bwemMap != null && !sameArea) {
+            CPPath path = bwemMap.getPath(from, to);
+            if (path != null && !path.isEmpty()) {
+                for (int i = 0; i < path.size(); i++) {
+                    ChokePoint cp = path.get(i);
+                    if (cp == null || cp.getCenter() == null || cp.isBlocked() || cp.getBlockingNeutral() != null) {
+                        continue;
+                    }
+                    Position cpPos = cp.getCenter().toPosition();
+                    boolean hasNext = i < path.size() - 1;
+                    if (!SquadMovement.shouldAdvancePastChoke(from.getDistance(cpPos), hasNext)) {
+                        if (tm != null && tm.lineCrossesStaticBlocker(from, cpPos)) {
+                            Position detourWp = getCachedGroundDetourWaypoint(tm, from, cpPos);
+                            if (detourWp != null) return detourWp;
+                        }
+                        return cpPos;
+                    }
+                }
+            }
+        }
+
+        if (tm != null && (directHitsNeutral || (!sameArea && straightDist > SquadMovement.DIRECT_MOVE_MAX_DIST_PX))) {
+            Position detourWp = getCachedGroundDetourWaypoint(tm, from, to);
+            if (detourWp != null) return detourWp;
+        }
+        return to;
+    }
+
+    private static Position getCachedGroundDetourWaypoint(ThreatMap tm, Position from, Position to) {
+        if (tm == null || from == null || to == null) return null;
+        int frame = getGs() != null ? getGs().frameCount : 0;
+        TilePosition s = tm.toTile(from);
+        TilePosition g = tm.toTile(to);
+        long key = (((long) (s.getX() / 3) & 0xFFFFL) << 48)
+                | (((long) (s.getY() / 3) & 0xFFFFL) << 32)
+                | (((long) (g.getX() / 3) & 0xFFFFL) << 16)
+                | ((long) (g.getY() / 3) & 0xFFFFL);
+        CachedGroundDetour cached = groundDetourCache.get(key);
+        ThreatMap.SafePathResult res;
+        if (cached != null && frame - cached.frame >= 0 && frame - cached.frame < 18) {
+            res = cached.path;
+        } else {
+            if (groundDetourCache.size() > 128) {
+                groundDetourCache.clear();
+            }
+            res = tm.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 0.0);
+            groundDetourCache.put(key, new CachedGroundDetour(frame, res));
+        }
+        if (res != null && res.reachable) {
+            Position wp = res.getLookaheadWaypoint(from, 7);
+            if (wp != null && wp.getDistance(from) > 48.0) {
+                return wp;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Finds the closest unstacked destructible neutral static building blocking {@code from -> goal}
+     * ONLY when no unblocked ground path exists. When a detour exists (e.g. stacked neutral blockers
+     * sealing a side bridge), units always route around via pathfinding instead of attacking them.
+     */
+    public static Unit findDestructibleNeutralBlocker(
+            Position from,
+            Position goal,
+            double weaponRangePx,
+            boolean unitStuck,
+            boolean noUnblockedPath,
+            boolean hasCombatEnemyInRange) {
+        if (from == null || goal == null || getGs() == null || hasCombatEnemyInRange) return null;
+        if (!noUnblockedPath) return null;
+
+        Unit best = null;
+        double bestScore = Double.MAX_VALUE;
+        bwem.BWMap bwemMap = getGs().bwem != null ? getGs().bwem.getMap() : null;
+        java.util.Set<Integer> stackedIds = new java.util.HashSet<>();
+        if (bwemMap != null && bwemMap.getNeutralData() != null) {
+            for (StaticBuilding sb : bwemMap.getNeutralData().getStaticBuildings()) {
+                if (sb == null || sb.getUnit() == null) continue;
+                boolean stacked = sb.getNextStacked() != null;
+                if (stacked) {
+                    stackedIds.add(sb.getUnit().getId());
+                    if (sb.getNextStacked().getUnit() != null) {
+                        stackedIds.add(sb.getNextStacked().getUnit().getId());
+                    }
+                    continue;
+                }
+                Unit u = sb.getUnit();
+                double score = scoreNeutralBlockerCandidate(u, from, goal, weaponRangePx, false, true);
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = u;
+                }
+            }
+        }
+        for (Unit u : getGs().getGame().getAllUnits()) {
+            if (u == null || !u.exists() || stackedIds.contains(u.getId())) continue;
+            UnitType type = u.getType();
+            if (!ThreatMap.isNeutralStaticBlockerType(type)) continue;
+            boolean stackedByOverlap = false;
+            for (Unit other : getGs().getGame().getAllUnits()) {
+                if (other == null || other == u || !other.exists()) continue;
+                if (ThreatMap.isNeutralStaticBlockerType(other.getType())
+                        && other.getTilePosition().equals(u.getTilePosition())) {
+                    stackedByOverlap = true;
+                    break;
+                }
+            }
+            if (stackedByOverlap) continue;
+            double score = scoreNeutralBlockerCandidate(u, from, goal, weaponRangePx, false, true);
+            if (score < bestScore) {
+                bestScore = score;
+                best = u;
+            }
+        }
+        return best;
+    }
+
+    private static double scoreNeutralBlockerCandidate(
+            Unit u,
+            Position from,
+            Position goal,
+            double weaponRangePx,
+            boolean isStackedNeutral,
+            boolean noUnblockedPath) {
+        if (u == null || !u.exists() || invincibleNeutralIds.contains(u.getId())) return Double.MAX_VALUE;
+        UnitType t = u.getType();
+        if (t == null) return Double.MAX_VALUE;
+        boolean isMineralOrGeyser = t.isMineralField() || t == UnitType.Resource_Vespene_Geyser;
+        boolean isBuildingOrEgg = t.isBuilding() || t.isSpecialBuilding() || t == UnitType.Zerg_Egg;
+        boolean isNeutral = t.isNeutral() || (u instanceof SpecialBuilding)
+                || (u instanceof PlayerUnit && ((PlayerUnit) u).getPlayer() != null
+                && ((PlayerUnit) u).getPlayer().isNeutral());
+        boolean invincible = t.isInvincible();
+        int hp = t.maxHitPoints();
+        if (u instanceof PlayerUnit) {
+            PlayerUnit pu = (PlayerUnit) u;
+            hp = pu.getHitPoints();
+        }
+        boolean destructible = SquadMovement.isDestructibleNeutralBlocker(
+                u.exists(), isNeutral, invincible, hp, isBuildingOrEgg, isMineralOrGeyser);
+        if (!destructible) return Double.MAX_VALUE;
+
+        Position pos = u.getPosition();
+        if (pos == null) return Double.MAX_VALUE;
+        double distFrom = from.getDistance(pos);
+        if (!SquadMovement.shouldAttackNeutralBlocker(
+                true, noUnblockedPath, isStackedNeutral, distFrom, weaponRangePx, false)) {
+            return Double.MAX_VALUE;
+        }
+        // Prefer blockers lying generally between the unit and its goal
+        double distToGoal = pos.getDistance(goal);
+        return distFrom + 0.35 * distToGoal;
+    }
+
+    /**
+     * Explicit attack against a destructible neutral static building (AttackMove ignores neutrals).
+     */
+    public static boolean attackNeutral(UnitInfo attackerInfo, Unit neutralTarget) {
+        if (attackerInfo == null || attackerInfo.unit == null || neutralTarget == null) return false;
+        if (!(attackerInfo.unit instanceof Attacker) || !attackerInfo.unit.exists() || !neutralTarget.exists()) {
+            return false;
+        }
+        Attacker attacker = (Attacker) attackerInfo.unit;
+        if (attacker.isAttackFrame() || attacker.isStartingAttack()) return true;
+        int frame = getGs().frameCount;
+        if (frame == attacker.getLastCommandFrame()) return true;
+        Unit currentTarget = attacker.getTargetUnit();
+        boolean sameTarget = neutralTarget.equals(currentTarget);
+        CommandRecord prev = lastCommands.get(attacker.getId());
+        if (shouldSkipUnitCommand(
+                prev != null ? prev.kind : null,
+                prev != null ? prev.frame : -1,
+                prev != null ? prev.targetUnitId : -1,
+                CommandKind.ATTACK_UNIT,
+                frame,
+                neutralTarget.getId(),
+                sameTarget,
+                currentTarget != null && currentTarget.exists(),
+                getLatencyAdjustedCooldown(ATTACK_UNIT_SAME_COOLDOWN_FRAMES),
+                ATTACK_UNIT_SWITCH_COOLDOWN_FRAMES)) {
+            return true;
+        }
+        if (attacker.attack(neutralTarget)) {
+            Position p = neutralTarget.getPosition();
+            recordCommand(attacker.getId(), frame, CommandKind.ATTACK_UNIT,
+                    p != null ? p.getX() : 0, p != null ? p.getY() : 0, neutralTarget.getId());
+            return true;
+        }
+        invincibleNeutralIds.add(neutralTarget.getId());
+        return false;
+    }
+
     private static boolean isTerrainClearForMineralWalk(Position from, Position to, double maxDist) {
         BWMap bwMap = getGs().getGame().getBWMap();
+        ThreatMap tm = getGs().threatMap;
         double totalDist = from.getDistance(to);
         if (totalDist < 1.0) return true;
         double checkDist = Math.min(totalDist, maxDist);
@@ -358,6 +594,7 @@ public class UtilMicro {
             int y = (int) Math.round(from.getY() + dy * d);
             Position p = new Position(x, y);
             if (!bwMap.isValidPosition(p)) return false;
+            if (tm != null && tm.isStaticBlockerTile(x / 32, y / 32)) return false;
             WalkPosition wp = p.toWalkPosition();
             if (!bwMap.isWalkable(wp)) {
                 blockedSamples++;

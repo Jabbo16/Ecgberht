@@ -185,4 +185,46 @@ public class ThreatMapTest {
         double clumpingCost = ThreatMap.scoreKiteCandidate(0.0, 120.0, 500.0, -1.0, 1, 1, false);
         assertTrue(divergingCost < clumpingCost, "Diverging away from clumped allies must score better than clumping");
     }
+
+    @Test
+    void neutralStaticBlocker_blocksGroundBridgeAndReopensWhenDestroyed() {
+        // Construct a map split by a cliff wall at x=15 with two bridges:
+        // - Top bridge (y=4..6): sealed by a 3x3 neutral static building at (14, 4)
+        // - Bottom bridge (y=24..26): open
+        ThreatMap tm = new ThreatMap(32, 32);
+        for (int y = 0; y < 32; y++) {
+            boolean topBridge = y >= 4 && y <= 6;
+            boolean bottomBridge = y >= 24 && y <= 26;
+            if (!topBridge && !bottomBridge) {
+                tm.setWalkable(15, y, false);
+            }
+        }
+        tm.stampStaticBlocker(14, 4, 3, 3);
+        assertTrue(tm.isStaticBlockerTile(15, 5));
+        assertFalse(tm.isWalkable(15, 5), "Neutral static building footprint must be unwalkable");
+        assertTrue(tm.lineCrossesStaticBlocker(10 * 32 + 16, 5 * 32 + 16, 20 * 32 + 16, 5 * 32 + 16),
+                "Straight line across sealed bridge must detect neutral blocker");
+
+        // Ground path from (10, 5) to (20, 5) MUST detour through open bottom bridge (y=24..26)
+        ThreatMap.SafePathResult detour = tm.findSafePath(10, 5, 20, 5, false, false, 0.0);
+        assertTrue(detour.reachable, "Ground unit must find open detour around blocked bridge");
+        boolean wentThroughBottomBridge = detour.tiles.stream().anyMatch(t -> t[0] == 15 && t[1] >= 24 && t[1] <= 26);
+        boolean wentThroughBlockedTop = detour.tiles.stream().anyMatch(t -> t[0] == 15 && t[1] >= 4 && t[1] <= 6);
+        assertTrue(wentThroughBottomBridge, "Detour must cross the open bottom bridge");
+        assertFalse(wentThroughBlockedTop, "Detour must never cross neutral building tiles");
+
+        // Stacked neutral buildings stay blocked until all stacked blockers are cleared
+        tm.stampStaticBlocker(14, 4, 3, 3);
+        tm.clearStaticBlocker(14, 4, 3, 3);
+        assertFalse(tm.isWalkable(15, 5), "Stacked neutral building must keep tile blocked until second dies");
+        tm.clearStaticBlocker(14, 4, 3, 3);
+        assertTrue(tm.isWalkable(15, 5), "Clearing last neutral building must reopen bridge tile");
+        assertFalse(tm.lineCrossesStaticBlocker(10 * 32 + 16, 5 * 32 + 16, 20 * 32 + 16, 5 * 32 + 16));
+
+        // After destruction, path takes the short top bridge again
+        ThreatMap.SafePathResult reopened = tm.findSafePath(10, 5, 20, 5, false, false, 0.0);
+        assertTrue(reopened.reachable);
+        assertTrue(reopened.tiles.size() < detour.tiles.size(),
+                "Reopened bridge path must be shorter than previous detour");
+    }
 }

@@ -1,19 +1,25 @@
 package ecgberht.Util;
 
+import bwem.BWEM;
 import bwem.Base;
 import bwem.Mineral;
+import bwem.StaticBuilding;
 import ecgberht.GameState;
 import ecgberht.UnitInfo;
+import org.openbw.bwapi4j.BW;
 import org.openbw.bwapi4j.BWMap;
 import org.openbw.bwapi4j.Position;
 import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.type.UnitType;
+import org.openbw.bwapi4j.unit.Unit;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.PriorityQueue;
 
 /**
@@ -24,7 +30,7 @@ public class ThreatMap {
 
     private static final int UPDATE_INTERVAL_FRAMES = 6;
     private static final int MOBILE_MEMORY_FRAMES = 24 * 12; // 12 seconds
-    private static final int MAX_ASTAR_EXPANSIONS = 6500;
+    private static final int MAX_ASTAR_EXPANSIONS = 12000;
     public static final int PREDICTIVE_FLYER_FRAMES = 16; // ~0.67s lookahead for flyers with inertia
     public static final double CORNER_AVOID_MARGIN_PX = 256.0;
     public static final int ESCAPE_360_STEPS = 12; // 30-degree steps across full 360 degrees
@@ -40,7 +46,10 @@ public class ThreatMap {
     private final boolean[][] detectorGrid;
     private final double[][] groundThreat;
     private final double[][] staticGroundThreat;
+    private final boolean[][] terrainWalkable;
     private final boolean[][] walkable;
+    private final int[][] staticBlockerCount;
+    private final Map<Integer, int[]> stampedNeutralFootprints = new HashMap<>();
 
     // Reusable A* scratch buffers to avoid per-call heap allocations
     private final double[] gScoreBuf;
@@ -102,8 +111,11 @@ public class ThreatMap {
         this.detectorGrid = new boolean[this.width][this.height];
         this.groundThreat = new double[this.width][this.height];
         this.staticGroundThreat = new double[this.width][this.height];
+        this.terrainWalkable = new boolean[this.width][this.height];
         this.walkable = new boolean[this.width][this.height];
+        this.staticBlockerCount = new int[this.width][this.height];
         for (int x = 0; x < this.width; x++) {
+            Arrays.fill(this.terrainWalkable[x], true);
             Arrays.fill(this.walkable[x], true);
         }
         int totalCells = this.width * this.height;
@@ -124,14 +136,135 @@ public class ThreatMap {
                         }
                     }
                 }
-                walkable[tx][ty] = walkableCount >= 3;
+                terrainWalkable[tx][ty] = walkableCount >= 3;
+                walkable[tx][ty] = terrainWalkable[tx][ty] && staticBlockerCount[tx][ty] == 0;
             }
         }
     }
 
+    /**
+     * Stamps all live neutral static buildings and blocking minerals as unwalkable so ground A*
+     * never routes through neutral buildings that BWAPI reports as walkable terrain.
+     */
+    public void initNeutralBlockers(BWEM bwem, BW bw) {
+        if (bwem != null && bwem.getMap() != null && bwem.getMap().getNeutralData() != null) {
+            for (StaticBuilding sb : bwem.getMap().getNeutralData().getStaticBuildings()) {
+                if (sb == null || sb.getTopLeft() == null || sb.getSize() == null) continue;
+                int id = sb.getUnit() != null ? sb.getUnit().getId() : -1;
+                stampNeutralFootprint(id, sb.getTopLeft().getX(), sb.getTopLeft().getY(),
+                        sb.getSize().getX(), sb.getSize().getY());
+            }
+            for (Mineral m : bwem.getMap().getNeutralData().getMinerals()) {
+                if (m == null || !m.isBlocking() || m.getTopLeft() == null || m.getSize() == null) continue;
+                int id = m.getUnit() != null ? m.getUnit().getId() : -1;
+                stampNeutralFootprint(id, m.getTopLeft().getX(), m.getTopLeft().getY(),
+                        m.getSize().getX(), m.getSize().getY());
+            }
+        }
+        if (bw != null) {
+            for (Unit u : bw.getAllUnits()) {
+                if (u == null || !u.exists()) continue;
+                UnitType type = u.getType();
+                if (!isNeutralStaticBlockerType(type)) continue;
+                boolean isNeutral = type.isNeutral()
+                        || (u instanceof org.openbw.bwapi4j.unit.SpecialBuilding)
+                        || (u instanceof org.openbw.bwapi4j.unit.PlayerUnit
+                        && ((org.openbw.bwapi4j.unit.PlayerUnit) u).getPlayer() != null
+                        && ((org.openbw.bwapi4j.unit.PlayerUnit) u).getPlayer().isNeutral());
+                if (!isNeutral) continue;
+                TilePosition tl = u.getTilePosition();
+                if (tl == null) continue;
+                stampNeutralFootprint(u.getId(), tl.getX(), tl.getY(),
+                        Math.max(1, type.tileWidth()), Math.max(1, type.tileHeight()));
+            }
+        }
+    }
+
+    public static boolean isNeutralStaticBlockerType(UnitType type) {
+        if (type == null || type == UnitType.None || type == UnitType.Unknown) return false;
+        if (type.isMineralField() || type == UnitType.Resource_Vespene_Geyser) return false;
+        if (type.isCritter() || type.isFlyer()) return false;
+        return type.isBuilding() || type.isSpecialBuilding() || type == UnitType.Zerg_Egg;
+    }
+
+    private void stampNeutralFootprint(int unitId, int topLeftTx, int topLeftTy, int tileWidth, int tileHeight) {
+        if (unitId >= 0 && stampedNeutralFootprints.containsKey(unitId)) return;
+        stampStaticBlocker(topLeftTx, topLeftTy, tileWidth, tileHeight);
+        if (unitId >= 0) {
+            stampedNeutralFootprints.put(unitId, new int[]{topLeftTx, topLeftTy, tileWidth, tileHeight});
+        }
+    }
+
+    /**
+     * Reopens tiles when a previously stamped neutral static building or blocking mineral is destroyed.
+     */
+    public void onNeutralUnitDestroyed(Unit u) {
+        if (u == null) return;
+        int[] fp = stampedNeutralFootprints.remove(u.getId());
+        if (fp != null) {
+            clearStaticBlocker(fp[0], fp[1], fp[2], fp[3]);
+        }
+    }
+
+    public void stampStaticBlocker(int topLeftTx, int topLeftTy, int tileWidth, int tileHeight) {
+        int w = Math.max(1, tileWidth);
+        int h = Math.max(1, tileHeight);
+        for (int tx = topLeftTx; tx < topLeftTx + w; tx++) {
+            for (int ty = topLeftTy; ty < topLeftTy + h; ty++) {
+                if (inBounds(tx, ty)) {
+                    staticBlockerCount[tx][ty]++;
+                    walkable[tx][ty] = false;
+                }
+            }
+        }
+    }
+
+    public void clearStaticBlocker(int topLeftTx, int topLeftTy, int tileWidth, int tileHeight) {
+        int w = Math.max(1, tileWidth);
+        int h = Math.max(1, tileHeight);
+        for (int tx = topLeftTx; tx < topLeftTx + w; tx++) {
+            for (int ty = topLeftTy; ty < topLeftTy + h; ty++) {
+                if (inBounds(tx, ty)) {
+                    if (staticBlockerCount[tx][ty] > 0) {
+                        staticBlockerCount[tx][ty]--;
+                    }
+                    walkable[tx][ty] = terrainWalkable[tx][ty] && staticBlockerCount[tx][ty] == 0;
+                }
+            }
+        }
+    }
+
+    public boolean isStaticBlockerTile(int tx, int ty) {
+        return inBounds(tx, ty) && staticBlockerCount[tx][ty] > 0;
+    }
+
+    public boolean lineCrossesStaticBlocker(Position from, Position to) {
+        if (from == null || to == null) return false;
+        return lineCrossesStaticBlocker(from.getX(), from.getY(), to.getX(), to.getY());
+    }
+
+    /**
+     * Returns true if the straight segment from (x1, y1) to (x2, y2) intersects any live
+     * neutral static blocker tile (or its 16px collision edge).
+     */
+    public boolean lineCrossesStaticBlocker(int x1, int y1, int x2, int y2) {
+        double dist = Math.hypot(x2 - x1, y2 - y1);
+        int steps = Math.max(1, (int) Math.ceil(dist / 16.0));
+        for (int i = 0; i <= steps; i++) {
+            double t = (double) i / steps;
+            int px = (int) Math.round(x1 + (x2 - x1) * t);
+            int py = (int) Math.round(y1 + (y2 - y1) * t);
+            if (isStaticBlockerTile(px / 32, py / 32)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void setWalkable(int tx, int ty, boolean isWalkable) {
         if (inBounds(tx, ty)) {
-            walkable[tx][ty] = isWalkable;
+            terrainWalkable[tx][ty] = isWalkable;
+            walkable[tx][ty] = isWalkable && staticBlockerCount[tx][ty] == 0;
         }
     }
 
@@ -401,8 +534,8 @@ public class ThreatMap {
         int goalIdx = goalTy * width + goalTx;
         gScore[startIdx] = 0.0;
 
-        // Weighted heuristic for edge-hugging air routes prevents exhausting expansions on 128x128 maps
-        double heuristicWeight = (flying && preferMapEdges) ? 1.25 : 1.0;
+        // Slightly weighted heuristic keeps long detours around blocked bridges fast on 128x128 maps
+        double heuristicWeight = flying ? (preferMapEdges ? 1.25 : 1.0) : 1.15;
 
         PriorityQueue<double[]> open = new PriorityQueue<>(Comparator.comparingDouble(a -> a[1]));
         open.add(new double[]{startIdx, heuristicWeight * octileHeuristic(startTx, startTy, goalTx, goalTy)});

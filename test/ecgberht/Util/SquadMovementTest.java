@@ -66,4 +66,36 @@ public class SquadMovementTest {
         assertFalse(ecgberht.SquadManager.shouldOrderMarineIntoBunker(2, false, false, 10));
         assertTrue(ecgberht.SquadManager.shouldOrderMarineIntoBunker(2, false, false, 16));
     }
+
+    @Test
+    void neutralBlockerRoutingAndClearing_guardsChokeSkippingAndDestructibleAttacks() {
+        // Must not skip a choke at 180px (previously 192px caused corner-cutting into blocked bridges)
+        assertFalse(SquadMovement.shouldAdvancePastChoke(180.0, true));
+        assertTrue(SquadMovement.shouldAdvancePastChoke(96.0, true));
+
+        // Direct ground move allowed only in same area without neutral blocker on segment
+        assertTrue(SquadMovement.shouldUseDirectGroundMove(true, false, 240.0));
+        assertFalse(SquadMovement.shouldUseDirectGroundMove(false, false, 240.0),
+                "Cross-area short move across a cliff/neutral bridge must use choke waypoints");
+        assertFalse(SquadMovement.shouldUseDirectGroundMove(true, true, 160.0),
+                "Same-area move crossing a neutral static blocker must route around it");
+        assertFalse(SquadMovement.shouldUseDirectGroundMove(true, false, 500.0));
+
+        // Destructible neutral blocker identification
+        assertTrue(SquadMovement.isDestructibleNeutralBlocker(true, true, false, 500, true, false));
+        assertFalse(SquadMovement.isDestructibleNeutralBlocker(true, true, true, 500, true, false),
+                "Invincible neutral doodad must never be attacked");
+        assertFalse(SquadMovement.isDestructibleNeutralBlocker(true, true, false, 1500, false, true),
+                "Mineral patches/geysers must not be attacked as neutral buildings");
+
+        // Attacking destructible neutral blockers: only when unstacked, mandatory (no open detour), and no enemy in range
+        assertTrue(SquadMovement.shouldAttackNeutralBlocker(true, true, false, 320.0, 160.0, false),
+                "Unstacked mandatory blocker with no unblocked path must be attacked");
+        assertFalse(SquadMovement.shouldAttackNeutralBlocker(true, true, true, 180.0, 160.0, false),
+                "Stacked neutral blockers must never be attacked");
+        assertFalse(SquadMovement.shouldAttackNeutralBlocker(true, false, false, 180.0, 160.0, false),
+                "When an open detour exists, units must route around instead of shooting neutral buildings");
+        assertFalse(SquadMovement.shouldAttackNeutralBlocker(true, true, false, 120.0, 160.0, true),
+                "Never shoot a neutral building while an enemy combat threat is in range");
+    }
 }
