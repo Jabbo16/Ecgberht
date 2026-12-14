@@ -20,6 +20,34 @@ public class ChooseNothingTrain extends BrainAction {
         try {
             int availMinerals = gameState.macro.getAvailableMinerals(gameState);
             int availGas = gameState.macro.getAvailableGas(gameState);
+            // Reserve 100m briefly when 1-2 supply from cap with 0 Depots in progress (fixes universal 10/10 & 18/18 blocks)
+            String stratName = gameState.getStrat().name;
+            boolean skipDepotReserve = (stratName.equals("ProxyBBS") && Util.countBuildingAll(UnitType.Terran_Barracks) < 2)
+                    || (stratName.equals("ProxyEightRax") && Util.countBuildingAll(UnitType.Terran_Barracks) < 1)
+                    || (gameState.learningManager.isNaughty()
+                            && gameState.enemyRace == org.openbw.bwapi4j.type.Race.Zerg
+                            && Util.countBuildingAll(UnitType.Terran_Barracks) < 1);
+            int workerDepots = (int) (gameState.eco.workerBuild.values().stream()
+                    .filter(u -> u.first == UnitType.Terran_Supply_Depot).count()
+                    + gameState.eco.workerTask.values().stream()
+                    .filter(u -> u instanceof org.openbw.bwapi4j.unit.SupplyDepot).count());
+            int incompleteDepots = Math.max(0,
+                    Util.countBuildingAll(UnitType.Terran_Supply_Depot) - gameState.SBs.size());
+            int inProgressDepots = Math.max(workerDepots, incompleteDepots);
+            if (ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(
+                    gameState.getPlayer().supplyUsed(),
+                    gameState.getPlayer().supplyTotal(),
+                    inProgressDepots,
+                    Math.max(1, gameState.CCs.size()),
+                    gameState.tech.MBs.size(),
+                    gameState.tech.Fs.size(),
+                    gameState.tech.Ps.size(),
+                    availMinerals,
+                    skipDepotReserve,
+                    gameState.mil.defense)) {
+                gameState.chosenUnit = UnitType.None;
+                return BrainStatus.SUCCESS;
+            }
             // Bio Builds and no Stim: only pause 0-gas production if Academy is idle, gas is ready/close, and not under defense
             boolean stim = gameState.getStrat().techToResearch.contains(TechType.Stim_Packs);
             if (ecgberht.Modules.MacroManager.shouldPauseForCriticalTech(

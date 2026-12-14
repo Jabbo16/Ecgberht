@@ -196,4 +196,26 @@ public class BasilFixesTest {
         BuildingMap.markKilledBuildingZone(spot, UnitType.Terran_Missile_Turret, 4000, 24 * 25);
         assertTrue(BuildingMap.isNearKilledBuildingZone(spot, UnitType.Terran_Missile_Turret, 4000 + 24 * 200, 4.5));
     }
+
+    @Test
+    void supplyReservationAddonThrottleAndTvTSiegePriority_workCleanly() {
+        // Reserve 100m at 9/10 (18/20) and 16/18 (32/36) when 0 depots in progress so ChooseSCV doesn't cause 10/10 block
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(16, 20, 0, 1, 0, 0, 0, 60, false, false));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(18, 20, 0, 1, 0, 0, 0, 60, false, false));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(18, 20, 1, 1, 0, 0, 0, 60, false, false));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(32, 36, 0, 1, 1, 0, 0, 75, false, false));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseSupply.shouldReserveMineralsForDepot(18, 20, 0, 1, 0, 0, 0, 100, false, false));
+
+        // Addon build cooldown stops 13x consecutive ComSat addon spam
+        assertTrue(ecgberht.BehaviourTrees.AddonBuild.BuildAddon.shouldIssueAddonBuild(false, false, 5000, -1000, 4900));
+        assertFalse(ecgberht.BehaviourTrees.AddonBuild.BuildAddon.shouldIssueAddonBuild(false, false, 5024, 5000, 5000));
+        assertTrue(ecgberht.BehaviourTrees.AddonBuild.BuildAddon.shouldIssueAddonBuild(false, false, 5048, 5000, 5000));
+        assertFalse(ecgberht.BehaviourTrees.AddonBuild.BuildAddon.shouldIssueAddonBuild(true, false, 6000, -1000, 0));
+
+        // TvT FullMech researches Siege Mode before Spider Mines on 1 Machine Shop
+        assertTrue(ecgberht.BehaviourTrees.Upgrade.ChooseVultureMines.shouldDelayMinesForSiegeMode(Race.Terran, true, false, false, 1));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseVultureMines.shouldDelayMinesForSiegeMode(Race.Terran, true, false, true, 1));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseVultureMines.shouldDelayMinesForSiegeMode(Race.Terran, true, false, false, 2));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseVultureMines.shouldDelayMinesForSiegeMode(Race.Protoss, true, false, false, 1));
+    }
 }

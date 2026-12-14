@@ -182,10 +182,18 @@ public class Build extends BrainAction {
                         continue;
                     }
 
+                    boolean visibleAndUnbuildable = isVisible && !gameState.getGame().canBuildHere(tp, type, chosen);
                     int attempts = buildAttemptCount.merge(scvId, 1, Integer::sum);
 
-                    if (shouldAbortBuild(attempts, elapsed, distToSite, false)) {
+                    if (shouldAbortBuild(attempts, elapsed, distToSite, visibleAndUnbuildable)) {
                         abortAndBlacklist(chosen, tp, type, toRemove);
+                        continue;
+                    }
+
+                    if (visibleAndUnbuildable) {
+                        if (distToSite <= 128 && type != UnitType.Terran_Bunker) {
+                            nudgeBuilderWalkable(chosen, realEnd, type);
+                        }
                         continue;
                     }
 

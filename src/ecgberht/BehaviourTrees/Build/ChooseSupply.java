@@ -35,15 +35,50 @@ public class ChooseSupply extends BrainAction {
                 + numBarracks * 4
                 + numFactories * 6
                 + numStarports * 6;
-        int requiredBuffer = Math.min(32, Math.max(4, prodBuffer));
+        int requiredBuffer = Math.min(36, Math.max(4, prodBuffer));
         int maxSupplyDepots = 1;
-        if (minerals >= 800) maxSupplyDepots = 4;
-        else if ((minerals >= 400 && !isGoingToExpand) || (requiredBuffer >= 20 && !isGoingToExpand)) {
+        if (minerals >= 700) maxSupplyDepots = 4;
+        else if (requiredBuffer >= 24 && minerals >= 300 && !isGoingToExpand) maxSupplyDepots = 3;
+        else if ((minerals >= 350 && !isGoingToExpand) || (requiredBuffer >= 16 && !isGoingToExpand)) {
             maxSupplyDepots = 2;
         }
         if (inProgressDepots >= maxSupplyDepots) return false;
         int effectiveFree = (supplyTotal - supplyUsed) + inProgressDepots * 16;
         return effectiveFree <= requiredBuffer;
+    }
+
+    /**
+     * Pure mineral-reservation gate used by Tier-1 training (ChooseNothingTrain):
+     * prevents ChooseSCV/ChooseMarine from spending the last 50m right at 9/10 or 16/18 supply
+     * before buildTree can queue the 100m Supply Depot (fixing 10/10 supply blocks seen in 10/10 traces).
+     */
+    public static boolean shouldReserveMineralsForDepot(
+            int supplyUsed,
+            int supplyTotal,
+            int inProgressDepots,
+            int numCCs,
+            int numBarracks,
+            int numFactories,
+            int numStarports,
+            int availMinerals,
+            boolean skipForProxyOrNaughty,
+            boolean underDefense) {
+        if (supplyTotal >= 400 || skipForProxyOrNaughty) return false;
+        if (availMinerals >= 100) return false;
+        int freeNow = supplyTotal - supplyUsed;
+        int effectiveFree = freeNow + inProgressDepots * 16;
+        if (inProgressDepots > 0) {
+            // Only reserve for a 2nd parallel depot when actively supply-blocked or 1 supply away with heavy production
+            int prodBuffer = Math.max(1, numCCs) * 4 + numBarracks * 4 + numFactories * 6 + numStarports * 6;
+            return !underDefense && prodBuffer >= 20 && freeNow <= 2 && inProgressDepots < 2;
+        }
+        // Under active defense, only reserve when 1 supply (2 half-supply) away from hard supply block
+        if (underDefense) {
+            return effectiveFree <= 2;
+        }
+        // At 9/10 (18/20, effectiveFree=2) or 16/18 (32/36, effectiveFree=4): hold 100m so Depot starts immediately!
+        int reserveThreshold = (supplyTotal <= 20) ? 2 : 4;
+        return effectiveFree <= reserveThreshold;
     }
 
     @Override

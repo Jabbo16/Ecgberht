@@ -14,10 +14,37 @@ public class ChooseVultureMines extends BrainAction {
         super(name, gh);
     }
 
+    /**
+     * In TvT mech openings, always research Tank Siege Mode before Spider Mines
+     * on a single Machine Shop so we don't fall behind in tank siege line control.
+     */
+    public static boolean shouldDelayMinesForSiegeMode(
+            org.openbw.bwapi4j.type.Race enemyRace,
+            boolean stratWantsSiege,
+            boolean siegeResearched,
+            boolean siegeResearching,
+            int machineShopCount) {
+        if (enemyRace != org.openbw.bwapi4j.type.Race.Terran) return false;
+        if (!stratWantsSiege || siegeResearched || siegeResearching) return false;
+        return machineShopCount < 2;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
             if (gameState.tech.UBs.isEmpty()) return BrainStatus.FAILURE;
+            int machineShops = 0;
+            for (ResearchingFacility u : gameState.tech.UBs) {
+                if (u instanceof MachineShop && u.exists() && u.isCompleted()) machineShops++;
+            }
+            if (shouldDelayMinesForSiegeMode(
+                    gameState.enemyRace,
+                    gameState.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode),
+                    gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode),
+                    gameState.getPlayer().isResearching(TechType.Tank_Siege_Mode),
+                    machineShops)) {
+                return BrainStatus.FAILURE;
+            }
             for (ResearchingFacility u : gameState.tech.UBs) {
                 if (!(u instanceof MachineShop)) continue;
                 if (!gameState.getPlayer().hasResearched(TechType.Spider_Mines) && u.canResearch(TechType.Spider_Mines) && !u.isResearching() && !u.isUpgrading()) {

@@ -10,8 +10,26 @@ import org.openbw.bwapi4j.type.UnitType;
 
 public class BuildAddon extends BrainAction {
 
+    private static final int ADDON_RETRY_COOLDOWN_FRAMES = 48;
+    private final java.util.Map<Integer, Integer> lastAddonAttemptFrame = new java.util.HashMap<>();
+
     public BuildAddon(String name, GameState gh) {
         super(name, gh);
+    }
+
+    /**
+     * Pure latency/retry throttle preventing 13x consecutive ComSat/MachineShop addon spam
+     * when the 2x2 addon slot is temporarily obstructed by a unit.
+     */
+    public static boolean shouldIssueAddonBuild(
+            boolean hasAddon,
+            boolean isBuildingAddon,
+            int currentFrame,
+            int lastAttemptFrame,
+            int bwapiLastCommandFrame) {
+        if (hasAddon || isBuildingAddon) return false;
+        if (currentFrame - lastAttemptFrame < ADDON_RETRY_COOLDOWN_FRAMES) return false;
+        return currentFrame - bwapiLastCommandFrame >= 24;
     }
 
     @Override
@@ -29,7 +47,20 @@ public class BuildAddon extends BrainAction {
                 }
                 if (!found) return BrainStatus.FAILURE;
             }
-            if (gameState.tech.chosenBuildingAddon.getAddon() == null && gameState.tech.chosenBuildingAddon.build(gameState.chosenAddon)) {
+            int bid = gameState.tech.chosenBuildingAddon.getId();
+            int lastAttempt = lastAddonAttemptFrame.getOrDefault(bid, -1000);
+            if (!shouldIssueAddonBuild(
+                    gameState.tech.chosenBuildingAddon.getAddon() != null,
+                    gameState.tech.chosenBuildingAddon.isBuildingAddon(),
+                    gameState.frameCount,
+                    lastAttempt,
+                    gameState.tech.chosenBuildingAddon.getLastCommandFrame())) {
+                gameState.tech.chosenBuildingAddon = null;
+                gameState.chosenAddon = null;
+                return BrainStatus.FAILURE;
+            }
+            lastAddonAttemptFrame.put(bid, gameState.frameCount);
+            if (gameState.tech.chosenBuildingAddon.build(gameState.chosenAddon)) {
                 gameState.eco.recordFrameSpend(gameState.chosenAddon.mineralPrice(), gameState.chosenAddon.gasPrice());
                 gameState.tech.chosenBuildingAddon = null;
                 gameState.chosenAddon = null;
