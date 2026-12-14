@@ -1,6 +1,7 @@
 package ecgberht.Strategies;
 
 import ecgberht.Strategy;
+import org.openbw.bwapi4j.type.TechType;
 import org.openbw.bwapi4j.type.UnitType;
 
 public class TwoPortWraith extends Strategy {
@@ -54,10 +55,12 @@ public class TwoPortWraith extends Strategy {
 
     @Override
     public void initBuildAddons() {
+        buildAddons.add(UnitType.Terran_Control_Tower);
     }
 
     @Override
     public void initTechToResearch() {
+        techToResearch.add(TechType.Cloaking_Field);
     }
 
     @Override

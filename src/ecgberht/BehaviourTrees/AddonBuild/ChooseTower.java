@@ -21,6 +21,21 @@ public class ChooseTower extends BrainAction {
         this.urgentOnly = urgentOnly;
     }
 
+    /**
+     * In pure Wraith openings (TwoPortWraith), only one Control Tower is needed to research
+     * Cloaking Field; building a 2nd tower pauses Wraith production on the second Starport.
+     */
+    public static boolean shouldBuildAnotherControlTower(
+            String stratName,
+            int existingOrBuildingTowers,
+            boolean hasScienceFacility) {
+        if (existingOrBuildingTowers <= 0) return true;
+        if ("TwoPortWraith".equals(stratName) && !hasScienceFacility) {
+            return false;
+        }
+        return true;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -32,8 +47,20 @@ public class ChooseTower extends BrainAction {
                     return BrainStatus.FAILURE;
                 }
             }
+            int existingOrBuildingTowers = (int) gameState.tech.Ps.stream()
+                    .filter(p -> p != null && p.exists() && (p.getAddon() != null || p.isBuildingAddon()))
+                    .count();
+            boolean hasScience = ecgberht.Util.Util.countBuildingAll(UnitType.Terran_Science_Facility) > 0;
+            if (!shouldBuildAnotherControlTower(
+                    gameState.getStrat() != null ? gameState.getStrat().name : "",
+                    existingOrBuildingTowers,
+                    hasScience)) {
+                gameState.tech.chosenBuildingAddon = null;
+                gameState.chosenAddon = null;
+                return BrainStatus.FAILURE;
+            }
             boolean urgentDtTower = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar)
-                    && gameState.tech.Ps.stream().noneMatch(p -> p.getAddon() != null || p.isBuildingAddon());
+                    && existingOrBuildingTowers == 0;
             if (gameState.macro.needsControlTower(gameState)
                     && (urgentDtTower || !gameState.macro.shouldSaveGasForCriticalTech(gameState))) {
                 for (Starport c : gameState.tech.Ps) {

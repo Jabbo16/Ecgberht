@@ -257,4 +257,18 @@ public class BasilFixesTest {
         assertTrue(ecgberht.BehaviourTrees.Scouting.CheckScout.shouldLaunchScvScout(4, 5, 0, false, false, true, true));
         assertFalse(ecgberht.BehaviourTrees.Scouting.CheckScout.shouldLaunchScvScout(4, 5, 0, false, false, true, false));
     }
+
+    @Test
+    void twoPortWraith_includesControlTowerAndCloakAndCapsAtOneTowerEarly() {
+        ecgberht.Strategies.TwoPortWraith tpw = new ecgberht.Strategies.TwoPortWraith();
+        assertTrue(tpw.buildAddons.contains(UnitType.Terran_Control_Tower),
+                "TwoPortWraith must include Control Tower in buildAddons");
+        assertTrue(tpw.techToResearch.contains(org.openbw.bwapi4j.type.TechType.Cloaking_Field),
+                "TwoPortWraith must include Cloaking Field in techToResearch");
+        assertTrue(ecgberht.BehaviourTrees.AddonBuild.ChooseTower.shouldBuildAnotherControlTower("TwoPortWraith", 0, false));
+        assertFalse(ecgberht.BehaviourTrees.AddonBuild.ChooseTower.shouldBuildAnotherControlTower("TwoPortWraith", 1, false),
+                "TwoPortWraith should not stall 2nd Starport building a 2nd Control Tower");
+        assertTrue(ecgberht.BehaviourTrees.AddonBuild.ChooseTower.shouldBuildAnotherControlTower("TwoPortWraith", 1, true));
+        assertTrue(ecgberht.BehaviourTrees.AddonBuild.ChooseTower.shouldBuildAnotherControlTower("FullMech", 1, false));
+    }
 }
