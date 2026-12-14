@@ -204,7 +204,7 @@ public class SendDefenders extends BrainAction {
                         }
                         if (!smallIncursion || d <= 1400) {
                             sq.giveAttackOrder(gameState.mil.attackPosition);
-                            sq.status = Status.DEFENSE;
+                            sq.setStatus(Status.DEFENSE, gameState.frameCount);
                             assignedDefenseSquads++;
                         }
                     }
@@ -212,11 +212,11 @@ public class SendDefenders extends BrainAction {
                             && shouldRecallFarSquadForAirHarass(
                                     air_only, gameState.enemyInBase.size(), turretsCoveringAir, cannon_rush, closestDist)) {
                         closestSquad.giveAttackOrder(gameState.mil.attackPosition);
-                        closestSquad.status = Status.DEFENSE;
+                        closestSquad.setStatus(Status.DEFENSE, gameState.frameCount);
                     }
                 } else {
                     for (Squad sq : gameState.sqManager.squads.values()) {
-                        sq.status = Status.IDLE;
+                        sq.setStatus(Status.IDLE, gameState.frameCount);
                         sq.attack = null;
                     }
                 }

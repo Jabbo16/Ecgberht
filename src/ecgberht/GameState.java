@@ -1443,6 +1443,24 @@ public class GameState {
     }
 
     /**
+     * Pure guard preventing updateAttack() from slamming a squad from ATTACK back to IDLE
+     * 3 frames after Squad.setSquadStatus() engaged nearby choke/perimeter enemies.
+     */
+    public static boolean shouldResetAttackingSquadToIdle(
+            Squad.Status currentStatus,
+            boolean needToAttack,
+            boolean isProxy,
+            boolean wasAttackingOutsideBase,
+            boolean hasActiveSimEnemies,
+            int framesSinceStatusChange) {
+        if (needToAttack) return false;
+        if (!isProxy && wasAttackingOutsideBase) return false;
+        if (currentStatus != Squad.Status.ATTACK && currentStatus != Squad.Status.ADVANCE) return false;
+        if (currentStatus == Squad.Status.ATTACK && hasActiveSimEnemies) return false;
+        return framesSinceStatusChange >= ecgberht.Util.SquadMovement.ATTACK_MIN_HOLD_FRAMES;
+    }
+
+    /**
      * Pure per-refinery gas eviction check: only pull a worker off gas if ITS OWN refinery is
      * over the target workerGas cap and the worker is not currently inside the geyser.
      * Prevents the 2-frame CollectGas <-> vespeneManager Stop/RightClick oscillation on 2+ refineries.
@@ -1483,8 +1501,15 @@ public class GameState {
                 if (u.members.isEmpty()) continue;
                 if (!canOverwriteSquadStatusWithAttack(u.status)) continue;
                 if (!needToAttack && (getStrat().proxy || !checkItWasAttacking(u))) {
-                    if (u.status == Squad.Status.ATTACK || u.status == Squad.Status.ADVANCE) {
-                        u.status = Squad.Status.IDLE;
+                    boolean hasActiveEnemies = u.hasActiveSimEnemies();
+                    if (shouldResetAttackingSquadToIdle(
+                            u.status,
+                            needToAttack,
+                            getStrat().proxy,
+                            checkItWasAttacking(u),
+                            hasActiveEnemies,
+                            frameCount - u.getLastStatusChangeFrame())) {
+                        u.setStatus(Squad.Status.IDLE, frameCount);
                     }
                     continue;
                 }
@@ -1512,10 +1537,10 @@ public class GameState {
                     }
                     if (getGame().getBWMap().isValidPosition(attackPos)) {
                         u.giveAttackOrder(attackPos);
-                        u.status = nextStatusAfterAttackOrder(u.status);
+                        u.setStatus(nextStatusAfterAttackOrder(u.status), frameCount);
                     } else if (enemyMainBase != null) {
                         u.giveAttackOrder(enemyMainBase.getLocation().toPosition());
-                        u.status = nextStatusAfterAttackOrder(u.status);
+                        u.setStatus(nextStatusAfterAttackOrder(u.status), frameCount);
                     }
                 } else if (enemyMainBase != null) {
                     if (!firstTerranCheese && (getStrat().name.equals("ProxyBBS") || getStrat().name.equals("ProxyEightRax"))) {
@@ -1523,8 +1548,8 @@ public class GameState {
                         Util.sendText("Get ready for the show!");
                     }
                     u.giveAttackOrder(enemyMainBase.getLocation().toPosition());
-                    u.status = nextStatusAfterAttackOrder(u.status);
-                } else u.status = Squad.Status.IDLE;
+                    u.setStatus(nextStatusAfterAttackOrder(u.status), frameCount);
+                } else u.setStatus(Squad.Status.IDLE, frameCount);
             }
         } catch (Exception e) {
             System.err.println("Update Attack Exception");

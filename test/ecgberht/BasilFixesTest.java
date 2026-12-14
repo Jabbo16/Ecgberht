@@ -323,4 +323,26 @@ public class BasilFixesTest {
         assertTrue(ecgberht.BehaviourTrees.Build.ChooseArmory.canStartStandardArmory(
                 "BioMech", 2, 2, true, false, false));
     }
+
+    @Test
+    void squadStatusHysteresis_preventsShortIdleAttackAndDefenseFlapping() {
+        // ATTACK -> IDLE is held for ATTACK_MIN_HOLD_FRAMES and never reset while actively fighting sim enemies
+        assertEquals(Squad.Status.ATTACK,
+                ecgberht.Util.SquadMovement.resolveStatusWithHysteresis(Squad.Status.ATTACK, Squad.Status.IDLE, 3, false));
+        assertEquals(Squad.Status.IDLE,
+                ecgberht.Util.SquadMovement.resolveStatusWithHysteresis(Squad.Status.ATTACK, Squad.Status.IDLE, 24, false));
+
+        // DEFENSE -> IDLE is held for DEFENSE_MIN_HOLD_FRAMES, while entering DEFENSE is immediate
+        assertEquals(Squad.Status.DEFENSE,
+                ecgberht.Util.SquadMovement.resolveStatusWithHysteresis(Squad.Status.DEFENSE, Squad.Status.IDLE, 12, false));
+        assertEquals(Squad.Status.IDLE,
+                ecgberht.Util.SquadMovement.resolveStatusWithHysteresis(Squad.Status.DEFENSE, Squad.Status.IDLE, 36, false));
+        assertEquals(Squad.Status.DEFENSE,
+                ecgberht.Util.SquadMovement.resolveStatusWithHysteresis(Squad.Status.IDLE, Squad.Status.DEFENSE, 1, false));
+
+        // updateAttack() does not reset an ATTACK squad fighting enemies near our choke
+        assertFalse(GameState.shouldResetAttackingSquadToIdle(Squad.Status.ATTACK, false, false, false, true, 100));
+        assertFalse(GameState.shouldResetAttackingSquadToIdle(Squad.Status.ATTACK, false, false, false, false, 3));
+        assertTrue(GameState.shouldResetAttackingSquadToIdle(Squad.Status.ATTACK, false, false, false, false, 24));
+    }
 }

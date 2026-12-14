@@ -126,6 +126,9 @@ public class CheckPerimeter extends BrainAction {
             }
             for (Squad u : gameState.sqManager.squads.values()) {
                 if (u.status == Status.DEFENSE) {
+                    if (gameState.frameCount - u.getLastStatusChangeFrame() < ecgberht.Util.SquadMovement.DEFENSE_MIN_HOLD_FRAMES) {
+                        continue;
+                    }
                     if (u.getSquadCenter() == null)
                         continue;
                     Position closestCC = gameState.getNearestCC(u.getSquadCenter(), false);
@@ -141,16 +144,16 @@ public class CheckPerimeter extends BrainAction {
                                     if (cp != null) u.giveMoveOrder(cp.getCenter().toPosition());
                                     else u.giveMoveOrder(closestCC);
                                 }
-                                u.status = Status.IDLE;
+                                u.setStatus(Status.IDLE, gameState.frameCount);
                                 u.attack = null;
                                 continue;
                             }
                         }
-                        u.status = Status.IDLE;
+                        u.setStatus(Status.IDLE, gameState.frameCount);
                         u.attack = null;
                         continue;
                     }
-                    u.status = Status.IDLE;
+                    u.setStatus(Status.IDLE, gameState.frameCount);
                     u.attack = null;
                 }
             }

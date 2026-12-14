@@ -67,6 +67,8 @@ public class Squad implements Comparable<Squad> {
                 this.members.add(m);
         }
         status = getGs().mil.defense ? Status.DEFENSE : Status.IDLE;
+        this.previousStatus = status;
+        this.lastStatusChangeFrame = getGs().frameCount;
         if (getGs().mil.defendPosition != null)
             attack = getGs().mil.defendPosition;
         else if (!getGs().tech.DBs.isEmpty())
@@ -96,14 +98,38 @@ public class Squad implements Comparable<Squad> {
                 || u instanceof Ghost || u.getType() == UnitType.Terran_Battlecruiser;
     }
 
+    public void setStatus(Status newStatus, int frameCount) {
+        if (newStatus == null) return;
+        if (this.status != newStatus) {
+            this.status = newStatus;
+            this.previousStatus = newStatus;
+            this.lastStatusChangeFrame = frameCount;
+        } else {
+            this.previousStatus = newStatus;
+        }
+    }
+
+    public int getLastStatusChangeFrame() {
+        return lastStatusChangeFrame;
+    }
+
+    public boolean hasActiveSimEnemies() {
+        return squadSim != null && squadSim.enemies != null && !squadSim.enemies.isEmpty();
+    }
+
     public void inheritTemporalState(Squad prev) {
         if (prev == null) return;
         this.previousStatus = prev.status;
         this.lastStatusChangeFrame = prev.lastStatusChangeFrame;
-        if (!getGs().mil.defense && prev.status != Status.DEFENSE) {
-            this.status = prev.status;
+        int elapsed = getGs().frameCount - prev.lastStatusChangeFrame;
+        if (!getGs().mil.defense) {
+            if (prev.status != Status.DEFENSE) {
+                this.status = prev.status;
+            } else if (elapsed < SquadMovement.DEFENSE_MIN_HOLD_FRAMES) {
+                this.status = Status.DEFENSE;
+            }
         }
-        if (prev.attack != null && (this.status == Status.ATTACK || this.status == Status.ADVANCE)) {
+        if (prev.attack != null && (this.status == Status.ATTACK || this.status == Status.ADVANCE || this.status == Status.DEFENSE)) {
             this.attack = prev.attack;
         }
     }

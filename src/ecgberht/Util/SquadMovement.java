@@ -9,12 +9,16 @@ import ecgberht.Squad;
 public class SquadMovement {
 
     public static final int REGROUP_MIN_HOLD_FRAMES = 32;
+    public static final int ATTACK_MIN_HOLD_FRAMES = 24;
+    public static final int DEFENSE_MIN_HOLD_FRAMES = 36;
     public static final int SMALL_SQUAD_MERGE_THRESHOLD = 8;
     public static final int MAX_STRAGGLER_LEAD_PX = 220;
 
     /**
-     * Applies temporal hysteresis to squad status transitions to eliminate REGROUP <-> ATTACK yo-yoing.
-     * Entering REGROUP or DEFENSE is immediate; leaving REGROUP waits REGROUP_MIN_HOLD_FRAMES unless defending.
+     * Applies temporal hysteresis to squad status transitions to eliminate 3-12 frame thrashing
+     * (REGROUP <-> ATTACK, IDLE <-> ATTACK, DEFENSE <-> IDLE).
+     * Entering DEFENSE or REGROUP is immediate; leaving REGROUP/ATTACK/DEFENSE back to IDLE/ATTACK
+     * waits for its minimum hold window unless globalDefense requires immediate defense.
      */
     public static Squad.Status resolveStatusWithHysteresis(
             Squad.Status previousStatus,
@@ -23,11 +27,22 @@ public class SquadMovement {
             boolean globalDefense) {
         if (desiredStatus == null) return previousStatus != null ? previousStatus : Squad.Status.IDLE;
         if (previousStatus == null || previousStatus == desiredStatus) return desiredStatus;
-        if (globalDefense || desiredStatus == Squad.Status.DEFENSE || desiredStatus == Squad.Status.REGROUP) {
+        if (desiredStatus == Squad.Status.DEFENSE || desiredStatus == Squad.Status.REGROUP) {
+            return desiredStatus;
+        }
+        if (globalDefense) {
             return desiredStatus;
         }
         if (previousStatus == Squad.Status.REGROUP && framesSinceLastChange < REGROUP_MIN_HOLD_FRAMES) {
             return Squad.Status.REGROUP;
+        }
+        if (previousStatus == Squad.Status.ATTACK && desiredStatus == Squad.Status.IDLE
+                && framesSinceLastChange < ATTACK_MIN_HOLD_FRAMES) {
+            return Squad.Status.ATTACK;
+        }
+        if (previousStatus == Squad.Status.DEFENSE && desiredStatus == Squad.Status.IDLE
+                && framesSinceLastChange < DEFENSE_MIN_HOLD_FRAMES) {
+            return Squad.Status.DEFENSE;
         }
         return desiredStatus;
     }
