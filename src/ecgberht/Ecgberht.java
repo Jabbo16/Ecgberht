@@ -171,8 +171,18 @@ public class Ecgberht implements BWEventListener {
                 if (gs.naturalChoke != null) gs.mil.defendPosition = gs.naturalChoke.getCenter().toPosition();
                 transition();
             }
+            // Never stay in pure FullBio/FullBioFE into midgame TvP: transition to BioMechFE once on 2+ CCs or 06:00
+            if (gs.enemyRace == Race.Protoss
+                    && (gs.getStrat().name.equals("FullBio") || gs.getStrat().name.equals("FullBioFE"))
+                    && (Util.countBuildingAll(UnitType.Terran_Command_Center) >= 2 || gs.frameCount >= 24 * 60 * 6)) {
+                Util.sendText("Transitioning from " + gs.getStrat().name + " to BioMechFE vs Protoss");
+                gs.setStrat(new BioMechFE());
+                transition();
+            }
             boolean enemyLurkerTech = IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.LurkerRush
-                    || IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg);
+                    || IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg)
+                    || (IntelligenceAgency.enemyHasType(UnitType.Zerg_Lair)
+                            && IntelligenceAgency.enemyHasType(UnitType.Zerg_Hydralisk_Den));
             if (StrategyManager.shouldTransitionBioToBioMechForLurkers(
                     gs.getStrat().name,
                     gs.enemyRace,

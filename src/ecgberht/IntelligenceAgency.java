@@ -349,6 +349,22 @@ public class IntelligenceAgency {
     }
 
     /**
+     * Pure strategy pivot against Protoss 2-Gate Zealot Rush:
+     * Never permanently downgrade FullMech/14CC/BioMech into pure FullBio (0 Tanks/Vultures),
+     * which dies to Zealot/Dragoon/Storm midgame. Instead pivot into BioMech
+     * so Bunkers + Marines hold early Zealots and Siege Tanks/Vultures come online right after.
+     */
+    public static String chooseAntiZealotRushStrategyName(String currentStratName) {
+        if (currentStratName == null) return null;
+        if (currentStratName.contains("GreedyFE")
+                || currentStratName.equals("FullMech")
+                || currentStratName.equals("14CC")) {
+            return "BioMech";
+        }
+        return null;
+    }
+
+    /**
      * Detects if the enemy its doing a "Zealot Rush" getStrat()
      */
     private static boolean detectZealotRush() {
@@ -361,15 +377,13 @@ public class IntelligenceAgency {
                 Util.sendText("Nice gates you got there");
                 getGs().playSound("rushed.mp3");
                 String strat = getGs().getStrat().name;
-                if (strat.contains("GreedyFE") || strat.equals("FullMech") || strat.equals("14CC")) {
-                    getGs().setStrat(new FullBio());
+                String pivot = chooseAntiZealotRushStrategyName(strat);
+                if ("BioMech".equals(pivot)) {
+                    getGs().setStrat(new BioMech());
                     getGs().mil.defendPosition = getRushDefenseAnchor();
                     Ecgberht.transition();
-
-                } else if (getGs().getStrat().name.equals("BioMech") || getGs().getStrat().name.equals("BioMechFE")) {
-                    getGs().setStrat(new FullBioFE());
+                } else if (strat.equals("BioMech") || strat.equals("BioMechFE")) {
                     getGs().mil.defendPosition = getRushDefenseAnchor();
-                    Ecgberht.transition();
                 }
                 getGs().getStrat().armyForExpand += 13;
                 return true;

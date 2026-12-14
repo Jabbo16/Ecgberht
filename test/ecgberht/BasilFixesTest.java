@@ -218,4 +218,17 @@ public class BasilFixesTest {
         assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseVultureMines.shouldDelayMinesForSiegeMode(Race.Terran, true, false, false, 2));
         assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseVultureMines.shouldDelayMinesForSiegeMode(Race.Protoss, true, false, false, 1));
     }
+
+    @Test
+    void tvPZealotRushPivotAndProxyEarlyScouting_avoidPureBioAndBlindProxy() {
+        // TvP 2-Gate ZealotRush must pivot to BioMech (not pure FullBio with 0 Tanks/Vultures!)
+        assertEquals("BioMech", IntelligenceAgency.chooseAntiZealotRushStrategyName("FullMech"));
+        assertEquals("BioMech", IntelligenceAgency.chooseAntiZealotRushStrategyName("14CC"));
+        assertEquals("BioMech", IntelligenceAgency.chooseAntiZealotRushStrategyName("BioMechGreedyFE"));
+        assertNull(IntelligenceAgency.chooseAntiZealotRushStrategyName("BioMech"));
+
+        // ProxyEightRax on 4-player maps scouts at 5 SCVs so it actually finds the enemy
+        assertTrue(ecgberht.BehaviourTrees.Scouting.CheckScout.shouldLaunchScvScout(4, 5, 0, false, false, true, true));
+        assertFalse(ecgberht.BehaviourTrees.Scouting.CheckScout.shouldLaunchScvScout(4, 5, 0, false, false, true, false));
+    }
 }

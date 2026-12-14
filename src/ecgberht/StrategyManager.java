@@ -190,17 +190,12 @@ public class StrategyManager {
     void chooseProxyTransition() {
         double C = 0.8;
         int totalGamesPlayed = getGs().learningManager.getEnemyInfo().wins + getGs().learningManager.getEnemyInfo().losses;
-        // Against Zerg, transitioning from ProxyEightRax/ProxyBBS into FullMech starves production for 3+ minutes
-        // (no gas, no home Barracks, no Factory). Transition into FullBio (or BioMechFE) so home Barracks + ComSat + Stim
-        // come online immediately alongside existing Marines.
+        // Transitioning from Proxy into FullMech (0-3) or TwoPortWraith (0-1) starves production for 3+ minutes
+        // (no gas, no home Barracks, no Factory). Keep valid transitions anchored in Bio/BioMech so existing
+        // Barracks + Marines stay active while Factory/Tanks scale smoothly.
         List<String> validTransitions = getGs().enemyRace == Race.Zerg
                 ? new ArrayList<>(Arrays.asList(b.name, bM.name))
-                : new ArrayList<>(Arrays.asList(b.name, bMFE.name, FM.name));
-        boolean zergHasCounterToWraith = IntelligenceAgency.enemyHasType(
-                UnitType.Zerg_Hydralisk_Den, UnitType.Zerg_Lurker, UnitType.Zerg_Spire);
-        if (getGs().enemyRace == Race.Zerg && !zergHasCounterToWraith && getGs().frameCount < 24 * 180) {
-            validTransitions.add(tPW.name);
-        }
+                : new ArrayList<>(Arrays.asList(bM.name, bMFE.name));
         String bestUCBStrategy = null;
         double bestUCBStrategyVal = Double.NEGATIVE_INFINITY;
         for (Map.Entry<String, MutablePair<Integer, Integer>> strat : strategies.entrySet()) {
