@@ -155,6 +155,23 @@ public class TankMicroTest {
         // Defense Matrixed -> keep firing even if taking hits
         ctx.defenseMatrixed = true;
         assertEquals(TankAction.FIRE_SIEGED, TankMicro.decideAction(ctx));
+
+        // Just sieged (< MIN_SIEGE_HOLD_FRAMES) with valid target -> fire instead of thrashing Siege->Unsiege
+        ctx.defenseMatrixed = false;
+        ctx.farFromFight = false;
+        ctx.lastSiegeFrame = ctx.frameCount - 30;
+        ctx.hasCombatSiegeTarget = true;
+        assertEquals(TankAction.FIRE_SIEGED, TankMicro.decideAction(ctx));
+
+        // Hold elapsed, but weapon is ready to fire a 70-dmg volley -> fire before unsieging!
+        ctx.lastSiegeFrame = ctx.frameCount - 300;
+        ctx.hasReadySiegeShot = true;
+        assertEquals(TankAction.FIRE_SIEGED, TankMicro.decideAction(ctx));
+
+        // Overkill penalty strongly prefers fresh target over one with lethal damage already reserved
+        int freshScore = TankMicro.scoreSiegeTarget(9, 240, true, 0, 0, 0, false, 100, 0);
+        int doomedScore = TankMicro.scoreSiegeTarget(9, 240, true, 0, 0, 0, false, 60, 70);
+        assertTrue(freshScore > doomedScore + 500, "Second tank should avoid overkilling an already-doomed target");
     }
 
     @Test

@@ -75,6 +75,7 @@ public class TankMicro {
         public boolean hasThreatInKeepRange = false;
         public boolean hasAnyValidSiegeTarget = false;
         public boolean hasCombatSiegeTarget = false;
+        public boolean hasReadySiegeShot = false;
         public boolean hasEnemyCloseWhenUnsieged = false;
         public boolean hasDangerousMeleeInsideMinRange = false;
         public int meleeInsideMinRangeCount = 0;
@@ -166,6 +167,8 @@ public class TankMicro {
 
             case REGROUP:
                 if (ctx.isSieged) {
+                    boolean unpeeledMeleeSwarm = ctx.hasDangerousMeleeInsideMinRange
+                            && (ctx.nearbyAlliedEscorts == 0 || ctx.meleeInsideMinRangeCount >= 3 || !ctx.hasCombatSiegeTarget);
                     // If safe (enemies cannot hit us) or Defense Matrixed, give covering fire while sieged!
                     if (ctx.defenseMatrixed || ctx.farFromFight) {
                         if (ctx.hasAnyValidSiegeTarget) {
@@ -176,6 +179,12 @@ public class TankMicro {
                             return TankAction.UNSIEGE;
                         }
                         return TankAction.WAIT;
+                    }
+                    // Never thrash Siege->Unsiege within holdLockActive or abort an imminent 70-dmg volley
+                    // unless swarmed inside minimum range without escorts!
+                    if (!unpeeledMeleeSwarm && ctx.hasAnyValidSiegeTarget
+                            && (holdLockActive || (ctx.hasCombatSiegeTarget && ctx.hasReadySiegeShot))) {
+                        return TankAction.FIRE_SIEGED;
                     }
                     // Under active threat during REGROUP -> unsiege and retreat
                     return TankAction.UNSIEGE;
@@ -276,8 +285,20 @@ public class TankMicro {
     }
 
     /**
-     * Pure splash-aware scoring function for choosing the best target for a sieged tank.
-     * Rewards high-priority targets and enemy clusters while penalizing friendly-fire splash.
+     * Estimates effective Arclite Shockcannon direct damage (70 base, explosive damage type:
+     * 100% vs Large, 75% vs Medium, 50% vs Small) for overkill reservation across sieged tanks.
+     */
+    public static int estimateSiegeShellDamage(UnitType targetType) {
+        if (targetType == null) return 70;
+        org.openbw.bwapi4j.type.UnitSizeType size = targetType.size();
+        if (size == org.openbw.bwapi4j.type.UnitSizeType.Small) return 35;
+        if (size == org.openbw.bwapi4j.type.UnitSizeType.Medium) return 52;
+        return 70;
+    }
+
+    /**
+     * Pure splash-aware scoring function with overkill penalty so multiple sieged tanks split fire
+     * across distinct clusters instead of firing 4 shells into a single already-doomed unit.
      */
     public static int scoreSiegeTarget(
             int basePriority,
@@ -287,6 +308,20 @@ public class TankMicro {
             int nearbyFriendlyGroundCount,
             int nearbyLowHpFriendlyCount,
             boolean isStaticDefense) {
+        return scoreSiegeTarget(basePriority, distance, isCombatOrDefense, nearbyEnemyGroundCount,
+                nearbyFriendlyGroundCount, nearbyLowHpFriendlyCount, isStaticDefense, 100, 0);
+    }
+
+    public static int scoreSiegeTarget(
+            int basePriority,
+            int distance,
+            boolean isCombatOrDefense,
+            int nearbyEnemyGroundCount,
+            int nearbyFriendlyGroundCount,
+            int nearbyLowHpFriendlyCount,
+            boolean isStaticDefense,
+            int targetEffectiveHp,
+            int reservedIncomingDamage) {
         int score = basePriority * 100;
         if (isCombatOrDefense) {
             score += 400;
@@ -296,6 +331,14 @@ public class TankMicro {
         }
         // Reward AoE splash value on clustered enemies
         score += nearbyEnemyGroundCount * 90;
+        // Penalize overkill when other sieged tanks already reserved lethal damage on this target
+        if (reservedIncomingDamage > 0 && targetEffectiveHp > 0) {
+            if (reservedIncomingDamage >= targetEffectiveHp) {
+                score -= (nearbyEnemyGroundCount >= 2 ? 320 : 650);
+            } else {
+                score -= 100;
+            }
+        }
         // Prefer targets safely away from minRange and closer within siege range
         score -= distance / 8;
         // Heavily penalize splashing our own ground units
@@ -304,15 +347,23 @@ public class TankMicro {
         return score;
     }
 
+    public static UnitInfo selectBestSiegeTarget(
+            UnitInfo tank,
+            Collection<UnitInfo> enemies,
+            Collection<UnitInfo> allies) {
+        return selectBestSiegeTarget(tank, enemies, allies, null);
+    }
+
     /**
      * Selects the best target for a sieged tank, preferring combat/static defense threats,
-     * rewarding clustered enemies, avoiding friendly splash, and falling back to enemy
+     * rewarding clustered enemies, avoiding friendly splash and overkill, and falling back to enemy
      * buildings/workers in range if no combat targets exist.
      */
     public static UnitInfo selectBestSiegeTarget(
             UnitInfo tank,
             Collection<UnitInfo> enemies,
-            Collection<UnitInfo> allies) {
+            Collection<UnitInfo> allies,
+            Map<Integer, Integer> reservedDamageByEnemyId) {
         UnitInfo bestCombat = null;
         int bestCombatScore = Integer.MIN_VALUE;
         UnitInfo bestFallback = null;
@@ -362,8 +413,12 @@ public class TankMicro {
             }
 
             int basePrio = getSiegeBasePriority(e.unitType, isStaticDef);
+            int effectiveHp = Math.max(1, e.health + e.shields);
+            int reservedDmg = (reservedDamageByEnemyId != null && e.unit != null)
+                    ? reservedDamageByEnemyId.getOrDefault(e.unit.getId(), 0)
+                    : 0;
             int score = scoreSiegeTarget(basePrio, dist, isCombatOrDefense, nearbyEnemies,
-                    nearbyFriendlies, nearbyLowHpFriendlies, isStaticDef);
+                    nearbyFriendlies, nearbyLowHpFriendlies, isStaticDef, effectiveHp, reservedDmg);
 
             if (isCombatOrDefense) {
                 if (score > bestCombatScore) {

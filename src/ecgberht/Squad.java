@@ -318,6 +318,7 @@ public class Squad implements Comparable<Squad> {
         computeTankPushState();
         computeSquadMovementState();
         Set<Unit> marinesToHeal = new HashSet<>();
+        Map<Integer, Integer> reservedSiegeDamage = new HashMap<>();
         for (UnitInfo u : members) {
             try {
                 if (u.unit.isLockedDown() || u.unit.isMaelstrommed() || ((MobileUnit) u.unit).isStasised()
@@ -332,7 +333,7 @@ public class Squad implements Comparable<Squad> {
                 if (u.unit instanceof Medic)
                     microMedic(u, marinesToHeal);
                 else if (u.unit instanceof SiegeTank)
-                    microTank(u);
+                    microTank(u, reservedSiegeDamage);
                 else if (u.unitType.groundWeapon().maxRange() > 32 || u.unitType.airWeapon().maxRange() > 32)
                     microRanged(u);
                 else
@@ -697,7 +698,7 @@ public class Squad implements Comparable<Squad> {
         }
     }
 
-    private void microTank(UnitInfo u) {
+    private void microTank(UnitInfo u, Map<Integer, Integer> reservedSiegeDamage) {
         SiegeTank st = (SiegeTank) u.unit;
         int frame = getGs().frameCount;
         TankMicro.TankState state = TankMicro.getOrCreateState(st.getId());
@@ -708,6 +709,7 @@ public class Squad implements Comparable<Squad> {
         ctx.isSieged = st.isSieged();
         ctx.isTransitioning = TankMicro.isTransitioning(st, u.currentOrder);
         ctx.isAttackingFrame = st.isAttackFrame() || st.isStartingAttack();
+        ctx.hasReadySiegeShot = st.isSieged() && st.getGroundWeaponCooldown() <= 12;
         ctx.siegeResearched = getGs().getPlayer().hasResearched(TechType.Tank_Siege_Mode);
         ctx.defenseMatrixed = st.isDefenseMatrixed();
         ctx.farFromFight = getGs().sim.farFromFight(u, squadSim, false);
@@ -906,8 +908,10 @@ public class Squad implements Comparable<Squad> {
             }
         }
 
-        // Splash-aware target selection when sieged
-        UnitInfo siegeTarget = ctx.isSieged ? TankMicro.selectBestSiegeTarget(u, tankEnemies, squadSim.allies) : null;
+        // Splash-aware target selection with overkill reservation when sieged
+        UnitInfo siegeTarget = ctx.isSieged
+                ? TankMicro.selectBestSiegeTarget(u, tankEnemies, squadSim.allies, reservedSiegeDamage)
+                : null;
         if (ctx.isSieged && siegeTarget == null) {
             ctx.hasAnyValidSiegeTarget = false;
         }
@@ -925,6 +929,11 @@ public class Squad implements Comparable<Squad> {
             case FIRE_SIEGED:
                 if (siegeTarget != null) {
                     UtilMicro.attack(u, siegeTarget);
+                    if (reservedSiegeDamage != null && siegeTarget.unit != null) {
+                        int tid = siegeTarget.unit.getId();
+                        int dmg = TankMicro.estimateSiegeShellDamage(siegeTarget.unitType);
+                        reservedSiegeDamage.put(tid, reservedSiegeDamage.getOrDefault(tid, 0) + dmg);
+                    }
                 }
                 break;
             case TANK_MODE_COMBAT:
@@ -1283,7 +1292,10 @@ public class Squad implements Comparable<Squad> {
         for (UnitInfo u : members) {
             PlayerUnit pU = u.unit;
             if (u.unitType == UnitType.Terran_Siege_Tank_Siege_Mode) {
-                UtilMicro.unsiege((SiegeTank) pU);
+                TankMicro.TankState stState = TankMicro.getOrCreateState(pU.getId());
+                if (frameCount - stState.lastSiegeFrame >= TankMicro.MIN_SIEGE_HOLD_FRAMES) {
+                    UtilMicro.unsiege((SiegeTank) pU);
+                }
                 continue;
             }
             if (u.unitType == UnitType.Terran_Siege_Tank_Tank_Mode && pU.getOrder() == Order.Sieging)
