@@ -16,7 +16,7 @@ public class FastCC extends Strategy {
         armyForBay = 15;
         armyForTurret = 10;
         numBays = 1;
-        raxPerCC = 2;
+        raxPerCC = 1;
         facPerCC = 1;
         numRaxForAca = 2;
         numRaxForFac = 2;

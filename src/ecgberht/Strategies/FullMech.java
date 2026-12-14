@@ -69,10 +69,12 @@ public class FullMech extends Strategy {
     @Override
     public void initTechToResearch() {
         techToResearch.add(TechType.Tank_Siege_Mode);
+        techToResearch.add(TechType.Spider_Mines);
     }
 
     @Override
     public void initUpgradesToResearch() {
+        upgradesToResearch.add(UpgradeType.Ion_Thrusters);
         upgradesToResearch.add(UpgradeType.Terran_Vehicle_Weapons);
         upgradesToResearch.add(UpgradeType.Terran_Vehicle_Plating);
         upgradesToResearch.add(UpgradeType.Charon_Boosters);

@@ -47,6 +47,27 @@ public class ChooseArmory extends BrainAction {
         return enemyHasAirThreat && factoryCount >= 1 && existingArmories == 0;
     }
 
+    /**
+     * Pure helper: in dedicated Mech strategies (FullMech/MechGreedyFE), start Armory as soon as
+     * Siege Mode is researching or researched once we reach facForArmory Factories, instead of
+     * waiting for Siege Mode to finish and delaying +1 Vehicle Weapons / Goliaths past 09:00.
+     */
+    public static boolean canStartStandardArmory(
+            String stratName,
+            int factoryCount,
+            int facForArmory,
+            boolean siegeResearched,
+            boolean siegeResearching,
+            boolean delayNonEssentialTech) {
+        if (factoryCount <= 0 || factoryCount < facForArmory) return false;
+        if (delayNonEssentialTech) return false;
+        boolean pureMech = "FullMech".equals(stratName) || "MechGreedyFE".equals(stratName);
+        if (pureMech) {
+            return siegeResearched || siegeResearching;
+        }
+        return siegeResearched;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -66,13 +87,18 @@ public class ChooseArmory extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             if (!urgentAir) {
-                if (gameState.tech.Fs.isEmpty() || !gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode)) {
+                boolean siegeResearched = gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode);
+                boolean siegeResearching = gameState.getPlayer().isResearching(TechType.Tank_Siege_Mode);
+                boolean delayNonEssential = gameState.macro.shouldDelayNonEssentialTech(gameState.macro.buildContext(gameState));
+                if (!canStartStandardArmory(
+                        gameState.getStrat().name,
+                        gameState.tech.Fs.size(),
+                        gameState.getStrat().facForArmory,
+                        siegeResearched,
+                        siegeResearching,
+                        delayNonEssential)) {
                     return BrainStatus.FAILURE;
                 }
-                if (gameState.macro.shouldDelayNonEssentialTech(gameState.macro.buildContext(gameState))) {
-                    return BrainStatus.FAILURE;
-                }
-                if (gameState.tech.Fs.size() < gameState.getStrat().facForArmory) return BrainStatus.FAILURE;
             }
             if (Util.countUnitTypeSelf(UnitType.Terran_Armory) < gameState.getStrat().numArmories) {
                 for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {

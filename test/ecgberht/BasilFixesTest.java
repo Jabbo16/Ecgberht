@@ -303,4 +303,24 @@ public class BasilFixesTest {
         assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseVultureMines.shouldDelayMinesForSiegeMode(
                 Race.Zerg, true, false, false, 1, false));
     }
+
+    @Test
+    void fullMechAnd14CC_avoidExtraBarracksAndUnlockArmoryAndVultureTech() {
+        ecgberht.Strategies.FastCC fastCC = new ecgberht.Strategies.FastCC();
+        assertEquals(1, fastCC.raxPerCC, "14CC should stay on 1 Barracks before transitioning");
+
+        ecgberht.Strategies.FullMech fm = new ecgberht.Strategies.FullMech();
+        assertTrue(fm.techToResearch.contains(org.openbw.bwapi4j.type.TechType.Spider_Mines));
+        assertTrue(fm.upgradesToResearch.contains(org.openbw.bwapi4j.type.UpgradeType.Ion_Thrusters));
+
+        // FullMech starts Armory once Siege Mode is researching (doesn't wait for completion)
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseArmory.canStartStandardArmory(
+                "FullMech", 2, 2, false, true, false));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseArmory.canStartStandardArmory(
+                "FullMech", 2, 2, false, false, false));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseArmory.canStartStandardArmory(
+                "BioMech", 2, 2, false, true, false));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseArmory.canStartStandardArmory(
+                "BioMech", 2, 2, true, false, false));
+    }
 }

@@ -194,6 +194,7 @@ public class StrategyManager {
         if (chosen == null) chosen = bGFE;
         Util.sendText("Transitioning from 14CC to " + chosen.name + " with UCB: " + bestUCBStrategyVal);
         strat = chosen;
+        syncUnitTech();
         getGs().configureWalling(strat);
         if (getGs().naturalChoke != null) getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
     }
@@ -239,6 +240,7 @@ public class StrategyManager {
         if (chosen == null) chosen = b;
         Util.sendText("Transitioning from Proxy to " + chosen.name + " with UCB: " + bestUCBStrategyVal);
         strat = chosen;
+        syncUnitTech();
         getGs().configureWalling(strat);
         // Stay defending the main choke on 1 base after a proxy so Bunkers/Turrets protect the main ramp, not an empty natural.
         if (getGs().CCs.size() >= 2 && getGs().naturalChoke != null) {
