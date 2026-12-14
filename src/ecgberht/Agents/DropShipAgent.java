@@ -208,10 +208,36 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 checkUnloaded(role == Role.VULTURE_HARASS);
             }
 
-            // Mid-flight / drop survival abort for Vulture drops under heavy AA
+            // Mid-flight / drop survival abort for Vulture drops under heavy predictive AA or Psionic Storm (+16f)
             ThreatMap threatMap = getGs().threatMap;
+            Position myPos = unit.getPosition();
+            if (getGs().getGame() != null && getGs().getGame().getBullets() != null && myPos != null) {
+                for (org.openbw.bwapi4j.Bullet b : getGs().getGame().getBullets()) {
+                    if (b == null || !b.isExists()
+                            || b.getType() != org.openbw.bwapi4j.type.BulletType.Psionic_Storm) {
+                        continue;
+                    }
+                    Position bp = b.getPosition();
+                    if (bp != null && ThreatMap.isPredictiveStormHazard(
+                            myPos.getX(), myPos.getY(), unit.getVelocityX(), unit.getVelocityY(),
+                            bp.getX(), bp.getY(), 108.0)) {
+                        Position home = getGs().getNearestCC(myPos, false);
+                        if (home == null) home = getGs().getPlayer().getStartLocation().toPosition();
+                        int[] esc = ThreatMap.computeCornerSafeRetreatPos(
+                                myPos.getX(), myPos.getY(), bp.getX(), bp.getY(),
+                                home.getX(), home.getY(),
+                                getGs().getGame().getBWMap().mapWidth() * 32,
+                                getGs().getGame().getBWMap().mapHeight() * 32,
+                                144.0);
+                        UtilMicro.move(unit, Util.cropPosition(new Position(esc[0], esc[1])));
+                        return false;
+                    }
+                }
+            }
             if (role == Role.VULTURE_HARASS && (status == Status.MOVING || status == Status.DROP)) {
-                double airThreat = threatMap != null ? threatMap.getAirThreatAtPos(unit.getPosition()) : 0.0;
+                double airThreat = threatMap != null
+                        ? threatMap.getPredictiveAirThreat(myPos, unit.getVelocityX(), unit.getVelocityY(), false)
+                        : 0.0;
                 if (VultureDropTactics.shouldAbortDrop(unit.getHitPoints(), airThreat, !cargoLoaded.isEmpty())) {
                     // Release any unboarded cargo and immediately redirect home so we never unload into AA fire
                     for (Unit u : new HashSet<>(cargoWanted)) releaseVultureControl(u);

@@ -3,6 +3,7 @@ package ecgberht.Agents;
 import ecgberht.Simulation.SimInfo;
 import ecgberht.Squad;
 import ecgberht.UnitInfo;
+import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
 import org.openbw.bwapi4j.Position;
@@ -276,14 +277,58 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
         if (target != null && (!target.exists() || ((MobileUnit) target).isDefenseMatrixed())) target = null;
     }
 
+    private Position findPredictiveStorm(Position myPos) {
+        if (myPos == null || getGs().getGame() == null || getGs().getGame().getBullets() == null) return null;
+        double vx = unit.getVelocityX();
+        double vy = unit.getVelocityY();
+        for (org.openbw.bwapi4j.Bullet b : getGs().getGame().getBullets()) {
+            if (b == null || !b.isExists() || b.getType() != org.openbw.bwapi4j.type.BulletType.Psionic_Storm) {
+                continue;
+            }
+            Position bp = b.getPosition();
+            if (bp != null && ThreatMap.isPredictiveStormHazard(
+                    myPos.getX(), myPos.getY(), vx, vy, bp.getX(), bp.getY(), 108.0)) {
+                return bp;
+            }
+        }
+        return null;
+    }
+
     private void kite() {
-        Set<UnitInfo> airThreats = airAttackers.stream().filter(u -> u.unitType == UnitType.Zerg_Scourge || u.unitType == UnitType.Zerg_Spore_Colony).collect(Collectors.toSet());
-        if (!airThreats.isEmpty()) {
-            Position kite = UtilMicro.kiteAway(unit, airThreats);
-            if (kite != null) {
-                UtilMicro.move(unit, kite);
+        Position myPos = unit.getPosition();
+        Position home = getGs().getNearestCC(myPos, true);
+        if (home == null) home = getGs().getPlayer().getStartLocation().toPosition();
+        Position stormThreat = findPredictiveStorm(myPos);
+        Position closestThreat = stormThreat;
+        if (closestThreat == null) {
+            double bestD = Double.MAX_VALUE;
+            for (UnitInfo e : airAttackers) {
+                if (e == null || e.lastPosition == null) continue;
+                double d = myPos.getDistance(e.lastPosition);
+                if (d < bestD) {
+                    bestD = d;
+                    closestThreat = e.lastPosition;
+                }
+            }
+        }
+        ThreatMap tm = getGs().threatMap;
+        if (tm != null) {
+            Position esc = tm.compute360EscapePosition(myPos, closestThreat, home, true, false, 0.0, 0.0, null, 144);
+            if (esc != null) {
+                UtilMicro.move(unit, esc);
                 return;
             }
+        }
+        if (closestThreat != null && home != null) {
+            int[] blend = ThreatMap.computeCornerSafeRetreatPos(
+                    myPos.getX(), myPos.getY(),
+                    closestThreat.getX(), closestThreat.getY(),
+                    home.getX(), home.getY(),
+                    getGs().getGame().getBWMap().mapWidth() * 32,
+                    getGs().getGame().getBWMap().mapHeight() * 32,
+                    144.0);
+            UtilMicro.move(unit, Util.cropPosition(new Position(blend[0], blend[1])));
+            return;
         }
         Position kite = UtilMicro.kiteAway(unit, airAttackers);
         if (kite == null || !getGs().getGame().getBWMap().isValidPosition(kite)) return;
@@ -311,7 +356,12 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
                 if (chasenByScourge && sporeColony) break;
             }
         }
-        if ((chasenByScourge || sporeColony) && !unit.isDefenseMatrixed()) {
+        ThreatMap tm = getGs().threatMap;
+        double predictiveAirThreat = tm != null
+                ? tm.getPredictiveAirThreat(unit.getPosition(), unit.getVelocityX(), unit.getVelocityY(), false)
+                : 0.0;
+        boolean predictiveStorm = findPredictiveStorm(unit.getPosition()) != null;
+        if ((chasenByScourge || sporeColony || predictiveStorm || predictiveAirThreat >= 18.0) && !unit.isDefenseMatrixed()) {
             status = Status.KITE;
             return;
         }

@@ -1935,10 +1935,25 @@ public class Squad implements Comparable<Squad> {
                         ? getGs().tech.DBs.keySet().iterator().next().getPosition()
                         : getGs().getNearestCC(u.position, false);
                 ThreatMap tm = getGs().threatMap;
-                // Only use ThreatMap steering when our current tile actually has threat and a home fallback exists;
-                // otherwise prefer direct kiteAwayAlt so we never steer East (angle 0) straight into melee enemies!
-                if (tm != null && !u.flying && safeFallback != null && tm.getGroundThreatAtPos(u.position) > 0.0) {
-                    Position safeKite = tm.computeSafeSteering(u.position, safeFallback, false, false, 0.05, 64);
+                // Compute slight lateral divergence away from clumped nearby allies and prefer high ground on 360-deg kite
+                if (tm != null && safeFallback != null && target.lastPosition != null) {
+                    double divX = 0.0, divY = 0.0;
+                    int divCount = 0;
+                    for (UnitInfo ally : members) {
+                        if (ally == null || ally == u || ally.flying != u.flying || ally.position == null) continue;
+                        if (u.position.getDistance(ally.position) <= 64.0) {
+                            divX += (u.position.getX() - ally.position.getX());
+                            divY += (u.position.getY() - ally.position.getY());
+                            divCount++;
+                        }
+                    }
+                    if (divCount > 0) {
+                        divX /= divCount;
+                        divY /= divCount;
+                    }
+                    Position safeKite = tm.compute360EscapePosition(
+                            u.position, target.lastPosition, safeFallback, u.flying, false,
+                            divX, divY, getGs().getGame().getBWMap(), 72);
                     if (safeKite != null && getGs().getGame().getBWMap().isValidPosition(safeKite)) {
                         UtilMicro.move((MobileUnit) u.unit, safeKite);
                         return;

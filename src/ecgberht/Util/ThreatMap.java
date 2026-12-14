@@ -25,6 +25,9 @@ public class ThreatMap {
     private static final int UPDATE_INTERVAL_FRAMES = 6;
     private static final int MOBILE_MEMORY_FRAMES = 24 * 12; // 12 seconds
     private static final int MAX_ASTAR_EXPANSIONS = 6500;
+    public static final int PREDICTIVE_FLYER_FRAMES = 16; // ~0.67s lookahead for flyers with inertia
+    public static final double CORNER_AVOID_MARGIN_PX = 256.0;
+    public static final int ESCAPE_360_STEPS = 12; // 30-degree steps across full 360 degrees
     private static final int[] DX = {1, -1, 0, 0, 1, 1, -1, -1};
     private static final int[] DY = {0, 0, 1, -1, 1, -1, 1, -1};
     private static final double[] STEP_COST = {1.0, 1.0, 1.0, 1.0, 1.414, 1.414, 1.414, 1.414};
@@ -484,6 +487,264 @@ public class ThreatMap {
         }
         Collections.reverse(path);
         return new SafePathResult(reached, path, sumThreat, peakThreat);
+    }
+
+    /**
+     * Predicts a flyer's pixel position {@code frames} ahead clamped safely inside map bounds.
+     */
+    public static int[] predictFlyerPosition(
+            int curX,
+            int curY,
+            double velX,
+            double velY,
+            int frames,
+            int mapWidthPx,
+            int mapHeightPx) {
+        int px = (int) Math.round(curX + velX * Math.max(0, frames));
+        int py = (int) Math.round(curY + velY * Math.max(0, frames));
+        int maxX = Math.max(16, mapWidthPx - 16);
+        int maxY = Math.max(16, mapHeightPx - 16);
+        return new int[]{clamp(px, 16, maxX), clamp(py, 16, maxY)};
+    }
+
+    /**
+     * Checks whether a flyer is already inside or predicted (+16f) to enter a Psionic Storm AoE.
+     */
+    public static boolean isPredictiveStormHazard(
+            int curX,
+            int curY,
+            double velX,
+            double velY,
+            int stormX,
+            int stormY,
+            double stormRadiusPx) {
+        if (Math.hypot(curX - stormX, curY - stormY) <= stormRadiusPx) {
+            return true;
+        }
+        double predX = curX + velX * PREDICTIVE_FLYER_FRAMES;
+        double predY = curY + velY * PREDICTIVE_FLYER_FRAMES;
+        return Math.hypot(predX - stormX, predY - stormY) <= stormRadiusPx;
+    }
+
+    /**
+     * Returns the maximum effective air threat between the flyer's current position and its
+     * predicted position +16 frames ahead so flyers veer off before momentum carries them into AA.
+     */
+    public double getPredictiveAirThreat(Position curPos, double velX, double velY, boolean safelyCloaked) {
+        if (curPos == null) return 0.0;
+        TilePosition curTile = toTile(curPos);
+        double nowThreat = getEffectiveThreat(curTile.getX(), curTile.getY(), true, safelyCloaked);
+        if (velX == 0.0 && velY == 0.0) {
+            return nowThreat;
+        }
+        int[] pred = predictFlyerPosition(
+                curPos.getX(), curPos.getY(), velX, velY,
+                PREDICTIVE_FLYER_FRAMES, width * 32, height * 32);
+        TilePosition predTile = toTile(new Position(pred[0], pred[1]));
+        double futureThreat = getEffectiveThreat(predTile.getX(), predTile.getY(), true, safelyCloaked);
+        return Math.max(nowThreat, futureThreat);
+    }
+
+    /**
+     * Returns true if either the flyer's current position or its +16f predicted position is covered by an enemy detector.
+     */
+    public boolean isPredictivelyDetected(Position curPos, double velX, double velY) {
+        if (curPos == null) return false;
+        if (isDetectedAtPos(curPos)) return true;
+        if (velX == 0.0 && velY == 0.0) return false;
+        int[] pred = predictFlyerPosition(
+                curPos.getX(), curPos.getY(), velX, velY,
+                PREDICTIVE_FLYER_FRAMES, width * 32, height * 32);
+        return isDetectedAtPos(new Position(pred[0], pred[1]));
+    }
+
+    /**
+     * Computes a corner-safe blended retreat point combining the vector away from the threat
+     * with a pull toward home (and inward from map edges/corners so units never trap themselves).
+     */
+    public static int[] computeCornerSafeRetreatPos(
+            int myX,
+            int myY,
+            int threatX,
+            int threatY,
+            int homeX,
+            int homeY,
+            int mapWidthPx,
+            int mapHeightPx,
+            double stepPx) {
+        double ax = myX - threatX;
+        double ay = myY - threatY;
+        double aLen = Math.hypot(ax, ay);
+        if (aLen > 1e-6) {
+            ax /= aLen;
+            ay /= aLen;
+        }
+        double hx = homeX - myX;
+        double hy = homeY - myY;
+        double hLen = Math.hypot(hx, hy);
+        if (hLen > 1e-6) {
+            hx /= hLen;
+            hy /= hLen;
+        }
+        boolean nearEdge = myX < CORNER_AVOID_MARGIN_PX
+                || myX > mapWidthPx - CORNER_AVOID_MARGIN_PX
+                || myY < CORNER_AVOID_MARGIN_PX
+                || myY > mapHeightPx - CORNER_AVOID_MARGIN_PX;
+        double awayWeight = nearEdge ? 0.45 : 0.65;
+        double homeWeight = nearEdge ? 0.55 : 0.35;
+        double dx = ax * awayWeight + hx * homeWeight;
+        double dy = ay * awayWeight + hy * homeWeight;
+
+        // Add gentle inward push from any close map border so retreating units glide off corners
+        if (myX < 192) dx += 0.35;
+        else if (myX > mapWidthPx - 192) dx -= 0.35;
+        if (myY < 192) dy += 0.35;
+        else if (myY > mapHeightPx - 192) dy -= 0.35;
+
+        double len = Math.hypot(dx, dy);
+        if (len < 0.25 && aLen > 1e-6) {
+            // Enemy directly blocks the path to home -> pivot perpendicularly toward map interior
+            double px1 = -ay, py1 = ax;
+            double px2 = ay, py2 = -ax;
+            double cx = mapWidthPx * 0.5 - myX;
+            double cy = mapHeightPx * 0.5 - myY;
+            if (px1 * cx + py1 * cy >= px2 * cx + py2 * cy) {
+                dx = px1;
+                dy = py1;
+            } else {
+                dx = px2;
+                dy = py2;
+            }
+            len = Math.hypot(dx, dy);
+        }
+        if (len < 1e-6) {
+            dx = 1.0;
+            dy = 0.0;
+            len = 1.0;
+        }
+        double step = Math.max(64.0, stepPx);
+        int rx = clamp((int) Math.round(myX + (dx / len) * step), 32, Math.max(32, mapWidthPx - 32));
+        int ry = clamp((int) Math.round(myY + (dy / len) * step), 32, Math.max(32, mapHeightPx - 32));
+        return new int[]{rx, ry};
+    }
+
+    /**
+     * Pure cost function for 360-degree retreat / divergent high-ground kite candidate evaluation.
+     * Lower cost is better.
+     */
+    public static double scoreKiteCandidate(
+            double threatCost,
+            double distAwayFromThreat,
+            double distToHome,
+            double allyDivergenceDot,
+            int myGroundHeight,
+            int candidateGroundHeight,
+            boolean nearMapEdge) {
+        double cost = threatCost;
+        cost -= distAwayFromThreat * 0.45;
+        cost += distToHome * 0.08;
+        cost -= allyDivergenceDot * 28.0;
+        if (myGroundHeight >= 0 && candidateGroundHeight >= 0) {
+            if (candidateGroundHeight > myGroundHeight) {
+                cost -= 42.0; // prefer kiting onto high ground
+            } else if (candidateGroundHeight < myGroundHeight) {
+                cost += 18.0; // discourage stepping off high ground needlessly
+            }
+        }
+        if (nearMapEdge) {
+            cost += 35.0;
+        }
+        return cost;
+    }
+
+    /**
+     * Full 360-degree escape scan in 30-degree steps (12 directions) used when an enemy cuts off
+     * the direct path home or when kiting with slight ally divergence and high-ground preference.
+     */
+    public Position compute360EscapePosition(
+            Position currentPos,
+            Position threatPos,
+            Position homePos,
+            boolean flying,
+            boolean safelyCloaked,
+            double allyDivX,
+            double allyDivY,
+            BWMap bwMap,
+            int stepPixels) {
+        if (currentPos == null) return null;
+        int mapMaxX = width * 32 - 16;
+        int mapMaxY = height * 32 - 16;
+        int myHeight = (!flying && bwMap != null) ? bwMap.getGroundHeight(currentPos.toTilePosition()) : -1;
+
+        double divLen = Math.hypot(allyDivX, allyDivY);
+        double ndx = divLen > 1e-6 ? allyDivX / divLen : 0.0;
+        double ndy = divLen > 1e-6 ? allyDivY / divLen : 0.0;
+
+        // Anchor scan around the corner-safe blended retreat angle
+        double startAngle = 0.0;
+        if (threatPos != null && homePos != null) {
+            int[] blend = computeCornerSafeRetreatPos(
+                    currentPos.getX(), currentPos.getY(),
+                    threatPos.getX(), threatPos.getY(),
+                    homePos.getX(), homePos.getY(),
+                    width * 32, height * 32, stepPixels);
+            startAngle = Math.atan2(blend[1] - currentPos.getY(), blend[0] - currentPos.getX());
+        } else if (threatPos != null) {
+            startAngle = Math.atan2(currentPos.getY() - threatPos.getY(), currentPos.getX() - threatPos.getX());
+        } else if (homePos != null) {
+            startAngle = Math.atan2(homePos.getY() - currentPos.getY(), homePos.getX() - currentPos.getX());
+        }
+
+        Position bestPos = null;
+        double bestCost = Double.POSITIVE_INFINITY;
+        double stepRad = (2.0 * Math.PI) / ESCAPE_360_STEPS; // 30 degrees
+
+        for (int i = 0; i < ESCAPE_360_STEPS; i++) {
+            double angle = startAngle + i * stepRad;
+            double cos = Math.cos(angle);
+            double sin = Math.sin(angle);
+            int cx = (int) Math.round(currentPos.getX() + cos * stepPixels);
+            int cy = (int) Math.round(currentPos.getY() + sin * stepPixels);
+            if (cx < 16 || cy < 16 || cx > mapMaxX || cy > mapMaxY) continue;
+
+            int tx = cx / 32;
+            int ty = cy / 32;
+            if (!flying) {
+                if (!isWalkable(tx, ty)) continue;
+                int midTx = ((currentPos.getX() + cx) / 2) / 32;
+                int midTy = ((currentPos.getY() + cy) / 2) / 32;
+                if (!isWalkable(midTx, midTy)) continue;
+            }
+
+            double threat = getEffectiveThreat(tx, ty, flying, safelyCloaked);
+            int lookX = clamp((int) Math.round(currentPos.getX() + cos * (stepPixels * 1.6)) / 32, 0, width - 1);
+            int lookY = clamp((int) Math.round(currentPos.getY() + sin * (stepPixels * 1.6)) / 32, 0, height - 1);
+            double lookThreat = getEffectiveThreat(lookX, lookY, flying, safelyCloaked);
+            double threatCost = threat * 50.0 + lookThreat * 22.0;
+            if (!flying && !isWalkable(lookX, lookY)) {
+                threatCost += 120.0;
+            }
+
+            double distAway = threatPos != null
+                    ? Math.hypot(cx - threatPos.getX(), cy - threatPos.getY())
+                    : 0.0;
+            double distHome = homePos != null
+                    ? Math.hypot(cx - homePos.getX(), cy - homePos.getY())
+                    : 0.0;
+            double divDot = (divLen > 1e-6) ? (cos * ndx + sin * ndy) : 0.0;
+            int candHeight = (!flying && bwMap != null) ? bwMap.getGroundHeight(new TilePosition(tx, ty)) : -1;
+            int edgePad = flying ? 128 : 96;
+            boolean nearEdge = cx < edgePad || cx > width * 32 - edgePad
+                    || cy < edgePad || cy > height * 32 - edgePad;
+
+            double cost = scoreKiteCandidate(
+                    threatCost, distAway, distHome, divDot, myHeight, candHeight, nearEdge);
+            if (cost < bestCost) {
+                bestCost = cost;
+                bestPos = new Position(cx, cy);
+            }
+        }
+        return bestPos;
     }
 
     /**

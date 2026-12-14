@@ -64,11 +64,29 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             ThreatMap threatMap = getGs().threatMap;
             Position myPos = unit.getPosition();
 
+            // Predictive +16f Psionic Storm dodge before inertia carries the Wraith into Storm AoE
+            Position stormThreat = findPredictiveStormForFlyer(myPos, unit.getVelocityX(), unit.getVelocityY());
+            if (stormThreat != null) {
+                Position home = getHomeRepairPosition();
+                int[] esc = ThreatMap.computeCornerSafeRetreatPos(
+                        myPos.getX(), myPos.getY(),
+                        stormThreat.getX(), stormThreat.getY(),
+                        home != null ? home.getX() : getGs().mapCenter.getX(),
+                        home != null ? home.getY() : getGs().mapCenter.getY(),
+                        getGs().getGame().getBWMap().mapWidth() * 32,
+                        getGs().getGame().getBWMap().mapHeight() * 32,
+                        144.0);
+                UtilMicro.move(unit, Util.cropPosition(new Position(esc[0], esc[1])));
+                status = Status.RETREAT;
+                return false;
+            }
+
             boolean cloakResearched = getGs().getPlayer().hasResearched(TechType.Cloaking_Field);
             boolean isCloaked = unit.isCloaked();
             // In BWAPI, isDetected() is always true for uncloaked units; only meaningful once cloaked!
             boolean isDetected = isCloaked && unit.isDetected();
-            boolean inDetectorGrid = threatMap != null && threatMap.isDetectedAtPos(myPos);
+            boolean inDetectorGrid = threatMap != null
+                    && threatMap.isPredictivelyDetected(myPos, unit.getVelocityX(), unit.getVelocityY());
             boolean safelyCloaked = isCloaked && !isDetected && !inDetectorGrid
                     && unit.getEnergy() > WraithTactics.CLOAK_LOW_ENERGY_RETREAT;
 
@@ -130,7 +148,9 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     }
                 }
             }
-            double curAirThreat = threatMap != null ? threatMap.getAirThreatAtPos(myPos) : 0.0;
+            double curAirThreat = threatMap != null
+                    ? threatMap.getPredictiveAirThreat(myPos, unit.getVelocityX(), unit.getVelocityY(), false)
+                    : 0.0;
             // Don't trigger ghost DODGE_AA from stale mobile ThreatMap memory when we have vision and see no AA
             boolean aaThreatActivelyEngaging = sawAnyVisibleAA
                     ? !hasVisibleFleeingAAOnly
@@ -215,23 +235,31 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                 case DODGE_AA:
                     status = Status.KITE;
                     if (actualFrame - lastSteerMoveFrame < STEER_MOVE_COOLDOWN_FRAMES) return false;
-                    // When kiting an air attacker (Scourge/Mutalisk/Wraith) during weapon cooldown, fly directly away at full speed
-                    if (attackedByAirThreat && closestAirAttacker != null && closestAirAttacker.lastPosition != null) {
-                        Position kiteAway = UtilMicro.kiteAwayAlt(myPos, closestAirAttacker.lastPosition);
-                        if (kiteAway != null) {
-                            UtilMicro.move(unit, kiteAway);
+                    Position homeRef = getHomeRepairPosition();
+                    Position threatRef = (closestAirAttacker != null && closestAirAttacker.lastPosition != null)
+                            ? closestAirAttacker.lastPosition : null;
+                    // Corner-safe 360-degree escape scan when dodging AA or cut off from home
+                    if (threatMap != null) {
+                        Position escape360 = threatMap.compute360EscapePosition(
+                                myPos, threatRef, homeRef != null ? homeRef : raidGoal,
+                                true, safelyCloaked, 0.0, 0.0, null, 144);
+                        if (escape360 != null) {
+                            UtilMicro.move(unit, escape360);
                             lastSteerMoveFrame = actualFrame;
                             return false;
                         }
                     }
-                    Position dodgeGoal = bestTarget != null ? bestTarget.lastPosition : raidGoal;
-                    if (threatMap != null) {
-                        Position safeStep = threatMap.computeSafeSteering(myPos, dodgeGoal, true, safelyCloaked, 0.05, 144);
-                        if (safeStep != null) {
-                            UtilMicro.move(unit, safeStep);
-                            lastSteerMoveFrame = actualFrame;
-                            return false;
-                        }
+                    if (threatRef != null && homeRef != null) {
+                        int[] blend = ThreatMap.computeCornerSafeRetreatPos(
+                                myPos.getX(), myPos.getY(),
+                                threatRef.getX(), threatRef.getY(),
+                                homeRef.getX(), homeRef.getY(),
+                                getGs().getGame().getBWMap().mapWidth() * 32,
+                                getGs().getGame().getBWMap().mapHeight() * 32,
+                                144.0);
+                        UtilMicro.move(unit, Util.cropPosition(new Position(blend[0], blend[1])));
+                        lastSteerMoveFrame = actualFrame;
+                        return false;
                     }
                     navigateSafelyToHome(threatMap, safelyCloaked);
                     break;
@@ -542,6 +570,21 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             }
         }
         return chosen;
+    }
+
+    private Position findPredictiveStormForFlyer(Position myPos, double velX, double velY) {
+        if (myPos == null || getGs().getGame() == null || getGs().getGame().getBullets() == null) return null;
+        for (org.openbw.bwapi4j.Bullet b : getGs().getGame().getBullets()) {
+            if (b == null || !b.isExists() || b.getType() != org.openbw.bwapi4j.type.BulletType.Psionic_Storm) {
+                continue;
+            }
+            Position bp = b.getPosition();
+            if (bp != null && ThreatMap.isPredictiveStormHazard(
+                    myPos.getX(), myPos.getY(), velX, velY, bp.getX(), bp.getY(), 108.0)) {
+                return bp;
+            }
+        }
+        return null;
     }
 
     @Override

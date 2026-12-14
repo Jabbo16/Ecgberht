@@ -1092,12 +1092,62 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         return nearest != null ? nearest : getGs().getPlayer().getStartLocation().toPosition();
     }
 
+    private double[] computeNearbyVultureDivergence(Position myPos) {
+        double sumX = 0.0, sumY = 0.0;
+        int count = 0;
+        for (Agent ag : getGs().mil.agents.values()) {
+            if (!(ag instanceof VultureAgent) || ag == this || ag.myUnit == null || !ag.myUnit.exists()) continue;
+            Position p = ag.myUnit.getPosition();
+            if (p != null && myPos.getDistance(p) <= 128.0) {
+                sumX += (myPos.getX() - p.getX());
+                sumY += (myPos.getY() - p.getY());
+                count++;
+            }
+        }
+        return count > 0 ? new double[]{sumX / count, sumY / count} : new double[]{0.0, 0.0};
+    }
+
+    private Position findClosestEnemyThreatPos(Position myPos, Set<UnitInfo> enemies) {
+        Position best = null;
+        double bestDist = Double.MAX_VALUE;
+        if (enemies != null) {
+            for (UnitInfo e : enemies) {
+                if (e == null || e.flying || e.lastPosition == null) continue;
+                double d = myPos.getDistance(e.lastPosition);
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = e.lastPosition;
+                }
+            }
+        }
+        return best;
+    }
+
     private void evadeMultiThreat(ThreatMap threatMap, Position raidGoal) {
+        Position myPos = unit.getPosition();
         Position home = getHomeRepairPosition();
+        Position threatPos = findClosestEnemyThreatPos(myPos, mySim != null ? mySim.enemies : null);
         if (threatMap != null) {
-            Position safeDir = threatMap.computeSafeSteering(unit.getPosition(), home, false, false, 0.08, 144);
-            if (safeDir != null) {
-                UtilMicro.move(unit, safeDir);
+            double[] div = computeNearbyVultureDivergence(myPos);
+            Position esc = threatMap.compute360EscapePosition(
+                    myPos, threatPos, home, false, false, div[0], div[1], getGs().getGame().getBWMap(), 144);
+            if (esc != null) {
+                UtilMicro.move(unit, esc);
+                return;
+            }
+        }
+        if (threatPos != null && home != null) {
+            int[] blend = ThreatMap.computeCornerSafeRetreatPos(
+                    myPos.getX(), myPos.getY(),
+                    threatPos.getX(), threatPos.getY(),
+                    home.getX(), home.getY(),
+                    getGs().getGame().getBWMap().mapWidth() * 32,
+                    getGs().getGame().getBWMap().mapHeight() * 32,
+                    144.0);
+            Position cand = Util.cropPosition(new Position(blend[0], blend[1]));
+            if (getGs().getGame().getBWMap().isValidPosition(cand)
+                    && getGs().getGame().getBWMap().isWalkable(cand.toWalkPosition())) {
+                UtilMicro.move(unit, cand);
                 return;
             }
         }
@@ -1105,9 +1155,13 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     }
 
     private void kiteSafe(ThreatMap threatMap, Set<UnitInfo> nearbyEnemies) {
+        Position myPos = unit.getPosition();
         Position home = getHomeRepairPosition();
+        Position threatPos = findClosestEnemyThreatPos(myPos, nearbyEnemies);
         if (threatMap != null) {
-            Position safeStep = threatMap.computeSafeSteering(unit.getPosition(), home, false, false, 0.04, 144);
+            double[] div = computeNearbyVultureDivergence(myPos);
+            Position safeStep = threatMap.compute360EscapePosition(
+                    myPos, threatPos, home, false, false, div[0], div[1], getGs().getGame().getBWMap(), 144);
             if (safeStep != null) {
                 UtilMicro.move(unit, safeStep);
                 return;

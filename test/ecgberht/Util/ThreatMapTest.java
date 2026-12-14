@@ -128,4 +128,61 @@ public class ThreatMapTest {
         assertNotNull(wpNearEnd);
         assertEquals(30, wpNearEnd.getX() / 32);
     }
+
+    @Test
+    void predictiveFlyerLookahead16f_detectsUpcomingAirThreatDetectorAndStorm() {
+        ThreatMap tm = new ThreatMap(40, 40);
+        // Turret at tile (22, 15) with 7-tile radius -> tile (14, 15) is safe (0), tile (17, 15) is dangerous
+        tm.stampAirThreat(22, 15, 224, 22.0);
+        tm.stampDetectorCircle(22, 15, 224);
+
+        Position cur = new Position(14 * 32 + 16, 15 * 32 + 16);
+        assertEquals(0.0, tm.getAirThreatAtPos(cur), 1e-6);
+        assertFalse(tm.isDetectedAtPos(cur));
+
+        // Flying east at 6.5 px/frame -> +16f is +104px (~3.25 tiles east into Turret radius!)
+        assertTrue(tm.getPredictiveAirThreat(cur, 6.5, 0.0, false) > 0.0,
+                "Predictive +16f check must detect AA before flyer enters range");
+        assertTrue(tm.isPredictivelyDetected(cur, 6.5, 0.0),
+                "Predictive +16f check must detect upcoming detector before cloaked flyer enters it");
+        // Flying west away from Turret -> still safe
+        assertEquals(0.0, tm.getPredictiveAirThreat(cur, -6.5, 0.0, false), 1e-6);
+
+        // Predictive Storm check: 160px west of Storm, flying east at 6.0 px/f -> +16f is 64px from Storm center!
+        assertTrue(ThreatMap.isPredictiveStormHazard(340, 500, 6.0, 0.0, 500, 500, 108.0));
+        assertFalse(ThreatMap.isPredictiveStormHazard(340, 500, -6.0, 0.0, 500, 500, 108.0));
+    }
+
+    @Test
+    void cornerSafeRetreatAnd360Escape_avoidCornersAndEscapeWhenCutOff() {
+        // Near top-left map corner (100, 100), threat at (220, 220), home at (1000, 1000) ->
+        // pure away would slam into (0, 0) corner, whereas corner-safe retreat steers away from corner!
+        int[] cornerEsc = ThreatMap.computeCornerSafeRetreatPos(100, 100, 220, 220, 1000, 1000, 2048, 2048, 128.0);
+        assertTrue(cornerEsc[0] > 80 && cornerEsc[1] > 80,
+                "Corner-safe retreat must not slam into top-left corner, got (" + cornerEsc[0] + "," + cornerEsc[1] + ")");
+
+        // 360-degree escape when enemy blocks direct path south toward home
+        ThreatMap tm = new ThreatMap(30, 30);
+        tm.stampAirThreat(15, 18, 192, 24.0); // enemy blocking south path to home
+        Position cur = new Position(15 * 32 + 16, 15 * 32 + 16);
+        Position threat = new Position(15 * 32 + 16, 18 * 32 + 16);
+        Position home = new Position(15 * 32 + 16, 28 * 32 + 16);
+
+        Position esc = tm.compute360EscapePosition(cur, threat, home, true, false, 0.0, 0.0, null, 128);
+        assertNotNull(esc);
+        assertTrue(tm.getAirThreatAtPos(esc) < 10.0, "360-degree escape must avoid enemy blocking south path");
+    }
+
+    @Test
+    void kiteCandidateScoring_prefersHighGroundAndDivergenceFromClumpedAllies() {
+        double flatCost = ThreatMap.scoreKiteCandidate(0.0, 120.0, 500.0, 0.0, 1, 1, false);
+        double highGroundCost = ThreatMap.scoreKiteCandidate(0.0, 120.0, 500.0, 0.0, 1, 2, false);
+        double lowGroundCost = ThreatMap.scoreKiteCandidate(0.0, 120.0, 500.0, 0.0, 2, 1, false);
+        assertTrue(highGroundCost < flatCost, "Kiting onto high ground must score better (lower cost) than flat ground");
+        assertTrue(flatCost < lowGroundCost, "Stepping down off high ground must be discouraged");
+
+        double divergingCost = ThreatMap.scoreKiteCandidate(0.0, 120.0, 500.0, 1.0, 1, 1, false);
+        double clumpingCost = ThreatMap.scoreKiteCandidate(0.0, 120.0, 500.0, -1.0, 1, 1, false);
+        assertTrue(divergingCost < clumpingCost, "Diverging away from clumped allies must score better than clumping");
+    }
 }
