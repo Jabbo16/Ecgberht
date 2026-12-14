@@ -161,4 +161,41 @@ public class VultureTacticsTest {
         assertFalse(VultureTactics.isStuck(540, 500, 500, 500, 45, true), "Moved >=24px is making progress");
         assertTrue(VultureTactics.isStuck(510, 505, 500, 500, 35, true), "Moved <24px over >=30 frames while moving is stuck");
     }
+
+    @Test
+    void scoutCadenceRaidPackGroupingAndActiveSpiderMines_workTogether() {
+        // Expansion scout cadence: immediately visit unmined expansion when carrying a mine; otherwise wait 75s (120s if mined)
+        assertTrue(VultureTactics.isExpansionStaleForScout(100, false, true));
+        assertFalse(VultureTactics.isExpansionStaleForScout(24 * 30, false, false));
+        assertTrue(VultureTactics.isExpansionStaleForScout(24 * 75, false, false));
+        assertFalse(VultureTactics.isExpansionStaleForScout(24 * 90, true, true),
+                "Already-mined expansion should not be re-scouted before 120s");
+        assertTrue(VultureTactics.isExpansionStaleForScout(24 * 120, true, true));
+
+        // Pack grouping: when 3+ total Vultures exist and pack has <3 nearby far from target -> RALLY_RAID_PACK
+        assertTrue(VultureTactics.shouldRallyBeforeRaid(4, 1, true, 1200.0));
+        assertFalse(VultureTactics.shouldRallyBeforeRaid(4, 3, true, 1200.0), "Pack of 3+ raids immediately");
+        assertFalse(VultureTactics.shouldRallyBeforeRaid(4, 1, true, 300.0), "Already near target raids immediately");
+
+        VultureDecisionContext packCtx = new VultureDecisionContext();
+        packCtx.totalActiveVultures = 5;
+        packCtx.nearbyAlliedVultures = 1;
+        packCtx.shouldGroupForRaid = true;
+        packCtx.hasViableRaidPath = true;
+        assertEquals(VultureAction.RALLY_RAID_PACK, VultureTactics.decideAction(packCtx));
+
+        // Non-scout with unused mines when bases are walled -> LAY_MAP_MINE instead of wandering as scout
+        VultureDecisionContext mineCtx = new VultureDecisionContext();
+        mineCtx.totalActiveVultures = 5;
+        mineCtx.hasViableRaidPath = false;
+        mineCtx.hasProactiveMineTarget = true;
+        assertEquals(VultureAction.LAY_MAP_MINE, VultureTactics.decideAction(mineCtx));
+
+        // Combat Spider Mines trigger actively against pursuing Dragoon/Tank/Zealot even 1v1
+        assertTrue(VultureTactics.isHighValueMineTarget(UnitType.Protoss_Dragoon));
+        assertTrue(VultureTactics.isHighValueMineTarget(UnitType.Terran_Siege_Tank_Tank_Mode));
+        assertTrue(VultureTactics.shouldLayCombatMine(3, true, false, 24 * 5, 1, true, false, false));
+        assertFalse(VultureTactics.shouldLayCombatMine(3, true, true, 24 * 5, 2, true, true, false));
+        assertFalse(VultureTactics.shouldLayCombatMine(0, true, false, 24 * 5, 2, true, true, false));
+    }
 }

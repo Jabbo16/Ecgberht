@@ -34,6 +34,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
 
     public Vulture unit;
     public static VultureAgent designatedScout = null;
+    public static VultureAgent secondaryScout = null;
     public DropShipAgent assignedDropShip = null;
 
     private int mines = 3;
@@ -103,24 +104,90 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     }
 
     private boolean placeMineCombat(boolean underLethalFire) {
-        if (underLethalFire || actualFrame - lastMineCancelFrame < 24 * 4) return false;
-        if (unit.getSpiderMineCount() > 0 && getGs().getPlayer().hasResearched(TechType.Spider_Mines)) {
-            if (mySim != null && !mySim.enemies.isEmpty()) {
-                int pursuingEnemies = 0;
-                for (UnitInfo e : mySim.enemies) {
-                    if (e.flying) continue;
-                    int d = unitInfo.getDistance(e);
-                    if (d >= 96 && d < 300) {
-                        pursuingEnemies++;
-                    }
-                }
-                if (pursuingEnemies >= 2 || (pursuingEnemies == 1 && mySim.lose)) {
-                    if (!hasFriendlyMineNear(unit.getPosition(), 192)
-                            && getGs().getGame().getBWMap().isBuildable(unit.getPosition().toTilePosition(), true)) {
-                        return unit.spiderMine(unit.getPosition());
-                    }
+        if (mySim == null || mySim.enemies.isEmpty()) return false;
+        int pursuingEnemies = 0;
+        boolean hasHighValueThreat = false;
+        for (UnitInfo e : mySim.enemies) {
+            if (e == null || e.flying || e.unitType.isBuilding() || e.unitType.isWorker()) continue;
+            int d = unitInfo.getDistance(e);
+            if (d >= 72 && d < 340) {
+                pursuingEnemies++;
+                if (VultureTactics.isHighValueMineTarget(e.unitType)) {
+                    hasHighValueThreat = true;
                 }
             }
+        }
+        boolean hasMineNearby = hasFriendlyMineNear(unit.getPosition(), 160);
+        if (VultureTactics.shouldLayCombatMine(
+                unit.getSpiderMineCount(),
+                getGs().getPlayer().hasResearched(TechType.Spider_Mines),
+                underLethalFire,
+                actualFrame - lastMineCancelFrame,
+                pursuingEnemies,
+                hasHighValueThreat,
+                mySim.lose,
+                hasMineNearby)
+                && getGs().getGame().getBWMap().isBuildable(unit.getPosition().toTilePosition(), true)) {
+            return unit.spiderMine(unit.getPosition());
+        }
+        return false;
+    }
+
+    private Position findProactiveMinePosition(ThreatMap threatMap, boolean scoutOnly) {
+        if (unit.getSpiderMineCount() <= 0 || !getGs().getPlayer().hasResearched(TechType.Spider_Mines)) return null;
+        if (actualFrame - lastMineCancelFrame < 24 * 5) return null;
+        List<Position> candidates = new ArrayList<>();
+        org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
+        Position myPos = unit.getPosition();
+
+        // Priority 1: Unmined neutral expansion CC sites (1 mine per expansion watches & blocks expansions!)
+        if (getGs().baseManager != null) {
+            for (BaseManager.Garrison g : getGs().baseManager.getScoutingBasesSorted()) {
+                if (g == null || g.island) continue;
+                Position expPos = g.tile.toPosition();
+                if (Util.getGroundDistance(myPos, expPos) == Integer.MAX_VALUE) continue;
+                if (threatMap != null && threatMap.getStaticGroundThreatAtPos(expPos) >= 12.0) continue;
+                if (hasFriendlyMineNear(expPos, 240)) continue;
+                if (bwMap.isValidPosition(expPos) && bwMap.isBuildable(g.tile, true)) {
+                    candidates.add(expPos);
+                }
+            }
+        }
+
+        // Priority 2 (for non-scouts or when expansions are mined): key chokes & mid-map attack lanes
+        if (!scoutOnly || candidates.isEmpty()) {
+            List<bwem.ChokePoint> chokes = new ArrayList<>();
+            if (getGs().enemyChokes != null) chokes.addAll(getGs().enemyChokes);
+            if (getGs().bwem != null && getGs().bwem.getMap() != null) {
+                for (bwem.ChokePoint cp : getGs().bwem.getMap().getChokePoints()) {
+                    if (cp == null || cp.equals(getGs().mainChoke) || cp.equals(getGs().naturalChoke)) continue;
+                    if (!chokes.contains(cp)) chokes.add(cp);
+                }
+            }
+            for (bwem.ChokePoint cp : chokes) {
+                if (cp == null || cp.getCenter() == null) continue;
+                Position pos = cp.getCenter().toPosition();
+                int gd = Util.getGroundDistance(myPos, pos);
+                if (gd == Integer.MAX_VALUE || gd > 2200) continue;
+                if (isNearOurOwnBase(pos, 420)) continue;
+                if (threatMap != null && threatMap.getStaticGroundThreatAtPos(pos) >= 12.0) continue;
+                if (hasFriendlyMineNear(pos, 160)) continue;
+                if (bwMap.isValidPosition(pos) && bwMap.isWalkable(pos.toWalkPosition())
+                        && bwMap.isBuildable(pos.toTilePosition(), true)) {
+                    candidates.add(pos);
+                }
+            }
+        }
+        if (candidates.isEmpty()) return null;
+        candidates.sort(java.util.Comparator.comparingDouble(p -> p.getDistance(myPos)));
+        // Spread Vultures across top candidates so 4 Vultures mine 4 different spots in parallel
+        int spread = Math.min(candidates.size(), 4);
+        return candidates.get(Math.abs(unit.getId()) % spread);
+    }
+
+    private boolean isNearOurOwnBase(Position pos, double radius) {
+        for (org.openbw.bwapi4j.unit.CommandCenter cc : getGs().CCs.values()) {
+            if (cc != null && cc.exists() && cc.getPosition().getDistance(pos) <= radius) return true;
         }
         return false;
     }
@@ -150,6 +217,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         try {
             if (!unit.exists() || unitInfo == null) {
                 if (designatedScout == this) designatedScout = null;
+                if (secondaryScout == this) secondaryScout = null;
                 assignedDropShip = null;
                 return true;
             }
@@ -167,12 +235,22 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     return false;
                 }
             }
+            int totalActiveVultures = countTotalActiveVultures();
             int scoutBases = getGs().baseManager != null ? getGs().baseManager.getScoutingBasesSorted().size() : 0;
             boolean skipBaseScout = ecgberht.Util.ScenarioDetector.shouldSkipBaseScouting(
                     getGs().testScenarioMode, scoutBases, getGs().scoutSLs.size());
             if (!skipBaseScout && getGs().getArmySize() > 5
                     && (designatedScout == null || !designatedScout.unit.exists() || !getGs().mil.agents.containsValue(designatedScout))) {
                 designatedScout = this;
+            }
+            // Allow at most a 2nd expansion scout/miner only when we have >=4 active Vultures
+            if (!skipBaseScout && totalActiveVultures >= 4 && this != designatedScout
+                    && (secondaryScout == null || !secondaryScout.unit.exists()
+                            || !getGs().mil.agents.containsValue(secondaryScout)
+                            || secondaryScout == designatedScout)) {
+                secondaryScout = this;
+            } else if (totalActiveVultures < 4 && secondaryScout == this) {
+                secondaryScout = null;
             }
 
             actualFrame = getGs().frameCount;
@@ -296,6 +374,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 raidGoal = cachedGoal;
             }
             boolean hasViableRaidPath = false;
+            boolean hasPackViableRaidPath = false;
             double pathTotalThreat = Double.MAX_VALUE;
             double pathPeakStatic = Double.MAX_VALUE;
             if (threatMap != null && raidGoal != null && cachedPath != null) {
@@ -303,7 +382,17 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 pathPeakStatic = cachedPathPeakStatic;
                 hasViableRaidPath = VultureTactics.isRaidPathViable(
                         cachedPath.reachable, pathTotalThreat, pathPeakStatic, nearbyAlliedVultures, speedResearched);
+                hasPackViableRaidPath = VultureTactics.isRaidPathViable(
+                        cachedPath.reachable, pathTotalThreat, pathPeakStatic,
+                        Math.max(3, totalActiveVultures), speedResearched);
             }
+            Position proactiveMinePos = (nearbyEnemies.isEmpty() && !inDropRaidMode)
+                    ? findProactiveMinePosition(threatMap, this == designatedScout || this == secondaryScout)
+                    : null;
+            double distToRaidGoal = raidGoal != null ? myPos.getDistance(raidGoal) : Double.MAX_VALUE;
+            boolean shouldGroupForRaid = !inDropRaidMode && this != designatedScout && this != secondaryScout
+                    && VultureTactics.shouldRallyBeforeRaid(
+                            totalActiveVultures, nearbyAlliedVultures, hasPackViableRaidPath, distToRaidGoal);
 
             // Build pure decision context
             int cd = unit.getGroundWeapon().cooldown();
@@ -324,8 +413,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             ctx.retreatingForRepair = retreatingForRepair;
             ctx.allowRepairRetreat = canRepairAtHome && actualFrame >= repairRetryBlockUntilFrame;
             ctx.isDesignatedScout = (this == designatedScout);
+            ctx.isSecondaryScout = (this == secondaryScout);
             ctx.speedResearched = speedResearched;
             ctx.nearbyAlliedVultures = nearbyAlliedVultures;
+            ctx.totalActiveVultures = totalActiveVultures;
+            ctx.shouldGroupForRaid = shouldGroupForRaid;
+            ctx.hasProactiveMineTarget = proactiveMinePos != null;
             ctx.inOurBases = Util.isInOurBases(unitInfo);
             ctx.hasEnemiesNearby = !nearbyEnemies.isEmpty();
             ctx.hasActiveThreatNearby = hasActiveThreatNearby;
@@ -361,24 +454,32 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             if (action == VultureTactics.VultureAction.EVADE_THREAT) {
                 evadeHoldUntilFrame = actualFrame + 18;
             } else if ((action == VultureTactics.VultureAction.RAID_SAFE_PATH
-                    || action == VultureTactics.VultureAction.MAP_CONTROL_SCOUT)
+                    || action == VultureTactics.VultureAction.MAP_CONTROL_SCOUT
+                    || action == VultureTactics.VultureAction.RALLY_RAID_PACK
+                    || action == VultureTactics.VultureAction.LAY_MAP_MINE)
                     && actualFrame < evadeHoldUntilFrame) {
                 action = VultureTactics.VultureAction.EVADE_THREAT;
             }
 
             // Opportunistic Spider Mine laying when safe & useful
             boolean underLethalFire = ctx.currentTileStaticThreat >= 16.0 || (!onlyKiteableMelees && ctx.closestThreatDist < 220);
-            if ((action == VultureTactics.VultureAction.KITE_SAFE || action == VultureTactics.VultureAction.EVADE_THREAT)
+            if ((action == VultureTactics.VultureAction.KITE_SAFE
+                    || action == VultureTactics.VultureAction.EVADE_THREAT
+                    || action == VultureTactics.VultureAction.PATROL_SHOT)
                     && placeMineCombat(underLethalFire)) {
                 return false;
             }
-            if ((action == VultureTactics.VultureAction.RAID_SAFE_PATH || action == VultureTactics.VultureAction.MAP_CONTROL_SCOUT)
+            if ((action == VultureTactics.VultureAction.RAID_SAFE_PATH
+                    || action == VultureTactics.VultureAction.MAP_CONTROL_SCOUT
+                    || action == VultureTactics.VultureAction.RALLY_RAID_PACK)
                     && nearbyEnemies.isEmpty() && placeMineAtChoke()) {
                 return false;
             }
 
             // Track movement progress and unstick Vultures wedged against terrain/buildings
             boolean attemptingMove = (action == VultureTactics.VultureAction.RAID_SAFE_PATH
+                    || action == VultureTactics.VultureAction.RALLY_RAID_PACK
+                    || action == VultureTactics.VultureAction.LAY_MAP_MINE
                     || action == VultureTactics.VultureAction.MAP_CONTROL_SCOUT
                     || action == VultureTactics.VultureAction.RETREAT_REPAIR
                     || action == VultureTactics.VultureAction.EVADE_THREAT)
@@ -490,6 +591,30 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     if (raidGoal != null) {
                         if (raidGoal.getDistance(myPos) > 160) UtilMicro.move(unit, raidGoal);
                         else UtilMicro.attack(unit, raidGoal);
+                    }
+                    break;
+
+                case RALLY_RAID_PACK:
+                    retreatingForRepair = false;
+                    status = Status.ATTACK;
+                    attackUnit = null;
+                    rallyForRaidPack(threatMap, raidGoal);
+                    break;
+
+                case LAY_MAP_MINE:
+                    retreatingForRepair = false;
+                    status = Status.SCOUT;
+                    attackUnit = null;
+                    if (proactiveMinePos != null) {
+                        if (unit.getDistance(proactiveMinePos) <= 128) {
+                            if (getGs().getGame().getBWMap().isBuildable(proactiveMinePos.toTilePosition(), true)) {
+                                unit.spiderMine(proactiveMinePos);
+                                return false;
+                            }
+                        }
+                        moveWithSafeScoutPath(threatMap, proactiveMinePos);
+                    } else {
+                        scoutAndMineBases(threatMap);
                     }
                     break;
 
@@ -764,51 +889,55 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         }
     }
 
-    private void scoutAndMineBases(ThreatMap threatMap) {
-        List<BaseManager.Garrison> bases = getGs().baseManager == null
-                ? java.util.Collections.emptyList()
-                : getGs().baseManager.getScoutingBasesSorted()
-                .stream()
-                .filter(g -> !g.island
-                        && Util.getGroundDistance(unit.getPosition(), g.tile.toPosition()) != Integer.MAX_VALUE
-                        && (threatMap == null || threatMap.getStaticGroundThreatAtPos(g.tile.toPosition()) < 16.0))
-                .collect(Collectors.toList());
-        if (bases.isEmpty()) {
-            Position enemyFallback = Util.chooseAttackPosition(unit.getPosition(), false);
-            if (enemyFallback != null && unit.getDistance(enemyFallback) > 160) {
-                UtilMicro.move(unit, enemyFallback);
-                return;
-            }
-            Position home = getHomeRepairPosition();
-            if (home != null && unit.getDistance(home) > 300) {
-                UtilMicro.move(unit, home);
-            }
-            return;
-        }
-
-        BaseManager.Garrison targetGarrison = bases.get(0);
-        Position targetPos = targetGarrison.tile.toPosition();
-
-        boolean wantsMineHere = false;
-        if (unit.getSpiderMineCount() > 0 && getGs().getPlayer().hasResearched(TechType.Spider_Mines)) {
-            if (!hasFriendlyMineNear(targetPos, 250) && getGs().getGame().getBWMap().isBuildable(targetGarrison.tile, true)) {
-                wantsMineHere = true;
-                if (unit.getDistance(targetPos) < 150) {
-                    if (unit.spiderMine(targetPos)) {
-                        targetGarrison.lastFrameVisible = getGs().frameCount;
-                        return;
-                    }
-                }
+    private int countTotalActiveVultures() {
+        int count = 0;
+        for (Agent ag : getGs().mil.agents.values()) {
+            if (ag instanceof VultureAgent && ag.myUnit != null && ag.myUnit.exists()
+                    && ((VultureAgent) ag).unit.getTransport() == null
+                    && ((VultureAgent) ag).assignedDropShip == null) {
+                count++;
             }
         }
-        if (!wantsMineHere && (getGs().getGame().getBWMap().isVisible(targetGarrison.tile) || unit.getDistance(targetPos) < 300)) {
-            targetGarrison.lastFrameVisible = getGs().frameCount;
-            if (bases.size() > 1) {
-                targetGarrison = bases.get(1);
-                targetPos = targetGarrison.tile.toPosition();
+        return Math.max(1, count);
+    }
+
+    private void rallyForRaidPack(ThreatMap threatMap, Position raidGoal) {
+        Position myPos = unit.getPosition();
+        // Pick the non-scout Vulture closest to the raid goal (or map center) as the pack rally anchor
+        Position anchorGoal = raidGoal != null ? raidGoal : getGs().mapCenter;
+        VultureAgent packLeader = null;
+        double bestLeaderDist = Double.MAX_VALUE;
+        for (Agent ag : getGs().mil.agents.values()) {
+            if (!(ag instanceof VultureAgent)) continue;
+            VultureAgent va = (VultureAgent) ag;
+            if (va == designatedScout || va == secondaryScout || va.assignedDropShip != null) continue;
+            if (va.unit == null || !va.unit.exists() || va.unit.getTransport() != null) continue;
+            if (va.retreatingForRepair) continue;
+            double d = anchorGoal != null ? va.unit.getPosition().getDistance(anchorGoal) : 0.0;
+            if (d < bestLeaderDist) {
+                bestLeaderDist = d;
+                packLeader = va;
             }
         }
+        Position rallyPos = null;
+        if (packLeader != null && packLeader != this) {
+            rallyPos = packLeader.unit.getPosition();
+        } else {
+            // Pack leader stages safely near map center / defensive front while pack arrives
+            Position center = getGs().mapCenter;
+            if (center != null && (threatMap == null || threatMap.getStaticGroundThreatAtPos(center) < 12.0)) {
+                rallyPos = center;
+            } else {
+                rallyPos = getHomeRepairPosition();
+            }
+        }
+        if (rallyPos != null && myPos.getDistance(rallyPos) > 160) {
+            moveWithSafeScoutPath(threatMap, rallyPos);
+        }
+    }
 
+    private void moveWithSafeScoutPath(ThreatMap threatMap, Position targetPos) {
+        if (targetPos == null) return;
         if (threatMap != null) {
             boolean scoutGoalChanged = cachedScoutGoal == null || cachedScoutGoal.getDistance(targetPos) > 160;
             if (cachedScoutPath == null || scoutGoalChanged || actualFrame - lastScoutPathFrame >= PATH_RECALC_FRAMES) {
@@ -825,6 +954,59 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             }
         }
         UtilMicro.move(unit, targetPos);
+    }
+
+    private void scoutAndMineBases(ThreatMap threatMap) {
+        boolean scoutHasMines = unit.getSpiderMineCount() > 0 && getGs().getPlayer().hasResearched(TechType.Spider_Mines);
+        List<BaseManager.Garrison> bases = getGs().baseManager == null
+                ? java.util.Collections.emptyList()
+                : getGs().baseManager.getScoutingBasesSorted()
+                .stream()
+                .filter(g -> !g.island
+                        && Util.getGroundDistance(unit.getPosition(), g.tile.toPosition()) != Integer.MAX_VALUE
+                        && (threatMap == null || threatMap.getStaticGroundThreatAtPos(g.tile.toPosition()) < 16.0)
+                        && VultureTactics.isExpansionStaleForScout(
+                                actualFrame - g.lastFrameVisible,
+                                hasFriendlyMineNear(g.tile.toPosition(), 250),
+                                scoutHasMines))
+                .collect(Collectors.toList());
+        if (bases.isEmpty()) {
+            // All expansions are freshly scouted or mined -> stage near map center instead of pacing empty bases
+            Position stage = getGs().mapCenter != null ? getGs().mapCenter : getHomeRepairPosition();
+            if (stage != null && unit.getDistance(stage) > 220) {
+                moveWithSafeScoutPath(threatMap, stage);
+            }
+            return;
+        }
+
+        // Secondary scout takes the 2nd stalest expansion so 2 scouts don't pile onto the same base
+        int idx = (this == secondaryScout && bases.size() > 1) ? 1 : 0;
+        BaseManager.Garrison targetGarrison = bases.get(idx);
+        Position targetPos = targetGarrison.tile.toPosition();
+
+        boolean wantsMineHere = false;
+        if (scoutHasMines) {
+            if (!hasFriendlyMineNear(targetPos, 250) && getGs().getGame().getBWMap().isBuildable(targetGarrison.tile, true)) {
+                wantsMineHere = true;
+                if (unit.getDistance(targetPos) < 150) {
+                    if (unit.spiderMine(targetPos)) {
+                        targetGarrison.lastFrameVisible = getGs().frameCount;
+                        return;
+                    }
+                }
+            }
+        }
+        if (!wantsMineHere && (getGs().getGame().getBWMap().isVisible(targetGarrison.tile) || unit.getDistance(targetPos) < 300)) {
+            targetGarrison.lastFrameVisible = getGs().frameCount;
+            if (bases.size() > idx + 1) {
+                targetGarrison = bases.get(idx + 1);
+                targetPos = targetGarrison.tile.toPosition();
+            } else {
+                return;
+            }
+        }
+
+        moveWithSafeScoutPath(threatMap, targetPos);
     }
 
     @Override

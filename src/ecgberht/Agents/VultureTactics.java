@@ -22,17 +22,26 @@ public class VultureTactics {
         KITE_SAFE,
         PATROL_SHOT,
         RAID_SAFE_PATH,
+        RALLY_RAID_PACK,
+        LAY_MAP_MINE,
         MAP_CONTROL_SCOUT
     }
+
+    public static final int SCOUT_REVISIT_UNMINED_FRAMES = 24 * 75; // 75s before re-scouting an unmined expansion
+    public static final int SCOUT_REVISIT_MINED_FRAMES = 24 * 120;  // 120s when a friendly Spider Mine already watches it
 
     public static class VultureDecisionContext {
         public int hp = 80;
         public boolean retreatingForRepair = false;
         public boolean allowRepairRetreat = true;
         public boolean isDesignatedScout = false;
+        public boolean isSecondaryScout = false;
         public boolean speedResearched = false;
         public int nearbyAlliedVultures = 1;
+        public int totalActiveVultures = 1;
         public boolean inOurBases = false;
+        public boolean shouldGroupForRaid = false;
+        public boolean hasProactiveMineTarget = false;
 
         // Threat & combat state
         public boolean hasEnemiesNearby = false;
@@ -167,8 +176,11 @@ public class VultureTactics {
             return VultureAction.ATTACK_TARGET;
         }
 
-        // 3. No immediate combat: designated scout patrols unvisited expansions
-        if (ctx.isDesignatedScout) {
+        // 3. No immediate combat: at most 1-2 designated scouts patrol stale expansions & plant 1 mine per base
+        if (ctx.isDesignatedScout || ctx.isSecondaryScout) {
+            if (ctx.hasProactiveMineTarget) {
+                return VultureAction.LAY_MAP_MINE;
+            }
             return VultureAction.MAP_CONTROL_SCOUT;
         }
 
@@ -177,11 +189,84 @@ public class VultureTactics {
             return VultureAction.EVADE_THREAT;
         }
 
-        // 5. Raid best enemy mineral line along safe ThreatMap path if viable; otherwise map control / mine-laying
+        // 5. Group up into a 3+ Vulture raid pack before diving unprotected enemy bases together
+        if (ctx.shouldGroupForRaid) {
+            return VultureAction.RALLY_RAID_PACK;
+        }
+
+        // 6. Raid best unprotected enemy mineral line along safe ThreatMap path if viable
         if (ctx.hasViableRaidPath) {
             return VultureAction.RAID_SAFE_PATH;
         }
-        return VultureAction.MAP_CONTROL_SCOUT;
+
+        // 7. Proactively deploy Spider Mines on chokes/expansions instead of sitting on unused mines
+        if (ctx.hasProactiveMineTarget) {
+            return VultureAction.LAY_MAP_MINE;
+        }
+
+        // 8. When 3+ Vultures exist, keep non-scouts grouped at a forward staging point instead of sending everyone to scout
+        return ctx.totalActiveVultures >= 3 ? VultureAction.RALLY_RAID_PACK : VultureAction.MAP_CONTROL_SCOUT;
+    }
+
+    /**
+     * Controls expansion scouting cadence: immediately visits unmined expansions if the scout has a mine
+     * to plant there, otherwise avoids hyper-frequent re-scouting (75s unmined, 120s when guarded by a mine).
+     */
+    public static boolean isExpansionStaleForScout(
+            int framesSinceVisible,
+            boolean hasFriendlyMine,
+            boolean scoutHasMines) {
+        if (!hasFriendlyMine && scoutHasMines) return true;
+        int minInterval = hasFriendlyMine ? SCOUT_REVISIT_MINED_FRAMES : SCOUT_REVISIT_UNMINED_FRAMES;
+        return framesSinceVisible >= minInterval;
+    }
+
+    /**
+     * Decides when non-scout Vultures should rally together into a 3+ pack before launching a raid.
+     */
+    public static boolean shouldRallyBeforeRaid(
+            int totalActiveVultures,
+            int nearbyAlliedVultures,
+            boolean hasPackViableRaidTarget,
+            double distToRaidGoalPx) {
+        return totalActiveVultures >= 3
+                && nearbyAlliedVultures < 3
+                && hasPackViableRaidTarget
+                && distToRaidGoalPx > 520.0;
+    }
+
+    /**
+     * High-value ground targets that justify dropping a combat Spider Mine even 1v1 while kiting.
+     */
+    public static boolean isHighValueMineTarget(UnitType type) {
+        return type == UnitType.Protoss_Dragoon
+                || type == UnitType.Terran_Siege_Tank_Tank_Mode
+                || type == UnitType.Terran_Siege_Tank_Siege_Mode
+                || type == UnitType.Terran_Goliath
+                || type == UnitType.Protoss_Zealot
+                || type == UnitType.Protoss_Archon
+                || type == UnitType.Protoss_Reaver
+                || type == UnitType.Zerg_Ultralisk
+                || type == UnitType.Zerg_Lurker
+                || type == UnitType.Terran_Vulture;
+    }
+
+    /**
+     * Pure combat Spider Mine trigger: actively uses mines against pursuing Dragoons/Tanks/Zealots/groups
+     * instead of holding 3 unused mines all game.
+     */
+    public static boolean shouldLayCombatMine(
+            int spiderMineCount,
+            boolean minesResearched,
+            boolean underLethalFire,
+            int framesSinceMineCancel,
+            int pursuingGroundEnemies,
+            boolean hasHighValueGroundThreat,
+            boolean losingSim,
+            boolean hasFriendlyMineNearby) {
+        if (spiderMineCount <= 0 || !minesResearched || underLethalFire || hasFriendlyMineNearby) return false;
+        if (framesSinceMineCancel < 24 * 3) return false;
+        return pursuingGroundEnemies >= 2 || hasHighValueGroundThreat || (pursuingGroundEnemies >= 1 && losingSim);
     }
 
     /**
