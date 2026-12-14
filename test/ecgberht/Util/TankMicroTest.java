@@ -3,9 +3,13 @@ package ecgberht.Util;
 import ecgberht.Squad;
 import ecgberht.Util.TankMicro.TankAction;
 import ecgberht.Util.TankMicro.TankDecisionContext;
+import ecgberht.Util.TankMicro.WithdrawGuardCandidate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openbw.bwapi4j.type.UnitType;
+
+import java.util.Arrays;
+import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -329,5 +333,182 @@ public class TankMicroTest {
 
         TankMicro.resetStaticState();
         assertEquals(-1000, TankMicro.getOrCreateState(42).lastSiegeFrame);
+    }
+
+    @Test
+    void flatGroundOutnumbered_fightsInTankModeUnlessHighGroundOrStaticDefense() {
+        // 1 Tank (weight 3) vs 2 Dragoons (weight 4) on flat ground -> outnumbered
+        assertTrue(TankMicro.isOutnumberedOnFlatGround(3, 4, false, false));
+        // Same ratio on high ground -> NOT blocked (siege allowed!)
+        assertFalse(TankMicro.isOutnumberedOnFlatGround(3, 4, true, false));
+        // Shelling static defense / sieged tank -> NOT blocked
+        assertFalse(TankMicro.isOutnumberedOnFlatGround(3, 4, false, true));
+        // Equal or stronger local force (1 Tank + 2 Marines = 5 vs 2 Dragoons = 4) -> siege allowed
+        assertFalse(TankMicro.isOutnumberedOnFlatGround(5, 4, false, false));
+
+        TankDecisionContext ctx = baseCombatCtx(false);
+        ctx.hasSiegeWorthyThreatInTriggerRange = true;
+        ctx.outnumberedOnFlatGround = true;
+        assertEquals(TankAction.TANK_MODE_COMBAT, TankMicro.decideAction(ctx));
+
+        // High-priority static defense / sieged tank overrides flat-ground outnumbered guard
+        ctx.hasHighPriorityStaticOrSiegedTarget = true;
+        assertEquals(TankAction.SIEGE, TankMicro.decideAction(ctx));
+    }
+
+    @Test
+    void predictedDistance24f_blocksSiegeAgainstClosingEnemies() {
+        // Enemy 220px east, charging west toward tank at -5.0 px/frame -> 24f later at 100px (< 128px)
+        double closingDist = TankMicro.computePredictedDistance(100, 100, 320, 100, -5.0, 0.0, 220, 24);
+        assertEquals(100.0, closingDist, 0.5);
+        assertTrue(TankMicro.isPredictedTooCloseToSiege(220, closingDist, true, false));
+        assertTrue(TankMicro.isPredictedTooCloseToSiege(220, closingDist, false, false));
+
+        // Enemy stationary at 220px -> exact current distance preserved, safe to siege
+        double stationaryDist = TankMicro.computePredictedDistance(100, 100, 320, 100, 0.0, 0.0, 220, 24);
+        assertEquals(220.0, stationaryDist, 0.01);
+        assertFalse(TankMicro.isPredictedTooCloseToSiege(220, stationaryDist, true, false));
+
+        // Enemy running away at +5.0 px/frame -> 340px, safe to siege
+        double fleeingDist = TankMicro.computePredictedDistance(100, 100, 320, 100, 5.0, 0.0, 220, 24);
+        assertTrue(fleeingDist > 300.0);
+        assertFalse(TankMicro.isPredictedTooCloseToSiege(220, fleeingDist, true, false));
+
+        // Static defense never triggers too-close check
+        assertFalse(TankMicro.isPredictedTooCloseToSiege(100, 100.0, false, true));
+    }
+
+    @Test
+    void blockingBuildOrAddon_preventsSiegeAndClearsInIdle() {
+        // Factory 4x3 at tile (10, 10) -> addon 2x2 is at tiles (14..15, 11..12) = pixels [448..512] x [352..416]
+        assertTrue(TankMicro.overlapsAddonFootprint(460, 380, 10, 10, 4, 3));
+        assertFalse(TankMicro.overlapsAddonFootprint(600, 380, 10, 10, 4, 3));
+
+        // Planned 3x2 Supply Depot at tile (5, 5) = pixels [160..256] x [160..224]
+        assertTrue(TankMicro.overlapsBuildingFootprint(200, 190, 5, 5, 3, 2));
+        assertFalse(TankMicro.overlapsBuildingFootprint(320, 190, 5, 5, 3, 2));
+
+        // Landing Barracks 4x3 centered at (500, 500) = [436..564] x [452..548]
+        assertTrue(TankMicro.overlapsCenteredFootprint(510, 510, 500, 500, 4, 3));
+        assertFalse(TankMicro.overlapsCenteredFootprint(620, 510, 500, 500, 4, 3));
+
+        // In ATTACK, blocking an addon/planned building forbids sieging -> fight in Tank Mode
+        TankDecisionContext atk = baseCombatCtx(false);
+        atk.hasSiegeWorthyThreatInTriggerRange = true;
+        atk.blockingBuildOrAddon = true;
+        assertEquals(TankAction.TANK_MODE_COMBAT, TankMicro.decideAction(atk));
+
+        // In IDLE, unsieged tank sitting on addon moves off; sieged tank unsieges once hold lock elapses
+        TankDecisionContext idle = baseCombatCtx(false);
+        idle.squadStatus = Squad.Status.IDLE;
+        idle.blockingBuildOrAddon = true;
+        assertEquals(TankAction.MOVE_TO_POSITION, TankMicro.decideAction(idle));
+
+        idle.isSieged = true;
+        assertEquals(TankAction.UNSIEGE, TankMicro.decideAction(idle));
+    }
+
+    @Test
+    void transitionCap_neverAllowsMoreThanHalfOfTanksToTransitionAtOnce() {
+        // Single tank always allowed
+        assertTrue(TankMicro.canStartModeTransition(1, 0));
+        // 2 or 3 tanks: max 1 at a time (<= 50%)
+        assertTrue(TankMicro.canStartModeTransition(2, 0));
+        assertFalse(TankMicro.canStartModeTransition(2, 1));
+        assertTrue(TankMicro.canStartModeTransition(3, 0));
+        assertFalse(TankMicro.canStartModeTransition(3, 1));
+        // 4 tanks: max 2 at a time (<= 50%)
+        assertTrue(TankMicro.canStartModeTransition(4, 1));
+        assertFalse(TankMicro.canStartModeTransition(4, 2));
+
+        // Pending transition latency check
+        assertTrue(TankMicro.isTransitioningOrPending(false, false, 1000, 500, 1005));
+        assertFalse(TankMicro.isTransitioningOrPending(false, false, 1000, 500, 1020));
+        assertTrue(TankMicro.isTransitioningOrPending(true, false, 500, 1000, 1008));
+
+        // Unsieged 3rd tank of 4 waits in TANK_MODE_COMBAT when 2 are already transitioning
+        TankDecisionContext siegeCtx = baseCombatCtx(false);
+        siegeCtx.totalSquadTanks = 4;
+        siegeCtx.transitioningSquadTanks = 2;
+        siegeCtx.hasSiegeWorthyThreatInTriggerRange = true;
+        assertEquals(TankAction.TANK_MODE_COMBAT, TankMicro.decideAction(siegeCtx));
+
+        // Sieged tank delays voluntary unsiege when cap is reached, EXCEPT unpeeled melee swarm!
+        TankDecisionContext unsiegeCtx = baseCombatCtx(true);
+        unsiegeCtx.totalSquadTanks = 4;
+        unsiegeCtx.transitioningSquadTanks = 2;
+        unsiegeCtx.hasAnyValidSiegeTarget = false;
+        assertEquals(TankAction.WAIT, TankMicro.decideAction(unsiegeCtx));
+
+        unsiegeCtx.hasDangerousMeleeInsideMinRange = true;
+        unsiegeCtx.nearbyAlliedEscorts = 0;
+        assertEquals(TankAction.UNSIEGE, TankMicro.decideAction(unsiegeCtx));
+    }
+
+    @Test
+    void withdrawRearguard_selectsFrontmostSiegedTankAndHoldsFireInRegroup() {
+        WithdrawGuardCandidate front = new WithdrawGuardCandidate(10, true, true, false, 200, 0.85);
+        WithdrawGuardCandidate rear = new WithdrawGuardCandidate(11, true, true, false, 310, 1.0);
+        WithdrawGuardCandidate lowHp = new WithdrawGuardCandidate(12, true, true, false, 150, 0.20);
+
+        // Front-most healthy sieged tank selected (lowHp < 30% skipped)
+        assertEquals(10, TankMicro.selectWithdrawGuardTankId(Arrays.asList(rear, lowHp, front), true));
+        // If no allies need cover or lone tank -> -1 (no sacrifice)
+        assertEquals(-1, TankMicro.selectWithdrawGuardTankId(Arrays.asList(rear, front), false));
+        assertEquals(-1, TankMicro.selectWithdrawGuardTankId(Collections.singletonList(front), true));
+
+        // Rearguard tank in REGROUP holds covering fire even when !farFromFight and holdLock elapsed
+        TankDecisionContext ctx = baseCombatCtx(true);
+        ctx.squadStatus = Squad.Status.REGROUP;
+        ctx.farFromFight = false;
+        ctx.hasAnyValidSiegeTarget = true;
+        ctx.hasCombatSiegeTarget = true;
+        ctx.isRetreatRearguard = true;
+        assertEquals(TankAction.FIRE_SIEGED, TankMicro.decideAction(ctx));
+
+        // Non-rearguard tank in same REGROUP situation unsieges to retreat
+        ctx.isRetreatRearguard = false;
+        assertEquals(TankAction.UNSIEGE, TankMicro.decideAction(ctx));
+
+        // Rearguard still unsieges if swarmed inside minRange without escorts
+        ctx.isRetreatRearguard = true;
+        ctx.hasDangerousMeleeInsideMinRange = true;
+        ctx.nearbyAlliedEscorts = 0;
+        assertEquals(TankAction.UNSIEGE, TankMicro.decideAction(ctx));
+    }
+
+    @Test
+    void lurkerMemory15s_keepsTanksSiegedAcrossScanGapAndFog() {
+        // Burrowed undetected Lurker at 12 tiles (384px) seen 10s ago (240f <= 360f) -> remembered threat!
+        assertTrue(TankMicro.isRememberedLurkerThreat(
+                UnitType.Zerg_Lurker, true, true, false, true, 240, 384));
+        // Fogged Lurker seen 14s ago (336f <= 360f) at 14 tiles (448px) -> remembered threat!
+        assertTrue(TankMicro.isRememberedLurkerThreat(
+                UnitType.Zerg_Lurker, true, false, false, true, 336, 448));
+        // Expired after 15s (361f > 360f) -> false
+        assertFalse(TankMicro.isRememberedLurkerThreat(
+                UnitType.Zerg_Lurker, true, false, false, true, 361, 300));
+        // Beyond 14 tiles (460px > 448px) -> false
+        assertFalse(TankMicro.isRememberedLurkerThreat(
+                UnitType.Zerg_Lurker, true, false, false, true, 100, 460));
+        // Invalidated fog position -> false
+        assertFalse(TankMicro.isRememberedLurkerThreat(
+                UnitType.Zerg_Lurker, true, false, false, false, 100, 300));
+
+        // In ATTACK, ADVANCE, and safe REGROUP, remembered Lurker keeps sieged tank from unsieging
+        for (Squad.Status st : new Squad.Status[]{ Squad.Status.ATTACK, Squad.Status.DEFENSE, Squad.Status.ADVANCE }) {
+            TankDecisionContext ctx = baseCombatCtx(true);
+            ctx.squadStatus = st;
+            ctx.hasAnyValidSiegeTarget = false;
+            ctx.hasRememberedLurkerNearby = true;
+            assertEquals(TankAction.WAIT, TankMicro.decideAction(ctx), "Should hold siege in " + st);
+        }
+
+        TankDecisionContext reg = baseCombatCtx(true);
+        reg.squadStatus = Squad.Status.REGROUP;
+        reg.farFromFight = true;
+        reg.hasAnyValidSiegeTarget = false;
+        reg.hasRememberedLurkerNearby = true;
+        assertEquals(TankAction.WAIT, TankMicro.decideAction(reg));
     }
 }

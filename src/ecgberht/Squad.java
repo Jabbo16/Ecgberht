@@ -3,6 +3,7 @@ package ecgberht;
 import bwem.CPPath;
 import bwem.ChokePoint;
 import ecgberht.Simulation.SimInfo;
+import ecgberht.Util.MutablePair;
 import ecgberht.Util.RangedMicro;
 import ecgberht.Util.SquadMovement;
 import ecgberht.Util.TankMicro;
@@ -10,6 +11,7 @@ import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
 import org.openbw.bwapi4j.Position;
+import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.type.Order;
 import org.openbw.bwapi4j.type.TechType;
 import org.openbw.bwapi4j.type.UnitType;
@@ -52,6 +54,8 @@ public class Squad implements Comparable<Squad> {
     // Per-frame cached tank push coordination state (computed in runSquad)
     private int squadTankCount = 0;
     private int squadSiegedTankCount = 0;
+    private int squadTransitioningTankCount = 0;
+    private int withdrawGuardTankId = -1;
     private Position squadTankCenter = null;
     private Position squadSiegedTankCenter = null;
     private boolean squadInPushZone = false;
@@ -319,6 +323,7 @@ public class Squad implements Comparable<Squad> {
         computeSquadMovementState();
         Set<Unit> marinesToHeal = new HashSet<>();
         Map<Integer, Integer> reservedSiegeDamage = new HashMap<>();
+        int[] activeTankTransitions = new int[]{ squadTransitioningTankCount };
         for (UnitInfo u : members) {
             try {
                 if (u.unit.isLockedDown() || u.unit.isMaelstrommed() || ((MobileUnit) u.unit).isStasised()
@@ -333,7 +338,7 @@ public class Squad implements Comparable<Squad> {
                 if (u.unit instanceof Medic)
                     microMedic(u, marinesToHeal);
                 else if (u.unit instanceof SiegeTank)
-                    microTank(u, reservedSiegeDamage);
+                    microTank(u, reservedSiegeDamage, activeTankTransitions);
                 else if (u.unitType.groundWeapon().maxRange() > 32 || u.unitType.airWeapon().maxRange() > 32)
                     microRanged(u);
                 else
@@ -348,24 +353,37 @@ public class Squad implements Comparable<Squad> {
     private void computeTankPushState() {
         squadTankCount = 0;
         squadSiegedTankCount = 0;
+        squadTransitioningTankCount = 0;
+        withdrawGuardTankId = -1;
         squadTankCenter = null;
         squadSiegedTankCenter = null;
         squadInPushZone = false;
         squadTanksShellingStaticDef = false;
         vanguardTankIds.clear();
 
+        int frame = getGs().frameCount;
         List<UnitInfo> tanks = new ArrayList<>();
         long sumX = 0, sumY = 0;
         long siegedSumX = 0, siegedSumY = 0;
         for (UnitInfo m : members) {
             if (m != null && m.unit instanceof SiegeTank && m.unit.exists()) {
+                SiegeTank st = (SiegeTank) m.unit;
                 tanks.add(m);
                 sumX += m.position.getX();
                 sumY += m.position.getY();
-                if (((SiegeTank) m.unit).isSieged()) {
+                if (st.isSieged()) {
                     squadSiegedTankCount++;
                     siegedSumX += m.position.getX();
                     siegedSumY += m.position.getY();
+                }
+                TankMicro.TankState stState = TankMicro.getOrCreateState(st.getId());
+                if (TankMicro.isTransitioningOrPending(
+                        st.isSieged(),
+                        TankMicro.isTransitioning(st, m.currentOrder),
+                        stState.lastSiegeFrame,
+                        stState.lastUnsiegeFrame,
+                        frame)) {
+                    squadTransitioningTankCount++;
                 }
             }
         }
@@ -377,13 +395,66 @@ public class Squad implements Comparable<Squad> {
             squadSiegedTankCenter = new Position((int) (siegedSumX / squadSiegedTankCount), (int) (siegedSumY / squadSiegedTankCount));
         }
 
+        // Select 1 front-most sieged tank as withdraw rearguard when squad is regrouping under threat
+        if (status == Status.REGROUP && squadTankCount >= 2 && squadSiegedTankCount >= 1) {
+            int alliesInDanger = 0;
+            boolean hasRetreatingUnsiegedTank = false;
+            for (UnitInfo m : members) {
+                if (m == null || m.unit == null || !m.unit.exists() || m.flying) continue;
+                boolean far = getGs().sim.farFromFight(m, squadSim, false);
+                if (!far) {
+                    alliesInDanger++;
+                }
+                if (m.unit instanceof SiegeTank && !((SiegeTank) m.unit).isSieged() && !far) {
+                    hasRetreatingUnsiegedTank = true;
+                }
+            }
+            boolean hasAlliesNeedingCover = alliesInDanger >= 2 || hasRetreatingUnsiegedTank || squadTransitioningTankCount > 0;
+            List<TankMicro.WithdrawGuardCandidate> candidates = new ArrayList<>(tanks.size());
+            for (UnitInfo t : tanks) {
+                SiegeTank st = (SiegeTank) t.unit;
+                boolean isSieged = st.isSieged();
+                boolean hasCombatTarget = false;
+                int meleeClose = 0;
+                int minThreatDist = Integer.MAX_VALUE;
+                for (UnitInfo e : squadSim.enemies) {
+                    if (e == null || e.flying || !e.visible || e.isUndetected()) continue;
+                    boolean isStatic = Util.isStaticDefense(e);
+                    boolean isCombat = isStatic || (!e.unitType.isBuilding() && (e.unitType.canAttack() || e.unitType.isSpellcaster()));
+                    if (!isCombat) continue;
+                    int d = t.getDistance(e);
+                    if (d < minThreatDist) minThreatDist = d;
+                    if (d >= TankMicro.SIEGE_MIN_RANGE && d <= TankMicro.SIEGE_MAX_RANGE) {
+                        hasCombatTarget = true;
+                    }
+                    boolean isMelee = !e.unitType.isBuilding()
+                            && (e.unitType == UnitType.Protoss_Zealot || e.unitType == UnitType.Zerg_Zergling
+                            || e.unitType == UnitType.Protoss_Dark_Templar || e.groundRange <= 32);
+                    if (isMelee && d < TankMicro.SIEGE_MIN_RANGE + 16) {
+                        meleeClose++;
+                    }
+                }
+                int escorts = 0;
+                for (UnitInfo ally : squadSim.allies) {
+                    if (ally == null || ally == t || ally.flying || !ally.unit.exists()) continue;
+                    if (ally.unit instanceof Marine || ally.unit instanceof Firebat || ally.unit instanceof Vulture
+                            || ally.unit instanceof Goliath || ally.unit instanceof Bunker) {
+                        if (t.getDistance(ally) <= 192) escorts++;
+                    }
+                }
+                boolean unpeeledSwarm = meleeClose > 0 && (escorts == 0 || meleeClose >= 3 || !hasCombatTarget);
+                candidates.add(new TankMicro.WithdrawGuardCandidate(
+                        st.getId(), isSieged, hasCombatTarget, unpeeledSwarm, minThreatDist, t.percentHealth));
+            }
+            withdrawGuardTankId = TankMicro.selectWithdrawGuardTankId(candidates, hasAlliesNeedingCover);
+        }
+
         if (attack != null) {
             tanks.sort(Comparator.comparingInt(t -> t.getDistance(attack)));
             int vanguardSize = Math.max(1, squadTankCount / 2);
             for (int i = 0; i < vanguardSize && i < tanks.size(); i++) {
                 vanguardTankIds.add(tanks.get(i).unit.getId());
             }
-            int frame = getGs().frameCount;
             double pushDx = attack.getX() - squadTankCenter.getX();
             double pushDy = attack.getY() - squadTankCenter.getY();
             double pushLen = Math.sqrt(pushDx * pushDx + pushDy * pushDy);
@@ -701,7 +772,72 @@ public class Squad implements Comparable<Squad> {
         }
     }
 
-    private void microTank(UnitInfo u, Map<Integer, Integer> reservedSiegeDamage) {
+    /**
+     * Checks whether a tank at {@code tankPos} overlaps any planned construction site,
+     * unbuilt Terran addon slot (ComSat / Machine Shop / Control Tower / Science Facility addon),
+     * or landing friendly building footprint. Returns the center of the blocked footprint, or null if clear.
+     */
+    private Position findBlockedBuildOrAddonCenter(Position tankPos) {
+        if (tankPos == null) return null;
+        int tx = tankPos.getX();
+        int ty = tankPos.getY();
+        for (MutablePair<UnitType, TilePosition> planned : getGs().eco.workerBuild.values()) {
+            if (planned == null || planned.first == null || planned.second == null) continue;
+            int w = planned.first.tileWidth();
+            int h = planned.first.tileHeight();
+            if (TankMicro.overlapsBuildingFootprint(tx, ty, planned.second.getX(), planned.second.getY(), w, h)) {
+                return new Position(planned.second.getX() * 32 + w * 16, planned.second.getY() * 32 + h * 16);
+            }
+        }
+        for (CommandCenter cc : getGs().CCs.values()) {
+            if (cc == null || !cc.exists() || cc.isFlying() || cc.getAddon() != null) continue;
+            TilePosition tp = cc.getTilePosition();
+            UnitType bt = cc.getType();
+            if (TankMicro.overlapsAddonFootprint(tx, ty, tp.getX(), tp.getY(), bt.tileWidth(), bt.tileHeight())) {
+                return new Position((tp.getX() + bt.tileWidth()) * 32 + 32, (tp.getY() + bt.tileHeight() - 2) * 32 + 32);
+            }
+        }
+        for (Factory f : getGs().tech.Fs) {
+            if (f == null || !f.exists() || f.isFlying() || f.getAddon() != null) continue;
+            TilePosition tp = f.getTilePosition();
+            UnitType bt = f.getType();
+            if (TankMicro.overlapsAddonFootprint(tx, ty, tp.getX(), tp.getY(), bt.tileWidth(), bt.tileHeight())) {
+                return new Position((tp.getX() + bt.tileWidth()) * 32 + 32, (tp.getY() + bt.tileHeight() - 2) * 32 + 32);
+            }
+        }
+        for (Starport p : getGs().tech.Ps) {
+            if (p == null || !p.exists() || p.isFlying() || p.getAddon() != null) continue;
+            TilePosition tp = p.getTilePosition();
+            UnitType bt = p.getType();
+            if (TankMicro.overlapsAddonFootprint(tx, ty, tp.getX(), tp.getY(), bt.tileWidth(), bt.tileHeight())) {
+                return new Position((tp.getX() + bt.tileWidth()) * 32 + 32, (tp.getY() + bt.tileHeight() - 2) * 32 + 32);
+            }
+        }
+        for (ResearchingFacility rf : getGs().tech.UBs) {
+            if (!(rf instanceof ScienceFacility)) continue;
+            ScienceFacility sf = (ScienceFacility) rf;
+            if (!sf.exists() || sf.isFlying() || sf.getAddon() != null) continue;
+            TilePosition tp = sf.getTilePosition();
+            UnitType bt = sf.getType();
+            if (TankMicro.overlapsAddonFootprint(tx, ty, tp.getX(), tp.getY(), bt.tileWidth(), bt.tileHeight())) {
+                return new Position((tp.getX() + bt.tileWidth()) * 32 + 32, (tp.getY() + bt.tileHeight() - 2) * 32 + 32);
+            }
+        }
+        for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
+            if (ally == null || ally.unit == null || !ally.unit.exists() || !(ally.unit instanceof Building)) continue;
+            if (ally.currentOrder != Order.BuildingLand) continue;
+            Position landPos = ally.unit.getOrderTargetPosition();
+            if (landPos == null) continue;
+            int w = ally.unitType.tileWidth();
+            int h = ally.unitType.tileHeight();
+            if (TankMicro.overlapsCenteredFootprint(tx, ty, landPos.getX(), landPos.getY(), w, h)) {
+                return landPos;
+            }
+        }
+        return null;
+    }
+
+    private void microTank(UnitInfo u, Map<Integer, Integer> reservedSiegeDamage, int[] activeTankTransitions) {
         SiegeTank st = (SiegeTank) u.unit;
         int frame = getGs().frameCount;
         TankMicro.TankState state = TankMicro.getOrCreateState(st.getId());
@@ -723,6 +859,8 @@ public class Squad implements Comparable<Squad> {
         ctx.inPushZone = squadInPushZone;
         ctx.totalSquadTanks = Math.max(1, squadTankCount);
         ctx.siegedSquadTanks = squadSiegedTankCount;
+        ctx.transitioningSquadTanks = activeTankTransitions != null ? activeTankTransitions[0] : 0;
+        ctx.isRetreatRearguard = (st.getId() == withdrawGuardTankId);
         ctx.isVanguardTank = vanguardTankIds.contains(st.getId());
         if (squadSiegedTankCenter != null && attack != null) {
             double dx = attack.getX() - squadSiegedTankCenter.getX();
@@ -739,13 +877,18 @@ public class Squad implements Comparable<Squad> {
             return;
         }
 
-        // Count nearby allied ground escorts (Marines, Vultures, Firebats, Goliaths, Bunkers) that can peel melee
+        // Count nearby allied ground escorts and local ground combat force weight
         int nearbyEscorts = 0;
+        int nearbyAlliedGroundWeight = TankMicro.getGroundCombatWeight(u.unitType);
         for (UnitInfo ally : squadSim.allies) {
             if (ally == null || ally == u || ally.flying || !ally.unit.exists()) continue;
+            int allyDist = u.getDistance(ally);
+            if (allyDist <= TankMicro.FLAT_GROUND_ENGAGE_RADIUS) {
+                nearbyAlliedGroundWeight += TankMicro.getGroundCombatWeight(ally.unitType);
+            }
             if (ally.unit instanceof Marine || ally.unit instanceof Firebat || ally.unit instanceof Vulture
                     || ally.unit instanceof Goliath || ally.unit instanceof Bunker) {
-                if (u.getDistance(ally) <= 192) {
+                if (allyDist <= 192) {
                     nearbyEscorts++;
                 }
             }
@@ -778,6 +921,11 @@ public class Squad implements Comparable<Squad> {
             if (isCombatThreat) visibleThreats++;
         }
 
+        int nearbyEnemyMobileGroundWeight = 0;
+        int maxNearbyEnemyHeight = -1;
+        int myGroundHeight = (u.tileposition != null)
+                ? getGs().getGame().getBWMap().getGroundHeight(u.tileposition) : -1;
+
         for (UnitInfo e : tankEnemies) {
             if (e == null || e.flying || !e.visible) continue;
             if (e.isUndetected()) continue;
@@ -797,6 +945,16 @@ public class Squad implements Comparable<Squad> {
             }
 
             if (!isCombatThreat) continue;
+
+            if (!isStaticDef && e.unitType != UnitType.Terran_Siege_Tank_Siege_Mode
+                    && e.unitType != UnitType.Zerg_Lurker
+                    && distance <= TankMicro.FLAT_GROUND_ENGAGE_RADIUS) {
+                nearbyEnemyMobileGroundWeight += TankMicro.getGroundCombatWeight(e.unitType);
+                if (e.lastTileposition != null) {
+                    int eh = getGs().getGame().getBWMap().getGroundHeight(e.lastTileposition);
+                    if (eh > maxNearbyEnemyHeight) maxNearbyEnemyHeight = eh;
+                }
+            }
 
             int keepRange = isStaticDef ? TankMicro.SIEGE_MAX_RANGE : TankMicro.SIEGE_KEEP_RANGE;
             if (distance <= keepRange) {
@@ -828,10 +986,38 @@ public class Squad implements Comparable<Squad> {
             }
 
             if (!ctx.isSieged) {
-                if (isMeleeThreat && distance < TankMicro.SIEGE_MIN_RANGE + 112) {
+                double velX = (e.visible && e.unit != null) ? e.unit.getVelocityX() : 0.0;
+                double velY = (e.visible && e.unit != null) ? e.unit.getVelocityY() : 0.0;
+                double predictedDist = (u.position != null && e.lastPosition != null)
+                        ? TankMicro.computePredictedDistance(
+                                u.position.getX(), u.position.getY(),
+                                e.lastPosition.getX(), e.lastPosition.getY(),
+                                velX, velY, distance, TankMicro.PREDICT_SIEGE_FRAMES)
+                        : distance;
+                if (TankMicro.isPredictedTooCloseToSiege(distance, predictedDist, isMeleeThreat, isStaticDef)) {
                     ctx.hasEnemyCloseWhenUnsieged = true;
-                } else if (!isStaticDef && distance < TankMicro.SIEGE_MIN_RANGE + 48) {
-                    ctx.hasEnemyCloseWhenUnsieged = true;
+                }
+            }
+        }
+
+        boolean hasHighGroundAdvantage = myGroundHeight >= 0 && maxNearbyEnemyHeight >= 0
+                && myGroundHeight > maxNearbyEnemyHeight;
+        ctx.outnumberedOnFlatGround = TankMicro.isOutnumberedOnFlatGround(
+                nearbyAlliedGroundWeight,
+                nearbyEnemyMobileGroundWeight,
+                hasHighGroundAdvantage,
+                ctx.hasHighPriorityStaticOrSiegedTarget);
+
+        // Remember burrowed/undetected/fogged Lurkers within 14 tiles for 15s before unsieging
+        if (ctx.isSieged && !ctx.hasAnyValidSiegeTarget && u.position != null) {
+            for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+                if (e == null || e.unitType != UnitType.Zerg_Lurker || e.lastPosition == null || !e.lastPositionValid) continue;
+                double d = u.position.getDistance(e.lastPosition);
+                if (TankMicro.isRememberedLurkerThreat(
+                        e.unitType, e.burrowed, e.visible, e.detected, e.lastPositionValid,
+                        frame - e.lastVisibleFrame, d)) {
+                    ctx.hasRememberedLurkerNearby = true;
+                    break;
                 }
             }
         }
@@ -875,12 +1061,14 @@ public class Squad implements Comparable<Squad> {
             }
         }
 
-        // Always compute choke-blocking status (both IDLE and ADVANCE) so tanks never siege blocking a choke
+        // Always compute choke-blocking and planned-building/addon-blocking status
         boolean nearMainChoke = getGs().mainChoke != null
                 && u.position.getDistance(getGs().mainChoke.getCenter().toPosition()) <= TankMicro.CHOKE_CLEARANCE;
         boolean nearNatChoke = getGs().naturalChoke != null
                 && u.position.getDistance(getGs().naturalChoke.getCenter().toPosition()) <= TankMicro.CHOKE_CLEARANCE;
         ctx.blockingChoke = nearMainChoke || nearNatChoke;
+        Position blockedFootprintCenter = findBlockedBuildOrAddonCenter(u.position);
+        ctx.blockingBuildOrAddon = blockedFootprintCenter != null;
 
         // Compute target position for IDLE / REGROUP / ADVANCE
         Position moveTarget = null;
@@ -924,10 +1112,14 @@ public class Squad implements Comparable<Squad> {
             case WAIT:
                 break;
             case SIEGE:
-                UtilMicro.siege(st);
+                if (UtilMicro.siege(st) && activeTankTransitions != null) {
+                    activeTankTransitions[0]++;
+                }
                 break;
             case UNSIEGE:
-                UtilMicro.unsiege(st);
+                if (UtilMicro.unsiege(st) && activeTankTransitions != null) {
+                    activeTankTransitions[0]++;
+                }
                 break;
             case FIRE_SIEGED:
                 if (siegeTarget != null) {
@@ -946,12 +1138,25 @@ public class Squad implements Comparable<Squad> {
                 UtilMicro.stop(st);
                 break;
             case MOVE_TO_POSITION:
-                if (status == Status.IDLE && moveTarget != null) {
-                    if (ctx.blockingChoke) {
-                        Position retreatPos = getGs().getNearestCC(u.position, false);
-                        if (retreatPos != null) UtilMicro.move(st, retreatPos);
-                    } else {
-                        UtilMicro.attack(st, moveTarget);
+                if (status == Status.IDLE) {
+                    if (ctx.blockingBuildOrAddon && blockedFootprintCenter != null) {
+                        if (moveTarget != null && blockedFootprintCenter.getDistance(moveTarget) > 96) {
+                            UtilMicro.move(st, moveTarget);
+                        } else {
+                            Position stepOff = UtilMicro.kiteAwayAlt(u.position, blockedFootprintCenter);
+                            if (stepOff != null) {
+                                UtilMicro.move(st, stepOff);
+                            } else if (getGs().mainChoke != null) {
+                                UtilMicro.move(st, getGs().mainChoke.getCenter().toPosition());
+                            }
+                        }
+                    } else if (moveTarget != null) {
+                        if (ctx.blockingChoke) {
+                            Position retreatPos = getGs().getNearestCC(u.position, false);
+                            if (retreatPos != null) UtilMicro.move(st, retreatPos);
+                        } else {
+                            UtilMicro.attack(st, moveTarget);
+                        }
                     }
                 } else if (status == Status.REGROUP) {
                     Position pos = getGs().getNearestCC(u.position, true);

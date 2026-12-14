@@ -9,6 +9,7 @@ import org.openbw.bwapi4j.unit.SiegeTank;
 
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -31,11 +32,19 @@ public class TankMicro {
     public static final int LEAPFROG_PUSH_ZONE_PX = 680;   // begin staggered leapfrog within 680px of threats
     public static final int LEAPFROG_STEP_AHEAD_PX = 160;  // vanguard sieges once >= 160px ahead of rear siege line
     public static final int ESCORT_MAX_LEAD_PX = 200;      // escorts hold near tank line instead of overextending
+    public static final int PREDICT_SIEGE_FRAMES = 24;     // ~1.0s lookahead before committing to siege
+    public static final int PREDICTED_MIN_SAFE_SIEGE_DIST = 128; // 4 tiles predicted clearance before sieging
+    public static final int FLAT_GROUND_ENGAGE_RADIUS = 320;     // 10 tiles local force-ratio radius
+    public static final int TANK_HALF_EXTENT_PX = 16;      // half-width of a Siege Tank for footprint checks
+    public static final int LURKER_MEMORY_RANGE = 14 * 32; // 14 tiles memory keep-sieged range for Lurkers
 
     public static final int MIN_SIEGE_HOLD_FRAMES = 120;       // ~5.0s minimum hold after sieging (prevents yo-yo)
     public static final int LEAPFROG_MAX_VANGUARD_HOLD_FRAMES = 24 * 8; // ~8s cap to prevent leapfrog deadlock
     public static final int TARGET_LOST_GRACE_FRAMES = 48;     // ~2.0s grace against fog flicker
     public static final int MIN_UNSIEGE_REENGAGE_FRAMES = 72;  // ~3.0s before re-sieging after unsieging
+    public static final int LURKER_MEMORY_FRAMES = 24 * 15;    // 15s memory before unsieging near burrowed Lurkers
+    public static final int PENDING_TRANSITION_GRACE_FRAMES = 12; // latency window for recently-issued siege/unsiege
+    public static final double WITHDRAW_GUARD_MIN_HP_RATIO = 0.30;
 
     private static final Map<Integer, TankState> tankStates = new HashMap<>();
 
@@ -81,18 +90,23 @@ public class TankMicro {
         public int meleeInsideMinRangeCount = 0;
         public int nearbyAlliedEscorts = 0;
         public boolean hasRememberedThreatAhead = false;
+        public boolean hasRememberedLurkerNearby = false;
+        public boolean outnumberedOnFlatGround = false;
 
         // Positioning (IDLE / ADVANCE / DEFENSE)
         public int distToMoveTarget = 0;
         public boolean blockingChoke = false;
+        public boolean blockingBuildOrAddon = false;
         public boolean canStopHere = true;
         public boolean hasMoveTarget = false;
 
-        // Leapfrog / coordinated army push state
+        // Leapfrog / coordinated army push & retreat state
         public boolean inPushZone = false;
         public boolean isVanguardTank = false;
         public int totalSquadTanks = 1;
         public int siegedSquadTanks = 0;
+        public int transitioningSquadTanks = 0;
+        public boolean isRetreatRearguard = false;
         public boolean farAheadOfSiegeLine = false;
         public boolean hasHighGroundDefenseAhead = false;
 
@@ -123,6 +137,226 @@ public class TankMicro {
     }
 
     /**
+     * Pure snapshot of a tank candidate for covering a squad retreat as rearguard.
+     */
+    public static class WithdrawGuardCandidate {
+        public final int tankId;
+        public final boolean isSieged;
+        public final boolean hasCombatTarget;
+        public final boolean unpeeledMeleeSwarm;
+        public final int distToThreat;
+        public final double hpRatio;
+
+        public WithdrawGuardCandidate(
+                int tankId,
+                boolean isSieged,
+                boolean hasCombatTarget,
+                boolean unpeeledMeleeSwarm,
+                int distToThreat,
+                double hpRatio) {
+            this.tankId = tankId;
+            this.isSieged = isSieged;
+            this.hasCombatTarget = hasCombatTarget;
+            this.unpeeledMeleeSwarm = unpeeledMeleeSwarm;
+            this.distToThreat = distToThreat;
+            this.hpRatio = hpRatio;
+        }
+    }
+
+    /**
+     * Limits simultaneous mode transitions so > 50% of a tank group never folds at once.
+     */
+    public static boolean canStartModeTransition(int totalSquadTanks, int transitioningSquadTanks) {
+        if (totalSquadTanks <= 1) return true;
+        int maxSimultaneous = Math.max(1, totalSquadTanks / 2);
+        return transitioningSquadTanks < maxSimultaneous;
+    }
+
+    /**
+     * Combat weight for local ground force-ratio estimation when deciding whether to siege on flat ground.
+     */
+    public static int getGroundCombatWeight(UnitType type) {
+        if (type == null || type == UnitType.None || type == UnitType.Unknown) return 0;
+        if (type == UnitType.Terran_Siege_Tank_Siege_Mode
+                || type == UnitType.Terran_Siege_Tank_Tank_Mode
+                || type == UnitType.Terran_Bunker
+                || type == UnitType.Protoss_Archon
+                || type == UnitType.Protoss_Reaver
+                || type == UnitType.Zerg_Ultralisk) {
+            return 3;
+        }
+        if (type == UnitType.Protoss_Dragoon
+                || type == UnitType.Protoss_Zealot
+                || type == UnitType.Protoss_Dark_Templar
+                || type == UnitType.Terran_Goliath
+                || type == UnitType.Terran_Vulture
+                || type == UnitType.Zerg_Hydralisk
+                || type == UnitType.Zerg_Lurker) {
+            return 2;
+        }
+        if (!type.isBuilding() && type.canAttack() && !type.isWorker()) {
+            return 1;
+        }
+        return 0;
+    }
+
+    /**
+     * Returns true when an unsieged tank faces a stronger mobile enemy ground force on flat ground
+     * (no high-ground advantage and not shelling static defense/sieged tanks), so fighting/kiting in
+     * Tank Mode is safer than locking into a 65-frame siege transition.
+     */
+    public static boolean isOutnumberedOnFlatGround(
+            int nearbyAlliedGroundWeight,
+            int nearbyEnemyMobileGroundWeight,
+            boolean hasHighGroundAdvantage,
+            boolean hasHighPriorityStaticOrSiegedTarget) {
+        if (hasHighGroundAdvantage || hasHighPriorityStaticOrSiegedTarget) return false;
+        return nearbyEnemyMobileGroundWeight > 0 && nearbyEnemyMobileGroundWeight > nearbyAlliedGroundWeight;
+    }
+
+    /**
+     * Computes edge-consistent predicted distance between a stationary tank and a moving enemy
+     * {@code framesAhead} frames from now, preserving exact BWAPI edge distance when velocity is zero.
+     */
+    public static double computePredictedDistance(
+            int tankX,
+            int tankY,
+            int enemyX,
+            int enemyY,
+            double enemyVelX,
+            double enemyVelY,
+            int currentEdgeDistPx,
+            int framesAhead) {
+        if (framesAhead <= 0 || (enemyVelX == 0.0 && enemyVelY == 0.0)) {
+            return currentEdgeDistPx;
+        }
+        double curCenterDist = Math.hypot(enemyX - tankX, enemyY - tankY);
+        double futureX = enemyX + enemyVelX * framesAhead;
+        double futureY = enemyY + enemyVelY * framesAhead;
+        double futureCenterDist = Math.hypot(futureX - tankX, futureY - tankY);
+        return Math.max(0.0, currentEdgeDistPx + (futureCenterDist - curCenterDist));
+    }
+
+    /**
+     * Returns true if an enemy is already too close or predicted to close inside safe siege clearance
+     * within {@link #PREDICT_SIEGE_FRAMES} frames.
+     */
+    public static boolean isPredictedTooCloseToSiege(
+            int currentDistPx,
+            double predictedDistPx,
+            boolean isMeleeThreat,
+            boolean isStaticDef) {
+        if (isStaticDef) return false;
+        if (isMeleeThreat) {
+            return currentDistPx < SIEGE_MIN_RANGE + 112 || predictedDistPx < PREDICTED_MIN_SAFE_SIEGE_DIST;
+        }
+        return currentDistPx < SIEGE_MIN_RANGE + 48 || predictedDistPx < PREDICTED_MIN_SAFE_SIEGE_DIST;
+    }
+
+    /**
+     * Returns true if a tank centered at (tankX, tankY) overlaps the given tile footprint.
+     */
+    public static boolean overlapsBuildingFootprint(
+            int tankX,
+            int tankY,
+            int buildTileX,
+            int buildTileY,
+            int tileWidth,
+            int tileHeight) {
+        if (tileWidth <= 0 || tileHeight <= 0) return false;
+        int left = buildTileX * 32;
+        int top = buildTileY * 32;
+        int right = (buildTileX + tileWidth) * 32;
+        int bottom = (buildTileY + tileHeight) * 32;
+        return tankX + TANK_HALF_EXTENT_PX > left
+                && tankX - TANK_HALF_EXTENT_PX < right
+                && tankY + TANK_HALF_EXTENT_PX > top
+                && tankY - TANK_HALF_EXTENT_PX < bottom;
+    }
+
+    /**
+     * Returns true if a tank centered at (tankX, tankY) overlaps the 2x2 addon footprint
+     * attached to a Terran building of size (parentTileWidth x parentTileHeight) at (parentTileX, parentTileY).
+     */
+    public static boolean overlapsAddonFootprint(
+            int tankX,
+            int tankY,
+            int parentTileX,
+            int parentTileY,
+            int parentTileWidth,
+            int parentTileHeight) {
+        return overlapsBuildingFootprint(
+                tankX,
+                tankY,
+                parentTileX + parentTileWidth,
+                parentTileY + parentTileHeight - 2,
+                2,
+                2);
+    }
+
+    /**
+     * Returns true if a tank centered at (tankX, tankY) overlaps a building landing footprint
+     * centered at (landingCenterX, landingCenterY).
+     */
+    public static boolean overlapsCenteredFootprint(
+            int tankX,
+            int tankY,
+            int landingCenterX,
+            int landingCenterY,
+            int tileWidth,
+            int tileHeight) {
+        if (tileWidth <= 0 || tileHeight <= 0) return false;
+        int halfW = tileWidth * 16;
+        int halfH = tileHeight * 16;
+        return tankX + TANK_HALF_EXTENT_PX > landingCenterX - halfW
+                && tankX - TANK_HALF_EXTENT_PX < landingCenterX + halfW
+                && tankY + TANK_HALF_EXTENT_PX > landingCenterY - halfH
+                && tankY - TANK_HALF_EXTENT_PX < landingCenterY + halfH;
+    }
+
+    /**
+     * Selects 1 front-most sieged tank to hold covering fire while the rest of the squad withdraws.
+     * Returns -1 if no tank should act as rearguard.
+     */
+    public static int selectWithdrawGuardTankId(
+            List<WithdrawGuardCandidate> candidates,
+            boolean hasAlliesNeedingCover) {
+        if (!hasAlliesNeedingCover || candidates == null || candidates.size() < 2) {
+            return -1;
+        }
+        WithdrawGuardCandidate best = null;
+        for (WithdrawGuardCandidate c : candidates) {
+            if (c == null || !c.isSieged || !c.hasCombatTarget || c.unpeeledMeleeSwarm) continue;
+            if (c.hpRatio < WITHDRAW_GUARD_MIN_HP_RATIO) continue;
+            if (best == null
+                    || c.distToThreat < best.distToThreat
+                    || (c.distToThreat == best.distToThreat && c.hpRatio > best.hpRatio)
+                    || (c.distToThreat == best.distToThreat && c.hpRatio == best.hpRatio && c.tankId < best.tankId)) {
+                best = c;
+            }
+        }
+        return best != null ? best.tankId : -1;
+    }
+
+    /**
+     * Returns true when a burrowed or recently-fogged/undetected Lurker is remembered within
+     * {@link #LURKER_MEMORY_RANGE} for up to {@link #LURKER_MEMORY_FRAMES} (15s), preventing premature unsiege.
+     */
+    public static boolean isRememberedLurkerThreat(
+            UnitType type,
+            boolean burrowed,
+            boolean visible,
+            boolean detected,
+            boolean lastPositionValid,
+            int framesSinceLastSeen,
+            double distancePx) {
+        if (type != UnitType.Zerg_Lurker || !lastPositionValid) return false;
+        if (distancePx > LURKER_MEMORY_RANGE) return false;
+        if (framesSinceLastSeen < 0 || framesSinceLastSeen > LURKER_MEMORY_FRAMES) return false;
+        return burrowed || !visible || !detected;
+    }
+
+    /**
      * Pure tactical decision function for a Siege Tank.
      */
     public static TankAction decideAction(TankDecisionContext ctx) {
@@ -133,6 +367,7 @@ public class TankMicro {
         boolean holdLockActive = (ctx.frameCount - ctx.lastSiegeFrame) < MIN_SIEGE_HOLD_FRAMES;
         boolean unsiegeCooldownActive = (ctx.frameCount - ctx.lastUnsiegeFrame) < MIN_UNSIEGE_REENGAGE_FRAMES;
         boolean recentlySawThreat = (ctx.frameCount - ctx.lastThreatSeenFrame) < TARGET_LOST_GRACE_FRAMES;
+        boolean canTransition = canStartModeTransition(ctx.totalSquadTanks, ctx.transitioningSquadTanks);
 
         switch (ctx.squadStatus) {
             case ATTACK:
@@ -148,14 +383,21 @@ public class TankMicro {
                     if (ctx.hasAnyValidSiegeTarget) {
                         return TankAction.FIRE_SIEGED;
                     }
-                    // No target in siege range right now: stay sieged if threat hovers in keep range or within grace/hold lock
-                    if (ctx.hasThreatInKeepRange || recentlySawThreat || holdLockActive) {
+                    // No target in siege range right now: stay sieged if threat hovers in keep range,
+                    // a burrowed/undetected Lurker is remembered nearby (15s), within grace/hold lock,
+                    // or > 50% of tanks are already transitioning.
+                    if (ctx.hasThreatInKeepRange || ctx.hasRememberedLurkerNearby || recentlySawThreat
+                            || holdLockActive || !canTransition) {
                         return TankAction.WAIT;
                     }
                     return TankAction.UNSIEGE;
                 } else {
                     // Unsieged in combat: decide whether to siege up
+                    boolean flatOutnumberedBlock = ctx.outnumberedOnFlatGround && !ctx.hasHighPriorityStaticOrSiegedTarget;
                     if (ctx.siegeResearched
+                            && canTransition
+                            && !ctx.blockingBuildOrAddon
+                            && !flatOutnumberedBlock
                             && ctx.hasSiegeWorthyThreatInTriggerRange
                             && !ctx.hasEnemyCloseWhenUnsieged
                             && !ctx.hasDangerousMeleeInsideMinRange
@@ -169,13 +411,17 @@ public class TankMicro {
                 if (ctx.isSieged) {
                     boolean unpeeledMeleeSwarm = ctx.hasDangerousMeleeInsideMinRange
                             && (ctx.nearbyAlliedEscorts == 0 || ctx.meleeInsideMinRangeCount >= 3 || !ctx.hasCombatSiegeTarget);
+                    // Designated retreat rearguard holds fire to cover withdrawing allies unless swarmed in minRange
+                    if (ctx.isRetreatRearguard && !unpeeledMeleeSwarm && ctx.hasAnyValidSiegeTarget) {
+                        return TankAction.FIRE_SIEGED;
+                    }
                     // If safe (enemies cannot hit us) or Defense Matrixed, give covering fire while sieged!
                     if (ctx.defenseMatrixed || ctx.farFromFight) {
                         if (ctx.hasAnyValidSiegeTarget) {
                             return TankAction.FIRE_SIEGED;
                         }
                         // No targets left while regrouping & safe -> unsiege after short grace to rejoin army
-                        if (!recentlySawThreat && !holdLockActive) {
+                        if (!recentlySawThreat && !holdLockActive && !ctx.hasRememberedLurkerNearby && canTransition) {
                             return TankAction.UNSIEGE;
                         }
                         return TankAction.WAIT;
@@ -186,6 +432,9 @@ public class TankMicro {
                             && (holdLockActive || (ctx.hasCombatSiegeTarget && ctx.hasReadySiegeShot))) {
                         return TankAction.FIRE_SIEGED;
                     }
+                    if (!unpeeledMeleeSwarm && !canTransition) {
+                        return ctx.hasAnyValidSiegeTarget ? TankAction.FIRE_SIEGED : TankAction.WAIT;
+                    }
                     // Under active threat during REGROUP -> unsiege and retreat
                     return TankAction.UNSIEGE;
                 } else {
@@ -193,6 +442,8 @@ public class TankMicro {
                         // Safe outside enemy range while regrouping (e.g. ASS marks unsieged tanks as losing vs Cannons/Sunkens/Bunkers):
                         // siege up and shell static defense / sieged tanks from out of range!
                         if (ctx.siegeResearched
+                                && canTransition
+                                && !ctx.blockingBuildOrAddon
                                 && ctx.hasHighPriorityStaticOrSiegedTarget
                                 && !ctx.hasEnemyCloseWhenUnsieged
                                 && !ctx.hasDangerousMeleeInsideMinRange) {
@@ -210,8 +461,9 @@ public class TankMicro {
                     if (ctx.hasAnyValidSiegeTarget) {
                         return TankAction.FIRE_SIEGED;
                     }
-                    // Do not instantly unsiege on 1-frame fog flicker or if remembered static defense/tanks are ahead
-                    if (recentlySawThreat || ctx.hasRememberedThreatAhead || holdLockActive) {
+                    // Do not instantly unsiege on 1-frame fog flicker, remembered static/lurker threats, or transition cap
+                    if (recentlySawThreat || ctx.hasRememberedThreatAhead || ctx.hasRememberedLurkerNearby
+                            || holdLockActive || !canTransition) {
                         return TankAction.WAIT;
                     }
                     // Staggered leapfrog: in a contested push zone with >= 2 tanks, vanguard stays sieged
@@ -229,6 +481,8 @@ public class TankMicro {
                 }
                 // Siege immediately when spotting static defense, sieged tanks, or high-ground defenses while advancing
                 if (ctx.siegeResearched
+                        && canTransition
+                        && !ctx.blockingBuildOrAddon
                         && (ctx.hasHighPriorityStaticOrSiegedTarget
                         || (ctx.hasHighGroundDefenseAhead && !unsiegeCooldownActive))
                         && !ctx.hasEnemyCloseWhenUnsieged
@@ -239,6 +493,8 @@ public class TankMicro {
                 // 1) If nobody is covering yet in the push zone, rear tanks anchor first.
                 // 2) Once vanguard bounds >= LEAPFROG_STEP_AHEAD_PX ahead of the sieged line, vanguard sieges up.
                 if (ctx.siegeResearched
+                        && canTransition
+                        && !ctx.blockingBuildOrAddon
                         && ctx.inPushZone
                         && ctx.totalSquadTanks >= 2
                         && !unsiegeCooldownActive
@@ -255,16 +511,26 @@ public class TankMicro {
                 return TankAction.MOVE_TO_POSITION;
 
             case IDLE:
-                if (!ctx.hasMoveTarget) {
-                    return TankAction.WAIT;
-                }
                 if (ctx.isSieged) {
+                    // Always clear planned building / addon / landing footprints once hold lock has elapsed
+                    if (ctx.blockingBuildOrAddon && !holdLockActive && canTransition) {
+                        return TankAction.UNSIEGE;
+                    }
+                    if (!ctx.hasMoveTarget) {
+                        return TankAction.WAIT;
+                    }
                     // Unsiege in IDLE only if far from defend position (> 360px hysteresis), not defending, and lock elapsed
-                    if (ctx.distToMoveTarget > IDLE_UNSIEGE_MIN_DIST && !ctx.globalDefense && !holdLockActive) {
+                    if (ctx.distToMoveTarget > IDLE_UNSIEGE_MIN_DIST && !ctx.globalDefense && !holdLockActive && canTransition) {
                         return TankAction.UNSIEGE;
                     }
                     return TankAction.WAIT;
                 } else {
+                    if (ctx.blockingBuildOrAddon) {
+                        return TankAction.MOVE_TO_POSITION;
+                    }
+                    if (!ctx.hasMoveTarget) {
+                        return TankAction.WAIT;
+                    }
                     if (ctx.distToMoveTarget > IDLE_SIEGE_MAX_DIST) {
                         return TankAction.MOVE_TO_POSITION;
                     }
@@ -273,7 +539,7 @@ public class TankMicro {
                         return TankAction.MOVE_TO_POSITION;
                     }
                     if (ctx.canStopHere) {
-                        if (ctx.siegeResearched && !unsiegeCooldownActive) {
+                        if (ctx.siegeResearched && !unsiegeCooldownActive && canTransition) {
                             return TankAction.SIEGE;
                         }
                         return TankAction.STOP;
@@ -454,6 +720,25 @@ public class TankMicro {
         if (currentOrder == Order.Sieging || currentOrder == Order.Unsieging) return true;
         Order liveOrder = st.getOrder();
         return liveOrder == Order.Sieging || liveOrder == Order.Unsieging;
+    }
+
+    /**
+     * Pure helper checking whether a tank is actively transitioning or within the short
+     * command-latency grace window after issuing a siege/unsiege command.
+     */
+    public static boolean isTransitioningOrPending(
+            boolean isSieged,
+            boolean orderTransitioning,
+            int lastSiegeFrame,
+            int lastUnsiegeFrame,
+            int currentFrame) {
+        if (orderTransitioning) return true;
+        if (!isSieged && currentFrame >= lastSiegeFrame
+                && (currentFrame - lastSiegeFrame) <= PENDING_TRANSITION_GRACE_FRAMES) {
+            return true;
+        }
+        return isSieged && currentFrame >= lastUnsiegeFrame
+                && (currentFrame - lastUnsiegeFrame) <= PENDING_TRANSITION_GRACE_FRAMES;
     }
 
     /**

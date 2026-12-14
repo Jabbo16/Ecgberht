@@ -918,8 +918,8 @@ public class UtilMicro {
     }
 
     public static Position predictUnitPosition(UnitInfo unit, int frames) {
-        if (unit == null) return null;
-        if (unit.speed == 0.0) return unit.lastPosition;
+        if (unit == null || unit.lastPosition == null) return null;
+        if (!unit.visible || unit.unit == null || unit.speed == 0.0) return unit.lastPosition;
         return unit.lastPosition.add(new Position((int) (frames * unit.unit.getVelocityX()), (int) (frames * unit.unit.getVelocityY())));
     }
 
