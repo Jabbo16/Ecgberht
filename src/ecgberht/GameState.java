@@ -434,7 +434,9 @@ public class GameState {
                 if (eco.refineriesAssigned.containsKey(w.getValue())) {
                     eco.refineriesAssigned.put(w.getValue(), Math.max(0, eco.refineriesAssigned.get(w.getValue()) - 1));
                 }
-                gw.stop(false);
+                if (!gw.isIdle() && !gw.isGatheringMinerals()) {
+                    ecgberht.Util.UtilMicro.stop(gw);
+                }
                 workerIdle.add(gw);
             }
         }
@@ -474,14 +476,19 @@ public class GameState {
         for (Worker u : removeTask) {
             eco.workerTask.remove(u);
             if (u != null && u.exists()) {
-                u.stop(false);
+                if (!u.isIdle() && !u.isGatheringMinerals()) {
+                    ecgberht.Util.UtilMicro.stop(u);
+                }
                 workerIdle.add(u);
             }
         }
         eco.mining = eco.workerMining.size();
 
         if (!getStrat().name.equals("PlasmaWraithHell")) {
-            if (chosenScout != null && ((Worker) chosenScout).isIdle()) {
+            if (chosenScout != null && shouldReclaimIdleWorker(
+                    ((Worker) chosenScout).isIdle(),
+                    frameCount - chosenScout.getLastCommandFrame(),
+                    24)) {
                 workerIdle.add((Worker) chosenScout);
                 chosenScout = null;
             }
@@ -521,7 +528,10 @@ public class GameState {
             }
             Position bCenter = Util.getUnitCenterPosition(bTile.toPosition(), bType);
             if (!mineralWalking && !isIslandCCOnIsland
-                    && (builder.isIdle() || builder.isGatheringGas() || builder.isGatheringMinerals())
+                    && shouldReclaimIdleWorker(
+                            builder.isIdle() || builder.isGatheringGas() || builder.isGatheringMinerals(),
+                            frameCount - builder.getLastCommandFrame(),
+                            20)
                     && Util.broodWarDistance(builder.getPosition(), bCenter) > 160) {
                 aux3.add(builder);
                 workerIdle.add(builder);
@@ -533,7 +543,11 @@ public class GameState {
         List<Unit> aux5 = new ArrayList<>();
         for (Worker r : eco.workerDefenders.keySet()) {
             if (!r.exists()) aux5.add(r);
-            else if (!ecgberht.Util.UtilMicro.isMineralWalking(r) && (r.isIdle() || r.isGatheringMinerals())) {
+            else if (!ecgberht.Util.UtilMicro.isMineralWalking(r)
+                    && shouldReclaimIdleWorker(
+                            r.isIdle() || r.isGatheringMinerals(),
+                            frameCount - r.getLastCommandFrame(),
+                            16)) {
                 workerIdle.add(r);
                 aux5.add(r);
             }
@@ -755,10 +769,25 @@ public class GameState {
         return (int) (rate * frames);
     }
 
+    /**
+     * Pure latency-grace guard for reclaiming scouts/builders/defenders back into workerIdle.
+     * Prevents immediate Harvest1 <-> Move tug-of-war while BWAPI latency hides newly issued Move orders.
+     */
+    public static boolean shouldReclaimIdleWorker(
+            boolean isIdleOrWrongOrder,
+            int framesSinceLastCmd,
+            int minGraceFrames) {
+        return isIdleOrWrongOrder && framesSinceLastCmd >= minGraceFrames;
+    }
+
     void mineralLocking() {
         for (Entry<Worker, MineralPatch> u : eco.workerMining.entrySet()) {
             Worker w = u.getKey();
             if (w == null || !w.exists() || frameCount - w.getLastCommandFrame() < 8) continue;
+            if (w.equals(chosenScout) || eco.workerBuild.containsKey(w) || eco.workerTask.containsKey(w)
+                    || eco.repairerTask.containsKey(w) || eco.workerDefenders.containsKey(w)) {
+                continue;
+            }
             if (w.isIdle()) {
                 if (w.isCarryingMinerals() || w.isCarryingGas()) {
                     w.returnCargo(false);

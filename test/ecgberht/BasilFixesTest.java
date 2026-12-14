@@ -149,4 +149,23 @@ public class BasilFixesTest {
                 ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.DropCheckOutcome.WAIT,
                 ecgberht.BehaviourTrees.IslandExpansion.CheckDropped.evaluateDropState(true, false, true, true, "MOVING"));
     }
+
+    @Test
+    void workerOscillationAndRepairHysteresis_preventHarvestMoveAndStopLoops() {
+        // Latency grace prevents reclaiming freshly-dispatched scout/builder into workerIdle -> CollectMineral
+        assertFalse(GameState.shouldReclaimIdleWorker(true, 4, 24),
+                "Scout SCV must not be reclaimed during BWAPI latency window");
+        assertFalse(GameState.shouldReclaimIdleWorker(true, 15, 20),
+                "Builder SCV still showing isGatheringMinerals during latency must not be evicted");
+        assertTrue(GameState.shouldReclaimIdleWorker(true, 24, 24));
+        assertFalse(GameState.shouldReclaimIdleWorker(false, 100, 20));
+
+        // Low-mineral repair hysteresis prevents 6-frame Move->Stop->Harvest1 loops across SCVs
+        assertFalse(ecgberht.BehaviourTrees.Repair.CheckBuildingFlames.shouldReleaseRepairerForLowMinerals(0, false, 12),
+                "Brief mineral dip right after assigning repair must not immediately kick SCV off repair");
+        assertTrue(ecgberht.BehaviourTrees.Repair.CheckBuildingFlames.shouldReleaseRepairerForLowMinerals(0, false, 40));
+        assertFalse(ecgberht.BehaviourTrees.Repair.CheckBuildingFlames.shouldReleaseRepairerForLowMinerals(0, true, 100),
+                "Bunker repairers must never be released due to low minerals");
+        assertFalse(ecgberht.BehaviourTrees.Repair.CheckBuildingFlames.shouldReleaseRepairerForLowMinerals(5, false, 100));
+    }
 }

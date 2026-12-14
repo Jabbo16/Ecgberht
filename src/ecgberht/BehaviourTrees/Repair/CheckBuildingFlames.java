@@ -161,6 +161,21 @@ public class CheckBuildingFlames extends BrainAction {
         return false;
     }
 
+    public static final int REPAIR_ASSIGN_MIN_MINERALS = 15;
+    public static final int REPAIR_LOW_MINERAL_GRACE_FRAMES = 36;
+
+    /**
+     * Hysteresis guard for low-mineral repair release: avoids 6-frame Move->Stop->Harvest1 loops
+     * when minerals briefly dip to 0 as a Marine/SCV queues up and immediately returns to 8m.
+     */
+    public static boolean shouldReleaseRepairerForLowMinerals(
+            int minerals,
+            boolean isBunker,
+            int assignedElapsedFrames) {
+        if (isBunker || minerals >= 2) return false;
+        return assignedElapsedFrames >= REPAIR_LOW_MINERAL_GRACE_FRAMES;
+    }
+
     private boolean canAssignBuildingRepair(Building b, int desiredCount, int maxDistPx) {
         if (b == null || !b.exists() || !b.isCompleted() || b.isFlying() || !(b instanceof Mechanical)) return false;
         if (desiredCount <= 0) return false;
@@ -195,7 +210,9 @@ public class CheckBuildingFlames extends BrainAction {
                 int assignedAt = repairAssignFrame.computeIfAbsent(repairer.getId(), k -> frame);
                 if (target == null || !target.exists()
                         || (target instanceof Building && ((Building) target).isFlying() && !isNearOwnBase(target, MOBILE_REPAIR_RELEASE_RADIUS_PX))) {
-                    repairer.stop(false);
+                    if (!repairer.isIdle() && !repairer.isGatheringMinerals()) {
+                        ecgberht.Util.UtilMicro.stop(repairer);
+                    }
                     gameState.workerIdle.add(repairer);
                     toRemove.add(repairer);
                     continue;
@@ -203,7 +220,8 @@ public class CheckBuildingFlames extends BrainAction {
                 boolean mobileLeftBase = (target instanceof MobileUnit
                         || (target instanceof Building && ((Building) target).isFlying()))
                         && !isNearOwnBase(target, MOBILE_REPAIR_RELEASE_RADIUS_PX);
-                boolean outOfMinerals = gameState.getPlayer().minerals() < 2 && !(target instanceof Bunker);
+                boolean outOfMinerals = shouldReleaseRepairerForLowMinerals(
+                        gameState.getPlayer().minerals(), target instanceof Bunker, frame - assignedAt);
                 boolean keepBunkerPrePos = target instanceof Bunker
                         && ((cheesed && Util.countBuildingAll(UnitType.Terran_Command_Center) < 2) || fastExpanding);
                 boolean stuckRepairer = target.maxHitPoints() != target.getHitPoints()
@@ -212,7 +230,9 @@ public class CheckBuildingFlames extends BrainAction {
                     if (stuckRepairer) {
                         failedRepairTargets.put(target.getId(), frame + FAILED_TARGET_COOLDOWN_FRAMES);
                     }
-                    repairer.stop(false);
+                    if (!repairer.isIdle() && !repairer.isGatheringMinerals()) {
+                        ecgberht.Util.UtilMicro.stop(repairer);
+                    }
                     gameState.workerIdle.add(repairer);
                     toRemove.add(repairer);
                     continue;
@@ -236,7 +256,9 @@ public class CheckBuildingFlames extends BrainAction {
                     if (repairer.getDistance(target) > 3 * 32)
                         ecgberht.Util.UtilMicro.moveSCV(repairer, target.getPosition());
                 } else {
-                    repairer.stop(false);
+                    if (!repairer.isIdle() && !repairer.isGatheringMinerals()) {
+                        ecgberht.Util.UtilMicro.stop(repairer);
+                    }
                     gameState.workerIdle.add(repairer);
                     toRemove.add(repairer);
                 }
@@ -260,8 +282,8 @@ public class CheckBuildingFlames extends BrainAction {
                     return BrainStatus.SUCCESS;
                 }
             }
-            // Do not assign new non-Bunker repair tasks when minerals are too low (prevents release/reassign thrashing)
-            if (gameState.getPlayer().minerals() < 5) {
+            // Do not assign new non-Bunker repair tasks when minerals are low (hysteresis stops release/reassign thrashing)
+            if (gameState.getPlayer().minerals() < REPAIR_ASSIGN_MIN_MINERALS) {
                 return BrainStatus.FAILURE;
             }
             // 2. Missile Turrets (up to 2 SCVs under focus fire so turrets survive Mutas/Wraiths)
