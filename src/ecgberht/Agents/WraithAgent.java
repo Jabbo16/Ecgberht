@@ -66,7 +66,8 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
 
             boolean cloakResearched = getGs().getPlayer().hasResearched(TechType.Cloaking_Field);
             boolean isCloaked = unit.isCloaked();
-            boolean isDetected = unit.isDetected();
+            // In BWAPI, isDetected() is always true for uncloaked units; only meaningful once cloaked!
+            boolean isDetected = isCloaked && unit.isDetected();
             boolean inDetectorGrid = threatMap != null && threatMap.isDetectedAtPos(myPos);
             boolean safelyCloaked = isCloaked && !isDetected && !inDetectorGrid
                     && unit.getEnergy() > WraithTactics.CLOAK_LOW_ENERGY_RETREAT;

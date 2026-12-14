@@ -9,7 +9,7 @@ import org.openbw.bwapi4j.type.UnitType;
  */
 public class WraithTactics {
 
-    public static final int CLOAK_MIN_ENERGY_TO_ACTIVATE = 45;
+    public static final int CLOAK_MIN_ENERGY_TO_ACTIVATE = 35;
     public static final int CLOAK_LOW_ENERGY_RETREAT = 15;
     public static final int CLOAK_MIN_HOLD_FRAMES = 48; // ~2 seconds minimum cloak hold
     public static final int LOW_HP_RETREAT_THRESHOLD = 42; // 35% of 120 HP
@@ -70,15 +70,15 @@ public class WraithTactics {
             }
         }
 
-        // 2. Cloak management: activate cloak when facing non-detector AA (Marines/Hydras/Dragoons)
-        //    with sufficient energy to stay and slaughter workers safely.
+        // 2. Cloak management: activate cloak when facing non-detector AA (Marines/Hydras/Dragoons/Mutas/Scourge)
+        //    with sufficient energy. Note: in BWAPI unit.isDetected() is always TRUE while uncloaked,
+        //    so before cloaking we check !ctx.inDetectorGrid (actual enemy detector coverage), NOT !ctx.isDetected!
         if (!ctx.isCloaked
                 && ctx.cloakResearched
-                && !ctx.isDetected
                 && !ctx.inDetectorGrid
                 && ctx.energy >= CLOAK_MIN_ENERGY_TO_ACTIVATE
-                && (ctx.hasNonDetectorAirThreatNearby || ctx.currentTileAirThreat > 0.0)
-                && (ctx.hasValidTarget || ctx.currentTileAirThreat >= 8.0)) {
+                && (ctx.hasNonDetectorAirThreatNearby || ctx.currentTileAirThreat > 0.0 || ctx.attackedByAirThreat)
+                && (ctx.hasValidTarget || ctx.currentTileAirThreat >= 6.0 || ctx.attackedByAirThreat)) {
             return WraithAction.CLOAK;
         }
 

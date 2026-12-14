@@ -270,6 +270,11 @@ public class StrategyManager {
         if (hasWraiths) {
             strat.techToResearch.add(org.openbw.bwapi4j.type.TechType.Cloaking_Field);
         }
+
+        if (getGs().enemyRace == Race.Zerg
+                && strat.buildUnits.contains(UnitType.Terran_Science_Facility)) {
+            strat.techToResearch.add(org.openbw.bwapi4j.type.TechType.Irradiate);
+        }
     }
 
     private boolean alwaysZealotRushes() {

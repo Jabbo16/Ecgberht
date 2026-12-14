@@ -65,14 +65,27 @@ public class WraithTacticsTest {
     void cloakLogic_doesNotWasteCloakAtLowEnergyAndRespectsHoldHysteresis() {
         WraithDecisionContext ctx = new WraithDecisionContext();
         ctx.cloakResearched = true;
-        ctx.energy = 30; // < 45 minimum to activate
+        ctx.isDetected = true; // BWAPI always reports isDetected()==true for uncloaked units!
+        ctx.inDetectorGrid = false;
+        ctx.energy = 30; // < 35 minimum to activate
         ctx.currentTileAirThreat = 15.0;
         ctx.hasNonDetectorAirThreatNearby = true;
         ctx.weaponReady = false;
         assertEquals(WraithAction.DODGE_AA, WraithTactics.decideAction(ctx));
 
-        // Hold hysteresis: don't immediately decloak 10 frames after cloaking
+        // Enough energy even with BWAPI uncloaked isDetected=true -> MUST activate cloak!
+        ctx.energy = 40;
+        assertEquals(WraithAction.CLOAK, WraithTactics.decideAction(ctx),
+                "Uncloaked Wraith must activate Cloak even when BWAPI reports isDetected=true");
+
+        // Inside actual enemy detector coverage -> do NOT waste cloak
+        ctx.inDetectorGrid = true;
+        assertEquals(WraithAction.DODGE_AA, WraithTactics.decideAction(ctx));
+        ctx.inDetectorGrid = false;
+
+        // Hold hysteresis: don't immediately decloak 15 frames after cloaking
         ctx.isCloaked = true;
+        ctx.isDetected = false;
         ctx.energy = 50;
         ctx.currentTileAirThreat = 0.0;
         ctx.hasNonDetectorAirThreatNearby = false;
