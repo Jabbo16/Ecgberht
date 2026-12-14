@@ -25,6 +25,7 @@ public class BuildingMap implements Cloneable {
     private final static Map<String, Integer> failedPlacementCounts = new HashMap<>();
     private final static Map<TilePosition, Integer> destroyedCCCooldowns = new HashMap<>();
     private final static Map<String, int[]> killedBuildingZones = new HashMap<>();
+    private final static Map<String, Integer> killedZoneCounts = new HashMap<>();
 
     public static void resetStaticState() {
         tilesArea.clear();
@@ -32,6 +33,7 @@ public class BuildingMap implements Cloneable {
         failedPlacementCounts.clear();
         destroyedCCCooldowns.clear();
         killedBuildingZones.clear();
+        killedZoneCounts.clear();
     }
 
     public static int computeBackoffDuration(int failureCount, int baseDurationFrames) {
@@ -70,12 +72,16 @@ public class BuildingMap implements Cloneable {
     }
 
     /**
-     * Records a short local cooldown around a building that was just destroyed or cancelled under fire,
-     * stopping immediate Turret/Bunker/ScienceFacility/Refinery rebuild loops on the same contested spot.
+     * Records a local cooldown around a building that was just destroyed or cancelled under fire,
+     * with exponential backoff on repeated losses in the same 4x4 tile sector to stop 18-36x
+     * cancel-and-rebuild loops on contested spots.
      */
     public static void markKilledBuildingZone(TilePosition tp, UnitType type, int currentFrame, int cooldownFrames) {
         if (tp == null || type == null || cooldownFrames <= 0) return;
-        killedBuildingZones.put(placementKey(tp, type), new int[]{tp.getX(), tp.getY(), type.getId(), currentFrame + cooldownFrames});
+        String sectorKey = (tp.getX() / 4) + "," + (tp.getY() / 4) + ":" + type.getId();
+        int repeatCount = killedZoneCounts.merge(sectorKey, 1, Integer::sum);
+        int effectiveDuration = computeBackoffDuration(repeatCount, cooldownFrames);
+        killedBuildingZones.put(placementKey(tp, type), new int[]{tp.getX(), tp.getY(), type.getId(), currentFrame + effectiveDuration});
     }
 
     public static boolean isNearKilledBuildingZone(TilePosition tp, UnitType type, int currentFrame, double radiusTiles) {

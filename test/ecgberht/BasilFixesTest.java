@@ -168,4 +168,32 @@ public class BasilFixesTest {
                 "Bunker repairers must never be released due to low minerals");
         assertFalse(ecgberht.BehaviourTrees.Repair.CheckBuildingFlames.shouldReleaseRepairerForLowMinerals(5, false, 100));
     }
+
+    @Test
+    void bunkerUnloadBackoffAndContestedZoneBackoff_stopSpamLoops() {
+        // Bunker unload hysteresis: hold >=72f after garrison, then back off 48 -> 120 -> 240f if blocked
+        assertFalse(SquadManager.shouldUnloadBunker(0, false, 200, 200, 0));
+        assertFalse(SquadManager.shouldUnloadBunker(4, true, 200, 200, 0));
+        assertFalse(SquadManager.shouldUnloadBunker(4, false, 40, 200, 0),
+                "Must wait BUNKER_MIN_GARRISON_HOLD_FRAMES (72f) before unloading");
+        assertTrue(SquadManager.shouldUnloadBunker(4, false, 72, 48, 0));
+        assertFalse(SquadManager.shouldUnloadBunker(4, false, 200, 80, 1),
+                "1 failed unload backs off to 120f");
+        assertTrue(SquadManager.shouldUnloadBunker(4, false, 200, 120, 1));
+        assertFalse(SquadManager.shouldUnloadBunker(4, false, 500, 180, 2),
+                "2+ failed unloads back off to 240f");
+        assertTrue(SquadManager.shouldUnloadBunker(4, false, 500, 240, 2));
+
+        // Contested zone exponential backoff stops 36x Turret cancel-rebuild loops
+        BuildingMap.resetStaticState();
+        TilePosition spot = new TilePosition(70, 122);
+        BuildingMap.markKilledBuildingZone(spot, UnitType.Terran_Missile_Turret, 1000, 24 * 25);
+        assertFalse(BuildingMap.isNearKilledBuildingZone(spot, UnitType.Terran_Missile_Turret, 1000 + 24 * 25, 4.5));
+        // 2nd loss in same 4x4 sector -> 3x duration (75s)
+        BuildingMap.markKilledBuildingZone(new TilePosition(71, 121), UnitType.Terran_Missile_Turret, 2000, 24 * 25);
+        assertTrue(BuildingMap.isNearKilledBuildingZone(spot, UnitType.Terran_Missile_Turret, 2000 + 24 * 50, 4.5));
+        // 3rd loss in same sector -> 10x duration (250s)
+        BuildingMap.markKilledBuildingZone(spot, UnitType.Terran_Missile_Turret, 4000, 24 * 25);
+        assertTrue(BuildingMap.isNearKilledBuildingZone(spot, UnitType.Terran_Missile_Turret, 4000 + 24 * 200, 4.5));
+    }
 }

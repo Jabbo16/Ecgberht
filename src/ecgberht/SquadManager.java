@@ -20,6 +20,11 @@ public class SquadManager {
 
     public Map<Integer, Squad> squads = new TreeMap<>();
     private final Map<Integer, Integer> lastBunkerUnloadFrame = new java.util.HashMap<>();
+    private final Map<Integer, Integer> lastBunkerGarrisonFrame = new java.util.HashMap<>();
+    private final Map<Integer, Integer> lastBunkerUnloadLoadedCount = new java.util.HashMap<>();
+    private final Map<Integer, Integer> bunkerFailedUnloadStreak = new java.util.HashMap<>();
+
+    public static final int BUNKER_MIN_GARRISON_HOLD_FRAMES = 72; // 3s hysteresis before unloading
 
     /**
      * Pure guard for Bunker boarding commands: stops spamming rightClick against a full Bunker
@@ -32,6 +37,22 @@ public class SquadManager {
             int framesSinceLastCmd) {
         if (bunkerLoadedCount >= 4 || marineInTransport || alreadyEnteringThisBunker) return false;
         return framesSinceLastCmd >= 16;
+    }
+
+    /**
+     * Pure hysteresis and backoff guard for Bunker.unloadAll(): prevents load/unload chatter
+     * when enemies hover near 576px and prevents 150+ UnloadAll loops if a Bunker exit is blocked.
+     */
+    public static boolean shouldUnloadBunker(
+            int loadedCount,
+            boolean shouldGarrison,
+            int framesSinceGarrison,
+            int framesSinceLastUnload,
+            int failedUnloadStreak) {
+        if (loadedCount <= 0 || shouldGarrison) return false;
+        if (framesSinceGarrison < BUNKER_MIN_GARRISON_HOLD_FRAMES) return false;
+        int minCooldown = failedUnloadStreak <= 0 ? 48 : (failedUnloadStreak == 1 ? 120 : 240);
+        return framesSinceLastUnload >= minCooldown;
     }
 
     public void createSquads(List<Cluster> friendly) {
@@ -223,6 +244,11 @@ public class SquadManager {
 
             if (shouldGarrison) {
                 int loadedCount = bunker.getLoadedUnits().size();
+                if (loadedCount > 0) {
+                    lastBunkerGarrisonFrame.put(bunker.getId(), frame);
+                    bunkerFailedUnloadStreak.remove(bunker.getId());
+                    lastBunkerUnloadLoadedCount.remove(bunker.getId());
+                }
                 // Count Marines already inside or walking to this Bunker
                 int walkingCount = 0;
                 for (UnitInfo u : assigned) {
@@ -273,12 +299,27 @@ public class SquadManager {
                     m.rightClick(bunker, false);
                 }
             } else {
-                int lastUnload = lastBunkerUnloadFrame.getOrDefault(bunker.getId(), -1000);
-                if (!bunker.getLoadedUnits().isEmpty()
-                        && frame - lastUnload >= 16
-                        && frame - bunker.getLastCommandFrame() >= 8) {
-                    lastBunkerUnloadFrame.put(bunker.getId(), frame);
-                    bunker.unloadAll();
+                int bid = bunker.getId();
+                int loadedNow = bunker.getLoadedUnits().size();
+                if (loadedNow == 0) {
+                    bunkerFailedUnloadStreak.remove(bid);
+                    lastBunkerUnloadLoadedCount.remove(bid);
+                } else {
+                    int lastUnload = lastBunkerUnloadFrame.getOrDefault(bid, -1000);
+                    int lastGarrison = lastBunkerGarrisonFrame.getOrDefault(bid, -1000);
+                    int streak = bunkerFailedUnloadStreak.getOrDefault(bid, 0);
+                    if (shouldUnloadBunker(loadedNow, false, frame - lastGarrison, frame - lastUnload, streak)
+                            && frame - bunker.getLastCommandFrame() >= 8) {
+                        Integer prevLoaded = lastBunkerUnloadLoadedCount.get(bid);
+                        if (prevLoaded != null && loadedNow >= prevLoaded) {
+                            bunkerFailedUnloadStreak.put(bid, streak + 1);
+                        } else {
+                            bunkerFailedUnloadStreak.put(bid, 0);
+                        }
+                        lastBunkerUnloadLoadedCount.put(bid, loadedNow);
+                        lastBunkerUnloadFrame.put(bid, frame);
+                        bunker.unloadAll();
+                    }
                 }
                 assigned.clear();
             }
