@@ -134,6 +134,35 @@ public class StrategyManager {
         return frameCount >= 24 * 210 && (enemyStaticDefenses >= 2 || enemyHasTier2Tech);
     }
 
+    /**
+     * Pressure-aware proxy exit gate (prevents exiting winning ProxyEightRax cheeses too early):
+     * keeps pressing the cheese past 03:30 and up to 07:30 whenever our Marines/militia are actively
+     * inside/at the enemy base with a strong force and the opponent has neither 2+ static defenses
+     * nor a defending Tier-2 army.
+     */
+    public static boolean shouldExitProxyEarly(
+            int frameCount,
+            int enemyCompletedStaticDefenses,
+            boolean enemyHasCompletedTier2Tech,
+            boolean hasUnitsPressuringEnemyBase,
+            int myProxyArmySize,
+            int estimatedEnemyArmySize) {
+        if (frameCount < 24 * 210) return false;        // never abort before 03:30
+        if (frameCount >= 24 * 60 * 7 + 24 * 30) return true; // 07:30 absolute cap
+
+        boolean activelyWinningPush = hasUnitsPressuringEnemyBase
+                && myProxyArmySize >= 4
+                && enemyCompletedStaticDefenses < 2
+                && estimatedEnemyArmySize <= myProxyArmySize + 2;
+        if (activelyWinningPush) {
+            // Only abort a live winning push if opponent finished Tier 2 AND has matched our army
+            return enemyHasCompletedTier2Tech && estimatedEnemyArmySize >= myProxyArmySize;
+        }
+        if (frameCount >= 24 * 60 * 5) return true; // 05:00 cap once push is stalled/repelled
+        if (enemyCompletedStaticDefenses >= 2) return true;
+        return enemyHasCompletedTier2Tech && estimatedEnemyArmySize >= myProxyArmySize;
+    }
+
     void choose14CCTransition() {
         double C = 0.75;
         int totalGamesPlayed = getGs().learningManager.getEnemyInfo().wins + getGs().learningManager.getEnemyInfo().losses;

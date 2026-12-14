@@ -120,13 +120,49 @@ public class Ecgberht implements BWEventListener {
                 transition();
             }
             if (gs.getStrat().proxy) {
-                int enemyStaticDef = IntelligenceAgency.getNumberEnemyType(UnitType.Zerg_Sunken_Colony)
-                        + IntelligenceAgency.getNumberEnemyType(UnitType.Protoss_Photon_Cannon)
-                        + IntelligenceAgency.getNumberEnemyType(UnitType.Terran_Bunker);
-                boolean enemyTier2 = IntelligenceAgency.enemyHasType(
-                        UnitType.Zerg_Lair, UnitType.Zerg_Spire, UnitType.Zerg_Hydralisk_Den,
-                        UnitType.Protoss_Robotics_Facility, UnitType.Protoss_Stargate, UnitType.Terran_Factory);
-                if (StrategyManager.shouldExitProxyEarly(gs.frameCount, enemyStaticDef, enemyTier2)) {
+                int enemyStaticDef = 0;
+                boolean enemyCompletedTier2 = false;
+                for (UnitInfo e : gs.unitStorage.getEnemyUnits().values()) {
+                    if (e == null || e.unitType == null) continue;
+                    if (e.completed && (e.unitType == UnitType.Zerg_Sunken_Colony
+                            || e.unitType == UnitType.Protoss_Photon_Cannon
+                            || e.unitType == UnitType.Terran_Bunker)) {
+                        enemyStaticDef++;
+                    }
+                    if ((e.completed && (e.unitType == UnitType.Zerg_Lair
+                            || e.unitType == UnitType.Zerg_Spire
+                            || e.unitType == UnitType.Zerg_Hydralisk_Den
+                            || e.unitType == UnitType.Protoss_Robotics_Facility
+                            || e.unitType == UnitType.Protoss_Stargate
+                            || e.unitType == UnitType.Terran_Factory))
+                            || e.unitType == UnitType.Zerg_Mutalisk
+                            || e.unitType == UnitType.Zerg_Lurker
+                            || e.unitType == UnitType.Protoss_Reaver
+                            || e.unitType == UnitType.Terran_Vulture
+                            || e.unitType == UnitType.Terran_Siege_Tank_Tank_Mode) {
+                        enemyCompletedTier2 = true;
+                    }
+                }
+                List<Base> enemyBases = gs.getConfirmedEnemyBases(false);
+                int unitsNearEnemyBase = 0;
+                if (!enemyBases.isEmpty()) {
+                    for (UnitInfo ally : gs.mil.myArmy) {
+                        if (ally == null || ally.unit == null || !ally.unit.exists()) continue;
+                        Position aPos = ally.unit.getPosition();
+                        for (Base eb : enemyBases) {
+                            if (eb != null && aPos.getDistance(eb.getCenter()) <= 650.0) {
+                                unitsNearEnemyBase++;
+                                break;
+                            }
+                        }
+                    }
+                }
+                boolean pressuringEnemyBase = unitsNearEnemyBase >= 2;
+                int myProxyArmy = gs.getArmySize();
+                int estEnemyArmy = gs.macro.estimateEnemyArmySize(gs);
+                if (StrategyManager.shouldExitProxyEarly(
+                        gs.frameCount, enemyStaticDef, enemyCompletedTier2,
+                        pressuringEnemyBase, myProxyArmy, estEnemyArmy)) {
                     gs.scipio.chooseProxyTransition();
                     List<UnitInfo> workersToDelete = new ArrayList<>();
                     for (UnitInfo u : gs.mil.myArmy) {

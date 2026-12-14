@@ -69,6 +69,18 @@ public class BasilFixesTest {
         assertFalse(StrategyManager.shouldExitProxyEarly(24 * 210, 1, false));
         // 5:00 hard cap -> always exit proxy
         assertTrue(StrategyManager.shouldExitProxyEarly(24 * 300, 0, false));
+
+        // Pressure-aware overload: keep pushing a winning cheese past 03:30 and 05:00!
+        assertFalse(StrategyManager.shouldExitProxyEarly(24 * 240, 1, true, true, 7, 3),
+                "Active winning push against 1 Sunken + outnumbered enemy must NOT exit at 04:00");
+        assertFalse(StrategyManager.shouldExitProxyEarly(24 * 330, 0, false, true, 8, 2),
+                "Active winning push past 05:00 must keep finishing the enemy base");
+        assertTrue(StrategyManager.shouldExitProxyEarly(24 * 330, 0, false, false, 3, 4),
+                "Stalled/repelled push past 05:00 exits cleanly");
+        assertTrue(StrategyManager.shouldExitProxyEarly(24 * 240, 2, false, true, 6, 4),
+                "2+ completed static defenses exits proxy cleanly");
+        assertTrue(StrategyManager.shouldExitProxyEarly(24 * 60 * 7 + 24 * 30, 0, false, true, 8, 2),
+                "07:30 absolute cap prevents infinite 1-base stalemate");
     }
 
     @Test
