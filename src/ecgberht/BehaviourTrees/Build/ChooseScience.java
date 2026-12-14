@@ -41,7 +41,8 @@ public class ChooseScience extends BrainAction {
             boolean urgentDtScience = IntelligenceAgency.enemyHasType(
                     UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives,
                     UnitType.Protoss_Arbiter, UnitType.Protoss_Arbiter_Tribunal,
-                    UnitType.Zerg_Lurker, UnitType.Zerg_Defiler);
+                    UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg,
+                    UnitType.Zerg_Hive, UnitType.Zerg_Defiler_Mound, UnitType.Zerg_Defiler);
             ecgberht.Modules.MacroManager.MacroContext ctx = gameState.macro.buildContext(gameState);
             if (urgentOnly && !shouldAllowUrgentScienceFacility(
                     urgentDtScience,

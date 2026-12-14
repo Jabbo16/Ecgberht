@@ -370,5 +370,18 @@ public class BasilFixesTest {
         assertFalse(ecgberht.BehaviourTrees.Training.ChooseMedic.canTrainMoreMedics(3, 16, 4));
         assertFalse(ecgberht.BehaviourTrees.Training.ChooseMedic.canTrainMoreMedics(14, 80, 0),
                 "Alive Medics must be hard-capped at 14 to prevent gas starvation");
+
+        // Wraiths yield Starport/gas to the first Science Vessel vs Lurkers/Hive/Defilers/DTs
+        assertTrue(ecgberht.BehaviourTrees.Training.ChooseWraith.shouldYieldStarportForUrgentVessel(
+                "BioMechFE", false, true, 0, true));
+        assertFalse(ecgberht.BehaviourTrees.Training.ChooseWraith.shouldYieldStarportForUrgentVessel(
+                "BioMechFE", false, true, 1, true),
+                "Once 1st Science Vessel exists, Wraiths are allowed again");
+        assertFalse(ecgberht.BehaviourTrees.Training.ChooseWraith.shouldYieldStarportForUrgentVessel(
+                "TwoPortWraith", false, true, 0, true),
+                "Dedicated Wraith openers are not blocked");
+        assertFalse(ecgberht.BehaviourTrees.Training.ChooseWraith.shouldYieldStarportForUrgentVessel(
+                "BioMechFE", true, true, 0, true),
+                "Island maps still allow Wraiths");
     }
 }

@@ -31,7 +31,8 @@ public class ChooseSituationalUnit extends BrainAction {
             boolean cloakOrSpellThreatEarly = IntelligenceAgency.enemyHasType(
                     UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives,
                     UnitType.Protoss_Arbiter, UnitType.Protoss_Arbiter_Tribunal,
-                    UnitType.Zerg_Lurker, UnitType.Zerg_Defiler);
+                    UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg,
+                    UnitType.Zerg_Hive, UnitType.Zerg_Defiler_Mound, UnitType.Zerg_Defiler);
             int vesselCountEarly = Util.countUnitTypeSelf(UnitType.Terran_Science_Vessel);
             boolean urgentFirstVesselNeeded = cloakOrSpellThreatEarly && vesselCountEarly == 0;
             boolean wantIslandDropship = !gameState.islandBases.isEmpty() && existingDropships == 0 && !urgentFirstVesselNeeded;
@@ -112,11 +113,12 @@ public class ChooseSituationalUnit extends BrainAction {
                 }
             }
             
-            // Science Vessels: urgent detection & spell counter against DTs, Lurkers, Arbiters, and Defilers
+            // Science Vessels: urgent detection & spell counter against DTs, Lurkers, Arbiters, Hive, and Defilers
             boolean urgentDetectionOrSpellThreat = IntelligenceAgency.enemyHasType(
                     UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives,
                     UnitType.Protoss_Arbiter, UnitType.Protoss_Arbiter_Tribunal,
-                    UnitType.Zerg_Lurker, UnitType.Zerg_Defiler);
+                    UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg,
+                    UnitType.Zerg_Hive, UnitType.Zerg_Defiler_Mound, UnitType.Zerg_Defiler);
             int vesselCount = Util.countUnitTypeSelf(UnitType.Terran_Science_Vessel);
             int targetMaxVessels = urgentDetectionOrSpellThreat ? Math.max(2, gameState.maxVessels) : gameState.maxVessels;
             if (vesselCount >= targetMaxVessels || gameState.eco.workerMining.isEmpty())
