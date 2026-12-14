@@ -264,3 +264,46 @@ def test_analyze_screp_summarizes_both_players_and_deduplicates_build_retries():
     assert [e["unit"] for e in ob["opening_events"]] == ["Hatchery", "Spawning Pool", "Lair"]
     assert ob["research_timings"][0]["item"] == "Metabolic Boost"
     assert ob["units_produced"]["Zergling"] == 8
+
+
+def test_analyze_screp_detects_screp_attackmove_pingpong_moveunload_and_all_chat_formats():
+    fake_screp = {
+        "Header": {
+            "Map": "Heartbreak Ridge",
+            "Frames": 4800,
+            "Type": {"Name": "Melee"},
+            "Players": [
+                {"SlotID": 1, "ID": 0, "Name": "Ecgberht", "Race": {"Name": "Terran"}, "Type": {"Name": "Human"}, "Team": 1},
+                {"SlotID": 2, "ID": 1, "Name": "OpponentProtoss", "Race": {"Name": "Protoss"}, "Type": {"Name": "Human"}, "Team": 2},
+            ],
+        },
+        "Computed": {"WinnerTeam": 2, "PlayerDescs": []},
+        "Commands": {
+            "Cmds": [
+                {
+                    "Frame": 1,
+                    "PlayerID": 0,
+                    "SenderSlotID": 1,
+                    "Type": {"Name": "Chat"},
+                    "Message": "I dont know you that well yet, lets pick FullMech",
+                },
+                # Actual screp order names: AttackMove & Attack1 alternating with Move
+                {"Frame": 3000, "PlayerID": 0, "Type": {"Name": "Select"}, "UnitTags": [5567]},
+                {"Frame": 3001, "PlayerID": 0, "Type": {"Name": "Targeted Order"}, "Order": {"Name": "AttackMove"}},
+                {"Frame": 3002, "PlayerID": 0, "Type": {"Name": "Targeted Order"}, "Order": {"Name": "Move"}},
+                {"Frame": 3003, "PlayerID": 0, "Type": {"Name": "Targeted Order"}, "Order": {"Name": "Attack1"}},
+                {"Frame": 3004, "PlayerID": 0, "Type": {"Name": "Targeted Order"}, "Order": {"Name": "Move"}},
+                {"Frame": 3005, "PlayerID": 0, "Type": {"Name": "Targeted Order"}, "Order": {"Name": "AttackMove"}},
+                # Dropship MoveUnload count
+                {"Frame": 3500, "PlayerID": 0, "Type": {"Name": "Targeted Order"}, "Order": {"Name": "MoveUnload"}},
+                {"Frame": 3508, "PlayerID": 0, "Type": {"Name": "Targeted Order"}, "Order": {"Name": "MoveUnload"}},
+            ]
+        },
+    }
+
+    res = analyze_screp_data(fake_screp)
+    assert res["chat_highlights"]["chosen_strategy"] == "FullMech"
+    assert res["bot_micro_stats"]["move_attack_pingpong_count"] == 4
+    assert res["bot_micro_stats"]["move_unload_commands"] == 2
+    assert any(a["type"] == "move_attack_pingpong" for a in res["anomalies"])
+

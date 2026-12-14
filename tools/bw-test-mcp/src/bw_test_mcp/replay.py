@@ -8,7 +8,13 @@ from pathlib import Path
 from typing import Any
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f]")
-_CHOSE_STRAT_RE = re.compile(r"^Chose:\s*(.+)$", re.IGNORECASE)
+_CHOSE_STRAT_RES = (
+    re.compile(r"^Chose:\s*(.+)$", re.IGNORECASE),
+    re.compile(r"lets pick\s+(\S+)", re.IGNORECASE),
+    re.compile(r"^Using best Strategy:\s*(.+)$", re.IGNORECASE),
+    re.compile(r"search\s+(\S+)\s+build order", re.IGNORECASE),
+    re.compile(r"^Picked (?:random|forced) strategy\s+(.+)$", re.IGNORECASE),
+)
 
 CORE_BUILDINGS: dict[str, set[str]] = {
     "T": {
@@ -575,9 +581,12 @@ def _extract_chat_info(
             )
 
         if target_player_id is not None and sender_id == target_player_id:
-            m_chose = _CHOSE_STRAT_RE.match(msg)
-            if m_chose and chosen_strategy is None:
-                chosen_strategy = m_chose.group(1).strip()
+            if chosen_strategy is None:
+                for strat_re in _CHOSE_STRAT_RES:
+                    m_chose = strat_re.search(msg)
+                    if m_chose:
+                        chosen_strategy = m_chose.group(1).strip()
+                        break
             if "transitioning" in msg.lower():
                 transitions.append({"frame": frame, "time": _format_frames(frame), "message": msg})
             if msg == "!" and enemy_found is None:
@@ -627,11 +636,12 @@ def _analyze_unit_and_build_forensics(
     cancel_build_commands = 0
     return_cargo_commands = 0
     unload_all_commands = 0
+    move_unload_commands = 0
     siege_commands = 0
     unsiege_commands = 0
 
     harvest_orders = {"Harvest1", "Harvest2", "Harvest3", "Harvest4", "MoveToMinerals"}
-    attack_orders = {"Attack Move", "Attack Unit"}
+    attack_orders = {"AttackMove", "Attack1", "Attack Move", "Attack Unit"}
 
     for cmd in raw_cmds:
         if not isinstance(cmd, dict):
@@ -721,6 +731,8 @@ def _analyze_unit_and_build_forensics(
             order_name = _nested_name(cmd.get("Order")) or ""
             if order_name == "Return Cargo":
                 return_cargo_commands += 1
+            elif order_name == "MoveUnload":
+                move_unload_commands += 1
 
             combat_kind = "move" if order_name == "Move" else ("attack" if order_name in attack_orders else None)
             if combat_kind and current_selection:
@@ -870,6 +882,7 @@ def _analyze_unit_and_build_forensics(
         "cancel_build_commands": cancel_build_commands,
         "return_cargo_commands": return_cargo_commands,
         "unload_all_commands": unload_all_commands,
+        "move_unload_commands": move_unload_commands,
         "siege_commands": siege_commands,
         "unsiege_commands": unsiege_commands,
         "move_attack_pingpong_count": total_pingpong,
