@@ -304,10 +304,41 @@ public class VultureTactics {
             int nearbyAlliedVultures,
             boolean hasPackViableRaidTarget,
             double distToRaidGoalPx) {
-        return totalActiveVultures >= 3
-                && nearbyAlliedVultures < 3
-                && hasPackViableRaidTarget
-                && distToRaidGoalPx > 520.0;
+        return shouldRallyBeforeRaidWithHysteresis(
+                totalActiveVultures, nearbyAlliedVultures, nearbyAlliedVultures,
+                hasPackViableRaidTarget, distToRaidGoalPx, true);
+    }
+
+    /**
+     * Hysteresis-backed raid pack rally check: forms a 3+ pack within tight radius (320px),
+     * then stays committed to raiding while at least 2 allies remain within wide radius (512px)
+     * so front Vultures never ping-pong back and forth at the 320px boundary.
+     */
+    public static boolean shouldRallyBeforeRaidWithHysteresis(
+            int totalActiveVultures,
+            int nearbyTightAlliedVultures,
+            int nearbyWideAlliedVultures,
+            boolean hasPackViableRaidTarget,
+            double distToRaidGoalPx,
+            boolean currentlyRallying) {
+        if (totalActiveVultures < 3 || !hasPackViableRaidTarget || distToRaidGoalPx <= 520.0) {
+            return false;
+        }
+        if (currentlyRallying) {
+            return nearbyTightAlliedVultures < 3;
+        }
+        return nearbyWideAlliedVultures < 2;
+    }
+
+    /**
+     * Returns true if a neutral expansion is clearly on our side of the map (our own next natural/3rd),
+     * so Vultures do not plant Spider Mines on top of our own future Command Center site.
+     */
+    public static boolean shouldSkipMiningOwnExpansion(int groundDistToOurMain, int groundDistToEnemyMain) {
+        if (groundDistToOurMain == Integer.MAX_VALUE) return false;
+        if (groundDistToOurMain <= 1250) return true;
+        return groundDistToEnemyMain != Integer.MAX_VALUE
+                && groundDistToOurMain < (int) (groundDistToEnemyMain * 0.72);
     }
 
     /**

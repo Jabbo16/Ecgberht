@@ -141,10 +141,36 @@ public class GameState {
         learningManager = new LearningManager(enemyName, enemyRaceInit);
         initPlayers();
         mapSize = bw.getBWMap().getStartPositions().size();
-        mapCenter = new TilePosition(bw.getBWMap().mapWidth() / 2, bw.getBWMap().mapHeight() / 2).toPosition();
+        mapCenter = findWalkableMapCenter(bw, bwem);
         supplyMan = new SupplyMan(self.getRace());
         sim = new SimulationTheory(bw);
         luckyDraw = Math.random();
+    }
+
+    private static Position findWalkableMapCenter(BW bw, BWEM bwem) {
+        int mw = bw.getBWMap().mapWidth();
+        int mh = bw.getBWMap().mapHeight();
+        int cx = mw / 2;
+        int cy = mh / 2;
+        for (int r = 0; r <= Math.max(mw, mh) / 2; r++) {
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dy = -r; dy <= r; dy++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) != r) continue;
+                    int tx = cx + dx;
+                    int ty = cy + dy;
+                    if (tx < 2 || ty < 2 || tx >= mw - 2 || ty >= mh - 2) continue;
+                    TilePosition tp = new TilePosition(tx, ty);
+                    Position pos = new Position(tx * 32 + 16, ty * 32 + 16);
+                    if (!bw.getBWMap().isWalkable(pos.toWalkPosition())) continue;
+                    if (bwem != null && bwem.getMap() != null) {
+                        Area a = bwem.getMap().getArea(tp);
+                        if (a == null || a.getAccessibleNeighbors().isEmpty()) continue;
+                    }
+                    return pos;
+                }
+            }
+        }
+        return new Position(cx * 32 + 16, cy * 32 + 16);
     }
 
     private void initPlayers() {

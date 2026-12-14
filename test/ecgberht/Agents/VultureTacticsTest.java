@@ -337,4 +337,27 @@ public class VultureTacticsTest {
         // Vulture scores enemy Spider Mine highly (1-shot kill with Concussive damage!)
         assertTrue(VultureTactics.getConcussiveTargetValue(UnitType.Terran_Vulture_Spider_Mine) >= 20.0);
     }
+
+    @Test
+    void raidPackHysteresisAndOwnExpansionMineGuard_preventThirdBaseOscillation() {
+        // While rallying, waits until 3 Vultures gather within tight radius (320px)
+        assertTrue(VultureTactics.shouldRallyBeforeRaidWithHysteresis(4, 2, 3, true, 1200.0, true));
+        assertFalse(VultureTactics.shouldRallyBeforeRaidWithHysteresis(4, 3, 3, true, 1200.0, true));
+
+        // Once committed to raid (currentlyRallying=false), stays raiding even when tight count drops to 2
+        // as long as >= 2 Vultures remain within wide radius (512px) — stops 320px boundary ping-pong!
+        assertFalse(VultureTactics.shouldRallyBeforeRaidWithHysteresis(4, 2, 2, true, 1200.0, false));
+        // Only falls back to rallying if isolated (wide count < 2)
+        assertTrue(VultureTactics.shouldRallyBeforeRaidWithHysteresis(4, 1, 1, true, 1200.0, false));
+
+        // Never plant Spider Mines on our own close/third expansion on our side of the map
+        assertTrue(VultureTactics.shouldSkipMiningOwnExpansion(900, 3200),
+                "Natural/3rd expansion near our main must not be mined by own Vultures");
+        assertTrue(VultureTactics.shouldSkipMiningOwnExpansion(1600, 3000),
+                "Expansion clearly on our half of the map (< 72% enemy dist) must not be mined");
+        assertFalse(VultureTactics.shouldSkipMiningOwnExpansion(2800, 1400),
+                "Enemy-side expansion should be mined to block enemy expanding");
+        assertFalse(VultureTactics.shouldSkipMiningOwnExpansion(2200, 2200),
+                "Contested mid-map expansion should be mined");
+    }
 }

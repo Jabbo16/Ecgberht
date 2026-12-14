@@ -116,8 +116,10 @@ public class BaseScoutAgent extends Agent {
                         .collect(Collectors.toList());
                 if (bases.isEmpty()) {
                     Position dest = getGs().mapCenter;
-                    Position nav = unitInfo.flying ? dest : UtilMicro.resolveGroundWaypoint(myUnit.getPosition(), dest);
-                    UtilMicro.move((MobileUnit) myUnit, nav != null ? nav : dest);
+                    if (dest != null && myUnit.getDistance(dest) > 220) {
+                        Position nav = unitInfo.flying ? dest : UtilMicro.resolveGroundWaypoint(myUnit.getPosition(), dest);
+                        UtilMicro.move((MobileUnit) myUnit, nav != null ? nav : dest);
+                    }
                     return false;
                 }
 
@@ -128,8 +130,10 @@ public class BaseScoutAgent extends Agent {
                         targetGarrison = bases.get(1);
                     } else {
                         Position dest = getGs().mapCenter;
-                        Position nav = unitInfo.flying ? dest : UtilMicro.resolveGroundWaypoint(myUnit.getPosition(), dest);
-                        UtilMicro.move((MobileUnit) myUnit, nav != null ? nav : dest);
+                        if (dest != null && myUnit.getDistance(dest) > 220) {
+                            Position nav = unitInfo.flying ? dest : UtilMicro.resolveGroundWaypoint(myUnit.getPosition(), dest);
+                            UtilMicro.move((MobileUnit) myUnit, nav != null ? nav : dest);
+                        }
                         return false;
                     }
                 }
