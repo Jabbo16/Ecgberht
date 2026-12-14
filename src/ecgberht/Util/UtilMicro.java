@@ -41,8 +41,10 @@ public class UtilMicro {
     public static final int SPELL_COOLDOWN_FRAMES = 8;
     public static final int STIM_COOLDOWN_FRAMES = 12;
     public static final int MOVE_TOLERANCE_PX = 48;
-    public static final int ATTACK_POS_TOLERANCE_PX = 84;
+    public static final int ATTACK_POS_TOLERANCE_PX = 96;
     public static final int OVERRIDE_DISTANCE_PX = 160;
+    public static final int ATTACK_POS_OVERRIDE_DISTANCE_PX = 256;
+    public static final int ATTACK_POS_MIN_HARD_COOLDOWN_FRAMES = 6;
 
     public enum CommandKind {
         MOVE,
@@ -116,8 +118,16 @@ public class UtilMicro {
             return true;
         }
         if (prevKind == newKind && prevFrame >= 0) {
+            int elapsed = currentFrame - prevFrame;
             double distFromPrev = Math.hypot(newX - prevX, newY - prevY);
-            if (currentFrame - prevFrame < minCooldownFrames && distFromPrev <= OVERRIDE_DISTANCE_PX) {
+            // Hard floor for ATTACK_POS prevents 16x/sec Select+AttackMove bursts when formation slots shift
+            if (newKind == CommandKind.ATTACK_POS && elapsed < ATTACK_POS_MIN_HARD_COOLDOWN_FRAMES) {
+                return true;
+            }
+            int overrideDist = (newKind == CommandKind.ATTACK_POS)
+                    ? ATTACK_POS_OVERRIDE_DISTANCE_PX
+                    : OVERRIDE_DISTANCE_PX;
+            if (elapsed < minCooldownFrames && distFromPrev <= overrideDist) {
                 return true;
             }
             if (alreadyHasOrder && distFromPrev <= tolerancePx) {

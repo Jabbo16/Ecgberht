@@ -146,4 +146,27 @@ public class UtilMicroTest {
         assertEquals(4096 - 24 - 1, edge[0]);
         assertEquals(500, edge[1]);
     }
+
+    @Test
+    void attackMoveHardCooldown_stopsPerFrameFormationSpamWhilePreservingFastMoveOverrides() {
+        // Large shift on ATTACK_POS within 6 frames must still be throttled (kills 1,540 cmds/s Select+AttackMove spikes)
+        assertTrue(UtilMicro.shouldSkipPositionCommand(
+                CommandKind.ATTACK_POS, 100, 500, 500,
+                CommandKind.ATTACK_POS, 102, 900, 500,
+                true, true, 500, 500, 14, 96));
+        assertTrue(UtilMicro.shouldSkipPositionCommand(
+                CommandKind.ATTACK_POS, 100, 500, 500,
+                CommandKind.ATTACK_POS, 105, 900, 500,
+                true, true, 500, 500, 14, 96));
+        // After hard 6-frame floor, a truly large shift (>256px) is allowed
+        assertFalse(UtilMicro.shouldSkipPositionCommand(
+                CommandKind.ATTACK_POS, 100, 500, 500,
+                CommandKind.ATTACK_POS, 106, 900, 500,
+                true, true, 500, 500, 14, 96));
+        // Medium shift (200px <= 256px) inside 14f ATTACK_POS cooldown stays throttled
+        assertTrue(UtilMicro.shouldSkipPositionCommand(
+                CommandKind.ATTACK_POS, 100, 500, 500,
+                CommandKind.ATTACK_POS, 108, 700, 500,
+                true, true, 500, 500, 14, 96));
+    }
 }

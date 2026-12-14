@@ -194,7 +194,8 @@ public class Squad implements Comparable<Squad> {
         }
 
         Position targetFormation;
-        if (!allowRegroupToCenter && dist <= 480.0 && squadSlotIndex.containsKey(u.unit.getId())) {
+        boolean nearFinalAttack = attack != null && target.equals(attack);
+        if (!allowRegroupToCenter && nearFinalAttack && dist <= 480.0 && squadSlotIndex.containsKey(u.unit.getId())) {
             int roleDepth = 0;
             if (u.unit instanceof Firebat || u.unit instanceof Vulture) roleDepth = -40;
             else if (u.unit instanceof Medic) roleDepth = 55;
@@ -204,9 +205,9 @@ public class Squad implements Comparable<Squad> {
                     center.getX(), center.getY(),
                     squadSlotIndex.get(u.unit.getId()), Math.max(1, squadSlotIndex.size()),
                     (int) Math.min(240.0, Math.max(120.0, dist * 0.55)), roleDepth);
-            targetFormation = Util.cropPosition(new Position(slot[0], slot[1]));
+            targetFormation = Util.cropPosition(quantizeToTileCenter(slot[0], slot[1]));
         } else {
-            targetFormation = new Position((int) targetX + offsetX, (int) targetY + offsetY);
+            targetFormation = Util.cropPosition(quantizeToTileCenter((int) targetX + offsetX, (int) targetY + offsetY));
         }
 
         if (getGs().getGame().getBWMap().isValidPosition(targetFormation)
@@ -215,6 +216,16 @@ public class Squad implements Comparable<Squad> {
         }
 
         return target;
+    }
+
+    /** Snaps formation positions to 32px tile centers so tiny squad-center drift doesn't churn AttackMove orders. */
+    private static Position quantizeToTileCenter(int x, int y) {
+        return new Position((x / 32) * 32 + 16, (y / 32) * 32 + 16);
+    }
+
+    /** Deterministic per-unit idle stop factor (0.5..0.9) replacing ThreadLocalRandom to prevent Stop/AttackMove flicker. */
+    private static double getDeterministicIdleStopFactor(int unitId) {
+        return 0.5 + (Math.abs(unitId) % 5) * 0.1;
     }
 
     public void giveAttackOrder(Position pos) {
@@ -508,8 +519,7 @@ public class Squad implements Comparable<Squad> {
                     int range2 = weapon == WeaponType.None ? UnitType.Terran_Marine.groundWeapon().maxRange()
                             : weapon.maxRange();
                     if (u.currentOrder == Order.AttackMove) {
-                        if (u.getDistance(move) <= range2
-                                * ((double) (java.util.concurrent.ThreadLocalRandom.current().nextInt(4, 11))) / 10.0
+                        if (u.getDistance(move) <= range2 * getDeterministicIdleStopFactor(u.unit.getId())
                                 && Util.shouldIStop(u.position)) {
                             UtilMicro.stop((MobileUnit) u.unit);
                             return;
@@ -624,8 +634,7 @@ public class Squad implements Comparable<Squad> {
                         return;
                     } else if ((u.currentOrder == Order.AttackMove || u.currentOrder == Order.Move
                             || u.currentOrder == Order.PlayerGuard)
-                            && u.getDistance(move) <= range2
-                                    * ((double) (java.util.concurrent.ThreadLocalRandom.current().nextInt(4, 11))) / 10.0
+                            && u.getDistance(move) <= range2 * getDeterministicIdleStopFactor(u.unit.getId())
                             && Util.shouldIStop(u.position)) {
                         UtilMicro.stop((MobileUnit) u.unit);
                         return;
@@ -936,8 +945,7 @@ public class Squad implements Comparable<Squad> {
         } else if (status == Status.IDLE) {
             if (getGs().mil.defendPosition != null) {
                 int range = UnitType.Terran_Marine.groundWeapon().maxRange();
-                if (getGs().mil.defendPosition.getDistance(u.getPosition()) <= range
-                        * ((double) (java.util.concurrent.ThreadLocalRandom.current().nextInt(4, 11))) / 10.0
+                if (getGs().mil.defendPosition.getDistance(u.getPosition()) <= range * getDeterministicIdleStopFactor(u.getId())
                         && Util.shouldIStop(u.getPosition())) {
                     UtilMicro.stop(u);
                 } else if (u.getDistance(getGs().mil.defendPosition) > range)
@@ -996,8 +1004,9 @@ public class Squad implements Comparable<Squad> {
             distToTarget = stimmer.getDistance(targetUI);
         else
             distToTarget = stimmer.getDistance(target);
+        UnitType targetType = targetUI != null ? targetUI.unitType : target.getType();
         return distToTarget <= (range + 48) && (target instanceof Attacker || target instanceof SpellCaster
-                || Util.isStaticDefense(target.getType()));
+                || Util.isStaticDefense(targetType));
     }
 
     private PlayerUnit getHealTarget(final Unit u, final Set<Unit> marinesToHeal) {
