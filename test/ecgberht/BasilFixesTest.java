@@ -197,12 +197,17 @@ public class BasilFixesTest {
 
     @Test
     void bunkerUnloadBackoffAndContestedZoneBackoff_stopSpamLoops() {
-        // Bunker unload hysteresis: hold >=72f after garrison, then back off 48 -> 120 -> 240f if blocked
+        // Bunker unload hysteresis: hold >=120f after garrison, then back off 48 -> 120 -> 240f if blocked
         assertFalse(SquadManager.shouldUnloadBunker(0, false, 200, 200, 0));
         assertFalse(SquadManager.shouldUnloadBunker(4, true, 200, 200, 0));
-        assertFalse(SquadManager.shouldUnloadBunker(4, false, 40, 200, 0),
-                "Must wait BUNKER_MIN_GARRISON_HOLD_FRAMES (72f) before unloading");
-        assertTrue(SquadManager.shouldUnloadBunker(4, false, 72, 48, 0));
+        assertFalse(SquadManager.shouldUnloadBunker(4, false, 72, 200, 0),
+                "Must wait BUNKER_MIN_GARRISON_HOLD_FRAMES (120f) before unloading");
+        assertTrue(SquadManager.shouldUnloadBunker(4, false, 120, 48, 0));
+
+        // Mineral-locking gives clearance Move orders 36f grace so Build.java doesn't fight gather()
+        assertTrue(GameState.shouldDelayMineralLockForMove(org.openbw.bwapi4j.type.Order.Move, 10));
+        assertFalse(GameState.shouldDelayMineralLockForMove(org.openbw.bwapi4j.type.Order.Move, 36));
+        assertFalse(GameState.shouldDelayMineralLockForMove(org.openbw.bwapi4j.type.Order.MoveToMinerals, 10));
         assertFalse(SquadManager.shouldUnloadBunker(4, false, 200, 80, 1),
                 "1 failed unload backs off to 120f");
         assertTrue(SquadManager.shouldUnloadBunker(4, false, 200, 120, 1));

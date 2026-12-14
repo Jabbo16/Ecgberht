@@ -780,12 +780,27 @@ public class GameState {
         return isIdleOrWrongOrder && framesSinceLastCmd >= minGraceFrames;
     }
 
+    public static final int MINER_CLEARANCE_MOVE_GRACE_FRAMES = 36;
+
+    /**
+     * Pure guard for mineralLocking(): gives a mining SCV ordered to Move (e.g. stepping off a
+     * building footprint in Build.java) 1.5s to clear the site before re-issuing gather(), stopping
+     * the 10-frame Harvest1 <-> Move tug-of-war near mineral lines.
+     */
+    public static boolean shouldDelayMineralLockForMove(Order currentOrder, int framesSinceLastCmd) {
+        return currentOrder == Order.Move && framesSinceLastCmd < MINER_CLEARANCE_MOVE_GRACE_FRAMES;
+    }
+
     void mineralLocking() {
         for (Entry<Worker, MineralPatch> u : eco.workerMining.entrySet()) {
             Worker w = u.getKey();
-            if (w == null || !w.exists() || frameCount - w.getLastCommandFrame() < 8) continue;
+            int sinceCmd = w != null ? frameCount - w.getLastCommandFrame() : 0;
+            if (w == null || !w.exists() || sinceCmd < 8) continue;
             if (w.equals(chosenScout) || eco.workerBuild.containsKey(w) || eco.workerTask.containsKey(w)
                     || eco.repairerTask.containsKey(w) || eco.workerDefenders.containsKey(w)) {
+                continue;
+            }
+            if (shouldDelayMineralLockForMove(w.getOrder(), sinceCmd)) {
                 continue;
             }
             if (w.isIdle()) {

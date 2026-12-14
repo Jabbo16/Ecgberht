@@ -24,7 +24,7 @@ public class SquadManager {
     private final Map<Integer, Integer> lastBunkerUnloadLoadedCount = new java.util.HashMap<>();
     private final Map<Integer, Integer> bunkerFailedUnloadStreak = new java.util.HashMap<>();
 
-    public static final int BUNKER_MIN_GARRISON_HOLD_FRAMES = 72; // 3s hysteresis before unloading
+    public static final int BUNKER_MIN_GARRISON_HOLD_FRAMES = 120; // 5s hysteresis before unloading
 
     /**
      * Pure guard for Bunker boarding commands: stops spamming rightClick against a full Bunker
@@ -219,12 +219,16 @@ public class SquadManager {
             boolean hasSimEnemies = bunkerSim != null && !bunkerSim.enemies.isEmpty();
 
             boolean currentlyLoaded = !bunker.getLoadedUnits().isEmpty();
-            // Hysteresis: keep loaded Marines inside while enemies remain within 576px (prevents load/unload ping-pong)
-            double approachRadius = currentlyLoaded ? 576.0 : 480.0;
+            // Hysteresis: keep loaded Marines inside while enemies remain within 640px (prevents load/unload ping-pong)
+            double approachRadius = currentlyLoaded ? 640.0 : 480.0;
             boolean hasApproachingEnemies = false;
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
                 if (e == null || e.lastPosition == null || !e.lastPositionValid || e.unitType.isBuilding() || e.unitType.isWorker()) continue;
-                if (!e.visible && frame - e.lastVisibleFrame > 24 * 6) continue;
+                boolean stealthThreat = e.burrowed || e.cloaked
+                        || e.unitType == org.openbw.bwapi4j.type.UnitType.Zerg_Lurker
+                        || e.unitType == org.openbw.bwapi4j.type.UnitType.Protoss_Dark_Templar;
+                int maxMemoryFrames = stealthThreat ? 24 * 15 : 24 * 8;
+                if (!e.visible && frame - e.lastVisibleFrame > maxMemoryFrames) continue;
                 boolean isThreat = e.unitType.canAttack() || e.unitType.isSpellcaster()
                         || e.unitType == org.openbw.bwapi4j.type.UnitType.Protoss_Carrier
                         || e.unitType == org.openbw.bwapi4j.type.UnitType.Protoss_Reaver;
