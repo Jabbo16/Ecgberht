@@ -168,5 +168,28 @@ public class UtilMicroTest {
                 CommandKind.ATTACK_POS, 100, 500, 500,
                 CommandKind.ATTACK_POS, 108, 700, 500,
                 true, true, 500, 500, 14, 96));
+
+        // ATTACK_UNIT -> ATTACK_POS within 10 frames is skipped (kills Attack1 <-> AttackMove clash)
+        assertTrue(UtilMicro.shouldSkipPositionCommand(
+                CommandKind.ATTACK_UNIT, 100, 500, 500,
+                CommandKind.ATTACK_POS, 102, 700, 500,
+                false, false, 0, 0, 14, 96));
+        assertFalse(UtilMicro.shouldSkipPositionCommand(
+                CommandKind.ATTACK_UNIT, 100, 500, 500,
+                CommandKind.ATTACK_POS, 110, 700, 500,
+                false, false, 0, 0, 14, 96));
+        // ATTACK_UNIT -> MOVE remains instant for stutter-step kiting!
+        assertFalse(UtilMicro.shouldSkipPositionCommand(
+                CommandKind.ATTACK_UNIT, 100, 500, 500,
+                CommandKind.MOVE, 101, 450, 500,
+                false, false, 0, 0, 6, 48));
+
+        // HEAL_UNIT -> HEAL_POS/MOVE within 10 frames is skipped (protects active MedicHeal)
+        assertTrue(UtilMicro.shouldSkipPositionCommand(
+                CommandKind.HEAL_UNIT, 100, 0, 0,
+                CommandKind.HEAL_POS, 104, 600, 500,
+                false, false, 0, 0, 8, 96));
+        assertTrue(RangedMicro.shouldKeepActiveMedicHeal(true, true, 25, 40, 20));
+        assertFalse(RangedMicro.shouldKeepActiveMedicHeal(true, true, 40, 40, 20));
     }
 }

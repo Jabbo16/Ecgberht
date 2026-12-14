@@ -260,4 +260,17 @@ public class RangedMicro {
         int ty = (int) Math.round(stormY + (dy / len) * step);
         return new int[]{tx, ty};
     }
+
+    /**
+     * Pure guard preventing squad HealMove/Move orders from interrupting a Medic
+     * that is actively healing an injured organic ally.
+     */
+    public static boolean shouldKeepActiveMedicHeal(
+            boolean isOrderMedicHeal,
+            boolean targetExists,
+            int targetHp,
+            int targetMaxHp,
+            int medicEnergy) {
+        return isOrderMedicHeal && targetExists && medicEnergy >= 1 && targetHp > 0 && targetHp < targetMaxHp;
+    }
 }

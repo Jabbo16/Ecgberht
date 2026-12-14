@@ -45,6 +45,8 @@ public class UtilMicro {
     public static final int OVERRIDE_DISTANCE_PX = 160;
     public static final int ATTACK_POS_OVERRIDE_DISTANCE_PX = 256;
     public static final int ATTACK_POS_MIN_HARD_COOLDOWN_FRAMES = 6;
+    public static final int ATTACK_UNIT_TO_POS_HOLD_FRAMES = 10;
+    public static final int HEAL_UNIT_TO_POS_HOLD_FRAMES = 10;
 
     public enum CommandKind {
         MOVE,
@@ -115,6 +117,17 @@ public class UtilMicro {
         if (prevFrame >= 0 && ((prevKind == CommandKind.MOVE && newKind == CommandKind.ATTACK_POS)
                 || (prevKind == CommandKind.ATTACK_POS && newKind == CommandKind.MOVE))
                 && currentFrame - prevFrame < 4) {
+            return true;
+        }
+        // Never let generic ATTACK_POS overwrite a recent focus-fire ATTACK_UNIT order (stops Attack1 <-> AttackMove thrashing)
+        if (prevFrame >= 0 && prevKind == CommandKind.ATTACK_UNIT && newKind == CommandKind.ATTACK_POS
+                && currentFrame - prevFrame < ATTACK_UNIT_TO_POS_HOLD_FRAMES) {
+            return true;
+        }
+        // Never let HealMove/Move overwrite an active MedicHeal order within the hold window
+        if (prevFrame >= 0 && prevKind == CommandKind.HEAL_UNIT
+                && (newKind == CommandKind.HEAL_POS || newKind == CommandKind.MOVE)
+                && currentFrame - prevFrame < HEAL_UNIT_TO_POS_HOLD_FRAMES) {
             return true;
         }
         if (prevKind == newKind && prevFrame >= 0) {

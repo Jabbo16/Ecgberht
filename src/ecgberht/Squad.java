@@ -545,6 +545,9 @@ public class Squad implements Comparable<Squad> {
                     WeaponType weapon = Util.getWeapon(u.unitType);
                     int range2 = weapon == WeaponType.None ? UnitType.Terran_Marine.groundWeapon().maxRange()
                             : weapon.maxRange();
+                    if (u.currentOrder == Order.AttackUnit && u.unit.getOrderTarget() != null && u.unit.getOrderTarget().exists()) {
+                        return;
+                    }
                     if (u.currentOrder == Order.AttackMove) {
                         if (u.getDistance(move) <= range2 * getDeterministicIdleStopFactor(u.unit.getId())
                                 && Util.shouldIStop(u.position)) {
@@ -973,6 +976,20 @@ public class Squad implements Comparable<Squad> {
         if (dodgePsionicStorm(uInfo)) {
             return;
         }
+        // Keep healing an active injured organic patient instead of interrupting with HealMove/Move
+        Unit currentPatient = u.getOrderTarget();
+        if (currentPatient instanceof PlayerUnit) {
+            PlayerUnit pu = (PlayerUnit) currentPatient;
+            if (RangedMicro.shouldKeepActiveMedicHeal(
+                    u.getOrder() == Order.MedicHeal,
+                    pu.exists(),
+                    pu.exists() ? pu.getHitPoints() : 0,
+                    pu.exists() ? pu.getType().maxHitPoints() : 0,
+                    u.getEnergy())) {
+                marinesToHeal.add(pu);
+                return;
+            }
+        }
         PlayerUnit healTarget = u.getEnergy() >= 1 ? getHealTarget(u, marinesToHeal) : null;
         if (healTarget != null) {
             UtilMicro.heal(u, healTarget);
@@ -1155,6 +1172,11 @@ public class Squad implements Comparable<Squad> {
         }
         UnitInfo target = Util.getRangedTarget(u, squadSim.enemies, attack);
         if (target == null) {
+            // Preserve live AttackUnit target instead of overwriting with AttackMove every 2 frames
+            Unit curTgt = u.unit.getOrderTarget();
+            if (u.currentOrder == Order.AttackUnit && curTgt != null && curTgt.exists() && curTgt.isVisible()) {
+                return;
+            }
             if (attack != null)
                 UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, attack));
             return;
