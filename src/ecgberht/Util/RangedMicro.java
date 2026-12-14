@@ -19,12 +19,15 @@ public class RangedMicro {
     public static final double MEDIC_ENERGY_PER_STIM = 5.0;      // 10 HP stim cost / 2 HP per Medic energy
     public static final int MARINE_LOW_HP_PULLBACK_THRESHOLD = 20; // pull wounded Marines (< 20 HP) behind Medics
     public static final double MEDIC_BEHIND_FRONT_OFFSET_PX = 64.0; // idle Medics stage 2 tiles behind bio front
+    public static final double DEFENSIVE_LEASH_RADIUS_PX = 224.0;   // 7 tiles leash around Bunker/Tank defense anchor
+    public static final double RETREAT_VOLLEY_MIN_HP_RATIO = 0.35;  // skip retreat stop-shot if critically low HP
 
     public enum RangedAction {
         WAIT_ATTACK_ANIMATION,
         SHOOT_TARGET,
         KITE_BACK,
-        MOVE_CLOSER
+        MOVE_CLOSER,
+        HOLD_DEFENSIVE_LEASH
     }
 
     public static class RangedDecisionContext {
@@ -49,6 +52,10 @@ public class RangedMicro {
         public boolean nearUndetectedLurker = false;
         public boolean targetIsBurrowedLurker = false;
         public int nearbyAlliedAttackers = 0;
+        public boolean defensiveLeashActive = false;
+        public boolean targetBeyondDefensiveLeash = false;
+        public boolean targetOutrangesOrHarasses = false;
+        public double distFromDefenseAnchor = 0.0;
     }
 
     /**
@@ -91,7 +98,23 @@ public class RangedMicro {
         double safeSpeed = Math.max(0.1, ctx.mySpeed);
         int framesToFiringRange = (int) Math.ceil(Math.max(0.0, ctx.distToTarget - ctx.myRange) / safeSpeed);
 
-        // 1. Ready to fire (or need to step into range just in time for cooldown == 0)
+        // 1. canFire BEFORE mayAdvance: always shoot immediately when target is ALREADY inside weapon range!
+        boolean targetInWeaponRange = ctx.distToTarget <= ctx.myRange + 8.0;
+        if (effectiveCooldown <= 1 && targetInWeaponRange) {
+            return RangedAction.SHOOT_TARGET;
+        }
+
+        // Defensive leash: never chase outranging/harassing enemies (Dragoons, Shuttles, Reavers)
+        // outside Bunker/Tank cover when they are beyond our weapon range.
+        if (shouldHoldDefensiveLeash(
+                ctx.defensiveLeashActive,
+                ctx.targetBeyondDefensiveLeash,
+                ctx.targetOutrangesOrHarasses,
+                ctx.distToTarget,
+                ctx.myRange)) {
+            return RangedAction.HOLD_DEFENSIVE_LEASH;
+        }
+
         if (effectiveCooldown <= 1) {
             return RangedAction.SHOOT_TARGET;
         }
@@ -630,5 +653,48 @@ public class RangedMicro {
         if (len < 1.0) return false;
         double forwardProj = ((medicX - vanguardX) * tx + (medicY - vanguardY) * ty) / len;
         return forwardProj > -24.0;
+    }
+
+    /**
+     * Defensive leash gate implementing {@code canFire} before {@code mayAdvance}:
+     * never blocks firing at any enemy already within weapon range, but prevents early defenders
+     * from chasing outranging/harassing units (Dragoons, Shuttles, Reavers) past Bunker/Tank cover.
+     */
+    public static boolean shouldHoldDefensiveLeash(
+            boolean defensiveLeashActive,
+            boolean targetBeyondLeash,
+            boolean targetOutrangesOrHarasses,
+            double distToTargetPx,
+            double myRangePx) {
+        if (distToTargetPx <= myRangePx + 8.0) {
+            return false; // canFire always wins when target is in range!
+        }
+        return defensiveLeashActive && targetBeyondLeash && targetOutrangesOrHarasses;
+    }
+
+    /**
+     * Allows a retreating ranged unit to fire 1 crisp zero-walk volley whenever its weapon is
+     * immediately ready and an enemy is already inside weapon range (unless critically low HP or in a hazard).
+     */
+    public static boolean canFireRetreatVolley(
+            boolean isAttackFrame,
+            boolean isStartingAttack,
+            int weaponCooldown,
+            int remainingLatencyFrames,
+            double distToTargetPx,
+            double myRangePx,
+            double hpRatio,
+            boolean inHazard) {
+        if (isAttackFrame || isStartingAttack || inHazard) {
+            return false;
+        }
+        if (hpRatio < RETREAT_VOLLEY_MIN_HP_RATIO) {
+            return false;
+        }
+        int effectiveCd = Math.max(0, weaponCooldown - Math.max(0, remainingLatencyFrames));
+        if (effectiveCd > 0) {
+            return false;
+        }
+        return distToTargetPx <= myRangePx;
     }
 }

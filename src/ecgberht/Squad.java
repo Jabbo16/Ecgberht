@@ -664,6 +664,16 @@ public class Squad implements Comparable<Squad> {
                         return;
                     }
                 }
+                // Allow a crisp zero-walk volley while retreating if weapon is ready and an enemy is already in range!
+                if (!u.unit.isAttackFrame() && !u.unit.isStartingAttack()) {
+                    UnitInfo volleyTarget = findInRangeRetreatVolleyTarget(u);
+                    if (volleyTarget != null) {
+                        UtilMicro.attack(u, volleyTarget);
+                        int shotDmg = FocusFire.estimateShotDamage(u.unitType, volleyTarget.unitType, volleyTarget.flying);
+                        FocusFire.reserveDamage(volleyTarget.id, shotDmg, frame);
+                        return;
+                    }
+                }
                 Position pos = getGs().getNearestCC(u.position, true);
                 if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
                 if (Util.broodWarDistance(pos, u.position) >= 400) {
@@ -1184,6 +1194,16 @@ public class Squad implements Comparable<Squad> {
                         }
                     }
                 } else if (status == Status.REGROUP) {
+                    // Allow a crisp zero-walk volley while retreating if weapon is ready and an enemy is already in range
+                    if (!u.unit.isAttackFrame() && !u.unit.isStartingAttack()) {
+                        UnitInfo volleyTarget = findInRangeRetreatVolleyTarget(u);
+                        if (volleyTarget != null) {
+                            UtilMicro.attack(u, volleyTarget);
+                            int shotDmg = FocusFire.estimateShotDamage(u.unitType, volleyTarget.unitType, volleyTarget.flying);
+                            FocusFire.reserveDamage(volleyTarget.id, shotDmg, frame);
+                            return;
+                        }
+                    }
                     Position pos = getGs().getNearestCC(u.position, true);
                     if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
                     if (Util.broodWarDistance(pos, u.position) >= 400) {
@@ -1883,6 +1903,19 @@ public class Squad implements Comparable<Squad> {
                         u.position.getX(), u.position.getY(),
                         squadUndetectedLurkerCoords, RangedMicro.LURKER_SAFE_STAGE_RADIUS_PX);
         ctx.targetIsBurrowedLurker = target.unitType == UnitType.Zerg_Lurker && target.burrowed;
+        Position defenseAnchor = (status == Status.DEFENSE && !(u.unit instanceof SiegeTank))
+                ? findDefensiveCoverAnchor(u) : null;
+        if (defenseAnchor != null) {
+            ctx.defensiveLeashActive = true;
+            ctx.distFromDefenseAnchor = u.position != null ? u.position.getDistance(defenseAnchor) : 0.0;
+            ctx.targetBeyondDefensiveLeash = target.lastPosition != null
+                    && target.lastPosition.getDistance(defenseAnchor) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX + 32.0;
+            ctx.targetOutrangesOrHarasses = targetRange > range + 8.0
+                    || target.unitType == UnitType.Protoss_Dragoon
+                    || target.unitType == UnitType.Protoss_Shuttle
+                    || target.unitType == UnitType.Protoss_Reaver
+                    || target.flying;
+        }
         if (ctx.targetIsBurrowedLurker) {
             int attackersNear = 0;
             for (UnitInfo ally : members) {
@@ -1898,6 +1931,24 @@ public class Squad implements Comparable<Squad> {
         RangedMicro.RangedAction action = RangedMicro.decideRangedAction(ctx);
         switch (action) {
             case WAIT_ATTACK_ANIMATION:
+                return;
+            case HOLD_DEFENSIVE_LEASH:
+                // canFire before mayAdvance: if ANY other valid enemy is already in range, shoot it!
+                UnitInfo inRangeOther = findBestInRangeTarget(u, range);
+                if (inRangeOther != null) {
+                    UtilMicro.attack(u, inRangeOther);
+                    if (rawCooldown <= 3) {
+                        int shotDmg = FocusFire.estimateShotDamage(u.unitType, inRangeOther.unitType, inRangeOther.flying);
+                        FocusFire.reserveDamage(inRangeOther.id, shotDmg, getGs().frameCount);
+                    }
+                    return;
+                }
+                if (defenseAnchor != null && ctx.distFromDefenseAnchor > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX) {
+                    UtilMicro.move((MobileUnit) u.unit, defenseAnchor);
+                } else if (u.currentOrder != Order.Stop && u.currentOrder != Order.PlayerGuard
+                        && Util.shouldIStop(u.position)) {
+                    UtilMicro.stop((MobileUnit) u.unit);
+                }
                 return;
             case SHOOT_TARGET:
                 UtilMicro.attack(u, target);
@@ -1970,6 +2021,77 @@ public class Squad implements Comparable<Squad> {
                 }
                 return;
         }
+    }
+
+    private Position findDefensiveCoverAnchor(UnitInfo u) {
+        if (u == null || u.position == null) return null;
+        if (getGs().CCs.size() > 2 && getGs().frameCount > 24 * 60 * 9) return null;
+        Position best = null;
+        double bestDist = 384.0;
+        for (Bunker b : getGs().tech.DBs.keySet()) {
+            if (b == null || !b.exists() || !b.isCompleted()) continue;
+            double d = u.position.getDistance(b.getPosition());
+            if (d < bestDist) {
+                bestDist = d;
+                best = b.getPosition();
+            }
+        }
+        for (UnitInfo m : members) {
+            if (m == null || !(m.unit instanceof SiegeTank) || !m.unit.exists() || m.position == null) continue;
+            if (!((SiegeTank) m.unit).isSieged()) continue;
+            double d = u.position.getDistance(m.position);
+            if (d < bestDist) {
+                bestDist = d;
+                best = m.position;
+            }
+        }
+        return best;
+    }
+
+    private UnitInfo findBestInRangeTarget(UnitInfo u, double myRangePx) {
+        Set<UnitInfo> inRange = new HashSet<>();
+        for (UnitInfo e : squadSim.enemies) {
+            if (e == null || !e.visible || e.isUndetected()) continue;
+            if (e.flying && !(u.unit instanceof AirAttacker)) continue;
+            if (!e.flying && !(u.unit instanceof GroundAttacker)) continue;
+            WeaponType w = Util.getWeapon(u, e);
+            if (w == WeaponType.None) continue;
+            double r = u.player.getUnitStatCalculator().weaponMaxRange(w);
+            if (r <= 0) r = myRangePx;
+            if (u.getDistance(e) <= r + 8.0) {
+                inRange.add(e);
+            }
+        }
+        return inRange.isEmpty() ? null : Util.getRangedTarget(u, inRange, attack);
+    }
+
+    private UnitInfo findInRangeRetreatVolleyTarget(UnitInfo u) {
+        if (u == null || u.unit == null || u.position == null) return null;
+        if (u.unit instanceof SiegeTank && ((SiegeTank) u.unit).isSieged()) return null;
+        boolean inHazard = ((MobileUnit) u.unit).isUnderStorm()
+                || (!u.flying && !squadUndetectedLurkerCoords.isEmpty()
+                && RangedMicro.isInsideAnyLurkerDanger(
+                        u.position.getX(), u.position.getY(),
+                        squadUndetectedLurkerCoords, RangedMicro.LURKER_SAFE_STAGE_RADIUS_PX));
+        int latency = getGs().getIH().getRemainingLatencyFrames();
+        Set<UnitInfo> eligible = new HashSet<>();
+        for (UnitInfo e : squadSim.enemies) {
+            if (e == null || !e.visible || e.isUndetected()) continue;
+            if (e.flying && !(u.unit instanceof AirAttacker)) continue;
+            if (!e.flying && !(u.unit instanceof GroundAttacker)) continue;
+            WeaponType w = Util.getWeapon(u, e);
+            if (w == WeaponType.None) continue;
+            double r = u.player.getUnitStatCalculator().weaponMaxRange(w);
+            int cd = e.flying ? ((AirAttacker) u.unit).getAirWeaponCooldown()
+                    : ((GroundAttacker) u.unit).getGroundWeaponCooldown();
+            double d = u.getDistance(e);
+            if (RangedMicro.canFireRetreatVolley(
+                    u.unit.isAttackFrame(), u.unit.isStartingAttack(),
+                    cd, latency, d, r, u.percentHealth, inHazard)) {
+                eligible.add(e);
+            }
+        }
+        return eligible.isEmpty() ? null : Util.getRangedTarget(u, eligible, attack);
     }
 
     public void giveMoveOrder(Position retreat) {

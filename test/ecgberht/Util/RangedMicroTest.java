@@ -239,4 +239,44 @@ public class RangedMicroTest {
         assertTrue(RangedMicro.isMedicAheadOfVanguard(520, 500, 500, 500, 700, 500));
         assertFalse(RangedMicro.isMedicAheadOfVanguard(440, 500, 500, 500, 700, 500));
     }
+
+    @Test
+    void defensiveLeash_firesInRangeFirstAndRefusesToChaseDragoonsBeyondCover() {
+        RangedDecisionContext ctx = new RangedDecisionContext();
+        ctx.myRange = 128.0;
+        ctx.targetRange = 192.0; // Dragoon outranges Marine
+        ctx.targetTopSpeed = 5.0;
+        ctx.weaponCooldown = 0;
+        ctx.remainingLatencyFrames = 2;
+        ctx.defensiveLeashActive = true;
+        ctx.targetBeyondDefensiveLeash = true;
+        ctx.targetOutrangesOrHarasses = true;
+
+        // Dragoon poking from 220px outside Marine range beyond Bunker/Tank cover -> HOLD_DEFENSIVE_LEASH!
+        ctx.distToTarget = 220.0;
+        assertEquals(RangedAction.HOLD_DEFENSIVE_LEASH, RangedMicro.decideRangedAction(ctx));
+
+        // Dragoon steps into Marine weapon range (120px <= 128px) -> canFire wins -> SHOOT_TARGET!
+        ctx.distToTarget = 120.0;
+        assertEquals(RangedAction.SHOOT_TARGET, RangedMicro.decideRangedAction(ctx));
+
+        // Enemy inside defensive leash (e.g. hitting our Bunker) -> engage normally!
+        ctx.distToTarget = 180.0;
+        ctx.targetBeyondDefensiveLeash = false;
+        assertEquals(RangedAction.SHOOT_TARGET, RangedMicro.decideRangedAction(ctx));
+    }
+
+    @Test
+    void retreatReadyVolley_shootsInRangeOnZeroCooldownUnlessCriticalHpOrHazard() {
+        // Healthy Marine retreating with weapon ready (cd=2 <= latency=2) and enemy inside 128px range -> FIRE!
+        assertTrue(RangedMicro.canFireRetreatVolley(false, false, 2, 2, 120.0, 128.0, 0.75, false));
+        // Weapon on cooldown -> keep moving
+        assertFalse(RangedMicro.canFireRetreatVolley(false, false, 8, 2, 120.0, 128.0, 0.75, false));
+        // Enemy outside range (requires walking back toward enemy) -> do NOT stop retreating
+        assertFalse(RangedMicro.canFireRetreatVolley(false, false, 0, 2, 145.0, 128.0, 0.75, false));
+        // Critically low HP (< 35%) -> prioritize survival over stopping to shoot
+        assertFalse(RangedMicro.canFireRetreatVolley(false, false, 0, 2, 100.0, 128.0, 0.25, false));
+        // Inside Psionic Storm or undetected Lurker hazard -> never stop to shoot
+        assertFalse(RangedMicro.canFireRetreatVolley(false, false, 0, 2, 100.0, 128.0, 0.90, true));
+    }
 }
