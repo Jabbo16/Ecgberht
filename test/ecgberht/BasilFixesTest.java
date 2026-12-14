@@ -179,6 +179,20 @@ public class BasilFixesTest {
         assertFalse(ecgberht.BehaviourTrees.Repair.CheckBuildingFlames.shouldReleaseRepairerForLowMinerals(0, true, 100),
                 "Bunker repairers must never be released due to low minerals");
         assertFalse(ecgberht.BehaviourTrees.Repair.CheckBuildingFlames.shouldReleaseRepairerForLowMinerals(5, false, 100));
+
+        // Departing mobile unit immediately releases repair SCV so it doesn't chase Vultures/Wraiths/Tanks
+        assertTrue(ecgberht.BehaviourTrees.Repair.CheckBuildingFlames.shouldReleaseDepartingMobileTarget(
+                true, true, false, true, 4.5, 64.0));
+        assertTrue(ecgberht.BehaviourTrees.Repair.CheckBuildingFlames.shouldReleaseDepartingMobileTarget(
+                true, false, true, false, 2.0, 48.0));
+        assertTrue(ecgberht.BehaviourTrees.Repair.CheckBuildingFlames.shouldReleaseDepartingMobileTarget(
+                true, false, false, true, 3.0, 80.0));
+        assertFalse(ecgberht.BehaviourTrees.Repair.CheckBuildingFlames.shouldReleaseDepartingMobileTarget(
+                true, false, false, false, 0.0, 32.0),
+                "Stationary retreating/idle mobile unit keeps its repair SCV");
+        assertFalse(ecgberht.BehaviourTrees.Repair.CheckBuildingFlames.shouldReleaseDepartingMobileTarget(
+                false, true, true, true, 4.5, 120.0),
+                "Buildings are never treated as departing mobile units");
     }
 
     @Test

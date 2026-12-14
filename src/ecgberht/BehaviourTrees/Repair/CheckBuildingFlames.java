@@ -176,6 +176,58 @@ public class CheckBuildingFlames extends BrainAction {
         return assignedElapsedFrames >= REPAIR_LOW_MINERAL_GRACE_FRAMES;
     }
 
+    /**
+     * Releases an SCV immediately when a repaired mobile unit (Vulture, Wraith, Tank, Dropship)
+     * decides to depart (active non-retreat agent, non-idle squad, or moving away from the SCV),
+     * preventing repair SCVs from chasing departing units across the base.
+     */
+    public static boolean shouldReleaseDepartingMobileTarget(
+            boolean isMobileUnit,
+            boolean agentActiveNonRetreat,
+            boolean squadNotIdle,
+            boolean targetMovingAway,
+            double targetSpeedPxPerFrame,
+            double distToTargetPx) {
+        if (!isMobileUnit) return false;
+        if (agentActiveNonRetreat && (targetSpeedPxPerFrame > 1.2 || distToTargetPx > 96.0)) return true;
+        if (squadNotIdle && (targetSpeedPxPerFrame > 1.0 || distToTargetPx > 96.0)) return true;
+        return targetMovingAway && targetSpeedPxPerFrame > 1.5 && distToTargetPx > 48.0;
+    }
+
+    private boolean isDepartingMobileTarget(SCV repairer, Mechanical target) {
+        if (!(target instanceof MobileUnit)) return false;
+        MobileUnit mu = (MobileUnit) target;
+        if (mu.getTransport() != null) return true;
+        double speed = Math.hypot(mu.getVelocityX(), mu.getVelocityY());
+        double dist = repairer.getDistance(mu);
+        boolean movingAway = ecgberht.Util.RangedMicro.isTargetFleeing(
+                repairer.getPosition().getX(), repairer.getPosition().getY(),
+                mu.getPosition().getX(), mu.getPosition().getY(),
+                mu.getVelocityX(), mu.getVelocityY());
+        Agent ag = gameState.mil.agents.get(mu);
+        boolean agentActiveNonRetreat = false;
+        if (ag != null) {
+            String st = ag.statusToString();
+            agentActiveNonRetreat = !("Retreat".equalsIgnoreCase(st) || "Idle".equalsIgnoreCase(st));
+        }
+        boolean squadNotIdle = false;
+        if (gameState.sqManager != null) {
+            for (Squad s : gameState.sqManager.squads.values()) {
+                if (s != null && s.status != Squad.Status.IDLE) {
+                    for (UnitInfo m : s.members) {
+                        if (m != null && mu.equals(m.unit)) {
+                            squadNotIdle = true;
+                            break;
+                        }
+                    }
+                }
+                if (squadNotIdle) break;
+            }
+        }
+        return shouldReleaseDepartingMobileTarget(
+                true, agentActiveNonRetreat, squadNotIdle, movingAway, speed, dist);
+    }
+
     private boolean canAssignBuildingRepair(Building b, int desiredCount, int maxDistPx) {
         if (b == null || !b.exists() || !b.isCompleted() || b.isFlying() || !(b instanceof Mechanical)) return false;
         if (desiredCount <= 0) return false;
@@ -220,15 +272,18 @@ public class CheckBuildingFlames extends BrainAction {
                 boolean mobileLeftBase = (target instanceof MobileUnit
                         || (target instanceof Building && ((Building) target).isFlying()))
                         && !isNearOwnBase(target, MOBILE_REPAIR_RELEASE_RADIUS_PX);
+                boolean mobileDeparting = isDepartingMobileTarget(repairer, target);
                 boolean outOfMinerals = shouldReleaseRepairerForLowMinerals(
                         gameState.getPlayer().minerals(), target instanceof Bunker, frame - assignedAt);
                 boolean keepBunkerPrePos = target instanceof Bunker
                         && ((cheesed && Util.countBuildingAll(UnitType.Terran_Command_Center) < 2) || fastExpanding);
                 boolean stuckRepairer = target.maxHitPoints() != target.getHitPoints()
                         && isRepairerStuck(frame - assignedAt, repairer.isRepairing(), repairer.isIdle(), repairer.getDistance(target));
-                if (mobileLeftBase || outOfMinerals || stuckRepairer) {
+                if (mobileLeftBase || mobileDeparting || outOfMinerals || stuckRepairer) {
                     if (stuckRepairer) {
                         failedRepairTargets.put(target.getId(), frame + FAILED_TARGET_COOLDOWN_FRAMES);
+                    } else if (mobileDeparting) {
+                        failedRepairTargets.put(target.getId(), frame + 24 * 4);
                     }
                     if (!repairer.isIdle() && !repairer.isGatheringMinerals()) {
                         ecgberht.Util.UtilMicro.stop(repairer);
@@ -317,6 +372,13 @@ public class CheckBuildingFlames extends BrainAction {
                 if (agent.myUnit instanceof MobileUnit && ((MobileUnit) agent.myUnit).getTransport() != null) continue;
                 Mechanical mech = (Mechanical) agent.myUnit;
                 if (mech.getHitPoints() >= mech.maxHitPoints()) continue;
+                // Don't assign an SCV to chase an active departing agent (only repair hovering/idle/retreating agents)
+                String st = agent.statusToString();
+                boolean agentWantsToLeave = !("Retreat".equalsIgnoreCase(st) || "Idle".equalsIgnoreCase(st));
+                if (agentWantsToLeave && agent.myUnit instanceof MobileUnit) {
+                    MobileUnit mu = (MobileUnit) agent.myUnit;
+                    if (Math.hypot(mu.getVelocityX(), mu.getVelocityY()) > 1.2) continue;
+                }
                 if (!isNearOwnBase(mech, BASE_REPAIR_RADIUS_PX)) continue;
                 if (countAssignedRepairers(mech) == 0 && !isTargetOnCooldown(mech) && hasConnectedRepairer(mech, 900)) {
                     gameState.chosenUnitRepair = mech;
