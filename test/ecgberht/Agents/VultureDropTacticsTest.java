@@ -63,4 +63,25 @@ public class VultureDropTacticsTest {
         assertFalse(VultureDropTactics.shouldAbortDrop(145, 10.0, true));
         assertFalse(VultureDropTactics.shouldAbortDrop(50, 24.0, false));
     }
+
+    @Test
+    void occupiedBaseFilterAndUnloadThrottle_rejectEmptyNaturalsAndPreventMoveUnloadSpam() {
+        // Empty enemy natural (not in BaseManager, 0 workers, 0 buildings) must be rejected!
+        assertFalse(VultureDropTactics.isOccupiedEnemyDropBase(false, 0, 0));
+        assertTrue(VultureDropTactics.isOccupiedEnemyDropBase(true, 0, 0));
+        assertTrue(VultureDropTactics.isOccupiedEnemyDropBase(false, 2, 0));
+        assertTrue(VultureDropTactics.isOccupiedEnemyDropBase(false, 0, 1));
+
+        double emptyNatural = VultureDropTactics.scoreDropBase(0, false, 0.0, 0.0, 0.0, 800.0);
+        double occupiedMain = VultureDropTactics.scoreDropBase(8, true, 6.0, 0.0, 4.0, 1400.0);
+        assertTrue(emptyNatural < -1e6, "Empty unconfirmed natural must be rejected");
+        assertTrue(occupiedMain > 0.0 && occupiedMain > emptyNatural);
+
+        // MoveUnload throttle prevents 8-frame infinite spam
+        assertFalse(VultureDropTactics.shouldIssueUnloadCommand(false, false, 500, 0, 0));
+        assertFalse(VultureDropTactics.shouldIssueUnloadCommand(true, true, 500, 0, 0));
+        assertFalse(VultureDropTactics.shouldIssueUnloadCommand(true, false, 510, 500, 490),
+                "Must wait UNLOAD_RETRY_COOLDOWN_FRAMES (24f) before retrying unloadAll");
+        assertTrue(VultureDropTactics.shouldIssueUnloadCommand(true, false, 530, 500, 500));
+    }
 }

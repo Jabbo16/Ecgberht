@@ -10,6 +10,33 @@ public class VultureDropTactics {
     public static final int ABORT_LOW_HP_THRESHOLD = 65;         // ~43% of 150 HP
     public static final int MIN_HEALTHY_LAUNCH_HP = 115;         // ~77% of 150 HP
     public static final int PICKUP_PARTIAL_LAUNCH_FRAMES = 24 * 10;
+    public static final int UNLOAD_RETRY_COOLDOWN_FRAMES = 24;
+
+    /**
+     * Returns true only when an enemy base is actually confirmed occupied (known depot in BaseManager
+     * or known enemy workers/buildings with valid positions near the base). Prevents dropping into
+     * empty enemy natural expansions.
+     */
+    public static boolean isOccupiedEnemyDropBase(
+            boolean inConfirmedEnemyBases,
+            int knownWorkersNear,
+            int knownBuildingsNear) {
+        return inConfirmedEnemyBases || knownWorkersNear > 0 || knownBuildingsNear > 0;
+    }
+
+    /**
+     * Pure throttle check preventing Dropship MoveUnload command spam loops.
+     */
+    public static boolean shouldIssueUnloadCommand(
+            boolean hasLoadedCargo,
+            boolean alreadyUnloadingOrder,
+            int currentFrame,
+            int lastUnloadOrderFrame,
+            int bwapiLastCommandFrame) {
+        if (!hasLoadedCargo || alreadyUnloadingOrder) return false;
+        if (currentFrame - lastUnloadOrderFrame < UNLOAD_RETRY_COOLDOWN_FRAMES) return false;
+        return currentFrame - bwapiLastCommandFrame >= 8;
+    }
 
     public static class TrainDropContext {
         public String stratName = "";
@@ -57,6 +84,22 @@ public class VultureDropTactics {
             double landingStaticGroundThreat,
             double pathAirThreat,
             double distancePx) {
+        return scoreDropBase(estimatedWorkers, true, landingAirThreat, landingStaticGroundThreat, pathAirThreat, distancePx);
+    }
+
+    /**
+     * Scores a candidate enemy base landing zone for a Vulture drop, rejecting unconfirmed/empty bases.
+     */
+    public static double scoreDropBase(
+            int estimatedWorkers,
+            boolean confirmedOccupied,
+            double landingAirThreat,
+            double landingStaticGroundThreat,
+            double pathAirThreat,
+            double distancePx) {
+        if (!confirmedOccupied && estimatedWorkers <= 0) {
+            return -1e9;
+        }
         double value = Math.max(3, estimatedWorkers) * 30.0;
         double score = value
                 - landingAirThreat * 18.0

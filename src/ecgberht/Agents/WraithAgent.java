@@ -366,20 +366,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             boolean safelyCloaked,
             boolean cloakResearched,
             int alliedWraithCount) {
-        List<Base> candidateBases = new ArrayList<>();
-        if (getGs().baseManager != null) {
-            for (BaseManager.Garrison g : getGs().baseManager.getEnemyBases()) {
-                if (g.base != null && !candidateBases.contains(g.base)) {
-                    candidateBases.add(g.base);
-                }
-            }
-        }
-        if (getGs().enemyMainBase != null && !candidateBases.contains(getGs().enemyMainBase)) {
-            candidateBases.add(getGs().enemyMainBase);
-        }
-        if (getGs().enemyNaturalBase != null && !candidateBases.contains(getGs().enemyNaturalBase)) {
-            candidateBases.add(getGs().enemyNaturalBase);
-        }
+        List<Base> candidateBases = getGs().getConfirmedEnemyBases(false);
 
         if (threatMap != null) {
             Position myPos = unit.getPosition();

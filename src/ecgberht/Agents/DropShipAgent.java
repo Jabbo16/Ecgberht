@@ -37,6 +37,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private Unit pickingUp;
     private int pickupStartFrame = -1;
     private int dropStartFrame = -1;
+    private int lastUnloadOrderFrame = -1000;
+    private int unloadAttempts = 0;
     private ThreatMap.SafePathResult cachedPath = null;
     private Position cachedGoal = null;
     private int lastPathFrame = -100;
@@ -215,10 +217,12 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                     for (Unit u : new HashSet<>(cargoWanted)) releaseVultureControl(u);
                     cargoWanted.clear();
                     Position home = getGs().getNearestCC(myUnit.getPosition(), false);
-                    target = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
+                    Position homeAnchor = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
+                    target = findWalkableUnloadPosition(homeAnchor, 0);
                     cachedPath = null;
                     cachedGoal = null;
                     dropStartFrame = -1;
+                    unloadAttempts = 0;
                     status = Status.RETREAT;
                 }
             }
@@ -252,10 +256,95 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private void drop() {
         if (target == null) return;
         checkUnloaded(role == Role.VULTURE_HARASS);
-        if (cargoLoaded.isEmpty()) return;
-        if (unit.getOrder() == Order.MoveUnload || unit.getOrder() == Order.Unload) return;
-        if (actualFrame - unit.getLastCommandFrame() < 8) return;
-        unit.unloadAll(target);
+        if (!hasAnyLoadedCargo()) return;
+        issueSafeUnload(target);
+    }
+
+    private boolean hasAnyLoadedCargo() {
+        return !cargoLoaded.isEmpty() || !unit.getLoadedUnits().isEmpty();
+    }
+
+    private void issueSafeUnload(Position anchor) {
+        if (anchor == null) anchor = unit.getPosition();
+        boolean unloading = unit.getOrder() == Order.MoveUnload || unit.getOrder() == Order.Unload;
+        if (!VultureDropTactics.shouldIssueUnloadCommand(
+                hasAnyLoadedCargo(), unloading, actualFrame, lastUnloadOrderFrame, unit.getLastCommandFrame())) {
+            return;
+        }
+        Position unloadPos = findWalkableUnloadPosition(anchor, unloadAttempts);
+        unloadAttempts++;
+        lastUnloadOrderFrame = actualFrame;
+        if (unloadPos != null) {
+            unit.unloadAll(unloadPos);
+        } else {
+            unit.unloadAll(unit.getPosition());
+        }
+    }
+
+    /**
+     * Finds a walkable tile around {@code anchor} that is not covered by any building or resource,
+     * rotating rings/angles by {@code attempt} so retries shift to open ground instead of looping
+     * MoveUnload on top of a Command Center or crowded mineral patch.
+     */
+    public Position findWalkableUnloadPosition(Position anchor, int attempt) {
+        if (anchor == null) return null;
+        org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
+        TilePosition baseTile = anchor.toTilePosition();
+        if (attempt == 0 && isClearUnloadPosition(bwMap, anchor)) {
+            return anchor;
+        }
+        int[] radii = {2, 3, 4, 5, 6};
+        int[][] dirs = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        int startDir = Math.abs(attempt) % dirs.length;
+        int startRadiusIdx = (Math.abs(attempt) / dirs.length) % radii.length;
+        Position walkableFallback = null;
+        for (int rStep = 0; rStep < radii.length; rStep++) {
+            int r = radii[(startRadiusIdx + rStep) % radii.length];
+            for (int dStep = 0; dStep < dirs.length; dStep++) {
+                int[] d = dirs[(startDir + dStep) % dirs.length];
+                TilePosition tp = new TilePosition(baseTile.getX() + d[0] * r, baseTile.getY() + d[1] * r);
+                Position center = new Position(tp.getX() * 32 + 16, tp.getY() * 32 + 16);
+                if (!isClearUnloadPosition(bwMap, center)) continue;
+                if (bwMap.isBuildable(tp, true)) {
+                    return center;
+                }
+                if (walkableFallback == null) {
+                    walkableFallback = center;
+                }
+            }
+        }
+        return walkableFallback != null ? walkableFallback : anchor;
+    }
+
+    private boolean isClearUnloadPosition(org.openbw.bwapi4j.BWMap bwMap, Position pos) {
+        if (pos == null || !bwMap.isValidPosition(pos) || !bwMap.isWalkable(pos.toWalkPosition())) {
+            return false;
+        }
+        int[][] corners = {{12, 12}, {-12, 12}, {12, -12}, {-12, -12}};
+        for (int[] c : corners) {
+            Position p = new Position(pos.getX() + c[0], pos.getY() + c[1]);
+            if (!bwMap.isValidPosition(p) || !bwMap.isWalkable(p.toWalkPosition())) {
+                return false;
+            }
+        }
+        for (ecgberht.UnitInfo u : getGs().unitStorage.getAllyUnits().values()) {
+            if (u == null || u.unit == null || !u.unit.exists() || u.flying) continue;
+            if (!u.unitType.isBuilding()) continue;
+            if (overlapsBuilding(pos, u.position, u.unitType)) return false;
+        }
+        for (ecgberht.UnitInfo u : getGs().unitStorage.getEnemyUnits().values()) {
+            if (u == null || u.lastPosition == null || !u.lastPositionValid || u.flying) continue;
+            if (!u.unitType.isBuilding()) continue;
+            if (overlapsBuilding(pos, u.lastPosition, u.unitType)) return false;
+        }
+        return true;
+    }
+
+    private boolean overlapsBuilding(Position pos, Position bPos, org.openbw.bwapi4j.type.UnitType bType) {
+        if (pos == null || bPos == null || bType == null) return false;
+        int halfW = (bType.tileWidth() * 32) / 2 + 16;
+        int halfH = (bType.tileHeight() * 32) / 2 + 16;
+        return Math.abs(pos.getX() - bPos.getX()) <= halfW && Math.abs(pos.getY() - bPos.getY()) <= halfH;
     }
 
     private void moving(ThreatMap threatMap) {
@@ -345,20 +434,34 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     }
 
     private void idle() {
-        if (role == Role.VULTURE_HARASS && !cargoLoaded.isEmpty()) {
-            // Unload any aborted Vultures back safely at home base
-            if (unit.getOrder() != Order.Unload && unit.getOrder() != Order.MoveUnload
-                    && actualFrame - unit.getLastCommandFrame() >= 8) {
-                unit.unloadAll(unit.getPosition());
+        if (hasAnyLoadedCargo()) {
+            checkUnloaded(false);
+            if (!hasAnyLoadedCargo()) {
+                unloadAttempts = 0;
+                return;
             }
-            checkUnloaded();
+            Position home = getGs().getNearestCC(myUnit.getPosition(), false);
+            Position anchor = home != null ? home : unit.getPosition();
+            issueSafeUnload(anchor);
+        } else {
+            unloadAttempts = 0;
         }
     }
 
     protected void retreat(ThreatMap threatMap) {
-        Position cc = getGs().getNearestCC(myUnit.getPosition(), false);
-        if (cc != null) target = cc;
-        else target = getGs().getPlayer().getStartLocation().toPosition();
+        Position home = getGs().getNearestCC(myUnit.getPosition(), false);
+        Position homeAnchor = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
+        if (target == null || target.getDistance(homeAnchor) > 320) {
+            target = hasAnyLoadedCargo() ? findWalkableUnloadPosition(homeAnchor, 0) : homeAnchor;
+        }
+        // Once close to home with cargo, unload cleanly instead of overwriting MoveUnload with Move!
+        if (hasAnyLoadedCargo() && Util.broodWarDistance(unit.getPosition(), target) <= 160) {
+            checkUnloaded(false);
+            if (hasAnyLoadedCargo()) {
+                issueSafeUnload(homeAnchor);
+            }
+            return;
+        }
         if (role == Role.VULTURE_HARASS && threatMap != null) {
             navigateSafelyWithThreatMap(threatMap, target);
         } else if (unit.getPosition().getDistance(target) <= 180) {
@@ -398,13 +501,15 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             int dropDist = role == Role.VULTURE_HARASS ? 144 : 200;
             if (Util.broodWarDistance(unit.getPosition(), target) < dropDist) {
                 dropStartFrame = actualFrame;
+                unloadAttempts = 0;
                 return Status.DROP;
             }
             return Status.MOVING;
         }
         if (status == Status.DROP) {
-            if (cargoLoaded.isEmpty()) {
+            if (!hasAnyLoadedCargo()) {
                 dropStartFrame = -1;
+                unloadAttempts = 0;
                 Position home = getGs().getNearestCC(myUnit.getPosition(), false);
                 target = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
                 return Status.RETREAT;
@@ -412,8 +517,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             if (dropStartFrame >= 0 && actualFrame - dropStartFrame > 24 * 6) {
                 // Drop timed out (e.g., over un-droppable terrain) -> abort safely home
                 dropStartFrame = -1;
+                unloadAttempts = 0;
                 Position home = getGs().getNearestCC(myUnit.getPosition(), false);
-                target = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
+                Position homeAnchor = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
+                target = findWalkableUnloadPosition(homeAnchor, 0);
                 cachedPath = null;
                 cachedGoal = null;
                 return Status.RETREAT;
@@ -421,18 +528,15 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             return Status.DROP;
         }
         if (status == Status.RETREAT) {
-            if (target != null && Util.broodWarDistance(unit.getPosition(), target) <= 96) {
+            if (target != null && Util.broodWarDistance(unit.getPosition(), target) <= 160) {
                 checkUnloaded(false);
-                if (!cargoLoaded.isEmpty() || !unit.getLoadedUnits().isEmpty()) {
-                    if (unit.getOrder() != Order.Unload && unit.getOrder() != Order.MoveUnload
-                            && actualFrame - unit.getLastCommandFrame() >= 8) {
-                        unit.unloadAll(unit.getPosition());
-                    }
+                if (hasAnyLoadedCargo()) {
                     return Status.RETREAT;
                 }
                 target = null;
                 cachedPath = null;
                 cachedGoal = null;
+                unloadAttempts = 0;
                 return Status.IDLE;
             }
             else return Status.RETREAT;

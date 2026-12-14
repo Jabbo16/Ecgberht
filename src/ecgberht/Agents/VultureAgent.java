@@ -532,20 +532,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     }
 
     private void refreshBestRaidGoalAndPath(ThreatMap threatMap, int nearbyVultures, boolean speedResearched) {
-        List<Base> candidateBases = new ArrayList<>();
-        if (getGs().baseManager != null) {
-            for (BaseManager.Garrison g : getGs().baseManager.getEnemyBases()) {
-                if (g.base != null && !g.island && !candidateBases.contains(g.base)) {
-                    candidateBases.add(g.base);
-                }
-            }
-        }
-        if (getGs().enemyMainBase != null && !candidateBases.contains(getGs().enemyMainBase)) {
-            candidateBases.add(getGs().enemyMainBase);
-        }
-        if (getGs().enemyNaturalBase != null && !candidateBases.contains(getGs().enemyNaturalBase)) {
-            candidateBases.add(getGs().enemyNaturalBase);
-        }
+        List<Base> candidateBases = getGs().getConfirmedEnemyBases(true);
 
         if (!candidateBases.isEmpty() && threatMap != null) {
             Position myPos = unit.getPosition();

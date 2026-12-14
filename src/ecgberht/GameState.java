@@ -1127,16 +1127,64 @@ public class GameState {
         }
     }
 
-    private Position chooseBestVultureDropTarget(Position shipPos) {
-        if (threatMap == null) return null;
-        List<Base> enemyCandidates = new ArrayList<>();
+    /**
+     * Returns only bases where the enemy is confirmed to have a base (known enemy ResourceDepot
+     * in BaseManager or valid enemy buildings/workers in memory). Never includes an unoccupied
+     * enemyNaturalBase, so Dropships, Wraiths, and Vultures don't raid empty expansions.
+     */
+    public List<Base> getConfirmedEnemyBases(boolean excludeIslands) {
+        List<Base> confirmed = new ArrayList<>();
         if (baseManager != null) {
             for (BaseManager.Garrison g : baseManager.getEnemyBases()) {
-                if (g.base != null && !enemyCandidates.contains(g.base)) enemyCandidates.add(g.base);
+                if (g.base == null) continue;
+                if (excludeIslands && g.island) continue;
+                if (!confirmed.contains(g.base)) confirmed.add(g.base);
             }
         }
-        if (enemyMainBase != null && !enemyCandidates.contains(enemyMainBase)) enemyCandidates.add(enemyMainBase);
-        if (enemyNaturalBase != null && !enemyCandidates.contains(enemyNaturalBase)) enemyCandidates.add(enemyNaturalBase);
+        if (enemyMainBase != null && !confirmed.contains(enemyMainBase)) {
+            int workers = countKnownEnemyWorkersNear(enemyMainBase.getCenter(), 380);
+            int buildings = countKnownEnemyBuildingsNear(enemyMainBase.getCenter(), 380);
+            boolean depotTileExploredEmpty = bw != null && bw.getBWMap().isExplored(enemyMainBase.getLocation())
+                    && workers == 0 && buildings == 0;
+            if (!depotTileExploredEmpty) {
+                confirmed.add(enemyMainBase);
+            }
+        }
+        if (enemyNaturalBase != null && !confirmed.contains(enemyNaturalBase)) {
+            int workers = countKnownEnemyWorkersNear(enemyNaturalBase.getCenter(), 380);
+            int buildings = countKnownEnemyBuildingsNear(enemyNaturalBase.getCenter(), 380);
+            if (VultureDropTactics.isOccupiedEnemyDropBase(false, workers, buildings)) {
+                confirmed.add(enemyNaturalBase);
+            }
+        }
+        return confirmed;
+    }
+
+    public int countKnownEnemyWorkersNear(Position center, double radius) {
+        int count = 0;
+        for (UnitInfo e : unitStorage.getEnemyUnits().values()) {
+            if (e != null && e.lastPosition != null && e.lastPositionValid && e.unitType.isWorker()
+                    && e.lastPosition.getDistance(center) <= radius) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int countKnownEnemyBuildingsNear(Position center, double radius) {
+        int count = 0;
+        for (UnitInfo e : unitStorage.getEnemyUnits().values()) {
+            if (e != null && e.lastPosition != null && e.lastPositionValid && e.unitType.isBuilding()
+                    && e.lastPosition.getDistance(center) <= radius) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private Position chooseBestVultureDropTarget(Position shipPos) {
+        if (threatMap == null) return null;
+        List<Base> enemyCandidates = getConfirmedEnemyBases(false);
         if (enemyCandidates.isEmpty()) return null;
 
         TilePosition startTile = threatMap.toTile(shipPos);
@@ -1144,13 +1192,12 @@ public class GameState {
         double bestScore = -50.0; // avoid suicidal turreted drops
 
         for (Base b : enemyCandidates) {
-            int workersNear = 0;
-            for (UnitInfo e : unitStorage.getEnemyUnits().values()) {
-                if (e != null && e.lastPosition != null && e.unitType.isWorker()
-                        && e.lastPosition.getDistance(b.getCenter()) <= 320) {
-                    workersNear++;
-                }
-            }
+            int workersNear = countKnownEnemyWorkersNear(b.getCenter(), 320);
+            int buildingsNear = countKnownEnemyBuildingsNear(b.getCenter(), 380);
+            boolean inBaseMgr = baseManager != null && baseManager.getEnemyBases().stream()
+                    .anyMatch(g -> b.equals(g.base));
+            boolean confirmedOccupied = VultureDropTactics.isOccupiedEnemyDropBase(inBaseMgr, workersNear, buildingsNear);
+            if (!confirmedOccupied && !b.equals(enemyMainBase)) continue;
             for (Position pt : threatMap.getMineralLineRaidPoints(b)) {
                 if (pt == null || !bw.getBWMap().isValidPosition(pt)
                         || !bw.getBWMap().isWalkable(pt.toWalkPosition())) continue;
@@ -1162,7 +1209,8 @@ public class GameState {
                         true, false, 5.5, true);
                 if (!path.reachable) continue;
                 double score = VultureDropTactics.scoreDropBase(
-                        workersNear, airThreat, staticThreat, path.totalThreat, shipPos.getDistance(pt));
+                        workersNear, confirmedOccupied || b.equals(enemyMainBase),
+                        airThreat, staticThreat, path.totalThreat, shipPos.getDistance(pt));
                 if (score > bestScore) {
                     bestScore = score;
                     bestLanding = pt;
