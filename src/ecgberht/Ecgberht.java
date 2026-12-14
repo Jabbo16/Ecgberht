@@ -611,6 +611,8 @@ public class Ecgberht implements BWEventListener {
             first = false;
             path = null;
             VultureAgent.designatedScout = null;
+            VultureAgent.secondaryScout = null;
+            ecgberht.Agents.VultureTactics.resetStaticState();
             BuildingMap.resetStaticState();
             Squad.resetStaticState();
             ecgberht.Util.UtilMicro.resetStaticState();

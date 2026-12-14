@@ -77,6 +77,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         if (unit.spiderMine(target)) {
             lastMineOrderFrame = actualFrame;
             lastMineTargetPos = target;
+            VultureTactics.reserveMinePosition(target.getX(), target.getY(), unit.getId(), actualFrame);
             return true;
         }
         return false;
@@ -115,7 +116,34 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         return false;
     }
 
-    private boolean placeMineCombat(boolean underLethalFire) {
+    private boolean hasNearbyTankOrBunkerSupport(Position pos, double radius) {
+        for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
+            if (ally == null || ally.unit == null || !ally.unit.exists()) continue;
+            if (ally.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
+                    || ally.unitType == UnitType.Terran_Siege_Tank_Tank_Mode
+                    || ally.unitType == UnitType.Terran_Bunker) {
+                if (ally.getDistance(pos) <= radius) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isNearOwnTank(Position pos, double radius) {
+        for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
+            if (ally == null || ally.unit == null || !ally.unit.exists()) continue;
+            if (ally.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
+                    || ally.unitType == UnitType.Terran_Siege_Tank_Tank_Mode) {
+                if (ally.getDistance(pos) < radius) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean placeMineCombat(boolean underLethalFire, int nearbyAlliedVultures) {
         if (mySim == null || mySim.enemies.isEmpty()) return false;
         int pursuingEnemies = 0;
         boolean hasHighValueThreat = false;
@@ -123,6 +151,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         int closestPursuerDist = Integer.MAX_VALUE;
         for (UnitInfo e : mySim.enemies) {
             if (e == null || e.flying || e.unitType.isBuilding() || e.unitType.isWorker()) continue;
+            if (VultureTactics.isMineTargetReservedByOther(e.id, unit.getId(), actualFrame)) continue;
             int d = unitInfo.getDistance(e);
             if (d >= 72 && d < 340) {
                 pursuingEnemies++;
@@ -135,6 +164,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 }
             }
         }
+        boolean hasSupport = hasNearbyTankOrBunkerSupport(unit.getPosition(), 320.0);
+        boolean soloInsideDragoonRange = closestPursuer != null
+                && VultureTactics.isSoloDragoonMineBlocked(
+                        closestPursuer.unitType, closestPursuerDist, nearbyAlliedVultures, hasSupport);
         boolean hasMineNearby = hasFriendlyMineNear(unit.getPosition(), 160);
         if (VultureTactics.shouldLayCombatMine(
                 unit.getSpiderMineCount(),
@@ -144,7 +177,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 pursuingEnemies,
                 hasHighValueThreat,
                 mySim.lose,
-                hasMineNearby)) {
+                hasMineNearby,
+                soloInsideDragoonRange)) {
             Position myPos = unit.getPosition();
             Position dropPos = myPos;
             if (closestPursuer != null && closestPursuer.lastPosition != null) {
@@ -159,7 +193,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 }
             }
             if (getGs().getGame().getBWMap().isBuildable(dropPos.toTilePosition(), true)) {
-                return issueSpiderMine(dropPos);
+                if (issueSpiderMine(dropPos)) {
+                    if (closestPursuer != null) {
+                        VultureTactics.reserveMineTarget(closestPursuer.id, unit.getId(), actualFrame);
+                    }
+                    return true;
+                }
             }
         }
         return false;
@@ -225,10 +264,68 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     }
 
     private boolean hasFriendlyMineNear(Position pos, double radius) {
+        if (pos != null && VultureTactics.isMinePositionReservedByOther(
+                pos.getX(), pos.getY(), unit.getId(), actualFrame, radius)) {
+            return true;
+        }
         for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
             if (ally.unitType == UnitType.Terran_Vulture_Spider_Mine && ally.getDistance(pos) < radius) {
                 return true;
             }
+        }
+        return false;
+    }
+
+    /**
+     * Pulls this Vulture away if an unburrowed friendly Spider Mine is actively chasing an enemy
+     * within 6 tiles, avoiding friendly 125-dmg splash suicide.
+     */
+    private boolean dodgeFriendlySpiderMine(Position myPos) {
+        if (myPos == null) return false;
+        Position nearestHazard = null;
+        double nearestDist = Double.MAX_VALUE;
+        for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
+            if (ally == null || ally.unit == null || !ally.unit.exists()
+                    || ally.unitType != UnitType.Terran_Vulture_Spider_Mine) {
+                continue;
+            }
+            if (ally.burrowed) continue;
+            Position hazardPos = null;
+            boolean hasTarget = ally.target != null && ally.target.exists();
+            if (hasTarget) {
+                UnitInfo targetInfo = getGs().unitStorage.getEnemyUnits().get(ally.target);
+                hazardPos = (targetInfo != null && targetInfo.lastPosition != null)
+                        ? targetInfo.lastPosition : ally.position;
+            }
+            double closestEnemyDist = Double.MAX_VALUE;
+            if (!hasTarget && ally.position != null) {
+                for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+                    if (e == null || e.flying || !e.visible || e.lastPosition == null) continue;
+                    double d = ally.position.getDistance(e.lastPosition);
+                    if (d < closestEnemyDist) {
+                        closestEnemyDist = d;
+                        hazardPos = e.lastPosition;
+                    }
+                }
+            }
+            boolean moving = Math.hypot(ally.unit.getVelocityX(), ally.unit.getVelocityY()) > 0.1;
+            if (VultureTactics.isFriendlyMineActivelyChasing(true, ally.burrowed, hasTarget, moving, closestEnemyDist)) {
+                Position hPos = hazardPos != null ? hazardPos : ally.position;
+                if (hPos != null) {
+                    double d = myPos.getDistance(hPos);
+                    if (VultureTactics.shouldFleeFriendlyMineSplash(false, false, d) && d < nearestDist) {
+                        nearestDist = d;
+                        nearestHazard = hPos;
+                    }
+                }
+            }
+        }
+        if (nearestHazard == null) return false;
+        Position flee = UtilMicro.kiteAwayAlt(myPos, nearestHazard);
+        if (flee != null) {
+            UtilMicro.move(unit, flee);
+            status = Status.RETREAT;
+            return true;
         }
         return false;
     }
@@ -251,6 +348,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 if (designatedScout == this) designatedScout = null;
                 if (secondaryScout == this) secondaryScout = null;
                 assignedDropShip = null;
+                VultureTactics.releaseMineReservationsByVulture(unit.getId());
                 return true;
             }
             // If currently embarked in a Dropship or boarding an active Vulture drop, defer control to DropShipAgent
@@ -302,6 +400,11 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 return false;
             }
 
+            // Pull back immediately if an unburrowed friendly Spider Mine is chasing an enemy within 6 tiles
+            if (dodgeFriendlySpiderMine(myPos)) {
+                return false;
+            }
+
             // Protect active or recently-issued PlaceMine orders across BWAPI latency frames;
             // only abort if critically low HP under lethal fire or enemy melee blocks a distant target.
             boolean isPlacingMine = unit.getOrder() == Order.PlaceMine;
@@ -330,12 +433,14 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     unit.stop(false);
                     lastMineCancelFrame = actualFrame;
                     lastMineOrderFrame = -1000;
+                    VultureTactics.releaseMineReservationsByVulture(unit.getId());
                     return false;
                 }
             }
 
-            // Finish short patrol micro burst
-            if (status == Status.PATROL && actualFrame - lastPatrolFrame <= 5 && unit.getOrder() == Order.Patrol) {
+            // Finish short 4-frame patrol micro burst then resume kiting on cooldown
+            if (status == Status.PATROL && actualFrame - lastPatrolFrame < VultureTactics.PATROL_BURST_FRAMES
+                    && unit.getOrder() == Order.Patrol) {
                 return false;
             }
 
@@ -450,13 +555,38 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             // Build pure decision context
             int cd = unit.getGroundWeapon().cooldown();
             double myRange = unitInfo.groundRange > 0 ? unitInfo.groundRange : 160.0;
+            // Clear detected enemy Spider Mines safely from outside their 3-tile trigger radius
+            if (cd == 0 && (threatMap == null || threatMap.getStaticGroundThreatAtPos(myPos) < 16.0)) {
+                UnitInfo safeEnemyMine = null;
+                double safeMineDist = Double.MAX_VALUE;
+                for (UnitInfo e : nearbyEnemies) {
+                    if (e == null || e.unitType != UnitType.Terran_Vulture_Spider_Mine) continue;
+                    double d = unitInfo.getDistance(e);
+                    if (VultureTactics.shouldClearEnemyMineNow(
+                            e.unitType, e.visible, e.isUndetected(), e.burrowed, myRange, d)
+                            && d < safeMineDist) {
+                        safeMineDist = d;
+                        safeEnemyMine = e;
+                    }
+                }
+                if (safeEnemyMine != null) {
+                    UtilMicro.attack(unitInfo, safeEnemyMine);
+                    attackUnit = safeEnemyMine;
+                    status = Status.COMBAT;
+                    return false;
+                }
+            }
+
+            boolean nearOwnTank = isNearOwnTank(myPos, VultureTactics.PATROL_DISABLE_NEAR_TANK_PX);
+            UnitInfo closestVisibleGroundEnemy = findClosestGroundTargetInRange(nearbyEnemies, Double.MAX_VALUE);
+            boolean closestMatchesTargetType = bestTarget != null && closestVisibleGroundEnemy != null
+                    && closestVisibleGroundEnemy.unitType == bestTarget.unitType;
             boolean canPatrolShot = false;
-            if (bestTarget != null && cd > 0) {
+            if (bestTarget != null) {
                 double dist = unitInfo.getDistance(bestTarget);
                 double spd = unitInfo.speed > 0.001 ? unitInfo.speed : type.topSpeed();
-                if (spd > 0.001 && Math.max(0.0, dist - myRange) / spd >= cd) {
-                    canPatrolShot = true;
-                }
+                canPatrolShot = VultureTactics.canUsePatrolMicro(
+                        nearOwnTank, closestMatchesTargetType, onlyKiteableMelees, dist, myRange, cd, spd);
             }
 
             // Detect cornered/stuck state early (even during KITE/EVADE) so trapped Vultures fight back instead of freezing!
@@ -502,6 +632,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             ctx.inDropRaidMode = inDropRaidMode;
             ctx.targetInRange = bestTarget != null && unitInfo.getDistance(bestTarget) <= myRange + 16;
             ctx.canPatrolShot = canPatrolShot;
+            ctx.nearOwnTank = nearOwnTank;
             ctx.hasViableRaidPath = hasViableRaidPath;
             ctx.raidPathTotalThreat = pathTotalThreat;
             ctx.raidPathPeakStaticThreat = pathPeakStatic;
@@ -527,7 +658,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             if ((action == VultureTactics.VultureAction.KITE_SAFE
                     || action == VultureTactics.VultureAction.EVADE_THREAT
                     || action == VultureTactics.VultureAction.PATROL_SHOT)
-                    && placeMineCombat(underLethalFire)) {
+                    && placeMineCombat(underLethalFire, nearbyAlliedVultures)) {
                 return false;
             }
             if ((action == VultureTactics.VultureAction.RAID_SAFE_PATH

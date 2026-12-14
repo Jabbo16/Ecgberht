@@ -2,6 +2,10 @@ package ecgberht.Agents;
 
 import org.openbw.bwapi4j.type.UnitType;
 
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+
 /**
  * Pure, unit-testable tactical decision engine for Vulture raiding & map-control agents.
  * Prevents suicidal runs into Dragoons/Tanks/Cannons/Bunkers, prioritizes Concussive-favorable
@@ -13,6 +17,66 @@ public class VultureTactics {
     public static final int LOW_HP_RETREAT_THRESHOLD = 30;    // 37.5% of 80 HP
     public static final int REPAIRED_RESUME_THRESHOLD = 55;   // ~69% of 80 HP
     public static final int RANGED_DANGER_BUFFER_PX = 96;     // detect ranged threats BEFORE entering their range
+    public static final int PATROL_BURST_FRAMES = 4;          // short glide-shot patrol burst before resuming kite
+    public static final double PATROL_ANGLE_RAD = Math.PI / 6.0; // 30-degree patrol micro offset
+    public static final double PATROL_DISABLE_NEAR_TANK_PX = 8 * 32; // disable patrol micro within 8 tiles of own Tanks
+    public static final double DRAGOON_CLOSE_MINE_RANGE_PX = 224.0;  // 7 tiles: solo Vulture will not close-mine Dragoons
+    public static final int MINE_TARGET_RESERVATION_FRAMES = 24 * 4; // 4s shared target/spot mine reservation
+    public static final double FRIENDLY_MINE_FLEE_RADIUS_PX = 6 * 32; // 6 tiles: allies flee enemy chased by friendly mine
+    public static final double SPIDER_MINE_TRIGGER_RADIUS_PX = 96.0;  // 3 tiles mine trigger radius
+    public static final double SAFE_MINE_CLEAR_MIN_DIST_PX = 104.0;   // safely outside trigger radius when clearing mines
+
+    // enemyUnitId -> {reservingVultureId, expireFrame}
+    private static final Map<Integer, int[]> reservedMineTargets = new HashMap<>();
+    // reservingVultureId -> {x, y, expireFrame}
+    private static final Map<Integer, int[]> reservedMinePositions = new HashMap<>();
+
+    public static void resetStaticState() {
+        reservedMineTargets.clear();
+        reservedMinePositions.clear();
+    }
+
+    public static void reserveMineTarget(int enemyId, int vultureId, int currentFrame) {
+        if (enemyId < 0 || vultureId < 0) return;
+        reservedMineTargets.put(enemyId, new int[]{vultureId, currentFrame + MINE_TARGET_RESERVATION_FRAMES});
+    }
+
+    public static boolean isMineTargetReservedByOther(int enemyId, int vultureId, int currentFrame) {
+        int[] rec = reservedMineTargets.get(enemyId);
+        if (rec == null) return false;
+        if (currentFrame > rec[1]) {
+            reservedMineTargets.remove(enemyId);
+            return false;
+        }
+        return rec[0] != vultureId;
+    }
+
+    public static void reserveMinePosition(int x, int y, int vultureId, int currentFrame) {
+        if (vultureId < 0) return;
+        reservedMinePositions.put(vultureId, new int[]{x, y, currentFrame + MINE_TARGET_RESERVATION_FRAMES});
+    }
+
+    public static boolean isMinePositionReservedByOther(
+            int x, int y, int vultureId, int currentFrame, double minSpacingPx) {
+        Iterator<Map.Entry<Integer, int[]>> it = reservedMinePositions.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Integer, int[]> entry = it.next();
+            int[] rec = entry.getValue();
+            if (currentFrame > rec[2]) {
+                it.remove();
+                continue;
+            }
+            if (entry.getKey() != vultureId && Math.hypot(x - rec[0], y - rec[1]) < minSpacingPx) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void releaseMineReservationsByVulture(int vultureId) {
+        reservedMinePositions.remove(vultureId);
+        reservedMineTargets.entrySet().removeIf(e -> e.getValue()[0] == vultureId);
+    }
 
     public enum VultureAction {
         RETREAT_REPAIR,
@@ -62,6 +126,7 @@ public class VultureTactics {
         public boolean targetMovingAway = false;
         public boolean targetInRange = false;
         public boolean canPatrolShot = false;
+        public boolean nearOwnTank = false;
         public boolean hasViableRaidPath = false;
         public double raidPathTotalThreat = 0.0;
         public double raidPathPeakStaticThreat = 0.0;
@@ -113,7 +178,7 @@ public class VultureTactics {
             if (!ctx.hasActiveThreatNearby || (ctx.targetMovingAway && ctx.closestThreatDist > ctx.myGroundRange * 0.6)) {
                 return VultureAction.CHASE_TARGET;
             }
-            if (ctx.canPatrolShot && ctx.onlyKiteableMelees) {
+            if (ctx.canPatrolShot && ctx.onlyKiteableMelees && !ctx.nearOwnTank) {
                 return VultureAction.PATROL_SHOT;
             }
             return VultureAction.KITE_SAFE;
@@ -169,7 +234,7 @@ public class VultureTactics {
                         || (ctx.targetMovingAway && ctx.closestThreatDist > ctx.myGroundRange * 0.65)) {
                     return VultureAction.CHASE_TARGET;
                 }
-                if (ctx.canPatrolShot && ctx.onlyKiteableMelees) {
+                if (ctx.canPatrolShot && ctx.onlyKiteableMelees && !ctx.nearOwnTank) {
                     return VultureAction.PATROL_SHOT;
                 }
                 return VultureAction.KITE_SAFE;
@@ -177,6 +242,10 @@ public class VultureTactics {
 
             if (ctx.hasActiveThreatNearby && ctx.closestThreatDist < ctx.myGroundRange * 0.55 && ctx.onlyKiteableMelees) {
                 return VultureAction.KITE_SAFE;
+            }
+
+            if (ctx.canPatrolShot && ctx.onlyKiteableMelees && !ctx.nearOwnTank && ctx.hasActiveThreatNearby) {
+                return VultureAction.PATROL_SHOT;
             }
 
             return VultureAction.ATTACK_TARGET;
@@ -310,6 +379,85 @@ public class VultureTactics {
         };
     }
 
+    /**
+     * Checks whether a Vulture should use +30 deg patrol-micro glide-shooting.
+     * Disabled within 8 tiles of friendly Siege Tanks (prevents pulling melee into splash or drifting
+     * off focus) and whenever the closest enemy has a different unit type than the chosen target.
+     */
+    public static boolean canUsePatrolMicro(
+            boolean nearOwnTank,
+            boolean closestEnemyMatchesTargetType,
+            boolean onlyKiteableMelees,
+            double distToTargetPx,
+            double myRangePx,
+            int weaponCooldown,
+            double mySpeedPxPerFrame) {
+        if (nearOwnTank || !closestEnemyMatchesTargetType || !onlyKiteableMelees) {
+            return false;
+        }
+        // Ready (or almost ready) to glide-shoot while kiting inside weapon range
+        if (weaponCooldown <= 2 && distToTargetPx <= myRangePx + 32.0 && distToTargetPx >= myRangePx * 0.45) {
+            return true;
+        }
+        // Approaching firing range just as cooldown finishes
+        if (weaponCooldown > 0 && mySpeedPxPerFrame > 0.001) {
+            return Math.max(0.0, distToTargetPx - myRangePx) / mySpeedPxPerFrame >= weaponCooldown;
+        }
+        return false;
+    }
+
+    /**
+     * Computes a +30 deg (or -30 deg, whichever aligns better with current velocity) patrol waypoint
+     * so a kiting Vulture glides at ~86% speed while firing instead of braking to a full stop.
+     */
+    public static int[] computePatrolPosition30Deg(
+            int myX,
+            int myY,
+            int targetX,
+            int targetY,
+            double velX,
+            double velY,
+            double rangePx) {
+        double dx = targetX - myX;
+        double dy = targetY - myY;
+        double dist = Math.hypot(dx, dy);
+        if (dist < 1.0) {
+            return new int[]{myX, myY};
+        }
+        // When inside weapon range, kite away at +/-30 deg; when outside range, glide toward at +/-30 deg
+        double baseX = (dist <= rangePx + 16.0 ? -dx : dx) / dist;
+        double baseY = (dist <= rangePx + 16.0 ? -dy : dy) / dist;
+        double cos = Math.cos(PATROL_ANGLE_RAD);
+        double sin = Math.sin(PATROL_ANGLE_RAD);
+        double rx1 = baseX * cos - baseY * sin;
+        double ry1 = baseX * sin + baseY * cos;
+        double rx2 = baseX * cos + baseY * sin;
+        double ry2 = -baseX * sin + baseY * cos;
+        double dot1 = rx1 * velX + ry1 * velY;
+        double dot2 = rx2 * velX + ry2 * velY;
+        double dirX = dot1 >= dot2 ? rx1 : rx2;
+        double dirY = dot1 >= dot2 ? ry1 : ry2;
+        double scale = Math.max(64.0, rangePx - 8.0);
+        return new int[]{
+                (int) Math.round(myX + dirX * scale),
+                (int) Math.round(myY + dirY * scale)
+        };
+    }
+
+    /**
+     * Prevents a lone Vulture from driving inside Dragoon weapon range to drop a combat mine
+     * without another Vulture sharing fire or a Tank/Bunker anchoring the engagement.
+     */
+    public static boolean isSoloDragoonMineBlocked(
+            UnitType pursuerType,
+            double distToPursuerPx,
+            int nearbyAlliedVultures,
+            boolean hasNearbyTankOrBunkerSupport) {
+        if (pursuerType != UnitType.Protoss_Dragoon) return false;
+        if (distToPursuerPx > DRAGOON_CLOSE_MINE_RANGE_PX) return false;
+        return nearbyAlliedVultures < 2 && !hasNearbyTankOrBunkerSupport;
+    }
+
     public static boolean shouldLayCombatMine(
             int spiderMineCount,
             boolean minesResearched,
@@ -319,9 +467,76 @@ public class VultureTactics {
             boolean hasHighValueGroundThreat,
             boolean losingSim,
             boolean hasFriendlyMineNearby) {
-        if (spiderMineCount <= 0 || !minesResearched || underLethalFire || hasFriendlyMineNearby) return false;
+        return shouldLayCombatMine(
+                spiderMineCount, minesResearched, underLethalFire, framesSinceMineCancel,
+                pursuingGroundEnemies, hasHighValueGroundThreat, losingSim, hasFriendlyMineNearby, false);
+    }
+
+    public static boolean shouldLayCombatMine(
+            int spiderMineCount,
+            boolean minesResearched,
+            boolean underLethalFire,
+            int framesSinceMineCancel,
+            int pursuingGroundEnemies,
+            boolean hasHighValueGroundThreat,
+            boolean losingSim,
+            boolean hasFriendlyMineNearby,
+            boolean soloInsideDragoonRange) {
+        if (spiderMineCount <= 0 || !minesResearched || underLethalFire
+                || hasFriendlyMineNearby || soloInsideDragoonRange) {
+            return false;
+        }
         if (framesSinceMineCancel < 24 * 3) return false;
         return pursuingGroundEnemies >= 2 || hasHighValueGroundThreat || (pursuingGroundEnemies >= 1 && losingSim);
+    }
+
+    /**
+     * Returns true when a friendly Spider Mine has unburrowed and is actively chasing an enemy unit.
+     */
+    public static boolean isFriendlyMineActivelyChasing(
+            boolean isSpiderMine,
+            boolean isBurrowed,
+            boolean hasTargetEnemy,
+            boolean isMoving,
+            double closestEnemyGroundDistPx) {
+        if (!isSpiderMine || isBurrowed) return false;
+        if (hasTargetEnemy) return true;
+        return isMoving && closestEnemyGroundDistPx <= 160.0;
+    }
+
+    /**
+     * Returns true when an allied ground unit should immediately pull back (< 6 tiles) from an enemy
+     * being chased by a friendly Spider Mine to avoid taking 125 friendly splash damage.
+     */
+    public static boolean shouldFleeFriendlyMineSplash(
+            boolean myUnitIsFlying,
+            boolean myUnitIsSiegedTank,
+            double distToMineHazardPx) {
+        if (myUnitIsFlying || myUnitIsSiegedTank) return false;
+        return distToMineHazardPx < FRIENDLY_MINE_FLEE_RADIUS_PX;
+    }
+
+    /**
+     * Returns true when a ranged ground unit should shoot a detected enemy Spider Mine immediately
+     * from outside its 3-tile trigger radius (or at any range if already unburrowed).
+     */
+    public static boolean shouldClearEnemyMineNow(
+            UnitType targetType,
+            boolean visible,
+            boolean undetected,
+            boolean burrowed,
+            double myGroundRangePx,
+            double distToMinePx) {
+        if (targetType != UnitType.Terran_Vulture_Spider_Mine || !visible || undetected) {
+            return false;
+        }
+        if (myGroundRangePx < SAFE_MINE_CLEAR_MIN_DIST_PX) {
+            return false;
+        }
+        if (!burrowed) {
+            return distToMinePx <= myGroundRangePx + 16.0;
+        }
+        return distToMinePx >= SAFE_MINE_CLEAR_MIN_DIST_PX && distToMinePx <= myGroundRangePx + 16.0;
     }
 
     /**
@@ -399,6 +614,7 @@ public class VultureTactics {
         // Small high-priority targets (100% Concussive damage: 20 dmg/shot, 2-3 shots kill workers!)
         if (type == UnitType.Terran_SCV || type == UnitType.Protoss_Probe || type == UnitType.Zerg_Drone) return 28.0;
         if (type == UnitType.Protoss_High_Templar || type == UnitType.Zerg_Defiler || type == UnitType.Protoss_Dark_Templar) return 24.0;
+        if (type == UnitType.Terran_Vulture_Spider_Mine) return 22.0;
         if (type == UnitType.Terran_Marine || type == UnitType.Terran_Medic || type == UnitType.Terran_Firebat) return 18.0;
         if (type == UnitType.Protoss_Zealot || type == UnitType.Zerg_Zergling) return 16.0;
         // Medium targets (50% Concussive damage)

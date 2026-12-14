@@ -2,6 +2,7 @@ package ecgberht;
 
 import bwem.CPPath;
 import bwem.ChokePoint;
+import ecgberht.Agents.VultureTactics;
 import ecgberht.Simulation.SimInfo;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.RangedMicro;
@@ -321,6 +322,7 @@ public class Squad implements Comparable<Squad> {
     void runSquad() {
         computeTankPushState();
         computeSquadMovementState();
+        List<Position> activeFriendlyMineHazards = collectActiveFriendlyMineHazards();
         Set<Unit> marinesToHeal = new HashSet<>();
         Map<Integer, Integer> reservedSiegeDamage = new HashMap<>();
         int[] activeTankTransitions = new int[]{ squadTransitioningTankCount };
@@ -330,6 +332,8 @@ public class Squad implements Comparable<Squad> {
                         || ((MobileUnit) u.unit).getTransport() != null)
                     continue;
                 if (u.unit instanceof Marine && isAssignedToBunker(u))
+                    continue;
+                if (!activeFriendlyMineHazards.isEmpty() && dodgeFriendlySpiderMine(u, activeFriendlyMineHazards))
                     continue;
                 if (u.unit instanceof Marine && shouldStim(u))
                     UtilMicro.stim(u.unit);
@@ -656,6 +660,11 @@ public class Squad implements Comparable<Squad> {
                 }
                 break;
             case ADVANCE:
+                UnitInfo advMine = findSafeEnemyMineToClear(u);
+                if (advMine != null) {
+                    UtilMicro.attack(u, advMine);
+                    return;
+                }
                 Position escortHold = getTankEscortHoldPosition(u);
                 if (escortHold != null) {
                     UtilMicro.attack((MobileUnit) u.unit, escortHold);
@@ -1360,6 +1369,98 @@ public class Squad implements Comparable<Squad> {
         return false;
     }
 
+    /**
+     * Collects hazard positions of enemies currently chased by an unburrowed friendly Spider Mine.
+     */
+    private List<Position> collectActiveFriendlyMineHazards() {
+        List<Position> hazards = new ArrayList<>();
+        for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
+            if (ally == null || ally.unit == null || !ally.unit.exists()
+                    || ally.unitType != UnitType.Terran_Vulture_Spider_Mine) {
+                continue;
+            }
+            if (ally.burrowed) continue;
+            Position hazardPos = null;
+            boolean hasTarget = ally.target != null && ally.target.exists();
+            if (hasTarget) {
+                UnitInfo targetInfo = getGs().unitStorage.getEnemyUnits().get(ally.target);
+                hazardPos = (targetInfo != null && targetInfo.lastPosition != null)
+                        ? targetInfo.lastPosition : ally.position;
+            }
+            double closestEnemyDist = Double.MAX_VALUE;
+            if (!hasTarget && ally.position != null) {
+                for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+                    if (e == null || e.flying || !e.visible || e.lastPosition == null) continue;
+                    double d = ally.position.getDistance(e.lastPosition);
+                    if (d < closestEnemyDist) {
+                        closestEnemyDist = d;
+                        hazardPos = e.lastPosition;
+                    }
+                }
+            }
+            boolean moving = Math.hypot(ally.unit.getVelocityX(), ally.unit.getVelocityY()) > 0.1;
+            if (VultureTactics.isFriendlyMineActivelyChasing(
+                    true, ally.burrowed, hasTarget, moving, closestEnemyDist)) {
+                Position hPos = hazardPos != null ? hazardPos : ally.position;
+                if (hPos != null) {
+                    hazards.add(hPos);
+                }
+            }
+        }
+        return hazards;
+    }
+
+    /**
+     * Retreats allied mobile ground units within 6 tiles of an enemy chased by a friendly Spider Mine.
+     */
+    private boolean dodgeFriendlySpiderMine(UnitInfo u, List<Position> hazards) {
+        if (u == null || u.unit == null || u.position == null || !(u.unit instanceof MobileUnit)) return false;
+        boolean isSiegedTank = u.unitType == UnitType.Terran_Siege_Tank_Siege_Mode;
+        if (u.flying || isSiegedTank) return false;
+        if (u.unit instanceof SiegeTank && TankMicro.isTransitioning((SiegeTank) u.unit, u.currentOrder)) {
+            return false;
+        }
+        Position nearest = null;
+        double nearestDist = Double.MAX_VALUE;
+        for (Position h : hazards) {
+            double d = u.position.getDistance(h);
+            if (VultureTactics.shouldFleeFriendlyMineSplash(false, false, d) && d < nearestDist) {
+                nearestDist = d;
+                nearest = h;
+            }
+        }
+        if (nearest == null) return false;
+        Position safe = UtilMicro.kiteAwayAlt(u.position, nearest);
+        if (safe != null) {
+            UtilMicro.move((MobileUnit) u.unit, safe);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Finds a detected enemy Spider Mine that this ranged ground unit can safely destroy
+     * from outside its 3-tile trigger radius (or immediately if unburrowed).
+     */
+    private UnitInfo findSafeEnemyMineToClear(UnitInfo u) {
+        if (u == null || u.flying || u.unit == null || !(u.unit instanceof GroundAttacker)) return null;
+        double myRange = u.groundRange > 0 ? u.groundRange : u.unitType.groundWeapon().maxRange();
+        if (myRange < VultureTactics.SAFE_MINE_CLEAR_MIN_DIST_PX) return null;
+        UnitInfo best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
+            if (e == null || e.unitType != UnitType.Terran_Vulture_Spider_Mine) continue;
+            double d = u.getDistance(e);
+            if (VultureTactics.shouldClearEnemyMineNow(
+                    e.unitType, e.visible, e.isUndetected(), e.burrowed, myRange, d)
+                    && d < bestDist) {
+                bestDist = d;
+                best = e;
+            }
+        }
+        return best;
+    }
+
     private void executeRangedAttackLogic(UnitInfo u) {
         if (u.unit.isAttackFrame() || u.unit.isStartingAttack())
             return;
@@ -1367,6 +1468,11 @@ public class Squad implements Comparable<Squad> {
             return;
         if (dodgePsionicStorm(u))
             return;
+        UnitInfo safeEnemyMine = findSafeEnemyMineToClear(u);
+        if (safeEnemyMine != null && ((GroundAttacker) u.unit).getGroundWeaponCooldown() <= 2) {
+            UtilMicro.attack(u, safeEnemyMine);
+            return;
+        }
         UnitInfo undetectedLurker = !u.flying ? findNearbyUndetectedLurker(u, 250) : null;
         if (undetectedLurker != null && u.unitType != UnitType.Terran_Siege_Tank_Siege_Mode) {
             Position safeBack = UtilMicro.kiteAwayAlt(u.position, undetectedLurker.lastPosition);
@@ -1468,6 +1574,11 @@ public class Squad implements Comparable<Squad> {
                 UtilMicro.attack(u, target);
                 return;
             case MOVE_CLOSER:
+                if (target.unitType == UnitType.Terran_Vulture_Spider_Mine && target.burrowed
+                        && distToTarget <= VultureTactics.SAFE_MINE_CLEAR_MIN_DIST_PX + 24.0) {
+                    UtilMicro.attack(u, target);
+                    return;
+                }
                 if (predictedPosition != null && getGs().getGame().getBWMap().isValidPosition(predictedPosition)) {
                     UtilMicro.move((MobileUnit) u.unit, predictedPosition);
                 } else {

@@ -418,17 +418,13 @@ public class Util {
         try {
             Position myUnitPos = myUnit.getPosition();
             Position attackUnitPos = attackUnit.lastPosition;
-            MutablePair<Double, Double> AT = new MutablePair<>((double) attackUnitPos.getX() - myUnitPos.getX(), (double) attackUnitPos.getY() - myUnitPos.getY());
-            MutablePair<Double, Double> patrolDir1 = rotatePosition(AT, Math.PI / 5.0);
-            MutablePair<Double, Double> patrolDir2 = rotatePosition(AT, -Math.PI / 5.0);
-            MutablePair<Double, Double> accel = new MutablePair<>(((MobileUnit) myUnit).getVelocityX(), ((MobileUnit) myUnit).getVelocityY());
-            MutablePair<Double, Double> multi = new MutablePair<>(patrolDir1.first * accel.first, patrolDir1.second * accel.second);
-            MutablePair<Double, Double> patrolDir = (multi.first >= 0 && multi.second >= 0) ? patrolDir1 : patrolDir2;
-            patrolDir = normalize(patrolDir);
-            if (patrolDir == null) return null;
-            double scale = myUnit.getGroundWeaponMaxRange() - 5;
-            Position prePatrol = new Position((int) Math.round(patrolDir.first * scale), (int) Math.round(patrolDir.second * scale));
-            return cropPosition(myUnitPos.add(prePatrol));
+            if (myUnitPos == null || attackUnitPos == null) return null;
+            int[] pt = ecgberht.Agents.VultureTactics.computePatrolPosition30Deg(
+                    myUnitPos.getX(), myUnitPos.getY(),
+                    attackUnitPos.getX(), attackUnitPos.getY(),
+                    ((MobileUnit) myUnit).getVelocityX(), ((MobileUnit) myUnit).getVelocityY(),
+                    myUnit.getGroundWeaponMaxRange());
+            return cropPosition(new Position(pt[0], pt[1]));
         } catch (Exception e) {
             System.err.println("choosePatrolPositionVulture Exception");
             e.printStackTrace();
@@ -728,6 +724,9 @@ public class Util {
         } else if (targetType == UnitType.Terran_Vulture_Spider_Mine && !target.burrowed ||
                 targetType == UnitType.Zerg_Infested_Terran) {
             return 12;
+        } else if (targetType == UnitType.Terran_Vulture_Spider_Mine && !target.isUndetected()
+                && rangedUnit.groundRange >= ecgberht.Agents.VultureTactics.SAFE_MINE_CLEAR_MIN_DIST_PX) {
+            return 11;
         }
         if (targetType == UnitType.Protoss_Carrier) {
             return 13;

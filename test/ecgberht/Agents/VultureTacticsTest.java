@@ -240,4 +240,101 @@ public class VultureTacticsTest {
         assertEquals(228, drop[0]);
         assertEquals(200, drop[1]);
     }
+
+    @Test
+    void patrolMicro30Deg_disablesNearOwnTanksAndMismatchedClosestEnemy() {
+        // Ready to glide-shoot at 130px against kiteable melee when clear of own Tanks
+        assertTrue(VultureTactics.canUsePatrolMicro(false, true, true, 130.0, 160.0, 0, 6.4));
+        // Disabled within 8 tiles of own Tanks!
+        assertFalse(VultureTactics.canUsePatrolMicro(true, true, true, 130.0, 160.0, 0, 6.4));
+        // Disabled if closest enemy is a different unit type than target
+        assertFalse(VultureTactics.canUsePatrolMicro(false, false, true, 130.0, 160.0, 0, 6.4));
+        // Disabled against ranged threats
+        assertFalse(VultureTactics.canUsePatrolMicro(false, true, false, 130.0, 160.0, 0, 6.4));
+
+        // +30 deg patrol position while kiting east away from west enemy, moving northeast
+        int[] pt = VultureTactics.computePatrolPosition30Deg(200, 200, 100, 200, 5.0, 2.0, 160.0);
+        // Expected direction is (+cos30, +sin30) * 152 ~= (+132, +76) -> (332, 276)
+        assertTrue(pt[0] > 320 && pt[0] < 345, "Patrol X should project ~+132px east, got " + pt[0]);
+        assertTrue(pt[1] > 265 && pt[1] < 290, "Patrol Y should project ~+76px south-east, got " + pt[1]);
+
+        // decideAction blocks PATROL_SHOT when nearOwnTank is true
+        VultureDecisionContext ctx = new VultureDecisionContext();
+        ctx.hp = 80;
+        ctx.hasEnemiesNearby = true;
+        ctx.hasActiveThreatNearby = true;
+        ctx.onlyKiteableMelees = true;
+        ctx.hasGoodTarget = true;
+        ctx.weaponCooldown = 0;
+        ctx.closestThreatDist = 130.0;
+        ctx.canPatrolShot = true;
+        ctx.nearOwnTank = false;
+        assertEquals(VultureAction.PATROL_SHOT, VultureTactics.decideAction(ctx));
+
+        ctx.nearOwnTank = true;
+        assertEquals(VultureAction.ATTACK_TARGET, VultureTactics.decideAction(ctx));
+    }
+
+    @Test
+    void dragoonCloseMineGateAndSharedReservations_preventSoloSuicideAndDoubleMining() {
+        VultureTactics.resetStaticState();
+
+        // Solo Vulture inside Dragoon range (<= 224px) without Tank/Bunker support -> blocked!
+        assertTrue(VultureTactics.isSoloDragoonMineBlocked(UnitType.Protoss_Dragoon, 190.0, 1, false));
+        assertFalse(VultureTactics.shouldLayCombatMine(3, true, false, 24 * 5, 1, true, true, false, true));
+
+        // With a 2nd Vulture, or Tank/Bunker support, or outside 224px -> allowed!
+        assertFalse(VultureTactics.isSoloDragoonMineBlocked(UnitType.Protoss_Dragoon, 190.0, 2, false));
+        assertFalse(VultureTactics.isSoloDragoonMineBlocked(UnitType.Protoss_Dragoon, 190.0, 1, true));
+        assertFalse(VultureTactics.isSoloDragoonMineBlocked(UnitType.Protoss_Dragoon, 260.0, 1, false));
+        assertFalse(VultureTactics.isSoloDragoonMineBlocked(UnitType.Protoss_Zealot, 120.0, 1, false));
+
+        // Shared mine target reservation: Vulture 1 reserves enemy 77 at frame 1000
+        VultureTactics.reserveMineTarget(77, 1, 1000);
+        assertFalse(VultureTactics.isMineTargetReservedByOther(77, 1, 1020));
+        assertTrue(VultureTactics.isMineTargetReservedByOther(77, 2, 1020));
+        // Expires after MINE_TARGET_RESERVATION_FRAMES
+        assertFalse(VultureTactics.isMineTargetReservedByOther(77, 2, 1000 + VultureTactics.MINE_TARGET_RESERVATION_FRAMES + 1));
+
+        // Shared mine position reservation & release on cancel/death
+        VultureTactics.reserveMinePosition(500, 500, 1, 2000);
+        assertTrue(VultureTactics.isMinePositionReservedByOther(540, 520, 2, 2010, 160.0));
+        assertFalse(VultureTactics.isMinePositionReservedByOther(800, 500, 2, 2010, 160.0));
+        VultureTactics.releaseMineReservationsByVulture(1);
+        assertFalse(VultureTactics.isMinePositionReservedByOther(540, 520, 2, 2010, 160.0));
+    }
+
+    @Test
+    void friendlyMineSplashAvoidanceAndEnemyMineClearing_workSafely() {
+        // Burrowed friendly mine is dormant -> not chasing
+        assertFalse(VultureTactics.isFriendlyMineActivelyChasing(true, true, true, true, 50.0));
+        // Unburrowed friendly mine with target or moving near enemy -> chasing!
+        assertTrue(VultureTactics.isFriendlyMineActivelyChasing(true, false, true, false, 300.0));
+        assertTrue(VultureTactics.isFriendlyMineActivelyChasing(true, false, false, true, 120.0));
+        // Newly placed unburrowed mine with no enemy nearby -> not chasing
+        assertFalse(VultureTactics.isFriendlyMineActivelyChasing(true, false, false, false, 400.0));
+
+        // Mobile ground allies flee < 6 tiles (192px); flyers and sieged tanks do not
+        assertTrue(VultureTactics.shouldFleeFriendlyMineSplash(false, false, 150.0));
+        assertFalse(VultureTactics.shouldFleeFriendlyMineSplash(false, false, 210.0));
+        assertFalse(VultureTactics.shouldFleeFriendlyMineSplash(true, false, 80.0));
+        assertFalse(VultureTactics.shouldFleeFriendlyMineSplash(false, true, 80.0));
+
+        // Detected burrowed enemy Spider Mine: clear safely from outside 3-tile trigger radius (>= 104px)
+        assertTrue(VultureTactics.shouldClearEnemyMineNow(
+                UnitType.Terran_Vulture_Spider_Mine, true, false, true, 160.0, 140.0));
+        // Do NOT clear burrowed mine if already inside trigger radius or unit range is too short (Firebat 32px)
+        assertFalse(VultureTactics.shouldClearEnemyMineNow(
+                UnitType.Terran_Vulture_Spider_Mine, true, false, true, 160.0, 80.0));
+        assertFalse(VultureTactics.shouldClearEnemyMineNow(
+                UnitType.Terran_Vulture_Spider_Mine, true, false, true, 32.0, 110.0));
+        // Undetected burrowed mine cannot be shot
+        assertFalse(VultureTactics.shouldClearEnemyMineNow(
+                UnitType.Terran_Vulture_Spider_Mine, true, true, true, 160.0, 140.0));
+        // Unburrowed enemy mine charging us -> shoot immediately even < 104px!
+        assertTrue(VultureTactics.shouldClearEnemyMineNow(
+                UnitType.Terran_Vulture_Spider_Mine, true, false, false, 160.0, 70.0));
+        // Vulture scores enemy Spider Mine highly (1-shot kill with Concussive damage!)
+        assertTrue(VultureTactics.getConcussiveTargetValue(UnitType.Terran_Vulture_Spider_Mine) >= 20.0);
+    }
 }
