@@ -261,6 +261,55 @@ public class VultureTactics {
      * Pure combat Spider Mine trigger: actively uses mines against pursuing Dragoons/Tanks/Zealots/groups
      * instead of holding 3 unused mines all game.
      */
+    public static final int MINE_ORDER_LATENCY_PROTECT_FRAMES = 10;
+    public static final int MINE_ORDER_MAX_DURATION_FRAMES = 72;
+
+    /**
+     * Pure guard protecting an active or just-issued Spider Mine order from being cancelled
+     * during BWAPI command latency (before Order.PlaceMine registers) or aborted on losing combat sims
+     * when the Vulture is already at the drop spot planting a combat mine under pursuers.
+     */
+    public static boolean shouldKeepActiveMineOrder(
+            boolean isOrderPlaceMine,
+            int framesSinceMineOrder,
+            double distToMineTargetPx,
+            int vultureHp,
+            boolean underImmediateLethalFire,
+            boolean enemyMeleeTouching) {
+        if (framesSinceMineOrder > MINE_ORDER_MAX_DURATION_FRAMES) {
+            return false;
+        }
+        if (framesSinceMineOrder >= 0 && framesSinceMineOrder <= MINE_ORDER_LATENCY_PROTECT_FRAMES) {
+            return !(vultureHp <= 20 && underImmediateLethalFire);
+        }
+        if (!isOrderPlaceMine) {
+            return false;
+        }
+        // Already at the drop spot: let the ~10f mine plant complete unless literally 1 shot from death
+        if (distToMineTargetPx <= 48.0) {
+            return !(vultureHp <= 20 && underImmediateLethalFire);
+        }
+        // Still travelling to a remote mine point: abort only if taking lethal fire or melee is on top of us
+        return !underImmediateLethalFire && !enemyMeleeTouching;
+    }
+
+    /**
+     * Computes a small forward-in-stride drop offset (28px away from the closest pursuer) so a
+     * retreating Vulture plants a combat Spider Mine along its escape vector without turning around.
+     */
+    public static int[] computeCombatMineDropPos(int myX, int myY, int pursuerX, int pursuerY) {
+        double dx = myX - pursuerX;
+        double dy = myY - pursuerY;
+        double len = Math.hypot(dx, dy);
+        if (len < 1.0) {
+            return new int[]{myX, myY};
+        }
+        return new int[]{
+                (int) Math.round(myX + (dx / len) * 28.0),
+                (int) Math.round(myY + (dy / len) * 28.0)
+        };
+    }
+
     public static boolean shouldLayCombatMine(
             int spiderMineCount,
             boolean minesResearched,

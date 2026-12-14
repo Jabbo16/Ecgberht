@@ -41,6 +41,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private UnitType type = UnitType.Terran_Vulture;
     private int lastPatrolFrame = 0;
     private int lastMineCancelFrame = -100;
+    private int lastMineOrderFrame = -1000;
+    private Position lastMineTargetPos = null;
     private int evadeHoldUntilFrame = -1000;
     private int lastSteerMoveFrame = -1000;
     private int dropRaidUntilFrame = -1000;
@@ -70,6 +72,16 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         this.unit = (Vulture) unit;
     }
 
+    private boolean issueSpiderMine(Position target) {
+        if (target == null || unit.getSpiderMineCount() <= 0) return false;
+        if (unit.spiderMine(target)) {
+            lastMineOrderFrame = actualFrame;
+            lastMineTargetPos = target;
+            return true;
+        }
+        return false;
+    }
+
     private boolean placeMineAtChoke() {
         if (actualFrame - lastMineCancelFrame < 24 * 6) return false;
         if (unit.getSpiderMineCount() > 0 && getGs().getPlayer().hasResearched(TechType.Spider_Mines)) {
@@ -94,7 +106,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                             && getGs().getGame().getBWMap().isBuildable(target.toTilePosition(), true)
                             && (tm == null || tm.getStaticGroundThreatAtPos(target) < 12.0)) {
                         if (!hasFriendlyMineNear(target, 160)) {
-                            return unit.spiderMine(target);
+                            return issueSpiderMine(target);
                         }
                     }
                 }
@@ -107,11 +119,17 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         if (mySim == null || mySim.enemies.isEmpty()) return false;
         int pursuingEnemies = 0;
         boolean hasHighValueThreat = false;
+        UnitInfo closestPursuer = null;
+        int closestPursuerDist = Integer.MAX_VALUE;
         for (UnitInfo e : mySim.enemies) {
             if (e == null || e.flying || e.unitType.isBuilding() || e.unitType.isWorker()) continue;
             int d = unitInfo.getDistance(e);
             if (d >= 72 && d < 340) {
                 pursuingEnemies++;
+                if (d < closestPursuerDist) {
+                    closestPursuerDist = d;
+                    closestPursuer = e;
+                }
                 if (VultureTactics.isHighValueMineTarget(e.unitType)) {
                     hasHighValueThreat = true;
                 }
@@ -126,9 +144,23 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 pursuingEnemies,
                 hasHighValueThreat,
                 mySim.lose,
-                hasMineNearby)
-                && getGs().getGame().getBWMap().isBuildable(unit.getPosition().toTilePosition(), true)) {
-            return unit.spiderMine(unit.getPosition());
+                hasMineNearby)) {
+            Position myPos = unit.getPosition();
+            Position dropPos = myPos;
+            if (closestPursuer != null && closestPursuer.lastPosition != null) {
+                int[] offset = VultureTactics.computeCombatMineDropPos(
+                        myPos.getX(), myPos.getY(),
+                        closestPursuer.lastPosition.getX(), closestPursuer.lastPosition.getY());
+                Position cand = Util.cropPosition(new Position(offset[0], offset[1]));
+                if (getGs().getGame().getBWMap().isValidPosition(cand)
+                        && getGs().getGame().getBWMap().isWalkable(cand.toWalkPosition())
+                        && getGs().getGame().getBWMap().isBuildable(cand.toTilePosition(), true)) {
+                    dropPos = cand;
+                }
+            }
+            if (getGs().getGame().getBWMap().isBuildable(dropPos.toTilePosition(), true)) {
+                return issueSpiderMine(dropPos);
+            }
         }
         return false;
     }
@@ -202,7 +234,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     }
 
     public void placeMine(Position pos) {
-        if (mines > 0) unit.spiderMine(pos);
+        if (mines > 0) issueSpiderMine(pos);
     }
 
     public void onDroppedAtEnemyBase(Position dropPos, int frame) {
@@ -270,15 +302,36 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 return false;
             }
 
-            // Cancel mine placement if an enemy gets dangerously close
-            if (unit.getOrder() == Order.PlaceMine) {
-                if (!mySim.enemies.isEmpty() && (mySim.lose
-                        || (unit.getOrderTargetPosition() != null && unit.getDistance(unit.getOrderTargetPosition()) > 64))) {
-                    unit.stop(false);
-                    lastMineCancelFrame = actualFrame;
+            // Protect active or recently-issued PlaceMine orders across BWAPI latency frames;
+            // only abort if critically low HP under lethal fire or enemy melee blocks a distant target.
+            boolean isPlacingMine = unit.getOrder() == Order.PlaceMine;
+            int sinceMineOrder = actualFrame - lastMineOrderFrame;
+            if (isPlacingMine || (sinceMineOrder >= 0 && sinceMineOrder <= VultureTactics.MINE_ORDER_LATENCY_PROTECT_FRAMES)) {
+                Position mineTarget = unit.getOrderTargetPosition() != null ? unit.getOrderTargetPosition() : lastMineTargetPos;
+                double distToMineTarget = mineTarget != null ? myPos.getDistance(mineTarget) : 0.0;
+                double curStaticThreat = threatMap != null ? threatMap.getStaticGroundThreatAtPos(myPos) : 0.0;
+                boolean underImmediateLethal = unit.isUnderAttack() && (unit.getHitPoints() <= 35 || curStaticThreat >= 12.0);
+                boolean enemyMeleeTouching = false;
+                if (mySim != null && mySim.enemies != null) {
+                    for (UnitInfo e : mySim.enemies) {
+                        if (e != null && !e.flying && !e.unitType.isBuilding() && Util.canAttack(e, unitInfo)
+                                && e.groundRange <= 32 && unitInfo.getDistance(e) <= 56) {
+                            enemyMeleeTouching = true;
+                            break;
+                        }
+                    }
+                }
+                if (VultureTactics.shouldKeepActiveMineOrder(
+                        isPlacingMine, sinceMineOrder, distToMineTarget,
+                        unit.getHitPoints(), underImmediateLethal, enemyMeleeTouching)) {
                     return false;
                 }
-                return false;
+                if (isPlacingMine) {
+                    unit.stop(false);
+                    lastMineCancelFrame = actualFrame;
+                    lastMineOrderFrame = -1000;
+                    return false;
+                }
             }
 
             // Finish short patrol micro burst
@@ -631,7 +684,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     if (proactiveMinePos != null) {
                         if (unit.getDistance(proactiveMinePos) <= 128) {
                             if (getGs().getGame().getBWMap().isBuildable(proactiveMinePos.toTilePosition(), true)) {
-                                unit.spiderMine(proactiveMinePos);
+                                issueSpiderMine(proactiveMinePos);
                                 return false;
                             }
                         }
@@ -1027,7 +1080,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             if (!hasFriendlyMineNear(targetPos, 250) && getGs().getGame().getBWMap().isBuildable(targetGarrison.tile, true)) {
                 wantsMineHere = true;
                 if (unit.getDistance(targetPos) < 150) {
-                    if (unit.spiderMine(targetPos)) {
+                    if (issueSpiderMine(targetPos)) {
                         targetGarrison.lastFrameVisible = getGs().frameCount;
                         return;
                     }

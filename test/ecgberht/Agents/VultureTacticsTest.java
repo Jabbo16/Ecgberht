@@ -218,4 +218,26 @@ public class VultureTacticsTest {
         cornered.weaponCooldown = 12;
         assertEquals(VultureAction.EVADE_THREAT, VultureTactics.decideAction(cornered));
     }
+
+    @Test
+    void activeMineOrderProtection_preservesPlaceMineAcrossLatencyAndCombatDrop() {
+        // Protect across BWAPI command latency window before Order.PlaceMine registers
+        assertTrue(VultureTactics.shouldKeepActiveMineOrder(false, 2, 16.0, 80, false, false));
+        assertTrue(VultureTactics.shouldKeepActiveMineOrder(false, 8, 96.0, 60, false, true));
+        assertFalse(VultureTactics.shouldKeepActiveMineOrder(false, 12, 16.0, 80, false, false));
+
+        // Active Order.PlaceMine at our feet completes even under pursuit, unless 1-shot from death
+        assertTrue(VultureTactics.shouldKeepActiveMineOrder(true, 18, 24.0, 55, true, true));
+        assertFalse(VultureTactics.shouldKeepActiveMineOrder(true, 18, 24.0, 18, true, true));
+
+        // Remote proactive mine aborts if under lethal fire or melee touching; times out after 3s
+        assertFalse(VultureTactics.shouldKeepActiveMineOrder(true, 25, 110.0, 80, true, false));
+        assertFalse(VultureTactics.shouldKeepActiveMineOrder(true, 25, 110.0, 80, false, true));
+        assertFalse(VultureTactics.shouldKeepActiveMineOrder(true, 80, 30.0, 80, false, false));
+
+        // In-stride combat mine drop shifts ~28px away from pursuer
+        int[] drop = VultureTactics.computeCombatMineDropPos(200, 200, 100, 200);
+        assertEquals(228, drop[0]);
+        assertEquals(200, drop[1]);
+    }
 }
