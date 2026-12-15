@@ -20,13 +20,32 @@ from typing import Any
 
 from .cherryvis import summarize_trace
 from .config import RUNS_DIR, EnvConfig
+from .generated_maps import resolve_map_for_scdocker
 from .replay import analyze_replay_file
-from .runner import build_ecgberht_jar, extract_bot_log_errors
+from .runner import build_ecgberht_jar, extract_bot_log_errors, load_scenarios
 from .sscait import BOTS_DIR, get_installed_bot
 
 # Official BASIL BWAPI 4.2.0 DLL expected by sc-docker/scbw/bwapi.py
 BASIL_BWAPI_420_URL = "https://raw.githubusercontent.com/Bytekeeper/BWAIShotgun/master/test-resources/BWAPI420.dll"
 BASIL_BWAPI_420_MD5 = "2f6fb401c0dcf65925ee7ad34dc6414a"
+
+DEFAULT_SCDOCKER_MAP = "sscait/(2)Benzene.scx"
+VALID_SCBW_GAME_TYPES: frozenset[str] = frozenset(
+    {
+        "TOP_VS_BOTTOM",
+        "MELEE",
+        "FREE_FOR_ALL",
+        "ONE_ON_ONE",
+        "USE_MAP_SETTINGS",
+        "CAPTURE_THE_FLAG",
+        "GREED",
+        "SLAUGHTER",
+        "SUDDEN_DEATH",
+        "TEAM_MELEE",
+        "TEAM_FREE_FOR_ALL",
+        "TEAM_CAPTURE_THE_FLAG",
+    }
+)
 
 _BOT_TYPE_TO_SCBW = {
     "AI_MODULE": "AI_MODULE",
@@ -150,6 +169,7 @@ def sync_ecgberht_to_scdocker(
     build_jar: bool = False,
     clean_learning: bool = False,
     enable_cherryvis: bool = True,
+    test_scenario_mode: bool = False,
 ) -> dict[str, Any]:
     """
     Copy Ecgberht.jar, config.json, bot.json, and BASIL BWAPI 4.2.0 DLL into ~/.scbw/bots/<bot_name>/.
@@ -179,6 +199,7 @@ def sync_ecgberht_to_scdocker(
             "sscait": False,
             "enableSkyCladObserver": False,
             "forceStrat": force_strat or "",
+            "testScenarioMode": bool(test_scenario_mode),
             "enableCherryVisDump": bool(enable_cherryvis),
             "enableCherryVisDraw": True,
             "enableCherryVisHeatmaps": False,
@@ -242,28 +263,8 @@ def sync_opponent_and_map_to_scdocker(
     scbw_dir = cfg.scbw_dir
     installed = get_installed_bot(opponent_bot)
 
-    # Resolve map path on Windows side if available
-    map_norm = map_path.replace("\\", "/").lstrip("/")
-    if map_norm.lower().startswith("maps/broodwar/"):
-        scbw_map_rel = map_norm[len("maps/broodwar/") :]
-    elif map_norm.lower().startswith("maps/"):
-        scbw_map_rel = map_norm[len("maps/") :]
-    else:
-        scbw_map_rel = map_norm
-
-    win_map_file: Path | None = None
-    if Path(map_path).exists():
-        win_map_file = Path(map_path)
-    elif cfg.starcraft_dir:
-        for cand in (
-            cfg.starcraft_dir / map_path,
-            cfg.starcraft_dir / "maps" / scbw_map_rel,
-            cfg.starcraft_dir / "maps" / "BroodWar" / scbw_map_rel,
-            cfg.starcraft_dir / "maps" / "BroodWar" / "sscait" / Path(map_path).name,
-        ):
-            if cand.exists():
-                win_map_file = cand
-                break
+    # Resolve map path on host (including bw-map-mcp/dist generated maps and STARCRAFT_DIR)
+    win_map_file, scbw_map_rel = resolve_map_for_scdocker(cfg, map_path)
 
     lines = [
         "set -euo pipefail",
@@ -660,6 +661,72 @@ class _LaunchStagger:
         return delay
 
 
+def _resolve_scdocker_scenario_options(
+    cfg: EnvConfig,
+    scenario: str | None,
+    map_path: str | None,
+    game_type: str | None,
+    force_strat: str | None,
+    timeout_seconds: int | None,
+    max_frames: int | None,
+    test_scenario_mode: bool | None,
+) -> dict[str, Any]:
+    """Resolve optional scenario defaults from `scenarios.json` + `bw-map-mcp` specs for sc-docker."""
+    scenario_cfg: dict[str, Any] = {}
+    if scenario:
+        scenarios = load_scenarios(cfg=cfg)
+        if scenario not in scenarios:
+            raise ValueError(f"Unknown scenario '{scenario}'. Available: {sorted(scenarios.keys())}")
+        scenario_cfg = dict(scenarios[scenario])
+
+    eff_map = map_path or scenario_cfg.get("map") or DEFAULT_SCDOCKER_MAP
+    eff_game_type_raw = game_type or scenario_cfg.get("game_type")
+    eff_game_type: str | None = None
+    if eff_game_type_raw:
+        eff_game_type = str(eff_game_type_raw).strip().upper()
+        if eff_game_type not in VALID_SCBW_GAME_TYPES:
+            raise ValueError(
+                f"Unsupported sc-docker game_type {eff_game_type!r}. Valid: {sorted(VALID_SCBW_GAME_TYPES)}"
+            )
+
+    ecg_overrides = (
+        scenario_cfg.get("bot_config_overrides", {}).get("ecgConfig", {})
+        if isinstance(scenario_cfg.get("bot_config_overrides"), dict)
+        else {}
+    )
+    eff_force_strat = force_strat if force_strat is not None else (ecg_overrides.get("forceStrat") or None)
+    eff_test_mode = (
+        bool(test_scenario_mode)
+        if test_scenario_mode is not None
+        else bool(ecg_overrides.get("testScenarioMode", eff_game_type == "USE_MAP_SETTINGS"))
+    )
+    eff_timeout = int(
+        timeout_seconds if timeout_seconds is not None else (scenario_cfg.get("timeout_seconds") or 300)
+    )
+    eff_max_frames = (
+        max_frames
+        if max_frames is not None
+        else (scenario_cfg.get("max_frames") if scenario else 36000)
+    )
+    return {
+        "map_path": str(eff_map),
+        "game_type": eff_game_type,
+        "force_strat": eff_force_strat,
+        "test_scenario_mode": eff_test_mode,
+        "timeout_seconds": eff_timeout,
+        "max_frames": eff_max_frames,
+    }
+
+
+def _ecg_profile_name(force_strat: str | None, test_scenario_mode: bool) -> str:
+    parts = ["Ecgberht"]
+    if force_strat:
+        parts.append(_sanitize_name(force_strat))
+    if test_scenario_mode:
+        parts.append("scenario")
+    return "_".join(parts)
+
+
 def _run_scdocker_attempt(
     cfg: EnvConfig,
     ecg_bot_name: str,
@@ -671,6 +738,8 @@ def _run_scdocker_attempt(
     persist_learning: bool,
     game_speed: int,
     seed_override: int | None,
+    game_type: str | None = None,
+    scenario: str | None = None,
 ) -> dict[str, Any]:
     tag = uuid.uuid4().hex[:8].upper()
     game_name = f"GAME_{tag}"
@@ -696,6 +765,8 @@ def _run_scdocker_attempt(
         "--log_level",
         "INFO",
     ]
+    if game_type:
+        args.extend(["--game_type", game_type])
     if max_frames is not None and int(max_frames) > 0:
         args.extend(["--timeout_at_frame", str(int(max_frames))])
     if persist_learning:
@@ -723,6 +794,8 @@ def _run_scdocker_attempt(
         "run_id": run_id,
         "scdocker_game_name": game_name,
         "execution_mode": "SC_DOCKER",
+        "scenario": scenario,
+        "game_type": game_type or "FREE_FOR_ALL",
         "ecgberht_bot": ecg_bot_name,
         "opponent_bot": opponent_bot,
         "map": scbw_map_rel,
@@ -747,11 +820,14 @@ def _run_scdocker_attempt(
 def run_scdocker_match(
     cfg: EnvConfig,
     opponent_bot: str,
-    map_path: str = "sscait/(2)Benzene.scx",
+    map_path: str | None = None,
+    scenario: str | None = None,
+    game_type: str | None = None,
     force_strat: str | None = None,
+    test_scenario_mode: bool | None = None,
     build_jar: bool = False,
-    timeout_seconds: int = 300,
-    max_frames: int | None = 36000,
+    timeout_seconds: int | None = None,
+    max_frames: int | None = None,
     persist_learning: bool = False,
     clean_learning: bool = False,
     enable_cherryvis: bool = True,
@@ -768,28 +844,45 @@ def run_scdocker_match(
     Launch a single match in ByteKeeper/sc-docker (BASIL Linux/Wine containers),
     import replay + CherryVis trace.json + TM CSVs + logs into tools/bw-test-mcp/runs/<run_id>/, and analyze it.
     Automatically retries up to `nostart_retries` times when TM reports `is_nostart == True`.
+    Supports standard maps, `bw-map-mcp` generated maps (`tools/bw-map-mcp/dist/`), and named scenarios.
     """
-    ecg_bot_name = bot_profile_name or (
-        f"Ecgberht_{_sanitize_name(force_strat)}" if force_strat else "Ecgberht"
+    resolved = _resolve_scdocker_scenario_options(
+        cfg=cfg,
+        scenario=scenario,
+        map_path=map_path,
+        game_type=game_type,
+        force_strat=force_strat,
+        timeout_seconds=timeout_seconds,
+        max_frames=max_frames,
+        test_scenario_mode=test_scenario_mode,
     )
+    eff_map = resolved["map_path"]
+    eff_game_type = resolved["game_type"]
+    eff_force_strat = resolved["force_strat"]
+    eff_test_mode = resolved["test_scenario_mode"]
+    eff_timeout = resolved["timeout_seconds"]
+    eff_max_frames = resolved["max_frames"]
+
+    ecg_bot_name = bot_profile_name or _ecg_profile_name(eff_force_strat, eff_test_mode)
 
     if not skip_sync:
         sync_ecgberht_to_scdocker(
             cfg=cfg,
             bot_name=ecg_bot_name,
-            force_strat=force_strat,
+            force_strat=eff_force_strat,
             build_jar=build_jar,
             clean_learning=clean_learning,
             enable_cherryvis=enable_cherryvis,
+            test_scenario_mode=eff_test_mode,
         )
         sync_info = sync_opponent_and_map_to_scdocker(
             cfg=cfg,
             opponent_bot=opponent_bot,
-            map_path=map_path,
+            map_path=eff_map,
         )
         scbw_map_rel = sync_info["scbw_map_rel"]
     else:
-        scbw_map_rel = scbw_map_rel_override or map_path
+        scbw_map_rel = scbw_map_rel_override or eff_map
 
     max_retries = max(0, int(nostart_retries))
     previous_nostart_run_ids: list[str] = []
@@ -806,12 +899,14 @@ def run_scdocker_match(
             ecg_bot_name=ecg_bot_name,
             opponent_bot=opponent_bot,
             scbw_map_rel=scbw_map_rel,
-            force_strat=force_strat,
-            timeout_seconds=timeout_seconds,
-            max_frames=max_frames,
+            force_strat=eff_force_strat,
+            timeout_seconds=eff_timeout,
+            max_frames=eff_max_frames,
             persist_learning=persist_learning,
             game_speed=game_speed,
             seed_override=seed_override,
+            game_type=eff_game_type,
+            scenario=scenario,
         )
         if not _is_nostart_result(analysis) or attempt >= max_retries:
             meta = analysis.setdefault("meta", {})
@@ -836,16 +931,19 @@ def run_scdocker_match(
 def run_scdocker_batch(
     cfg: EnvConfig,
     opponent_bot: str,
-    map_path: str = "sscait/(2)Benzene.scx",
+    map_path: str | None = None,
+    scenario: str | None = None,
+    game_type: str | None = None,
     games: int = 10,
     force_strat: str | None = None,
+    test_scenario_mode: bool | None = None,
     parallel: int = 4,
     persist_learning: bool = False,
     clean_learning: bool = True,
     enable_cherryvis: bool = True,
     build_jar: bool = False,
-    timeout_seconds: int = 300,
-    max_frames: int | None = 36000,
+    timeout_seconds: int | None = None,
+    max_frames: int | None = None,
     game_speed: int = 0,
     stagger_seconds: float = 3.0,
     nostart_retries: int = 1,
@@ -858,19 +956,37 @@ def run_scdocker_batch(
     games = max(1, min(int(games), 50))
     workers = 1 if persist_learning else max(1, min(int(parallel), 6, games))
 
-    ecg_bot_name = f"Ecgberht_{_sanitize_name(force_strat)}" if force_strat else "Ecgberht"
+    resolved = _resolve_scdocker_scenario_options(
+        cfg=cfg,
+        scenario=scenario,
+        map_path=map_path,
+        game_type=game_type,
+        force_strat=force_strat,
+        timeout_seconds=timeout_seconds,
+        max_frames=max_frames,
+        test_scenario_mode=test_scenario_mode,
+    )
+    eff_map = resolved["map_path"]
+    eff_game_type = resolved["game_type"]
+    eff_force_strat = resolved["force_strat"]
+    eff_test_mode = resolved["test_scenario_mode"]
+    eff_timeout = resolved["timeout_seconds"]
+    eff_max_frames = resolved["max_frames"]
+
+    ecg_bot_name = _ecg_profile_name(eff_force_strat, eff_test_mode)
     sync_ecgberht_to_scdocker(
         cfg=cfg,
         bot_name=ecg_bot_name,
-        force_strat=force_strat,
+        force_strat=eff_force_strat,
         build_jar=build_jar,
         clean_learning=clean_learning,
         enable_cherryvis=enable_cherryvis,
+        test_scenario_mode=eff_test_mode,
     )
     sync_info = sync_opponent_and_map_to_scdocker(
         cfg=cfg,
         opponent_bot=opponent_bot,
-        map_path=map_path,
+        map_path=eff_map,
     )
     scbw_map_rel = sync_info["scbw_map_rel"]
 
@@ -882,11 +998,14 @@ def run_scdocker_batch(
         res = run_scdocker_match(
             cfg=cfg,
             opponent_bot=opponent_bot,
-            map_path=map_path,
-            force_strat=force_strat,
+            map_path=eff_map,
+            scenario=scenario,
+            game_type=eff_game_type,
+            force_strat=eff_force_strat,
+            test_scenario_mode=eff_test_mode,
             build_jar=False,
-            timeout_seconds=timeout_seconds,
-            max_frames=max_frames,
+            timeout_seconds=eff_timeout,
+            max_frames=eff_max_frames,
             persist_learning=persist_learning,
             clean_learning=False,
             enable_cherryvis=enable_cherryvis,
@@ -979,8 +1098,10 @@ def run_scdocker_batch(
     return {
         "ok": True,
         "opponent_bot": opponent_bot,
+        "scenario": scenario,
         "map": scbw_map_rel,
-        "force_strat": force_strat,
+        "game_type": eff_game_type or "FREE_FOR_ALL",
+        "force_strat": eff_force_strat,
         "persist_learning": persist_learning,
         "parallel_workers": workers,
         "games_played": games,

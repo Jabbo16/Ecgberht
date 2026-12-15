@@ -4,5 +4,8 @@
   "bwapi_dll": "C:/StarCraft/bwapi-data/BWAPI.dll",
   "screp_exe": "C:/Tools/screp.exe",
   "bwheadless_extra_args": [],
-  "default_timeout_seconds": 300
+  "default_timeout_seconds": 300,
+  "wsl_distro": "Ubuntu",
+  "scbw_venv": "~/scbw-venv",
+  "scbw_dir": "~/.scbw"
 }

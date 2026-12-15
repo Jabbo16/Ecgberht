@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -13,6 +14,25 @@ DEFAULT_REPO_ROOT = MCP_ROOT.parents[1]
 LOCAL_CONFIG_PATH = MCP_ROOT / "local_config.json"
 SCENARIOS_PATH = MCP_ROOT / "scenarios.json"
 RUNS_DIR = MCP_ROOT / "runs"
+DEFAULT_GENERATED_MAPS_SUBDIR = "maps/BroodWar/test/generated"
+
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+
+
+def normalize_generated_maps_subdir(subdir: str | None) -> str:
+    """Validate and normalize the relative subdir used by bw-map-mcp for generated maps."""
+    if not subdir or not isinstance(subdir, str):
+        return DEFAULT_GENERATED_MAPS_SUBDIR
+    if _CONTROL_CHARS_RE.search(subdir):
+        return DEFAULT_GENERATED_MAPS_SUBDIR
+    norm = subdir.replace("\\", "/").strip("/")
+    if not norm or _WINDOWS_DRIVE_RE.match(norm):
+        return DEFAULT_GENERATED_MAPS_SUBDIR
+    parts = norm.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return DEFAULT_GENERATED_MAPS_SUBDIR
+    return "/".join(parts)
 
 
 @dataclass
@@ -28,6 +48,29 @@ class EnvConfig:
     wsl_distro: str = "Ubuntu"
     scbw_venv: str = "~/scbw-venv"
     scbw_dir: str = "~/.scbw"
+    generated_maps_subdir: str = DEFAULT_GENERATED_MAPS_SUBDIR
+
+    @property
+    def bw_map_mcp_dir(self) -> Path:
+        return self.repo_dir / "tools" / "bw-map-mcp"
+
+    @property
+    def bw_map_specs_dir(self) -> Path:
+        return self.bw_map_mcp_dir / "specs"
+
+    @property
+    def bw_map_dist_dir(self) -> Path:
+        return self.bw_map_mcp_dir / "dist"
+
+    @property
+    def starcraft_generated_maps_dir(self) -> Path | None:
+        if not self.starcraft_dir:
+            return None
+        safe_subdir = normalize_generated_maps_subdir(self.generated_maps_subdir)
+        candidate = (self.starcraft_dir / safe_subdir).resolve()
+        if not candidate.is_relative_to(self.starcraft_dir.resolve()):
+            return None
+        return candidate
 
     @property
     def java_exe(self) -> Path | None:
@@ -233,6 +276,14 @@ def resolve_config(
         os.environ.get("SC_DOCKER_DIR") or local.get("scbw_dir") or "~/.scbw"
     ).strip()
 
+    bw_map_local = load_local_config(resolved_repo / "tools" / "bw-map-mcp" / "local_config.json")
+    generated_maps_subdir = normalize_generated_maps_subdir(
+        os.environ.get("BW_MAP_GENERATED_SUBDIR")
+        or local.get("generated_maps_subdir")
+        or bw_map_local.get("generated_maps_subdir")
+        or DEFAULT_GENERATED_MAPS_SUBDIR
+    )
+
     return EnvConfig(
         repo_dir=resolved_repo,
         starcraft_dir=resolved_sc,
@@ -245,4 +296,5 @@ def resolve_config(
         wsl_distro=wsl_distro,
         scbw_venv=scbw_venv,
         scbw_dir=scbw_dir,
+        generated_maps_subdir=generated_maps_subdir,
     )

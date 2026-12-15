@@ -30,3 +30,23 @@ def test_config_resolution_prefers_args_then_env_then_local_file(tmp_path: Path,
     explicit_sc = tmp_path / "StarCraftExplicit"
     cfg_arg = resolve_config(starcraft_dir=str(explicit_sc), config_path=local_cfg)
     assert cfg_arg.starcraft_dir == explicit_sc
+
+
+def test_generated_maps_subdir_resolution_and_sanitization(tmp_path: Path, monkeypatch):
+    repo = tmp_path / "repo"
+    bw_map_cfg = repo / "tools" / "bw-map-mcp" / "local_config.json"
+    bw_map_cfg.parent.mkdir(parents=True)
+    bw_map_cfg.write_text('{"generated_maps_subdir": "maps/BroodWar/custom_gen"}\n', encoding="utf-8")
+
+    monkeypatch.delenv("BW_MAP_GENERATED_SUBDIR", raising=False)
+    local_cfg = tmp_path / "local_config.json"
+
+    cfg = resolve_config(repo_dir=str(repo), config_path=local_cfg)
+    assert cfg.generated_maps_subdir == "maps/BroodWar/custom_gen"
+    assert cfg.bw_map_dist_dir == repo / "tools" / "bw-map-mcp" / "dist"
+    assert cfg.bw_map_specs_dir == repo / "tools" / "bw-map-mcp" / "specs"
+
+    # Path traversal in env var falls back safely to default
+    monkeypatch.setenv("BW_MAP_GENERATED_SUBDIR", "../../etc")
+    cfg_safe = resolve_config(repo_dir=str(repo), config_path=local_cfg)
+    assert cfg_safe.generated_maps_subdir == "maps/BroodWar/test/generated"

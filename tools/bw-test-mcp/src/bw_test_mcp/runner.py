@@ -12,7 +12,12 @@ from typing import Any
 
 from .bwapi_ini import temporary_bot_config, temporary_bwapi_ini
 from .cherryvis import summarize_trace
-from .config import RUNS_DIR, SCENARIOS_PATH, EnvConfig
+from .config import DEFAULT_REPO_ROOT, RUNS_DIR, SCENARIOS_PATH, EnvConfig
+from .generated_maps import (
+    discover_bw_map_specs,
+    discover_generated_maps,
+    resolve_map_for_starcraft,
+)
 from .replay import analyze_replay_file
 from .sscait import detect_bwapi_version, get_installed_bot
 
@@ -31,28 +36,49 @@ def _resolve_tournament_module(bwapi_dll: Path | None) -> Path | None:
 _EXCEPTION_RE = re.compile(r"(Exception|Error)(:|\s|$)")
 
 
-def load_scenarios(scenarios_path: Path = SCENARIOS_PATH) -> dict[str, dict[str, Any]]:
-    if not scenarios_path.exists():
-        return {}
-    data = json.loads(scenarios_path.read_text(encoding="utf-8"))
-    if isinstance(data, dict) and "scenarios" in data and isinstance(data["scenarios"], dict):
-        return data["scenarios"]
-    return data if isinstance(data, dict) else {}
+def load_scenarios(
+    scenarios_path: Path = SCENARIOS_PATH,
+    cfg: EnvConfig | None = None,
+) -> dict[str, dict[str, Any]]:
+    scenarios: dict[str, dict[str, Any]] = {}
+    if scenarios_path.exists():
+        data = json.loads(scenarios_path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and "scenarios" in data and isinstance(data["scenarios"], dict):
+            scenarios = {k: dict(v) for k, v in data["scenarios"].items() if isinstance(v, dict)}
+        elif isinstance(data, dict):
+            scenarios = {k: dict(v) for k, v in data.items() if isinstance(v, dict)}
+
+    effective_cfg = cfg if cfg is not None else (EnvConfig(repo_dir=DEFAULT_REPO_ROOT) if scenarios_path == SCENARIOS_PATH else None)
+    if effective_cfg is not None:
+        for name, spec_entry in discover_bw_map_specs(effective_cfg).items():
+            if name not in scenarios:
+                scenarios[name] = spec_entry
+            else:
+                # Preserve scenarios.json values while surfacing live compilation/sync metadata
+                merged = dict(scenarios[name])
+                merged.setdefault("spec_file", spec_entry.get("spec_file"))
+                merged["dist_compiled"] = spec_entry["dist_compiled"]
+                merged["dist_scx_path"] = spec_entry["dist_scx_path"]
+                merged["synced_to_starcraft"] = spec_entry["synced_to_starcraft"]
+                scenarios[name] = merged
+
+    return scenarios
 
 
-def scan_maps(starcraft_dir: Path | None) -> list[str]:
-    if not starcraft_dir:
-        return []
-    maps_dir = starcraft_dir / "maps"
-    if not maps_dir.exists():
-        return []
-    found: list[str] = []
-    for ext in ("*.scx", "*.scm"):
-        for p in maps_dir.rglob(ext):
-            try:
-                found.append(str(p.relative_to(starcraft_dir)).replace("\\", "/"))
-            except ValueError:
-                found.append(str(p))
+def scan_maps(starcraft_dir: Path | None, cfg: EnvConfig | None = None) -> list[str]:
+    found: set[str] = set()
+    if starcraft_dir:
+        maps_dir = starcraft_dir / "maps"
+        if maps_dir.exists():
+            for ext in ("*.scx", "*.scm"):
+                for p in maps_dir.rglob(ext):
+                    try:
+                        found.add(str(p.relative_to(starcraft_dir)).replace("\\", "/"))
+                    except ValueError:
+                        found.add(str(p))
+    if cfg is not None:
+        for entry in discover_generated_maps(cfg):
+            found.add(str(entry["relative_map_path"]))
     return sorted(found)
 
 
@@ -325,7 +351,7 @@ def run_headless_scenario(
       * opponent="dll" + opponent_dll="<path>": Ecgberht vs a direct BWAPI AI DLL.
       * opponent="idle": 2nd bwheadless joins over LAN without BWAPI.
     """
-    scenarios = load_scenarios()
+    scenarios = load_scenarios(cfg=cfg)
     scenario_cfg: dict[str, Any] = {}
     if scenario_name:
         if scenario_name not in scenarios:
@@ -357,8 +383,22 @@ def run_headless_scenario(
     if not java_exe or not java_exe.exists():
         raise FileNotFoundError("Java executable not found via mise/JAVA_HOME/PATH.")
 
-    effective_game_type = game_type or scenario_cfg.get("game_type", "MELEE")
-    effective_mode = scenario_cfg.get("mode", "MULTIPLAYER")
+    # Resolve & stage map on disk (auto-staging compiled bw-map-mcp dist maps into STARCRAFT_DIR)
+    map_file, rel_map_str, is_generated_map = resolve_map_for_starcraft(cfg, str(effective_map))
+
+    # Generated maps from bw-map-mcp are UMS scenarios by default unless a multiplayer opponent or explicit game_type is requested
+    has_explicit_multiplayer_opp = bool(
+        opponent_bot
+        or opponent_dll
+        or scenario_cfg.get("opponent_bot")
+        or scenario_cfg.get("opponent_dll")
+        or opponent in ("self", "dll", "idle")
+    )
+    default_game_type = "USE_MAP_SETTINGS" if (is_generated_map and not has_explicit_multiplayer_opp) else "MELEE"
+    effective_game_type = game_type or scenario_cfg.get("game_type", default_game_type)
+    effective_mode = scenario_cfg.get(
+        "mode", "SINGLE_PLAYER" if effective_game_type == "USE_MAP_SETTINGS" else "MULTIPLAYER"
+    )
     effective_enemy_race = enemy_race or scenario_cfg.get("enemy_race", "Terran")
     effective_enemy_count = int(enemy_count if enemy_count is not None else scenario_cfg.get("enemy_count", 1))
     effective_timeout = int(timeout_seconds or scenario_cfg.get("timeout_seconds") or cfg.default_timeout_seconds)
@@ -405,17 +445,6 @@ def run_headless_scenario(
     )
     if effective_opponent == "self":
         effective_enemy_race = "Terran"
-
-    # Resolve map path on disk so bwheadless -m and bwapi.ini get exact paths
-    map_file = Path(effective_map)
-    if not map_file.is_absolute():
-        map_file = cfg.starcraft_dir / effective_map
-    if not map_file.exists():
-        raise FileNotFoundError(f"Map file not found: {map_file}")
-    try:
-        rel_map_str = str(map_file.relative_to(cfg.starcraft_dir)).replace("/", "\\")
-    except ValueError:
-        rel_map_str = str(map_file)
 
     run_label = re.sub(r"[^a-zA-Z0-9._-]", "_", scenario_name or map_file.stem)
     run_id = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{run_label}"

@@ -16,10 +16,13 @@ from .basil import (
 )
 from .basil import (
     fetch_basil_games as _fetch_basil_games,
+)
+from .basil import (
     fetch_basil_read_archive as _fetch_basil_read_archive,
 )
 from .cherryvis import query_trace
 from .config import LOCAL_CONFIG_PATH, RUNS_DIR, resolve_config, save_local_config
+from .generated_maps import discover_generated_maps, summarize_bw_map_environment
 from .replay import analyze_replay_file
 from .runner import (
     analyze_recorded_run,
@@ -68,8 +71,9 @@ def check_environment(
     java_home: str | None = None,
 ) -> dict[str, Any]:
     """
-    Verify local Windows test environment: StarCraft 1.16.1, bwapi.ini, BWAPI.dll,
-    bwheadless_lf3.exe, mise JDK, Ecgberht.jar, screp.exe, and installed opponent bots.
+    Verify local test environment: StarCraft 1.16.1, bwapi.ini, BWAPI.dll, bwheadless_lf3.exe,
+    mise JDK, Ecgberht.jar, screp.exe, installed opponent bots, bw-map-mcp generated maps/specs,
+    and ByteKeeper/sc-docker (WSL/Linux Docker).
     """
     cfg = resolve_config(
         starcraft_dir=starcraft_dir,
@@ -80,7 +84,7 @@ def check_environment(
     bwh = cfg.resolved_bwheadless_exe
     dll = cfg.resolved_bwapi_dll
     screp = cfg.resolved_screp_exe
-    maps = scan_maps(cfg.starcraft_dir)
+    maps = scan_maps(cfg.starcraft_dir, cfg=cfg)
     installed_bots = _list_installed_bots()
 
     return {
@@ -112,6 +116,7 @@ def check_environment(
         "installed_opponent_bots": [
             {"name": b.get("name"), "race": b.get("race"), "bot_type": b.get("bot_type")} for b in installed_bots
         ],
+        "bw_map_mcp": summarize_bw_map_environment(cfg),
         "sc_docker": _check_scdocker_environment(cfg),
     }
 
@@ -151,11 +156,16 @@ def configure_environment(
 
 @mcp.tool()
 def list_scenarios(starcraft_dir: str | None = None) -> dict[str, Any]:
-    """List predefined test scenarios (Melee vs Blizzard AI, LF3 mirrors, SSCAIT bots, UMS micro maps) and available maps."""
+    """
+    List predefined test scenarios (Melee vs Blizzard AI, LF3 mirrors, SSCAIT bots, UMS micro maps,
+    and specs discovered from tools/bw-map-mcp/specs/), available StarCraft maps, and compiled
+    generated maps from tools/bw-map-mcp/dist/.
+    """
     cfg = resolve_config(starcraft_dir=starcraft_dir)
     return {
-        "scenarios": load_scenarios(),
-        "available_maps": scan_maps(cfg.starcraft_dir)[:150],
+        "scenarios": load_scenarios(cfg=cfg),
+        "available_maps": scan_maps(cfg.starcraft_dir, cfg=cfg)[:150],
+        "generated_maps": discover_generated_maps(cfg),
     }
 
 
@@ -181,6 +191,8 @@ def run_scenario(
     """
     Run an automated StarCraft match for Ecgberht via bwheadless (LF3 headless multiplayer or SINGLE_PLAYER UMS/Blizzard AI),
     collecting replay.rep, CherryVis trace.json, and bot.log, and returning an instant diagnosis.
+    Also discovers specs from tools/bw-map-mcp/specs/ and auto-stages compiled UMS/regression maps from
+    tools/bw-map-mcp/dist/ into STARCRAFT_DIR.
     Opponent modes: 'self' (Ecgberht mirror), 'blizzard' (SINGLE_PLAYER Blizzard AI or UMS),
     opponent_bot='<installed SSCAIT/local bot name>', 'dll' (custom opponent_dll), or 'idle'.
     Set max_frames (e.g. 7200 = 5 min) to cleanly leave & flush replay + CherryVis trace after N frames.
@@ -455,11 +467,14 @@ def fetch_basil_read_archive(
 @mcp.tool()
 def run_scdocker_match(
     opponent_bot: str,
-    map_path: str = "sscait/(2)Benzene.scx",
+    map_path: str | None = None,
+    scenario: str | None = None,
+    game_type: str | None = None,
     force_strat: str | None = None,
+    test_scenario_mode: bool | None = None,
     build_jar: bool = False,
-    timeout_seconds: int = 300,
-    max_frames: int | None = 36000,
+    timeout_seconds: int | None = None,
+    max_frames: int | None = None,
     persist_learning: bool = False,
     clean_learning: bool = False,
     enable_cherryvis: bool = True,
@@ -469,9 +484,11 @@ def run_scdocker_match(
     screp_exe: str | None = None,
 ) -> dict[str, Any]:
     """
-    Launch a fast StarCraft match in ByteKeeper/sc-docker (BASIL Linux/Wine Docker containers via WSL),
+    Launch a fast 2-bot StarCraft match in ByteKeeper/sc-docker (BASIL Linux/Wine Docker containers via WSL or Linux),
     importing replay.rep, CherryVis trace.json, TM scores.json, frames.csv, unit_events.csv, and bot.log
     into tools/bw-test-mcp/runs/ and returning a complete diagnostic analysis.
+    Supports standard maps, compiled bw-map-mcp maps (auto-synced from tools/bw-map-mcp/dist/), named scenarios,
+    and --game_type (e.g. FREE_FOR_ALL, MELEE, USE_MAP_SETTINGS).
     Automatically retries up to `nostart_retries` times if TM flags `is_nostart`.
     """
     cfg = resolve_config(screp_exe=screp_exe)
@@ -479,7 +496,10 @@ def run_scdocker_match(
         cfg=cfg,
         opponent_bot=opponent_bot,
         map_path=map_path,
+        scenario=scenario,
+        game_type=game_type,
         force_strat=force_strat,
+        test_scenario_mode=test_scenario_mode,
         build_jar=build_jar,
         timeout_seconds=timeout_seconds,
         max_frames=max_frames,
@@ -495,16 +515,19 @@ def run_scdocker_match(
 @mcp.tool()
 def run_scdocker_batch(
     opponent_bot: str,
-    map_path: str = "sscait/(2)Benzene.scx",
+    map_path: str | None = None,
+    scenario: str | None = None,
+    game_type: str | None = None,
     games: int = 10,
     force_strat: str | None = None,
+    test_scenario_mode: bool | None = None,
     parallel: int = 4,
     persist_learning: bool = False,
     clean_learning: bool = True,
     enable_cherryvis: bool = True,
     build_jar: bool = False,
-    timeout_seconds: int = 300,
-    max_frames: int | None = 36000,
+    timeout_seconds: int | None = None,
+    max_frames: int | None = None,
     game_speed: int = 0,
     stagger_seconds: float = 3.0,
     nostart_retries: int = 1,
@@ -513,6 +536,8 @@ def run_scdocker_batch(
     """
     Run a batch of N matches against an opponent bot in ByteKeeper/sc-docker (up to 6 parallel container pairs
     when persist_learning=False, or sequential with --read_overwrite when persist_learning=True for BASIL UCB learning).
+    Supports standard maps, compiled bw-map-mcp maps (auto-synced from tools/bw-map-mcp/dist/), named scenarios,
+    and --game_type (e.g. FREE_FOR_ALL, MELEE, USE_MAP_SETTINGS).
     Staggers parallel launches by `stagger_seconds` and retries `is_nostart` games up to `nostart_retries` times.
     Returns winrate, crash/timeout/nostart stats, strategy breakdown, CherryVis telemetry, and per-game replay summaries.
     """
@@ -521,8 +546,11 @@ def run_scdocker_batch(
         cfg=cfg,
         opponent_bot=opponent_bot,
         map_path=map_path,
+        scenario=scenario,
+        game_type=game_type,
         games=games,
         force_strat=force_strat,
+        test_scenario_mode=test_scenario_mode,
         parallel=parallel,
         persist_learning=persist_learning,
         clean_learning=clean_learning,

@@ -259,3 +259,67 @@ def test_run_scdocker_batch_staggers_and_reports_nostart_retries(
     assert summary["nostarts"] == 0
     assert summary["nostart_retries_total"] == 1
     assert stagger_slots == 3  # 2 initial launches + 1 retry slot
+
+
+def test_run_scdocker_match_forwards_scenario_game_type_and_test_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    specs_dir = repo / "tools" / "bw-map-mcp" / "specs"
+    specs_dir.mkdir(parents=True)
+    (specs_dir / "reg_test_ums.json").write_text(
+        json.dumps(
+            {
+                "scenario_name": "reg_test_ums",
+                "scenario": {
+                    "game_type": "USE_MAP_SETTINGS",
+                    "max_frames": 2400,
+                    "timeout_seconds": 95,
+                    "bot_config_overrides": {"ecgConfig": {"testScenarioMode": True}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(scdocker, "RUNS_DIR", tmp_path)
+    synced: dict[str, Any] = {}
+    captured_attempt: dict[str, Any] = {}
+
+    def fake_sync_ecg(**kwargs: Any) -> dict[str, Any]:
+        synced["ecg"] = kwargs
+        return {"bot_name": kwargs["bot_name"]}
+
+    def fake_sync_opp(**kwargs: Any) -> dict[str, Any]:
+        synced["opp"] = kwargs
+        return {"opponent_bot": kwargs["opponent_bot"], "scbw_map_rel": "test/generated/reg_test_ums.scx"}
+
+    def fake_attempt(**kwargs: Any) -> dict[str, Any]:
+        captured_attempt.update(kwargs)
+        return {
+            "ok": True,
+            "win": True,
+            "crashed": False,
+            "nostart": False,
+            "opponent_nostart": False,
+            "meta": {"run_id": "run_ums_1"},
+            "scores": {"ecgberht": {"is_nostart": False}, "opponent": {"is_nostart": False}},
+        }
+
+    (tmp_path / "run_ums_1").mkdir()
+    monkeypatch.setattr(scdocker, "sync_ecgberht_to_scdocker", fake_sync_ecg)
+    monkeypatch.setattr(scdocker, "sync_opponent_and_map_to_scdocker", fake_sync_opp)
+    monkeypatch.setattr(scdocker, "_run_scdocker_attempt", fake_attempt)
+
+    cfg = EnvConfig(repo_dir=repo)
+    out = run_scdocker_match(cfg=cfg, opponent_bot="NLPRbot", scenario="reg_test_ums")
+    assert out["win"] is True
+    assert synced["ecg"]["test_scenario_mode"] is True
+    assert synced["ecg"]["bot_name"] == "Ecgberht_scenario"
+    assert synced["opp"]["map_path"] == "maps/BroodWar/test/generated/reg_test_ums.scx"
+    assert captured_attempt["game_type"] == "USE_MAP_SETTINGS"
+    assert captured_attempt["max_frames"] == 2400
+    assert captured_attempt["timeout_seconds"] == 95
+
+    with pytest.raises(ValueError, match="Unsupported sc-docker game_type"):
+        run_scdocker_match(cfg=cfg, opponent_bot="NLPRbot", game_type="INVALID_MODE", skip_sync=True)
