@@ -32,16 +32,18 @@ public class Build extends BrainAction {
     private final Map<Integer, Integer> buildLastAttemptFrame = new HashMap<>();
     private final java.util.Set<Integer> nudgedBuilders = new java.util.HashSet<>();
 
-    public static final int MINE_CLEAR_FOOTPRINT_MARGIN_PX = 16;
+    public static final int MINE_CLEAR_FOOTPRINT_MARGIN_PX = 24;
+    public static final double MINE_CLEAR_APPROACH_DIST_PX = 256.0;
+    public static final int MINE_ATTACK_REISSUE_COOLDOWN_FRAMES = 8;
     public static final int BUILD_RETRY_COOLDOWN_FRAMES = 24;
     public static final int NATURAL_CC_BLACKLIST_FRAMES = 24 * 12;
     public static final int EXPAND_OR_REFINERY_BLACKLIST_FRAMES = 24 * 20;
 
     /**
      * Pure pixel-overlap check for allied Spider Mines blocking a building footprint.
-     * Uses a 16px margin around the tile footprint because Spider Mines have a 12x12px
-     * collision box and border-adjacent mines block SC:BW building placement even when
-     * their TilePosition lies 1 tile outside [buildTileX, buildTileX + tileWidth).
+     * Uses a 24px margin around the tile footprint so border-adjacent mines (which block SC:BW
+     * building placement even when their TilePosition lies 1 tile outside the footprint) are
+     * always detected and cleared before placing the building.
      */
     public static boolean isMineBlockingFootprint(
             int mineX,
@@ -59,13 +61,44 @@ public class Build extends BrainAction {
     }
 
     /**
+     * Returns true when the builder SCV is close enough to break off approach/PlaceBuilding
+     * and destroy an allied Spider Mine blocking the footprint BEFORE attempting to build.
+     */
+    public static boolean shouldClearAlliedSpiderMineNow(boolean hasBlockingMine, double distToSitePx) {
+        return hasBlockingMine && distToSitePx <= MINE_CLEAR_APPROACH_DIST_PX;
+    }
+
+    /**
+     * Latency-safe guard for issuing {@code scv.attack(alliedMine)} so we never spam AttackUnit
+     * every frame or interrupt an active attack swing while clearing our own Spider Mine.
+     */
+    public static boolean shouldIssueAttackOnAlliedMine(
+            int currentFrame,
+            int lastCommandFrame,
+            boolean isStartingAttack,
+            boolean isAttackFrame,
+            boolean alreadyTargetingThisMine) {
+        if (isStartingAttack || isAttackFrame || alreadyTargetingThisMine) return false;
+        return currentFrame - lastCommandFrame >= MINE_ATTACK_REISSUE_COOLDOWN_FRAMES;
+    }
+
+    /**
      * Enforces a minimum cooldown between build/unbuildable retry attempts regardless of
      * whether BWAPI updated {@code lastCommandFrame}, preventing 3 consecutive frames of
      * transient unbuildability from instant-aborting and blacklisting an expansion site.
      */
     public static boolean canAttemptBuildNow(int currentFrame, int lastCommandFrame, int lastAttemptFrame) {
-        if (currentFrame - lastCommandFrame < BUILD_RETRY_COOLDOWN_FRAMES) return false;
-        return currentFrame - lastAttemptFrame >= BUILD_RETRY_COOLDOWN_FRAMES;
+        return canAttemptBuildNow(currentFrame, lastCommandFrame, lastAttemptFrame, 1);
+    }
+
+    public static boolean canAttemptBuildNow(
+            int currentFrame,
+            int lastCommandFrame,
+            int lastAttemptFrame,
+            int previousAttempts) {
+        int cooldown = previousAttempts <= 0 ? 6 : BUILD_RETRY_COOLDOWN_FRAMES;
+        if (currentFrame - lastCommandFrame < cooldown) return false;
+        return currentFrame - lastAttemptFrame >= cooldown;
     }
 
     /**
@@ -152,21 +185,25 @@ public class Build extends BrainAction {
                 boolean isVisible = gameState.getGame().getBWMap().isVisible(tp);
                 boolean canAfford = gameState.canAfford(type);
 
-                // Clear any allied Spider Mine overlapping the footprint (or its 16px border) as soon as
-                // the builder is near the visible site, even while still approaching or waiting on minerals.
-                if (chosen.getOrder() != Order.PlaceBuilding && isVisible && distToSite <= 224) {
-                    org.openbw.bwapi4j.unit.PlayerUnit blockingMine = findBlockingAlliedSpiderMine(tp, type);
-                    if (blockingMine != null) {
-                        // Pause stuck-assignment timer while actively clearing mines
-                        buildAssignFrame.put(scvId, Math.min(gameState.frameCount, startFrame + 1));
-                        if (chosen.getLastCommandFrame() != gameState.frameCount
-                                && !chosen.isStartingAttack()
-                                && !chosen.isAttackFrame()
-                                && !(chosen.getOrder() == Order.AttackUnit && blockingMine.equals(chosen.getOrderTarget()))) {
-                            chosen.attack(blockingMine);
-                        }
-                        continue;
+                // Always destroy any allied Spider Mine overlapping the building footprint (or its 24px border)
+                // BEFORE attempting to place the building — even if PlaceBuilding was already ordered,
+                // before top-left tile visibility updates, or while waiting to reach full mineral cost.
+                org.openbw.bwapi4j.unit.PlayerUnit blockingMine = findBlockingAlliedSpiderMine(tp, type, chosen.getPosition());
+                if (shouldClearAlliedSpiderMineNow(blockingMine != null, distToSite)) {
+                    // Pause stuck-assignment timer and reset build attempts while clearing allied mines
+                    buildAssignFrame.put(scvId, Math.min(gameState.frameCount, startFrame + 1));
+                    buildAttemptCount.remove(scvId);
+                    boolean alreadyTargeting = chosen.getOrder() == Order.AttackUnit
+                            && (blockingMine.equals(chosen.getOrderTarget()) || blockingMine.equals(chosen.getTargetUnit()));
+                    if (shouldIssueAttackOnAlliedMine(
+                            gameState.frameCount,
+                            chosen.getLastCommandFrame(),
+                            chosen.isStartingAttack(),
+                            chosen.isAttackFrame(),
+                            alreadyTargeting)) {
+                        chosen.attack(blockingMine);
                     }
+                    continue;
                 }
 
                 if (shouldAbortStuckAssignment(
@@ -227,12 +264,12 @@ public class Build extends BrainAction {
                     }
                     if (allyBlocking) continue;
 
+                    int prevAttempts = buildAttemptCount.getOrDefault(scvId, 0);
                     int lastAttempt = buildLastAttemptFrame.getOrDefault(scvId, -1000);
-                    if (!canAttemptBuildNow(gameState.frameCount, chosen.getLastCommandFrame(), lastAttempt)) {
+                    if (!canAttemptBuildNow(gameState.frameCount, chosen.getLastCommandFrame(), lastAttempt, prevAttempts)) {
                         continue;
                     }
 
-                    int prevAttempts = buildAttemptCount.getOrDefault(scvId, 0);
                     if (shouldPreNudgeBeforeRetry(prevAttempts, nudgedBuilders.contains(scvId), distToSite, type == UnitType.Terran_Bunker)) {
                         // Nudge SCV on its own frame so it clears self-blocking before the next build() retry
                         nudgedBuilders.add(scvId);
@@ -278,18 +315,24 @@ public class Build extends BrainAction {
         }
     }
 
-    private org.openbw.bwapi4j.unit.PlayerUnit findBlockingAlliedSpiderMine(TilePosition tp, UnitType type) {
+    private org.openbw.bwapi4j.unit.PlayerUnit findBlockingAlliedSpiderMine(TilePosition tp, UnitType type, Position scvPos) {
         if (tp == null || type == null) return null;
         int w = type.tileWidth();
         int h = type.tileHeight();
+        org.openbw.bwapi4j.unit.PlayerUnit closest = null;
+        double bestDist = Double.MAX_VALUE;
         for (org.openbw.bwapi4j.unit.PlayerUnit u : gameState.getGame().getUnits(gameState.getPlayer())) {
             if (u == null || !u.exists() || u.getType() != UnitType.Terran_Vulture_Spider_Mine) continue;
             Position mPos = u.getPosition();
             if (mPos != null && isMineBlockingFootprint(mPos.getX(), mPos.getY(), tp.getX(), tp.getY(), w, h)) {
-                return u;
+                double d = scvPos != null ? scvPos.getDistance(mPos) : 0.0;
+                if (closest == null || d < bestDist) {
+                    bestDist = d;
+                    closest = u;
+                }
             }
         }
-        return null;
+        return closest;
     }
 
     private boolean isNaturalCommandCenterTile(TilePosition tp, UnitType type) {

@@ -395,11 +395,25 @@ public class BasilFixesTest {
         assertTrue(Build.canAttemptBuildNow(6334, 6296, 6310));
 
         // Allied Spider Mine pixel-margin check catches both interior AND border-adjacent mines
-        // 4x3 CC at tile (116, 89) -> pixels [3712..3840] x [2848..2944], margin 16px -> [3696..3856] x [2832..2960]
+        // 4x3 CC at tile (116, 89) -> pixels [3712..3840] x [2848..2944], margin 24px -> [3688..3864] x [2824..2968]
         assertTrue(Build.isMineBlockingFootprint(3712, 2848, 116, 89, 4, 3), "Mine on top-left corner blocks CC");
-        assertTrue(Build.isMineBlockingFootprint(3700, 2860, 116, 89, 4, 3), "Mine 12px outside west border blocks CC");
-        assertTrue(Build.isMineBlockingFootprint(3850, 2955, 116, 89, 4, 3), "Mine near SE border blocks CC");
+        assertTrue(Build.isMineBlockingFootprint(3692, 2860, 116, 89, 4, 3), "Mine 20px outside west border blocks CC");
+        assertTrue(Build.isMineBlockingFootprint(3860, 2962, 116, 89, 4, 3), "Mine near SE border blocks CC");
         assertFalse(Build.isMineBlockingFootprint(3650, 2860, 116, 89, 4, 3), "Mine 2 tiles away does not block CC");
+
+        // Worker destroys allied Spider Mine first as soon as within 256px, with 8f latency-safe AttackUnit guard
+        assertTrue(Build.shouldClearAlliedSpiderMineNow(true, 220.0));
+        assertFalse(Build.shouldClearAlliedSpiderMineNow(true, 400.0));
+        assertFalse(Build.shouldClearAlliedSpiderMineNow(false, 64.0));
+        assertTrue(Build.shouldIssueAttackOnAlliedMine(1020, 1000, false, false, false));
+        assertFalse(Build.shouldIssueAttackOnAlliedMine(1003, 1000, false, false, false),
+                "Must wait 8f command latency before re-issuing attack on allied mine");
+        assertFalse(Build.shouldIssueAttackOnAlliedMine(1020, 1000, false, false, true),
+                "Must not reissue attack when already targeting the blocking mine");
+        assertFalse(Build.shouldIssueAttackOnAlliedMine(1020, 1000, true, false, false));
+        // Fresh arrival / post-mine-clear only waits 6f latency, while retries still enforce 24f cooldown
+        assertTrue(Build.canAttemptBuildNow(1010, 1000, 900, 0));
+        assertFalse(Build.canAttemptBuildNow(1010, 1000, 900, 1));
 
         // Natural CC uses short flat cooldown (12s); other CCs/Refineries use 20s; depots use 90s
         assertEquals(Build.NATURAL_CC_BLACKLIST_FRAMES,
