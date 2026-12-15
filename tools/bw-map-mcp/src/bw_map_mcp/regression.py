@@ -3,7 +3,11 @@ from __future__ import annotations
 from typing import Any
 
 
-def _extract_anomalies(run_result: dict[str, Any], cvis: dict[str, Any], replay: dict[str, Any]) -> set[str]:
+def _extract_anomalies(
+    run_result: dict[str, Any], cvis: dict[str, Any], replay: dict[str, Any]
+) -> tuple[bool, set[str]]:
+    """Return `(has_telemetry_source, observed_anomaly_types)`."""
+    has_source = False
     observed: set[str] = set()
     for container in (
         run_result.get("combined_anomalies"),
@@ -12,10 +16,11 @@ def _extract_anomalies(run_result: dict[str, Any], cvis: dict[str, Any], replay:
         replay.get("anomalies"),
     ):
         if isinstance(container, list):
+            has_source = True
             for anom in container:
                 if isinstance(anom, dict) and anom.get("type"):
                     observed.add(str(anom["type"]))
-    return observed
+    return has_source, observed
 
 
 def _extract_produced_units(replay: dict[str, Any]) -> dict[str, int]:
@@ -35,7 +40,8 @@ def evaluate_regression_assertions(
 ) -> dict[str, Any]:
     """
     Evaluate declarative regression assertions from a scenario spec against real
-    `bw-test-mcp` payloads (`run_headless_scenario`, `run_scdocker_match`, or `analyze_recorded_run`).
+    `bw-test-mcp` or `openbw` execution/analysis payloads.
+    Fails explicitly when an assertion requires telemetry (CherryVis/replay) that is absent.
     """
     checks: list[dict[str, Any]] = []
 
@@ -48,7 +54,8 @@ def evaluate_regression_assertions(
             _record("run_ok", bool(ok_val), True, ok_val)
 
     bot_log = run_result.get("bot_log_errors") or run_result.get("bot_log") or {}
-    cvis = run_result.get("cherryvis_summary") or run_result.get("cherryvis") or {}
+    cvis_raw = run_result.get("cherryvis_summary") or run_result.get("cherryvis")
+    cvis = cvis_raw if isinstance(cvis_raw, dict) else {}
     replay_raw = run_result.get("replay_summary") or run_result.get("replay")
     replay = replay_raw if isinstance(replay_raw, dict) else {}
 
@@ -79,14 +86,20 @@ def evaluate_regression_assertions(
         max_sb = int(assertions["max_supply_block_frames"])
         actual_sb = game_values.get("supplyBlockedFrames")
         if actual_sb is None:
-            actual_sb = cvis.get("supply_block_frames", 0)
-        _record("max_supply_block_frames", int(actual_sb) <= max_sb, f"<= {max_sb}", int(actual_sb))
+            actual_sb = cvis.get("supply_block_frames")
+        if actual_sb is None:
+            _record("max_supply_block_frames", False, f"<= {max_sb}", "telemetry_missing")
+        else:
+            _record("max_supply_block_frames", int(actual_sb) <= max_sb, f"<= {max_sb}", int(actual_sb))
 
     forbidden = [str(a) for a in assertions.get("forbidden_anomalies", [])]
     if forbidden:
-        observed = _extract_anomalies(run_result, cvis if isinstance(cvis, dict) else {}, replay)
-        violated = sorted(set(forbidden) & observed)
-        _record("forbidden_anomalies", len(violated) == 0, f"none of {forbidden}", violated)
+        has_source, observed = _extract_anomalies(run_result, cvis, replay)
+        if not has_source:
+            _record("forbidden_anomalies", False, f"none of {forbidden}", "telemetry_missing")
+        else:
+            violated = sorted(set(forbidden) & observed)
+            _record("forbidden_anomalies", len(violated) == 0, f"none of {forbidden}", violated)
 
     req_units: dict[str, int] = assertions.get("min_units_produced") or {}
     if req_units:

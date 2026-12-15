@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -16,7 +15,13 @@ from .catalog import (
     unit_name,
 )
 from .chk import ChkMap, parse_chk, serialize_chk
-from .config import MapEnvConfig, atomic_write_text, validate_scenario_name
+from .config import (
+    MapEnvConfig,
+    atomic_write_bytes,
+    atomic_write_text,
+    validate_relative_subdir,
+    validate_scenario_name,
+)
 from .mpq import read_scx_chk, write_scx
 from .presets import build_map_from_spec
 from .renderer import render_ascii_minimap, render_map_svg
@@ -131,6 +136,9 @@ def list_specs(cfg: MapEnvConfig) -> list[dict[str, Any]]:
                 if cfg.starcraft_generated_maps_dir
                 else None
             )
+            obw_scx = (
+                (cfg.openbw_generated_maps_dir / f"{scenario_name}.scx") if cfg.openbw_generated_maps_dir else None
+            )
             entries.append(
                 {
                     "scenario_name": scenario_name,
@@ -140,6 +148,7 @@ def list_specs(cfg: MapEnvConfig) -> list[dict[str, Any]]:
                     "has_assertions": bool(spec.get("assertions")),
                     "dist_compiled": dist_scx.exists(),
                     "synced_to_starcraft": bool(sc_scx and sc_scx.exists()),
+                    "synced_to_openbw": bool(obw_scx and obw_scx.exists()),
                 }
             )
         except Exception as exc:
@@ -172,13 +181,15 @@ def sync_scenario_entry(
             f"(not managed_by='{MANAGED_TAG}'). Choose a different scenario_name to avoid overwriting it."
         )
 
-    # Preserve caller-supplied extra keys (such as opponent_bot, opponent_dll) while applying safe defaults
-    entry: dict[str, Any] = dict(scenario_cfg)
+    # Allowlist scenario fields propagated to bw-test-mcp/scenarios.json (never forward arbitrary DLL paths)
+    entry: dict[str, Any] = {}
+    if scenario_cfg.get("opponent_bot"):
+        entry["opponent_bot"] = str(scenario_cfg["opponent_bot"]).strip()
     entry["description"] = str(scenario_cfg.get("description") or f"Generated E2E regression scenario: {safe_name}")
     entry["map"] = relative_map_path.replace("\\", "/")
     entry["game_type"] = str(scenario_cfg.get("game_type") or "USE_MAP_SETTINGS")
     entry["mode"] = str(scenario_cfg.get("mode") or "SINGLE_PLAYER")
-    if not scenario_cfg.get("opponent_bot") and not scenario_cfg.get("opponent_dll"):
+    if not entry.get("opponent_bot"):
         entry["opponent"] = str(scenario_cfg.get("opponent") or "blizzard")
     elif "opponent" in scenario_cfg and scenario_cfg["opponent"] is not None:
         entry["opponent"] = str(scenario_cfg["opponent"])
@@ -234,6 +245,7 @@ def compile_spec(
         dist_scx.unlink(missing_ok=True)
         raise ValueError(f"Generated map '{name}' failed MPQ container validation: {validation['errors']}")
 
+    scx_raw_bytes = dist_scx.read_bytes()
     synced_path: Path | None = None
     if (
         sync_to_starcraft
@@ -241,17 +253,22 @@ def compile_spec(
         and cfg.starcraft_dir
         and cfg.starcraft_dir.exists()
     ):
-        synced_path = cfg.starcraft_generated_maps_dir / f"{name}.scx"
-        synced_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(dist_scx, synced_path)
+        cand_sc = (cfg.starcraft_generated_maps_dir / f"{name}.scx").resolve()
+        if not cand_sc.is_relative_to(cfg.starcraft_dir.resolve()):
+            raise ValueError(f"StarCraft sync target escapes starcraft_dir: {cand_sc}")
+        atomic_write_bytes(cand_sc, scx_raw_bytes)
+        synced_path = cand_sc
 
     openbw_synced_path: Path | None = None
     if sync_to_openbw and cfg.openbw_generated_maps_dir is not None and cfg.openbw_dir and cfg.openbw_dir.is_dir():
-        openbw_synced_path = cfg.openbw_generated_maps_dir / f"{name}.scx"
-        openbw_synced_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(dist_scx, openbw_synced_path)
+        cand_obw = (cfg.openbw_generated_maps_dir / f"{name}.scx").resolve()
+        if not cand_obw.is_relative_to(cfg.openbw_dir.resolve()):
+            raise ValueError(f"OpenBW sync target escapes openbw_dir: {cand_obw}")
+        atomic_write_bytes(cand_obw, scx_raw_bytes)
+        openbw_synced_path = cand_obw
 
-    rel_map = f"{cfg.generated_maps_subdir}/{name}.scx"
+    safe_subdir = validate_relative_subdir(cfg.generated_maps_subdir)
+    rel_map = f"{safe_subdir}/{name}.scx"
     synced_entry: dict[str, Any] | None = None
     scenario_block = spec.get("scenario")
     if sync_scenarios_json and isinstance(scenario_block, dict):
@@ -260,7 +277,7 @@ def compile_spec(
             try:
                 spec_rel = str(spec_path.resolve().relative_to(cfg.repo_dir.resolve())).replace("\\", "/")
             except ValueError:
-                spec_rel = str(spec_path)
+                spec_rel = None
         synced_entry = sync_scenario_entry(
             scenarios_json_path=cfg.bw_test_mcp_scenarios,
             scenario_name=name,

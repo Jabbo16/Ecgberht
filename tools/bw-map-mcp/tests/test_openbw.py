@@ -7,13 +7,18 @@ from typing import Any
 import pytest
 
 from bw_map_mcp import openbw, server
-from bw_map_mcp.config import MapEnvConfig
+from bw_map_mcp.config import MapEnvConfig, save_local_config
 from bw_map_mcp.presets import build_map_from_spec
+from bw_map_mcp.regression import evaluate_regression_assertions
 from bw_map_mcp.spec_compiler import compile_spec
 from bw_map_mcp.validator import assess_openbw_compatibility, validate_chk_map
 
 
-def _make_fake_openbw_dir(tmp_path: Path, include_mpqs: bool = True) -> tuple[Path, Path, Path, Path]:
+def _make_fake_openbw_dir(
+    tmp_path: Path,
+    include_mpqs: bool = True,
+    include_bridge: bool = True,
+) -> tuple[Path, Path, Path | None, Path]:
     obw_dir = tmp_path / "openbw"
     obw_dir.mkdir(parents=True, exist_ok=True)
     if include_mpqs:
@@ -21,8 +26,10 @@ def _make_fake_openbw_dir(tmp_path: Path, include_mpqs: bool = True) -> tuple[Pa
             (obw_dir / mpq).write_bytes(b"MPQ\x1a")
     launcher = obw_dir / "BWAPILauncher"
     launcher.write_text("#!/bin/sh\n", encoding="utf-8")
-    bridge = obw_dir / "libBWAPI4JBridge.so"
-    bridge.write_bytes(b"\x7fELF")
+    bridge: Path | None = None
+    if include_bridge:
+        bridge = obw_dir / "libOpenBWAPI4JBridge.so"
+        bridge.write_bytes(b"\x7fELF")
 
     jar = tmp_path / "build" / "libs" / "Ecgberht.jar"
     jar.parent.mkdir(parents=True, exist_ok=True)
@@ -30,32 +37,51 @@ def _make_fake_openbw_dir(tmp_path: Path, include_mpqs: bool = True) -> tuple[Pa
     return obw_dir, launcher, bridge, jar
 
 
-def test_openbw_environment_detection_missing_vs_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(openbw.shutil, "which", lambda name: "/usr/bin/java" if "java" in name else None)
+def test_openbw_environment_detection_requires_mpqs_launcher_and_bridge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(openbw, "_resolve_java_executable", lambda: "/usr/bin/java")
 
-    obw_missing, launcher, bridge, _jar = _make_fake_openbw_dir(tmp_path / "m", include_mpqs=False)
-    cfg_missing = MapEnvConfig(
+    # Missing MPQs -> not ready
+    obw_m, l_m, b_m, _ = _make_fake_openbw_dir(tmp_path / "m", include_mpqs=False, include_bridge=True)
+    cfg_m = MapEnvConfig(
         repo_dir=tmp_path / "m",
         specs_dir=tmp_path / "m" / "specs",
         dist_dir=tmp_path / "m" / "dist",
         previews_dir=tmp_path / "m" / "previews",
-        openbw_dir=obw_missing,
-        openbw_launcher=launcher,
-        openbw_bridge_lib=bridge,
+        openbw_dir=obw_m,
+        openbw_launcher=l_m,
+        openbw_bridge_lib=b_m,
     )
-    res_missing = openbw.check_openbw_environment(cfg_missing)
-    assert res_missing["ready"] is False
-    assert len(res_missing["mpqs_missing"]) == 3
+    res_m = openbw.check_openbw_environment(cfg_m)
+    assert res_m["ready"] is False
+    assert len(res_m["mpqs_missing"]) == 3
 
-    obw_ok, launcher_ok, bridge_ok, _jar_ok = _make_fake_openbw_dir(tmp_path / "ok", include_mpqs=True)
+    # Missing bridge library -> NOT ready (fail closed)
+    obw_nb, l_nb, _b_nb, _ = _make_fake_openbw_dir(tmp_path / "nb", include_mpqs=True, include_bridge=False)
+    cfg_nb = MapEnvConfig(
+        repo_dir=tmp_path / "nb",
+        specs_dir=tmp_path / "nb" / "specs",
+        dist_dir=tmp_path / "nb" / "dist",
+        previews_dir=tmp_path / "nb" / "previews",
+        openbw_dir=obw_nb,
+        openbw_launcher=l_nb,
+        openbw_bridge_lib=None,
+    )
+    res_nb = openbw.check_openbw_environment(cfg_nb)
+    assert res_nb["ready"] is False
+    assert res_nb["bridge_lib_exists"] is False
+
+    # Complete setup -> ready
+    obw_ok, l_ok, b_ok, _ = _make_fake_openbw_dir(tmp_path / "ok", include_mpqs=True, include_bridge=True)
     cfg_ok = MapEnvConfig(
         repo_dir=tmp_path / "ok",
         specs_dir=tmp_path / "ok" / "specs",
         dist_dir=tmp_path / "ok" / "dist",
         previews_dir=tmp_path / "ok" / "previews",
         openbw_dir=obw_ok,
-        openbw_launcher=launcher_ok,
-        openbw_bridge_lib=bridge_ok,
+        openbw_launcher=l_ok,
+        openbw_bridge_lib=b_ok,
     )
     res_ok = openbw.check_openbw_environment(cfg_ok)
     assert res_ok["ready"] is True
@@ -65,14 +91,12 @@ def test_openbw_environment_detection_missing_vs_ready(tmp_path: Path, monkeypat
 
 
 def test_openbw_compatibility_assessment_native_vs_with_caveats() -> None:
-    # Economy bench has no UMS Order/Victory/AI triggers -> native OpenBW rating
     eco = build_map_from_spec({"preset": "economy_bench"})
     eco_val = validate_chk_map(eco)
     assert eco_val["openbw_compatibility"]["compatible"] is True
     assert eco_val["openbw_compatibility"]["rating"] == "native"
     assert eco_val["openbw_compatibility"]["caveats"] == []
 
-    # Micro arena uses Order + Victory/Defeat triggers -> with_caveats rating
     arena = build_map_from_spec(
         {"preset": "micro_arena", "units": [{"unit": "marine", "owner": 0, "tile_x": 20, "tile_y": 32}]}
     )
@@ -83,8 +107,14 @@ def test_openbw_compatibility_assessment_native_vs_with_caveats() -> None:
     assert any("Order" in c for c in obw_compat["caveats"])
 
 
-def test_openbw_env_builder_sync_and_launcher_allowlist(tmp_path: Path) -> None:
-    obw_dir, launcher, bridge, _jar = _make_fake_openbw_dir(tmp_path, include_mpqs=True)
+def test_openbw_env_isolation_confinement_and_security_guards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Poison host env with secrets, linker injection, and ambient BWAPI_CONFIG_*
+    monkeypatch.setenv("LD_PRELOAD", "/tmp/evil.so")
+    monkeypatch.setenv("JAVA_TOOL_OPTIONS", "-agentlib:evil")
+    monkeypatch.setenv("BWAPI_CONFIG_AI__AI", "/tmp/evil_ai.so")
+    monkeypatch.setenv("SECRET_API_TOKEN", "super-secret")
+
+    obw_dir, launcher, bridge, _ = _make_fake_openbw_dir(tmp_path, include_mpqs=True)
     cfg = MapEnvConfig(
         repo_dir=tmp_path,
         specs_dir=tmp_path / "specs",
@@ -109,29 +139,77 @@ def test_openbw_env_builder_sync_and_launcher_allowlist(tmp_path: Path) -> None:
     env = openbw.build_openbw_env(
         cfg,
         "maps/BroodWar/test/generated/obw_eco.scx",
-        {"game_type": "USE_MAP_SETTINGS", "mode": "SINGLE_PLAYER", "enemy_race": "Protoss", "enemy_count": 1},
+        {
+            "game_type": "USE_MAP_SETTINGS",
+            "mode": "SINGLE_PLAYER",
+            "enemy_race": "Protoss",
+            "enemy_count": 0,
+            "max_frames": 4800,
+        },
         enable_ui=False,
     )
     assert env["OPENBW_ENABLE_UI"] == "0"
     assert env["BWAPI_CONFIG_AUTO_MENU__GAME_TYPE"] == "USE MAP SETTINGS"
-    assert env["BWAPI_CONFIG_AUTO_MENU__MAP"] == "maps/BroodWar/test/generated/obw_eco.scx"
-    assert env["BWAPI_CONFIG_AI__AI"].endswith("libBWAPI4JBridge.so")
+    assert env["BWAPI_CONFIG_AUTO_MENU__ENEMY_COUNT"] == "0"
+    assert env["BWAPI_CONFIG_AI__AI"] == "NULL"
+    assert env["ECGBERHT_MAX_FRAMES"] == "4800"
+    assert env["LD_LIBRARY_PATH"] == str(obw_dir.resolve())
+    # Must NOT leak host secrets, LD_PRELOAD, or JAVA_TOOL_OPTIONS
+    assert "LD_PRELOAD" not in env
+    assert "JAVA_TOOL_OPTIONS" not in env
+    assert "SECRET_API_TOKEN" not in env
 
-    # Reject non-allowlisted launcher binary
-    evil = tmp_path / "sh"
-    evil.write_text("", encoding="utf-8")
-    with pytest.raises(ValueError, match="Unsupported OpenBW launcher binary"):
-        openbw.validate_openbw_launcher(evil)
+    # Reject MULTIPLAYER, invalid game_type, control chars, and OOB enemy_count
+    with pytest.raises(ValueError, match="SINGLE_PLAYER"):
+        openbw.build_openbw_env(cfg, "maps/a.scx", {"mode": "MULTIPLAYER"})
+    with pytest.raises(ValueError, match="Unsupported OpenBW game_type"):
+        openbw.build_openbw_env(cfg, "maps/a.scx", {"game_type": "HACKED"})
+    with pytest.raises(ValueError, match="control characters"):
+        openbw.build_openbw_env(cfg, "maps/a.scx\n[ai]\nai=evil.so", {})
+    with pytest.raises(ValueError, match="between 0 and 7"):
+        openbw.build_openbw_env(cfg, "maps/a.scx", {"enemy_count": 9})
+
+    # Reject launcher outside openbw_dir and symlink escaping openbw_dir
+    outside_launcher = tmp_path / "BWAPILauncher"
+    outside_launcher.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="must reside inside openbw_dir"):
+        openbw.validate_openbw_launcher(outside_launcher, openbw_dir=obw_dir)
+
+    symlink_launcher = obw_dir / "bwapilauncher"
+    symlink_launcher.symlink_to(outside_launcher)
+    with pytest.raises(ValueError, match="must reside inside openbw_dir"):
+        openbw.validate_openbw_launcher(symlink_launcher, openbw_dir=obw_dir)
+
+    # Reject arbitrary bridge library name and outside-openbw_dir bridge library
+    evil_so = obw_dir / "evil.so"
+    evil_so.write_bytes(b"\x7fELF")
+    with pytest.raises(ValueError, match="Unsupported OpenBW bridge library"):
+        openbw.validate_openbw_bridge_lib(evil_so, openbw_dir=obw_dir)
+
+    outside_bridge = tmp_path / "libOpenBWAPI4JBridge.so"
+    outside_bridge.write_bytes(b"\x7fELF")
+    with pytest.raises(ValueError, match="must reside inside openbw_dir"):
+        openbw.validate_openbw_bridge_lib(outside_bridge, openbw_dir=obw_dir)
+
+    # save_local_config rejects empty strings and repo-root JSON overwrite outside bw-test-mcp
+    cfg_file = tmp_path / "local_config.json"
+    with pytest.raises(ValueError, match="cannot be empty"):
+        save_local_config({"openbw_dir": ""}, config_path=cfg_file)
+    with pytest.raises(ValueError, match="inside"):
+        save_local_config({"bw_test_mcp_scenarios": str(tmp_path / "local_config.json")}, config_path=cfg_file)
 
 
-def test_run_openbw_scenario_and_mcp_tool_mocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    obw_dir, launcher, bridge, _jar = _make_fake_openbw_dir(tmp_path, include_mpqs=True)
+def test_run_openbw_scenario_lifecycle_exceptions_and_telemetry_strictness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    obw_dir, launcher, bridge, _ = _make_fake_openbw_dir(tmp_path, include_mpqs=True)
     specs_dir = tmp_path / "specs"
     specs_dir.mkdir()
     spec_file = specs_dir / "obw_eco_test.json"
     spec_file.write_text(
         '{"scenario_name": "obw_eco_test", "map": {"preset": "economy_bench"}, '
-        '"scenario": {"game_type": "MELEE", "mode": "SINGLE_PLAYER"}, "assertions": {"max_exceptions": 0}}',
+        '"scenario": {"game_type": "MELEE", "mode": "SINGLE_PLAYER", "max_frames": 3600}, '
+        '"assertions": {"max_exceptions": 0}}',
         encoding="utf-8",
     )
 
@@ -144,21 +222,25 @@ def test_run_openbw_scenario_and_mcp_tool_mocked(tmp_path: Path, monkeypatch: py
         openbw_launcher=launcher,
         openbw_bridge_lib=bridge,
     )
-    monkeypatch.setattr(openbw.shutil, "which", lambda name: "/usr/bin/java" if "java" in name else None)
+    monkeypatch.setattr(openbw, "_resolve_java_executable", lambda: "/usr/bin/java")
     monkeypatch.setattr(server, "resolve_map_config", lambda **_kwargs: cfg)
 
     calls: list[list[str]] = []
 
     class _FakeProc:
-        def __init__(self, cmd: list[str], **_kwargs: Any) -> None:
+        def __init__(self, cmd: list[str], stdout: Any = None, **_kwargs: Any) -> None:
             calls.append(cmd)
+            self.pid = 99999
             self.returncode = 0
+            if stdout is not None and "-jar" in cmd:
+                stdout.write(b"Ecgberht OpenBW match finished cleanly\n")
+                stdout.flush()
 
         def poll(self) -> int | None:
             return self.returncode
 
-        def communicate(self, timeout: int | None = None) -> tuple[str, str]:
-            return ("Ecgberht OpenBW match finished cleanly\n", "")
+        def wait(self, timeout: int | None = None) -> int:
+            return self.returncode
 
         def terminate(self) -> None:
             pass
@@ -166,15 +248,38 @@ def test_run_openbw_scenario_and_mcp_tool_mocked(tmp_path: Path, monkeypatch: py
         def kill(self) -> None:
             pass
 
-        def wait(self, timeout: int | None = None) -> int:
-            return 0
-
     monkeypatch.setattr(subprocess, "Popen", _FakeProc)
 
     res = server.run_openbw_regression(scenario_name="obw_eco_test", timeout_seconds=30)
     assert res["verdict"]["passed"] is True
+    assert res["run"]["ok"] is True
     assert res["run"]["backend"] == "openbw"
-    assert res["run"]["bot_log_errors"]["exception_count"] == 0
+    assert res["run"]["launcher_returncode"] == 0
     assert res["openbw_compatibility"]["rating"] == "native"
     assert len(calls) == 2
     assert "-Dbwapi4j.bridgeType=OPENBW" in calls[1]
+    assert "-Dbwapi4j.extractDependencies=false" in calls[1]
+    assert f"-Djava.library.path={obw_dir.resolve()}" in calls[1]
+
+    # Non-zero launcher exit must mark ok=False even if bot exits 0
+    class _CrashLauncherProc(_FakeProc):
+        def __init__(self, cmd: list[str], stdout: Any = None, **_kwargs: Any) -> None:
+            super().__init__(cmd, stdout=stdout, **_kwargs)
+            if "BWAPILauncher" in cmd[0]:
+                self.returncode = 139  # SIGSEGV
+
+    monkeypatch.setattr(subprocess, "Popen", _CrashLauncherProc)
+    crashed = server.run_openbw_regression(scenario_name="obw_eco_test", timeout_seconds=30)
+    assert crashed["run"]["ok"] is False
+    assert crashed["verdict"]["passed"] is False
+
+    # Regression evaluator must NOT silently pass telemetry assertions when CherryVis/replay is absent
+    missing_tel = evaluate_regression_assertions(
+        {"max_exceptions": 0, "max_supply_block_frames": 100, "forbidden_anomalies": ["command_spam_spike"]},
+        res["run"],
+    )
+    assert missing_tel["passed"] is False
+    assert {f["check"]: f["actual"] for f in missing_tel["failures"]} == {
+        "max_supply_block_frames": "telemetry_missing",
+        "forbidden_anomalies": "telemetry_missing",
+    }

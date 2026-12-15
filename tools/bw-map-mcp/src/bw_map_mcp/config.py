@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,14 +19,16 @@ BW_TEST_MCP_ROOT = DEFAULT_REPO_ROOT / "tools" / "bw-test-mcp"
 BW_TEST_MCP_LOCAL_CONFIG = BW_TEST_MCP_ROOT / "local_config.json"
 BW_TEST_MCP_SCENARIOS = BW_TEST_MCP_ROOT / "scenarios.json"
 
-_SCENARIO_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
-_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+_SCENARIO_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}\Z")
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 
 
 def validate_scenario_name(name: str) -> str:
     """Enforce a safe slug for scenario/map names (prevents path traversal and INI injection)."""
-    cleaned = str(name).strip()
+    if not isinstance(name, str):
+        raise ValueError(f"scenario_name must be a string, got {type(name).__name__}")
+    cleaned = name.strip()
     if not _SCENARIO_NAME_RE.match(cleaned):
         raise ValueError(
             f"Invalid scenario_name {name!r}. Must match ^[A-Za-z0-9_-]{{1,80}}$ (no slashes, dots, or spaces)."
@@ -37,7 +38,7 @@ def validate_scenario_name(name: str) -> str:
 
 def validate_relative_subdir(subdir: str) -> str:
     """Validate that `generated_maps_subdir` is a safe relative path with no traversal or control chars."""
-    if _CONTROL_CHARS_RE.search(subdir):
+    if not isinstance(subdir, str) or _CONTROL_CHARS_RE.search(subdir):
         raise ValueError(f"generated_maps_subdir contains illegal control characters: {subdir!r}")
     norm = subdir.replace("\\", "/").strip("/")
     if not norm or _WINDOWS_DRIVE_RE.match(norm):
@@ -48,8 +49,35 @@ def validate_relative_subdir(subdir: str) -> str:
     return "/".join(parts)
 
 
+def validate_directory_path(path_value: str | Path, field_name: str) -> Path:
+    """Validate an existing, non-root directory path."""
+    raw = str(path_value).strip()
+    if not raw or _CONTROL_CHARS_RE.search(raw):
+        raise ValueError(f"{field_name} must be a non-empty valid directory path")
+    resolved = Path(raw).resolve()
+    if not resolved.is_dir():
+        raise FileNotFoundError(f"{field_name} directory does not exist: {raw}")
+    if resolved == resolved.parent:
+        raise ValueError(f"{field_name} cannot be the filesystem root directory: {resolved}")
+    return resolved
+
+
+def validate_scenarios_json_path(path_value: str | Path) -> Path:
+    """Confine `bw_test_mcp_scenarios` strictly to `.json` files inside `tools/bw-test-mcp/`."""
+    raw = str(path_value).strip()
+    if not raw or _CONTROL_CHARS_RE.search(raw):
+        raise ValueError("bw_test_mcp_scenarios must be a non-empty valid path")
+    p = Path(raw)
+    resolved = p.resolve() if p.is_absolute() else (MCP_ROOT / p).resolve()
+    if resolved.suffix.lower() != ".json" or not resolved.is_relative_to(BW_TEST_MCP_ROOT.resolve()):
+        raise ValueError(f"bw_test_mcp_scenarios must be a .json file inside {BW_TEST_MCP_ROOT}: {path_value!r}")
+    return resolved
+
+
 def atomic_write_text(path: Path, text: str) -> None:
-    """Atomically write UTF-8 text via temporary sibling file + `os.replace`."""
+    """Atomically write UTF-8 text via temporary sibling file + `os.replace`, refusing symlinks."""
+    if path.is_symlink():
+        raise ValueError(f"Refusing to overwrite symlink destination: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
     tmp_path = Path(tmp_name)
@@ -63,7 +91,9 @@ def atomic_write_text(path: Path, text: str) -> None:
 
 
 def atomic_write_bytes(path: Path, data: bytes) -> None:
-    """Atomically write binary content via temporary sibling file + `os.replace`."""
+    """Atomically write binary content via temporary sibling file + `os.replace`, refusing symlinks."""
+    if path.is_symlink():
+        raise ValueError(f"Refusing to overwrite symlink destination: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
     tmp_path = Path(tmp_name)
@@ -117,12 +147,11 @@ class MapEnvConfig:
         if self.openbw_launcher:
             return self.openbw_launcher
         if self.openbw_dir:
-            for name in ("BWAPILauncher", "BWAPILauncher.exe"):
+            for name in ("BWAPILauncher", "bwapilauncher", "BWAPILauncher.exe"):
                 cand = self.openbw_dir / name
                 if cand.is_file():
                     return cand
-        found = shutil.which("BWAPILauncher") or shutil.which("BWAPILauncher.exe")
-        return Path(found) if found else None
+        return None
 
     @property
     def resolved_openbw_bridge_lib(self) -> Path | None:
@@ -130,10 +159,12 @@ class MapEnvConfig:
             return self.openbw_bridge_lib
         if self.openbw_dir:
             for rel in (
+                "libOpenBWAPI4JBridge.so",
+                "bwapi-data/libOpenBWAPI4JBridge.so",
+                "OpenBWAPI4JBridge.dll",
+                "bwapi-data/OpenBWAPI4JBridge.dll",
                 "libBWAPI4JBridge.so",
                 "bwapi-data/libBWAPI4JBridge.so",
-                "BWAPI4JBridge.dll",
-                "bwapi-data/BWAPI4JBridge.dll",
             ):
                 cand = self.openbw_dir / rel
                 if cand.is_file():
@@ -149,6 +180,8 @@ def load_json_dict(path: Path, strict: bool = False) -> dict[str, Any]:
     if not path.exists():
         return {}
     try:
+        if path.stat().st_size > 2 * 1024 * 1024:
+            raise ValueError(f"Config JSON exceeds 2 MiB safety limit: {path}")
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             if strict:
@@ -167,15 +200,17 @@ def save_local_config(updates: dict[str, Any], config_path: Path = LOCAL_CONFIG_
     for key, value in updates.items():
         if value is None:
             continue
-        if isinstance(value, str) and _CONTROL_CHARS_RE.search(value):
-            raise ValueError(f"Config value for '{key}' contains illegal control characters")
+        if isinstance(value, str):
+            if _CONTROL_CHARS_RE.search(value):
+                raise ValueError(f"Config value for '{key}' contains illegal control characters")
+            if not value.strip():
+                raise ValueError(f"Config value for '{key}' cannot be empty (omit or pass None to leave unchanged)")
         if key == "generated_maps_subdir":
             value = validate_relative_subdir(str(value))
         elif key == "bw_test_mcp_scenarios":
-            p = Path(str(value))
-            resolved = p.resolve() if p.is_absolute() else (MCP_ROOT / p).resolve()
-            if resolved.suffix.lower() != ".json" or not resolved.is_relative_to(DEFAULT_REPO_ROOT.resolve()):
-                raise ValueError(f"bw_test_mcp_scenarios must be a .json file inside the repository root: {value!r}")
+            value = str(validate_scenarios_json_path(str(value)))
+        elif key in ("starcraft_dir", "openbw_dir"):
+            value = str(validate_directory_path(str(value), key))
         merged[key] = value
     atomic_write_text(config_path, json.dumps(merged, indent=2) + "\n")
     return merged
@@ -230,15 +265,7 @@ def resolve_map_config(
     raw_scenarios = (
         bw_test_mcp_scenarios or os.environ.get("BW_TEST_MCP_SCENARIOS") or local.get("bw_test_mcp_scenarios")
     )
-    if raw_scenarios:
-        p = Path(str(raw_scenarios))
-        resolved_scenarios = p.resolve() if p.is_absolute() else (MCP_ROOT / p).resolve()
-        if resolved_scenarios.suffix.lower() != ".json" or not resolved_scenarios.is_relative_to(
-            DEFAULT_REPO_ROOT.resolve()
-        ):
-            raise ValueError(f"bw_test_mcp_scenarios must resolve to a .json file inside repo: {raw_scenarios!r}")
-    else:
-        resolved_scenarios = BW_TEST_MCP_SCENARIOS
+    resolved_scenarios = validate_scenarios_json_path(str(raw_scenarios)) if raw_scenarios else BW_TEST_MCP_SCENARIOS
 
     resolved_editor = _pick_path(
         map_editor_exe,

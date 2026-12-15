@@ -44,7 +44,11 @@ BW_E2E_BACKEND=openbw OPENBW_DIR=/path/to/openbw uv run pytest -m e2e -v
 ## Optional OpenBW Backend Notes
 
 Generated `.scx` files (MPQ v1 + `VER=205` + `STR `) are directly loadable by **OpenBW**.
-- Configure `openbw_dir`, `openbw_launcher` (`BWAPILauncher`), and `openbw_bridge_lib` (`libBWAPI4JBridge.so`) via `configure_map_environment` or env vars (`OPENBW_DIR`, `OPENBW_LAUNCHER`, `OPENBW_BRIDGE_LIB`).
+- Prerequisites:
+  - Build `Ecgberht.jar` (`./gradlew fatJar`). Note that Ecgberht's `BWAPI4J` reads `-Dbwapi4j.bridgeType=OPENBW` and loads `libOpenBWAPI4JBridge.so` (Linux) / `OpenBWAPI4JBridge.dll` (Windows) from `-Djava.library.path`.
+  - Place `StarDat.mpq`, `BrooDat.mpq`, `Patch_rt.mpq`, `BWAPILauncher`, and `libOpenBWAPI4JBridge.so` inside `OPENBW_DIR`.
+  - If running on Linux, note `build.gradle` currently pins `zstd-jni:win_x86`, so keep `enableCherryVisDump: false` unless a Linux `zstd-jni` native is on the classpath.
+- Configure `openbw_dir`, `openbw_launcher`, and `openbw_bridge_lib` (all strictly confined inside `openbw_dir`) via `configure_map_environment` or env vars (`OPENBW_DIR`, `OPENBW_LAUNCHER`, `OPENBW_BRIDGE_LIB`).
 - `validate_map` includes an `openbw_compatibility` report indicating whether a scenario runs natively (`native`) or uses UMS triggers (`Order`, `RunAiScript`, `Victory`/`Defeat`) with known classic-OpenBW caveats (`with_caveats`).
 
 ## MCP Client Configuration

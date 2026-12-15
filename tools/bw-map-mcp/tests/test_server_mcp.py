@@ -162,11 +162,17 @@ def test_security_path_traversal_and_editor_allowlist_blocked(tmp_path: Path, mo
     created = server.create_scenario_spec(scenario_name="safe_map", map_spec={"preset": "micro_arena"})
     scx = created["dist_scx_path"]
 
-    with pytest.raises(ValueError, match="escapes allowed output directory"):
+    with pytest.raises(ValueError, match="escapes allowed writable directories"):
         server.clone_and_edit_map(source_map_path=scx, output_path="../../outside.scx")
 
-    with pytest.raises(ValueError, match="escapes allowed output directory"):
+    with pytest.raises(ValueError, match="escapes allowed writable directories"):
         server.render_map_preview(map_path=scx, output_svg_path="../../outside.svg")
+
+    # In-place edit without output_path must refuse overwriting a read-only map outside writable dirs
+    readonly_map = tmp_path / "readonly.scx"
+    readonly_map.write_bytes(Path(scx).read_bytes())
+    with pytest.raises(ValueError, match="escapes allowed writable directories"):
+        server.edit_map_terrain(map_path=str(readonly_map), operations=[{"op": "fill", "terrain": "low_ground"}])
 
     with pytest.raises(ValueError, match="extension"):
         server.render_map_preview(map_path=scx, output_svg_path="evil.html")
