@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
 from bw_map_mcp.config import DEFAULT_REPO_ROOT, resolve_map_config
+from bw_map_mcp.openbw import check_openbw_environment, run_openbw_scenario
 from bw_map_mcp.regression import evaluate_regression_assertions
 from bw_map_mcp.spec_compiler import build_scenario_suite, load_spec_file
 
@@ -19,51 +21,84 @@ def _spec_files() -> list[Path]:
     return sorted(cfg.specs_dir.glob("*.json"))
 
 
+def _resolve_e2e_backend() -> str:
+    return os.environ.get("BW_E2E_BACKEND", "auto").strip().lower()
+
+
 @pytest.mark.e2e
 @pytest.mark.parametrize("spec_path", _spec_files(), ids=lambda p: p.stem)
 def test_e2e_bot_regression_scenario(spec_path: Path) -> None:
     """
     Opt-in end-to-end regression suite (`pytest -m e2e`).
-    Compiles each Git-versioned spec in `specs/*.json` to a 1.16.1 `.scx`, syncs it to
-    STARCRAFT_DIR and `tools/bw-test-mcp/scenarios.json`, executes Ecgberht via `bw-test-mcp`,
-    and verifies the spec's regression assertions (zero exceptions, win condition, no anomalies).
+    Supports `BW_E2E_BACKEND=auto|bwheadless|openbw`:
+    - `bwheadless` (preferred for full UMS trigger parity): runs via `bw-test-mcp`.
+    - `openbw` (alternative native Linux/cross-platform headless backend): runs via `openbw.run_openbw_scenario`.
     """
+    backend = _resolve_e2e_backend()
+    if backend not in ("auto", "bwheadless", "openbw"):
+        raise ValueError(f"Unsupported BW_E2E_BACKEND={backend!r}; expected auto|bwheadless|openbw")
+
     map_cfg = resolve_map_config()
-    if not map_cfg.starcraft_dir or not map_cfg.starcraft_dir.exists():
-        pytest.skip("STARCRAFT_DIR not configured/available locally; skipping live StarCraft 1.16.1 E2E test.")
-
-    if str(BW_TEST_MCP_SRC) not in sys.path:
-        sys.path.insert(0, str(BW_TEST_MCP_SRC))
-
-    from bw_test_mcp.config import resolve_config
-    from bw_test_mcp.runner import run_headless_scenario
-
-    test_cfg = resolve_config(starcraft_dir=str(map_cfg.starcraft_dir))
-    bwh = test_cfg.resolved_bwheadless_exe
-    if not bwh or not bwh.exists():
-        pytest.skip("bwheadless executable not found locally; skipping live StarCraft 1.16.1 E2E test.")
-
     spec = load_spec_file(spec_path)
     scenario_name = str(spec.get("scenario_name") or spec_path.stem)
 
-    # 1. Deterministically compile & sync map + scenarios.json entry
-    build_scenario_suite(
-        map_cfg,
-        names=[scenario_name],
-        sync_to_starcraft=True,
-        sync_scenarios_json=True,
-        render_preview=False,
-    )
+    # Try bwheadless backend when requested or in auto mode
+    if backend in ("auto", "bwheadless") and map_cfg.starcraft_dir and map_cfg.starcraft_dir.exists():
+        if str(BW_TEST_MCP_SRC) not in sys.path:
+            sys.path.insert(0, str(BW_TEST_MCP_SRC))
 
-    # 2. Execute live headless StarCraft 1.16.1 match via bw-test-mcp
-    run_result = run_headless_scenario(
-        cfg=test_cfg,
-        scenario_name=scenario_name,
-        build_jar=False,
-        local_speed=0,
-    )
+        from bw_test_mcp.config import resolve_config
+        from bw_test_mcp.runner import run_headless_scenario
 
-    # 3. Verify declarative regression assertions
-    assertions = dict(spec.get("assertions", {"max_exceptions": 0}))
-    verdict = evaluate_regression_assertions(assertions=assertions, run_result=run_result)
-    assert verdict["passed"], f"Regression assertions failed for {scenario_name}: {verdict['failures']}"
+        test_cfg = resolve_config(starcraft_dir=str(map_cfg.starcraft_dir))
+        bwh = test_cfg.resolved_bwheadless_exe
+        if bwh and bwh.exists():
+            build_scenario_suite(
+                map_cfg,
+                names=[scenario_name],
+                sync_to_starcraft=True,
+                sync_to_openbw=False,
+                sync_scenarios_json=True,
+                render_preview=False,
+            )
+            run_result = run_headless_scenario(
+                cfg=test_cfg,
+                scenario_name=scenario_name,
+                build_jar=False,
+                local_speed=0,
+            )
+            assertions = dict(spec.get("assertions", {"max_exceptions": 0}))
+            verdict = evaluate_regression_assertions(assertions=assertions, run_result=run_result)
+            assert verdict["passed"], f"[bwheadless] Regression failed for {scenario_name}: {verdict['failures']}"
+            return
+        if backend == "bwheadless":
+            pytest.skip("bwheadless executable not found locally; skipping bwheadless E2E test.")
+
+    # Try OpenBW backend when requested or as auto fallback
+    if backend in ("auto", "openbw"):
+        obw_env = check_openbw_environment(map_cfg)
+        if obw_env["ready"]:
+            suite = build_scenario_suite(
+                map_cfg,
+                names=[scenario_name],
+                sync_to_starcraft=False,
+                sync_to_openbw=True,
+                sync_scenarios_json=False,
+                render_preview=False,
+            )
+            scx_path = Path(suite["compiled"][0]["dist_scx_path"])
+            run_result = run_openbw_scenario(
+                cfg=map_cfg,
+                scenario_name=scenario_name,
+                map_scx_path=scx_path,
+                scenario_cfg=dict(spec.get("scenario") or {}),
+            )
+            assertions = dict(spec.get("assertions", {"max_exceptions": 0}))
+            verdict = evaluate_regression_assertions(assertions=assertions, run_result=run_result)
+            assert verdict["passed"], f"[openbw] Regression failed for {scenario_name}: {verdict['failures']}"
+            return
+
+    pytest.skip(
+        "Neither StarCraft 1.16.1 + bwheadless (STARCRAFT_DIR) nor OpenBW (OPENBW_DIR + BWAPILauncher + MPQs) "
+        "is configured locally; skipping live E2E regression test."
+    )

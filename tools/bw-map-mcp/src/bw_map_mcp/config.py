@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,7 +78,7 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
 
 @dataclass(frozen=True)
 class MapEnvConfig:
-    """Resolved environment configuration for bw-map-mcp."""
+    """Resolved environment configuration for bw-map-mcp (supports StarCraft 1.16.1 and OpenBW)."""
 
     repo_dir: Path
     specs_dir: Path
@@ -87,6 +88,9 @@ class MapEnvConfig:
     generated_maps_subdir: str = DEFAULT_GENERATED_SUBDIR
     bw_test_mcp_scenarios: Path = BW_TEST_MCP_SCENARIOS
     map_editor_exe: Path | None = None
+    openbw_dir: Path | None = None
+    openbw_launcher: Path | None = None
+    openbw_bridge_lib: Path | None = None
 
     @property
     def starcraft_generated_maps_dir(self) -> Path | None:
@@ -97,6 +101,48 @@ class MapEnvConfig:
         if not candidate.is_relative_to(self.starcraft_dir.resolve()):
             raise ValueError(f"generated_maps_subdir escapes starcraft_dir: {self.generated_maps_subdir!r}")
         return candidate
+
+    @property
+    def openbw_generated_maps_dir(self) -> Path | None:
+        if not self.openbw_dir:
+            return None
+        safe_subdir = validate_relative_subdir(self.generated_maps_subdir)
+        candidate = (self.openbw_dir / safe_subdir).resolve()
+        if not candidate.is_relative_to(self.openbw_dir.resolve()):
+            raise ValueError(f"generated_maps_subdir escapes openbw_dir: {self.generated_maps_subdir!r}")
+        return candidate
+
+    @property
+    def resolved_openbw_launcher(self) -> Path | None:
+        if self.openbw_launcher:
+            return self.openbw_launcher
+        if self.openbw_dir:
+            for name in ("BWAPILauncher", "BWAPILauncher.exe"):
+                cand = self.openbw_dir / name
+                if cand.is_file():
+                    return cand
+        found = shutil.which("BWAPILauncher") or shutil.which("BWAPILauncher.exe")
+        return Path(found) if found else None
+
+    @property
+    def resolved_openbw_bridge_lib(self) -> Path | None:
+        if self.openbw_bridge_lib:
+            return self.openbw_bridge_lib
+        if self.openbw_dir:
+            for rel in (
+                "libBWAPI4JBridge.so",
+                "bwapi-data/libBWAPI4JBridge.so",
+                "BWAPI4JBridge.dll",
+                "bwapi-data/BWAPI4JBridge.dll",
+            ):
+                cand = self.openbw_dir / rel
+                if cand.is_file():
+                    return cand
+        return None
+
+    @property
+    def bot_jar(self) -> Path:
+        return self.repo_dir / "build" / "libs" / "Ecgberht.jar"
 
 
 def load_json_dict(path: Path, strict: bool = False) -> dict[str, Any]:
@@ -152,6 +198,9 @@ def resolve_map_config(
     generated_maps_subdir: str | None = None,
     bw_test_mcp_scenarios: str | None = None,
     map_editor_exe: str | None = None,
+    openbw_dir: str | None = None,
+    openbw_launcher: str | None = None,
+    openbw_bridge_lib: str | None = None,
     specs_dir: str | None = None,
     dist_dir: str | None = None,
     previews_dir: str | None = None,
@@ -197,6 +246,22 @@ def resolve_map_config(
         local.get("map_editor_exe"),
     )
 
+    resolved_openbw_dir = _pick_path(
+        openbw_dir,
+        os.environ.get("OPENBW_DIR"),
+        local.get("openbw_dir"),
+    )
+    resolved_openbw_launcher = _pick_path(
+        openbw_launcher,
+        os.environ.get("OPENBW_LAUNCHER"),
+        local.get("openbw_launcher"),
+    )
+    resolved_openbw_bridge = _pick_path(
+        openbw_bridge_lib,
+        os.environ.get("OPENBW_BRIDGE_LIB"),
+        local.get("openbw_bridge_lib"),
+    )
+
     return MapEnvConfig(
         repo_dir=DEFAULT_REPO_ROOT,
         specs_dir=_pick_path(specs_dir, SPECS_DIR) or SPECS_DIR,
@@ -206,4 +271,7 @@ def resolve_map_config(
         generated_maps_subdir=resolved_subdir,
         bw_test_mcp_scenarios=resolved_scenarios,
         map_editor_exe=resolved_editor,
+        openbw_dir=resolved_openbw_dir,
+        openbw_launcher=resolved_openbw_launcher,
+        openbw_bridge_lib=resolved_openbw_bridge,
     )

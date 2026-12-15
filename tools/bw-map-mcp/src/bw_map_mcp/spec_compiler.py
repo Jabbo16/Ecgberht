@@ -210,6 +210,7 @@ def compile_spec(
     scenario_name: str | None = None,
     spec_path: Path | None = None,
     sync_to_starcraft: bool = True,
+    sync_to_openbw: bool = True,
     sync_scenarios_json: bool = True,
     render_preview: bool = True,
 ) -> dict[str, Any]:
@@ -244,6 +245,12 @@ def compile_spec(
         synced_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(dist_scx, synced_path)
 
+    openbw_synced_path: Path | None = None
+    if sync_to_openbw and cfg.openbw_generated_maps_dir is not None and cfg.openbw_dir and cfg.openbw_dir.is_dir():
+        openbw_synced_path = cfg.openbw_generated_maps_dir / f"{name}.scx"
+        openbw_synced_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(dist_scx, openbw_synced_path)
+
     rel_map = f"{cfg.generated_maps_subdir}/{name}.scx"
     synced_entry: dict[str, Any] | None = None
     scenario_block = spec.get("scenario")
@@ -271,6 +278,7 @@ def compile_spec(
         "scenario_name": name,
         "dist_scx_path": str(dist_scx),
         "starcraft_scx_path": str(synced_path) if synced_path else None,
+        "openbw_scx_path": str(openbw_synced_path) if openbw_synced_path else None,
         "relative_map_path": rel_map,
         "preview_svg_path": str(preview_path) if preview_path else None,
         "chk_sha256": _sha256_bytes(chk_bytes),
@@ -286,6 +294,7 @@ def build_scenario_suite(
     cfg: MapEnvConfig,
     names: list[str] | None = None,
     sync_to_starcraft: bool = True,
+    sync_to_openbw: bool = True,
     sync_scenarios_json: bool = True,
     render_preview: bool = True,
 ) -> dict[str, Any]:
@@ -307,6 +316,7 @@ def build_scenario_suite(
                 scenario_name=sname,
                 spec_path=path,
                 sync_to_starcraft=sync_to_starcraft,
+                sync_to_openbw=sync_to_openbw,
                 sync_scenarios_json=sync_scenarios_json,
                 render_preview=render_preview,
             )
@@ -314,6 +324,7 @@ def build_scenario_suite(
     return {
         "count": len(compiled),
         "starcraft_dir_synced": bool(sync_to_starcraft and cfg.starcraft_dir and cfg.starcraft_dir.exists()),
+        "openbw_dir_synced": bool(sync_to_openbw and cfg.openbw_dir and cfg.openbw_dir.is_dir()),
         "scenarios_json": str(cfg.bw_test_mcp_scenarios) if sync_scenarios_json else None,
         "compiled": compiled,
     }

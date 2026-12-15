@@ -25,8 +25,57 @@ from .mpq import (
     MpqReader,
     read_bounded_bytes,
 )
+from .triggers import ACT_CREATE_UNIT, ACT_DEFEAT, ACT_ORDER, ACT_RUN_AI_SCRIPT, ACT_RUN_AI_SCRIPT_AT, ACT_VICTORY
 
 VALID_1161_VERSIONS = {59, 63, 205}
+_OPENBW_CAVEAT_ACTIONS: dict[int, str] = {
+    ACT_RUN_AI_SCRIPT: "RunAiScript (Blizzard AI scripts may diverge in OpenBW)",
+    ACT_RUN_AI_SCRIPT_AT: "RunAiScriptAt (Blizzard AI scripts may diverge in OpenBW)",
+    ACT_ORDER: "Order (UMS trigger orders have limited parity in classic OpenBW)",
+    ACT_CREATE_UNIT: "CreateUnit (dynamic UMS trigger spawns may require OpenBW trigger support)",
+    ACT_VICTORY: "Victory (UMS victory trigger may not fire in classic OpenBW builds)",
+    ACT_DEFEAT: "Defeat (UMS defeat trigger may not fire in classic OpenBW builds)",
+}
+
+
+def assess_openbw_compatibility(chk_map: ChkMap, has_1161_errors: bool = False) -> dict[str, Any]:
+    """Assess whether this map runs cleanly on OpenBW or relies on UMS triggers with known OpenBW caveats."""
+    if has_1161_errors:
+        return {
+            "compatible": False,
+            "rating": "incompatible",
+            "trigger_count": len(chk_map.triggers),
+            "caveats": ["Map fails baseline StarCraft 1.16.1 validation."],
+            "recommendation": "Fix 1.16.1 validation errors first.",
+        }
+
+    caveat_set: set[str] = set()
+    for trig in chk_map.triggers:
+        for act in trig.actions:
+            desc = _OPENBW_CAVEAT_ACTIONS.get(act.action_type)
+            if desc:
+                caveat_set.add(desc)
+    caveats = sorted(caveat_set)
+    if not caveats:
+        return {
+            "compatible": True,
+            "rating": "native",
+            "trigger_count": len(chk_map.triggers),
+            "caveats": [],
+            "recommendation": "Fully suitable for OpenBW headless execution (Melee or trigger-free pre-placed scenarios).",
+        }
+    return {
+        "compatible": True,
+        "rating": "with_caveats",
+        "trigger_count": len(chk_map.triggers),
+        "caveats": caveats,
+        "recommendation": (
+            "Map loads in OpenBW, but uses UMS triggers that may behave differently than StarCraft.exe 1.16.1; "
+            "for strict UMS trigger parity prefer bwheadless/sc-docker, or run bot-vs-bot / mirror in OpenBW."
+        ),
+    }
+
+
 VALID_DIMENSIONS = {64, 96, 128, 192, 256}
 MAX_UNITS_1161 = 1700
 MAX_STRINGS_BYTES = 65535
@@ -163,4 +212,5 @@ def validate_chk_map(chk_map: ChkMap, scx_path: Path | None = None) -> dict[str,
         },
         "mpq": mpq_info,
         "ecgberht_scenario_detector": predict_ecgberht_scenario_detector(chk_map),
+        "openbw_compatibility": assess_openbw_compatibility(chk_map, has_1161_errors=len(errors) > 0),
     }

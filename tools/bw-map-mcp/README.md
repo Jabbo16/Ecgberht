@@ -11,10 +11,10 @@ Designed to version Ecgberht test scenarios as human-readable JSON specs in Git 
 - **Git-versioned declarative specs (`specs/*.json`):** Each spec bundles `map` (terrain/presets/units/upgrades/triggers), `scenario` (execution config for `bw-test-mcp`), and `assertions` (automated E2E regression checks).
 - **Visual inspection without launching a GUI:** Built-in zero-dependency **SVG preview renderer** + inline **ASCII minimap**, plus an optional `open_map_in_editor` bridge for SCMDraft 2 / Chkdraft / scmJS.
 
-## MCP Tools (16)
+## MCP Tools (17)
 
 - **Environment & Discovery:** `check_map_environment`, `configure_map_environment`, `list_map_catalog`, `list_scenario_specs`
-- **Declarative Specs & E2E Sync:** `create_scenario_spec`, `build_scenario_suite`, `evaluate_regression_run`
+- **Declarative Specs & E2E Sync:** `create_scenario_spec`, `build_scenario_suite`, `evaluate_regression_run`, `run_openbw_regression`
 - **Direct `.scx` Inspection & Lossless Editing:** `inspect_map`, `clone_and_edit_map`, `edit_map_terrain`, `edit_map_units`, `edit_map_upgrades_tech`, `edit_map_triggers`
 - **Validation, Previews & Optional GUI Bridge:** `validate_map`, `render_map_preview`, `open_map_in_editor`
 
@@ -34,9 +34,18 @@ uv run ruff format --check src tests
 # Compile all Git-versioned specs to dist/ (and sync to STARCRAFT_DIR + bw-test-mcp/scenarios.json)
 uv run bw-map-mcp build-all
 
-# Run live E2E regression tests against StarCraft 1.16.1 + bw-test-mcp
+# Run live E2E regression tests against StarCraft 1.16.1 + bw-test-mcp (or OpenBW)
 uv run pytest -m e2e -v
+
+# Explicitly select the OpenBW headless backend (requires OPENBW_DIR with StarDat/BrooDat/Patch_rt MPQs + BWAPILauncher)
+BW_E2E_BACKEND=openbw OPENBW_DIR=/path/to/openbw uv run pytest -m e2e -v
 ```
+
+## Optional OpenBW Backend Notes
+
+Generated `.scx` files (MPQ v1 + `VER=205` + `STR `) are directly loadable by **OpenBW**.
+- Configure `openbw_dir`, `openbw_launcher` (`BWAPILauncher`), and `openbw_bridge_lib` (`libBWAPI4JBridge.so`) via `configure_map_environment` or env vars (`OPENBW_DIR`, `OPENBW_LAUNCHER`, `OPENBW_BRIDGE_LIB`).
+- `validate_map` includes an `openbw_compatibility` report indicating whether a scenario runs natively (`native`) or uses UMS triggers (`Order`, `RunAiScript`, `Victory`/`Defeat`) with known classic-OpenBW caveats (`with_caveats`).
 
 ## MCP Client Configuration
 

@@ -2,5 +2,8 @@
   "starcraft_dir": "C:/StarCraft",
   "generated_maps_subdir": "maps/BroodWar/test/generated",
   "bw_test_mcp_scenarios": "../bw-test-mcp/scenarios.json",
-  "map_editor_exe": ""
+  "map_editor_exe": "",
+  "openbw_dir": "",
+  "openbw_launcher": "",
+  "openbw_bridge_lib": ""
 }

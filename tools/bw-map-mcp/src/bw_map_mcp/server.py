@@ -24,6 +24,7 @@ from .config import (
 from .editor_bridge import detect_visual_editor, open_map_in_visual_editor, validate_editor_executable
 from .formations import place_units_from_spec, remove_units_matching
 from .mpq import read_scx_chk, write_scx
+from .openbw import check_openbw_environment, run_openbw_scenario, validate_openbw_launcher
 from .presets import apply_location_specs, apply_upgrades_and_tech, configure_players
 from .regression import evaluate_regression_assertions
 from .renderer import render_ascii_minimap, render_map_svg
@@ -53,6 +54,10 @@ def _allowed_map_roots(cfg: MapEnvConfig) -> list[Path]:
         roots.append(cfg.starcraft_generated_maps_dir.resolve())
     if cfg.starcraft_dir is not None:
         roots.append(cfg.starcraft_dir.resolve())
+    if cfg.openbw_generated_maps_dir is not None:
+        roots.append(cfg.openbw_generated_maps_dir.resolve())
+    if cfg.openbw_dir is not None:
+        roots.append(cfg.openbw_dir.resolve())
     return roots
 
 
@@ -132,9 +137,18 @@ def _validate_and_write_scx(chk_map: ChkMap, dest: Path) -> dict[str, Any]:
 def check_map_environment(
     starcraft_dir: str | None = None,
     map_editor_exe: str | None = None,
+    openbw_dir: str | None = None,
+    openbw_launcher: str | None = None,
+    openbw_bridge_lib: str | None = None,
 ) -> dict[str, Any]:
-    """Verify bw-map-mcp paths, StarCraft 1.16.1 maps directory, specs count, and optional visual editor."""
-    cfg = resolve_map_config(starcraft_dir=starcraft_dir, map_editor_exe=map_editor_exe)
+    """Verify bw-map-mcp paths, StarCraft 1.16.1 maps directory, optional OpenBW runtime, specs count, and visual editor."""
+    cfg = resolve_map_config(
+        starcraft_dir=starcraft_dir,
+        map_editor_exe=map_editor_exe,
+        openbw_dir=openbw_dir,
+        openbw_launcher=openbw_launcher,
+        openbw_bridge_lib=openbw_bridge_lib,
+    )
     specs = list_specs(cfg)
     return {
         "local_config_path": str(LOCAL_CONFIG_PATH),
@@ -146,6 +160,7 @@ def check_map_environment(
             "exists": bool(cfg.starcraft_dir and cfg.starcraft_dir.exists()),
             "generated_maps_dir": str(cfg.starcraft_generated_maps_dir) if cfg.starcraft_generated_maps_dir else None,
         },
+        "openbw": check_openbw_environment(cfg),
         "bw_test_mcp_scenarios": {
             "path": str(cfg.bw_test_mcp_scenarios),
             "exists": cfg.bw_test_mcp_scenarios.exists(),
@@ -160,16 +175,24 @@ def configure_map_environment(
     generated_maps_subdir: str | None = None,
     bw_test_mcp_scenarios: str | None = None,
     map_editor_exe: str | None = None,
+    openbw_dir: str | None = None,
+    openbw_launcher: str | None = None,
+    openbw_bridge_lib: str | None = None,
 ) -> dict[str, Any]:
-    """Persist validated bw-map-mcp paths into tools/bw-map-mcp/local_config.json (gitignored)."""
+    """Persist validated bw-map-mcp paths (including optional OpenBW runtime) into tools/bw-map-mcp/local_config.json."""
     if map_editor_exe:
         validate_editor_executable(Path(map_editor_exe))
+    if openbw_launcher:
+        validate_openbw_launcher(Path(openbw_launcher))
     saved = save_local_config(
         {
             "starcraft_dir": starcraft_dir,
             "generated_maps_subdir": generated_maps_subdir,
             "bw_test_mcp_scenarios": bw_test_mcp_scenarios,
             "map_editor_exe": map_editor_exe,
+            "openbw_dir": openbw_dir,
+            "openbw_launcher": openbw_launcher,
+            "openbw_bridge_lib": openbw_bridge_lib,
         }
     )
     return {"saved_to": str(LOCAL_CONFIG_PATH), "config": saved}
@@ -532,6 +555,55 @@ def evaluate_regression_run(
     assertions = dict(spec.get("assertions", {"max_exceptions": 0}))
     verdict = evaluate_regression_assertions(assertions=assertions, run_result=run_result)
     return {"scenario_name": safe_name, "spec_path": str(spec_path), **verdict}
+
+
+@mcp.tool()
+def run_openbw_regression(
+    scenario_name: str,
+    timeout_seconds: int = 120,
+    openbw_dir: str | None = None,
+    openbw_launcher: str | None = None,
+    openbw_bridge_lib: str | None = None,
+) -> dict[str, Any]:
+    """
+    Compile `specs/<scenario_name>.json`, execute it headlessly on OpenBW (alternative backend to bwheadless),
+    and evaluate the spec's regression assertions.
+    """
+    safe_name = validate_scenario_name(scenario_name)
+    cfg = resolve_map_config(
+        openbw_dir=openbw_dir,
+        openbw_launcher=openbw_launcher,
+        openbw_bridge_lib=openbw_bridge_lib,
+    )
+    spec_path = (cfg.specs_dir / f"{safe_name}.json").resolve()
+    if not spec_path.is_relative_to(cfg.specs_dir.resolve()) or not spec_path.is_file():
+        raise FileNotFoundError(f"Scenario spec not found: {safe_name}")
+    spec = load_spec_file(spec_path)
+    compiled = compile_spec(
+        cfg=cfg,
+        spec=spec,
+        scenario_name=safe_name,
+        spec_path=spec_path,
+        sync_to_starcraft=False,
+        sync_to_openbw=True,
+        sync_scenarios_json=False,
+        render_preview=False,
+    )
+    run_res = run_openbw_scenario(
+        cfg=cfg,
+        scenario_name=safe_name,
+        map_scx_path=Path(compiled["dist_scx_path"]),
+        scenario_cfg=dict(spec.get("scenario") or {}),
+        timeout_seconds=timeout_seconds,
+    )
+    assertions = dict(spec.get("assertions", {"max_exceptions": 0}))
+    verdict = evaluate_regression_assertions(assertions=assertions, run_result=run_res)
+    return {
+        "scenario_name": safe_name,
+        "openbw_compatibility": compiled["validation"]["openbw_compatibility"],
+        "run": run_res,
+        "verdict": verdict,
+    }
 
 
 @mcp.tool()
