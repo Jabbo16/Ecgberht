@@ -335,10 +335,24 @@ public class VultureTactics {
      * so Vultures do not plant Spider Mines on top of our own future Command Center site.
      */
     public static boolean shouldSkipMiningOwnExpansion(int groundDistToOurMain, int groundDistToEnemyMain) {
-        if (groundDistToOurMain == Integer.MAX_VALUE) return false;
-        if (groundDistToOurMain <= 1250) return true;
-        return groundDistToEnemyMain != Integer.MAX_VALUE
-                && groundDistToOurMain < (int) (groundDistToEnemyMain * 0.72);
+        return shouldSkipMiningOwnExpansion(groundDistToOurMain, groundDistToEnemyMain, false, Double.MAX_VALUE, Double.MAX_VALUE);
+    }
+
+    public static boolean shouldSkipMiningOwnExpansion(
+            int groundDistToOurMain,
+            int groundDistToEnemyMain,
+            boolean isNaturalOrPendingCC,
+            double airDistToOurMain,
+            double airDistToEnemyMain) {
+        if (isNaturalOrPendingCC) return true;
+        if (groundDistToOurMain != Integer.MAX_VALUE) {
+            if (groundDistToOurMain <= 1250) return true;
+            return groundDistToEnemyMain != Integer.MAX_VALUE
+                    && groundDistToOurMain < (int) (groundDistToEnemyMain * 0.72);
+        }
+        // Fallback to Euclidean distance if BWEM ground distance is unavailable (e.g. walled main choke)
+        if (airDistToOurMain <= 1150.0) return true;
+        return airDistToEnemyMain < Double.MAX_VALUE && airDistToOurMain < airDistToEnemyMain * 0.72;
     }
 
     /**

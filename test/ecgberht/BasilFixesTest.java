@@ -384,4 +384,41 @@ public class BasilFixesTest {
                 "BioMechFE", true, true, 0, true),
                 "Island maps still allow Wraiths");
     }
+
+    @Test
+    void naturalExpansionRetryThrottleMineClearAndVultureOwnNaturalProtection_workCleanly() {
+        // Build retry throttle prevents 3 consecutive frames of transient unbuildability from instant-aborting
+        assertFalse(Build.canAttemptBuildNow(6311, 6296, 6310),
+                "Must respect 24f cooldown since lastAttemptFrame even if lastCommandFrame did not advance");
+        assertFalse(Build.canAttemptBuildNow(6311, 6300, 6200),
+                "Must respect 24f cooldown since lastCommandFrame");
+        assertTrue(Build.canAttemptBuildNow(6334, 6296, 6310));
+
+        // Allied Spider Mine pixel-margin check catches both interior AND border-adjacent mines
+        // 4x3 CC at tile (116, 89) -> pixels [3712..3840] x [2848..2944], margin 16px -> [3696..3856] x [2832..2960]
+        assertTrue(Build.isMineBlockingFootprint(3712, 2848, 116, 89, 4, 3), "Mine on top-left corner blocks CC");
+        assertTrue(Build.isMineBlockingFootprint(3700, 2860, 116, 89, 4, 3), "Mine 12px outside west border blocks CC");
+        assertTrue(Build.isMineBlockingFootprint(3850, 2955, 116, 89, 4, 3), "Mine near SE border blocks CC");
+        assertFalse(Build.isMineBlockingFootprint(3650, 2860, 116, 89, 4, 3), "Mine 2 tiles away does not block CC");
+
+        // Natural CC uses short flat cooldown (12s); other CCs/Refineries use 20s; depots use 90s
+        assertEquals(Build.NATURAL_CC_BLACKLIST_FRAMES,
+                Build.computeBlacklistDuration(UnitType.Terran_Command_Center, true));
+        assertEquals(Build.EXPAND_OR_REFINERY_BLACKLIST_FRAMES,
+                Build.computeBlacklistDuration(UnitType.Terran_Command_Center, false));
+        assertEquals(Build.EXPAND_OR_REFINERY_BLACKLIST_FRAMES,
+                Build.computeBlacklistDuration(UnitType.Terran_Refinery, false));
+        assertEquals(Build.PLACEMENT_BLACKLIST_FRAMES,
+                Build.computeBlacklistDuration(UnitType.Terran_Supply_Depot, false));
+
+        // Vultures never proactively mine our own natural or pending CC, even when BWEM ground dist is MAX_VALUE
+        assertTrue(ecgberht.Agents.VultureTactics.shouldSkipMiningOwnExpansion(
+                Integer.MAX_VALUE, Integer.MAX_VALUE, true, 900.0, 3200.0));
+        assertTrue(ecgberht.Agents.VultureTactics.shouldSkipMiningOwnExpansion(
+                Integer.MAX_VALUE, Integer.MAX_VALUE, false, 950.0, 3000.0),
+                "Euclidean fallback must protect nearby own-side expansions when wall breaks ground pathing");
+        assertFalse(ecgberht.Agents.VultureTactics.shouldSkipMiningOwnExpansion(
+                2800, 1200, false, 2600.0, 1100.0),
+                "Enemy-side expansions remain valid proactive mine targets");
+    }
 }

@@ -236,7 +236,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 : getGs().getPlayer().getStartLocation().toPosition();
         Position enemyMainPos = getGs().enemyMainBase != null ? getGs().enemyMainBase.getCenter() : null;
 
-        // Priority 1: Unmined neutral expansion CC sites NOT on our own expansion side (never mine our own 3rd CC!)
+        // Priority 1: Unmined neutral expansion CC sites NOT on our own expansion side (never mine our own natural/3rd CC!)
         if (getGs().baseManager != null) {
             for (BaseManager.Garrison g : getGs().baseManager.getScoutingBasesSorted()) {
                 if (g == null || g.island) continue;
@@ -244,7 +244,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 if (isNearOurOwnBase(expPos, 480)) continue;
                 int distToUs = ourMainPos != null ? Util.getGroundDistance(ourMainPos, expPos) : Integer.MAX_VALUE;
                 int distToEnemy = enemyMainPos != null ? Util.getGroundDistance(enemyMainPos, expPos) : Integer.MAX_VALUE;
-                if (VultureTactics.shouldSkipMiningOwnExpansion(distToUs, distToEnemy)) continue;
+                double airDistToUs = ourMainPos != null ? ourMainPos.getDistance(expPos) : Double.MAX_VALUE;
+                double airDistToEnemy = enemyMainPos != null ? enemyMainPos.getDistance(expPos) : Double.MAX_VALUE;
+                if (VultureTactics.shouldSkipMiningOwnExpansion(
+                        distToUs, distToEnemy, isOwnNaturalOrPendingExpansion(g), airDistToUs, airDistToEnemy)) continue;
                 if (Util.getGroundDistance(myPos, expPos) == Integer.MAX_VALUE) continue;
                 if (threatMap != null && threatMap.getStaticGroundThreatAtPos(expPos) >= 12.0) continue;
                 if (hasFriendlyMineNear(expPos, 240)) continue;
@@ -305,9 +308,31 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         return null;
     }
 
+    private boolean isOwnNaturalOrPendingExpansion(BaseManager.Garrison g) {
+        if (g == null) return false;
+        if (getGs().naturalArea != null && g.base != null && getGs().naturalArea.equals(g.base.getArea())) {
+            return true;
+        }
+        if (getGs().BLs.size() > 1 && g.tile != null && g.tile.equals(getGs().BLs.get(1).getLocation())) {
+            return true;
+        }
+        if (g.tile != null) {
+            for (ecgberht.Util.MutablePair<UnitType, TilePosition> planned : getGs().eco.workerBuild.values()) {
+                if (planned != null && planned.first == UnitType.Terran_Command_Center && g.tile.equals(planned.second)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private boolean isNearOurOwnBase(Position pos, double radius) {
         for (org.openbw.bwapi4j.unit.CommandCenter cc : getGs().CCs.values()) {
             if (cc != null && cc.exists() && cc.getPosition().getDistance(pos) <= radius) return true;
+        }
+        if (getGs().BLs.size() > 1) {
+            Position natPos = getGs().BLs.get(1).getCenter();
+            if (natPos != null && natPos.getDistance(pos) <= Math.min(radius, 240.0)) return true;
         }
         return false;
     }
@@ -1416,8 +1441,11 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             Position enemyMainPos = getGs().enemyMainBase != null ? getGs().enemyMainBase.getCenter() : null;
             int distToUs = ourMainPos != null ? Util.getGroundDistance(ourMainPos, targetPos) : Integer.MAX_VALUE;
             int distToEnemy = enemyMainPos != null ? Util.getGroundDistance(enemyMainPos, targetPos) : Integer.MAX_VALUE;
+            double airDistToUs = ourMainPos != null ? ourMainPos.getDistance(targetPos) : Double.MAX_VALUE;
+            double airDistToEnemy = enemyMainPos != null ? enemyMainPos.getDistance(targetPos) : Double.MAX_VALUE;
             boolean ownSideExpansion = isNearOurOwnBase(targetPos, 480)
-                    || VultureTactics.shouldSkipMiningOwnExpansion(distToUs, distToEnemy);
+                    || VultureTactics.shouldSkipMiningOwnExpansion(
+                            distToUs, distToEnemy, isOwnNaturalOrPendingExpansion(targetGarrison), airDistToUs, airDistToEnemy);
             if (!ownSideExpansion && !hasFriendlyMineNear(targetPos, 250)) {
                 Position buildableSpot = findNearbyBuildableMineTile(targetPos);
                 if (buildableSpot != null) {
