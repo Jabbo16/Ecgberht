@@ -1,0 +1,107 @@
+{
+  "scenario_name": "reg_bio_stim_vs_lurkers",
+  "map": {
+    "name": "Reg: Bio + Stim + Vessel vs Zerglings & Lurkers",
+    "description": "64x64 flat micro arena testing Bio Stim micro, Science Vessel detection, and Lurker focus-targeting.",
+    "width": 64,
+    "height": 64,
+    "tileset": "Badlands",
+    "preset": "micro_arena",
+    "preset_params": {
+      "reveal_map": true,
+      "enemy_auto_attack": true,
+      "enemy_attack_delay_seconds": 1,
+      "end_on_elimination": true,
+      "grace_seconds": 2
+    },
+    "players": [
+      { "id": 0, "owner": "human", "race": "terran", "force": 0 },
+      { "id": 1, "owner": "computer", "race": "zerg", "force": 1 }
+    ],
+    "upgrades": [
+      { "player": 0, "upgrade": "U-238 Shells", "level": 1 },
+      { "player": 0, "upgrade": "Terran Infantry Weapons", "level": 1 },
+      { "player": 1, "upgrade": "Metabolic Boost", "level": 1 }
+    ],
+    "techs": [
+      { "player": 0, "tech": "Stim Packs", "researched": true },
+      { "player": 1, "tech": "Lurker Aspect", "researched": true },
+      { "player": 1, "tech": "Burrowing", "researched": true }
+    ],
+    "units": [
+      {
+        "unit": "Terran Marine",
+        "owner": 0,
+        "count": 10,
+        "tile_x": 20,
+        "tile_y": 32,
+        "formation": "concave",
+        "facing_tile_x": 44,
+        "facing_tile_y": 32,
+        "spacing_px": 34
+      },
+      {
+        "unit": "Terran Medic",
+        "owner": 0,
+        "count": 3,
+        "tile_x": 17,
+        "tile_y": 32,
+        "formation": "line",
+        "facing_tile_x": 44,
+        "facing_tile_y": 32,
+        "spacing_px": 40
+      },
+      {
+        "unit": "Terran Science Vessel",
+        "owner": 0,
+        "count": 1,
+        "tile_x": 18,
+        "tile_y": 32
+      },
+      {
+        "unit": "Zerg Zergling",
+        "owner": 1,
+        "count": 10,
+        "tile_x": 42,
+        "tile_y": 32,
+        "formation": "arc",
+        "facing_tile_x": 20,
+        "facing_tile_y": 32,
+        "spacing_px": 32
+      },
+      {
+        "unit": "Zerg Lurker",
+        "owner": 1,
+        "count": 2,
+        "tile_x": 45,
+        "tile_y": 32,
+        "formation": "line",
+        "facing_tile_x": 20,
+        "facing_tile_y": 32,
+        "spacing_px": 64,
+        "burrowed": true
+      }
+    ]
+  },
+  "scenario": {
+    "description": "Regression UMS: Bio (10 Marines, 3 Medics, 1 Vessel, Stim+Range) vs 10 Speedlings + 2 Lurkers",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Zerg",
+    "enemy_count": 1,
+    "max_frames": 2400,
+    "timeout_seconds": 90,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": true
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "expected_win": true,
+    "max_duration_frames": 2400,
+    "forbidden_anomalies": ["squad_state_oscillation", "command_spam_spike"]
+  }
+}

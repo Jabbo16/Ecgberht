@@ -1,0 +1,81 @@
+{
+  "scenario_name": "reg_island_dropship_expand",
+  "map": {
+    "name": "Reg: Space Platform Island Dropship Assault",
+    "description": "64x64 two-island Space Platform map testing Dropship transport, island pathing, and air-supported assault.",
+    "width": 64,
+    "height": 64,
+    "tileset": "Space Platform",
+    "preset": "island_drop",
+    "preset_params": {
+      "reveal_map": false,
+      "end_on_elimination": true
+    },
+    "players": [
+      { "id": 0, "owner": "human", "race": "terran", "force": 0 },
+      { "id": 1, "owner": "computer", "race": "protoss", "force": 1 }
+    ],
+    "starting_resources": [
+      { "player": 0, "minerals": 300, "gas": 150 }
+    ],
+    "techs": [
+      { "player": 0, "tech": "Stim Packs", "researched": true },
+      { "player": 0, "tech": "Tank Siege Mode", "researched": true }
+    ],
+    "units": [
+      { "unit": "Terran Command Center", "owner": 0, "tile_x": 16, "tile_y": 32 },
+      { "unit": "Terran Starport", "owner": 0, "tile_x": 20, "tile_y": 26 },
+      { "unit": "Terran Supply Depot", "owner": 0, "tile_x": 18, "tile_y": 38 },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "count": 6,
+        "tile_x": 13,
+        "tile_y": 32,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      { "unit": "Terran Dropship", "owner": 0, "tile_x": 22, "tile_y": 32 },
+      { "unit": "Terran Wraith", "owner": 0, "count": 2, "tile_x": 22, "tile_y": 28, "formation": "line", "spacing_px": 44 },
+      {
+        "unit": "Terran Marine",
+        "owner": 0,
+        "count": 6,
+        "tile_x": 20,
+        "tile_y": 32,
+        "formation": "grid",
+        "spacing_px": 32
+      },
+      { "unit": "Protoss Nexus", "owner": 1, "tile_x": 48, "tile_y": 32 },
+      { "unit": "Protoss Pylon", "owner": 1, "tile_x": 44, "tile_y": 28 },
+      {
+        "unit": "Protoss Probe",
+        "owner": 1,
+        "count": 4,
+        "tile_x": 50,
+        "tile_y": 32,
+        "formation": "line",
+        "spacing_px": 30
+      }
+    ]
+  },
+  "scenario": {
+    "description": "Regression UMS: Two-island Space Platform map testing Dropship transport & Wraith assault on enemy island",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Protoss",
+    "enemy_count": 1,
+    "max_frames": 7200,
+    "timeout_seconds": 150,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "forbidden_anomalies": ["command_spam_spike"]
+  }
+}

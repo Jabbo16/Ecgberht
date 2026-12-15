@@ -1,0 +1,110 @@
+{
+  "scenario_name": "reg_ramp_highground_tanks",
+  "map": {
+    "name": "Reg: Ramp Push with Siege Tanks & Bio vs High-Ground Dragoons",
+    "description": "64x64 ramp & high-ground plateau scenario testing Siege Mode micro, high-ground vision, and ramp assaults.",
+    "width": 64,
+    "height": 64,
+    "tileset": "Badlands",
+    "preset": "ramp_push",
+    "preset_params": {
+      "plateau_x": 36,
+      "plateau_y": 16,
+      "plateau_width": 20,
+      "plateau_height": 32,
+      "ramp_side": "west",
+      "ramp_width_tiles": 3,
+      "reveal_map": false,
+      "end_on_elimination": true
+    },
+    "players": [
+      { "id": 0, "owner": "human", "race": "terran", "force": 0 },
+      { "id": 1, "owner": "computer", "race": "protoss", "force": 1 }
+    ],
+    "upgrades": [
+      { "player": 0, "upgrade": "U-238 Shells", "level": 1 },
+      { "player": 1, "upgrade": "Singularity Charge", "level": 1 }
+    ],
+    "techs": [
+      { "player": 0, "tech": "Tank Siege Mode", "researched": true },
+      { "player": 0, "tech": "Stim Packs", "researched": true }
+    ],
+    "units": [
+      {
+        "unit": "Terran Siege Tank (Tank Mode)",
+        "owner": 0,
+        "count": 3,
+        "tile_x": 20,
+        "tile_y": 32,
+        "formation": "line",
+        "facing_tile_x": 42,
+        "facing_tile_y": 32,
+        "spacing_px": 56
+      },
+      {
+        "unit": "Terran Marine",
+        "owner": 0,
+        "count": 8,
+        "tile_x": 24,
+        "tile_y": 32,
+        "formation": "concave",
+        "facing_tile_x": 42,
+        "facing_tile_y": 32,
+        "spacing_px": 34
+      },
+      {
+        "unit": "Terran Medic",
+        "owner": 0,
+        "count": 2,
+        "tile_x": 22,
+        "tile_y": 32,
+        "formation": "line",
+        "facing_tile_x": 42,
+        "facing_tile_y": 32,
+        "spacing_px": 44
+      },
+      {
+        "unit": "Protoss Dragoon",
+        "owner": 1,
+        "count": 4,
+        "tile_x": 42,
+        "tile_y": 32,
+        "formation": "line",
+        "facing_tile_x": 20,
+        "facing_tile_y": 32,
+        "spacing_px": 48
+      },
+      {
+        "unit": "Protoss Zealot",
+        "owner": 1,
+        "count": 2,
+        "tile_x": 39,
+        "tile_y": 32,
+        "formation": "line",
+        "facing_tile_x": 20,
+        "facing_tile_y": 32,
+        "spacing_px": 44
+      }
+    ]
+  },
+  "scenario": {
+    "description": "Regression UMS: 3 Siege Tanks + 8 Marines + 2 Medics pushing a high-ground ramp held by 4 Dragoons + 2 Zealots",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Protoss",
+    "enemy_count": 1,
+    "max_frames": 3000,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": true
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "expected_win": true,
+    "forbidden_anomalies": ["squad_state_oscillation", "command_spam_spike"]
+  }
+}

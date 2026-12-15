@@ -1,0 +1,111 @@
+{
+  "scenario_name": "reg_choke_wallin_defense",
+  "map": {
+    "name": "Reg: Narrow Choke Defense (Bunker + Tanks vs Zealots & Dragoons)",
+    "description": "64x64 map split by an 8-walktile choke testing Terran choke positioning, Bunker defense, and Siege Tank support.",
+    "width": 64,
+    "height": 64,
+    "tileset": "Badlands",
+    "preset": "choke_defense",
+    "preset_params": {
+      "orientation": "vertical",
+      "wall_tile": 32,
+      "thickness_tiles": 3,
+      "gap_width_tiles": 2,
+      "high_ground_side": "west",
+      "include_base_resources": true,
+      "enemy_auto_attack": true,
+      "enemy_attack_delay_seconds": 3,
+      "end_on_elimination": true
+    },
+    "players": [
+      { "id": 0, "owner": "human", "race": "terran", "force": 0 },
+      { "id": 1, "owner": "computer", "race": "protoss", "force": 1 }
+    ],
+    "starting_resources": [
+      { "player": 0, "minerals": 200, "gas": 100 }
+    ],
+    "techs": [
+      { "player": 0, "tech": "Tank Siege Mode", "researched": true },
+      { "player": 0, "tech": "Stim Packs", "researched": true }
+    ],
+    "units": [
+      { "unit": "Terran Command Center", "owner": 0, "tile_x": 14, "tile_y": 32 },
+      { "unit": "Terran Barracks", "owner": 0, "tile_x": 20, "tile_y": 28 },
+      { "unit": "Terran Bunker", "owner": 0, "tile_x": 28, "tile_y": 32 },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "count": 8,
+        "tile_x": 11,
+        "tile_y": 32,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      {
+        "unit": "Terran Marine",
+        "owner": 0,
+        "count": 6,
+        "tile_x": 26,
+        "tile_y": 32,
+        "formation": "concave",
+        "facing_tile_x": 35,
+        "facing_tile_y": 32,
+        "spacing_px": 32
+      },
+      {
+        "unit": "Terran Siege Tank (Tank Mode)",
+        "owner": 0,
+        "count": 2,
+        "tile_x": 24,
+        "tile_y": 32,
+        "formation": "line",
+        "facing_tile_x": 35,
+        "facing_tile_y": 32,
+        "spacing_px": 64
+      },
+      {
+        "unit": "Protoss Zealot",
+        "owner": 1,
+        "count": 6,
+        "tile_x": 44,
+        "tile_y": 32,
+        "formation": "grid",
+        "facing_tile_x": 32,
+        "facing_tile_y": 32,
+        "spacing_px": 36
+      },
+      {
+        "unit": "Protoss Dragoon",
+        "owner": 1,
+        "count": 3,
+        "tile_x": 48,
+        "tile_y": 32,
+        "formation": "line",
+        "facing_tile_x": 32,
+        "facing_tile_y": 32,
+        "spacing_px": 48
+      }
+    ]
+  },
+  "scenario": {
+    "description": "Regression UMS: Terran choke defense (Bunker + 6 Marines + 2 Tanks + SCVs) vs 6 Zealots + 3 Dragoons",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Protoss",
+    "enemy_count": 1,
+    "max_frames": 3600,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "expected_win": true,
+    "forbidden_anomalies": ["command_spam_spike"]
+  }
+}

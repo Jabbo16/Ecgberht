@@ -1,0 +1,57 @@
+{
+  "scenario_name": "reg_eco_terran_benchmark",
+  "map": {
+    "name": "Reg: Terran 2-Base Economy & Build-Order Benchmark",
+    "description": "96x96 isolated 2-base Terran macro benchmark testing early SCV production, depots, Barracks/Factory timings, and zero supply-block stalls.",
+    "width": 96,
+    "height": 96,
+    "tileset": "Badlands",
+    "preset": "economy_bench",
+    "preset_params": {
+      "include_natural": true,
+      "include_enemy_base": true
+    },
+    "players": [
+      { "id": 0, "owner": "human", "race": "terran", "force": 0 },
+      { "id": 1, "owner": "computer", "race": "terran", "force": 1 }
+    ],
+    "starting_resources": [
+      { "player": 0, "minerals": 50, "gas": 0 },
+      { "player": 1, "minerals": 50, "gas": 0 }
+    ],
+    "units": [
+      { "unit": "Terran Command Center", "owner": 0, "tile_x": 16, "tile_y": 16 },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "count": 4,
+        "tile_x": 13,
+        "tile_y": 16,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      { "unit": "Terran Command Center", "owner": 1, "tile_x": 80, "tile_y": 80 }
+    ]
+  },
+  "scenario": {
+    "description": "Regression UMS: 5-minute Terran macro & build-order benchmark (2 bases, 4 starting SCVs, 50 minerals)",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Terran",
+    "enemy_count": 1,
+    "max_frames": 7200,
+    "timeout_seconds": 180,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false,
+        "forceStrat": "BioMechFE"
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "min_duration_frames": 3600,
+    "forbidden_anomalies": ["command_spam_spike"]
+  }
+}
