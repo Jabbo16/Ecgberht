@@ -62,6 +62,20 @@ public class RangedMicroTest {
 
         assertEquals(RangedAction.MOVE_CLOSER, RangedMicro.decideRangedAction(ctx));
 
+        // An unsieged Siege Tank fighting in Tank Mode must NEVER dive into 32px melee of an enemy Sieged Tank!
+        RangedDecisionContext tankCtx = new RangedDecisionContext();
+        tankCtx.isTankMode = true;
+        tankCtx.myRange = 224.0;
+        tankCtx.targetRange = 384.0;
+        tankCtx.targetTopSpeed = 0.0;
+        tankCtx.weaponCooldown = 25;
+        tankCtx.remainingLatencyFrames = 2;
+        tankCtx.distToTarget = 200.0;
+        tankCtx.distToSquadCenter = 240.0;
+        tankCtx.targetIsSiegedTank = true;
+        assertEquals(RangedAction.SHOOT_TARGET, RangedMicro.decideRangedAction(tankCtx),
+                "Unsieged Tank must never MOVE_CLOSER into melee of an enemy Sieged Tank");
+
         // If a Zealot/Zergling gets close while fighting the tank, kite away instead of walking into melee!
         ctx.hasCloseMeleeThreat = true;
         ctx.closestMeleeDist = 60.0;

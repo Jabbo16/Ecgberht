@@ -336,33 +336,34 @@ public class TankMicroTest {
     }
 
     @Test
-    void flatGroundOutnumbered_fightsInTankModeUnlessHighGroundOrStaticDefense() {
-        // 1 Tank (weight 3) vs 2 Dragoons (weight 4) on flat ground -> outnumbered
+    void flatGroundOutnumbered_siegesInActiveCombatInsteadOfDrivingIntoMelee() {
+        // Helper still computes local flat-ground force ratio accurately
         assertTrue(TankMicro.isOutnumberedOnFlatGround(3, 4, false, false));
-        // Same ratio on high ground -> NOT blocked (siege allowed!)
         assertFalse(TankMicro.isOutnumberedOnFlatGround(3, 4, true, false));
-        // Shelling static defense / sieged tank -> NOT blocked
         assertFalse(TankMicro.isOutnumberedOnFlatGround(3, 4, false, true));
-        // Equal or stronger local force (1 Tank + 2 Marines = 5 vs 2 Dragoons = 4) -> siege allowed
         assertFalse(TankMicro.isOutnumberedOnFlatGround(5, 4, false, false));
 
+        // In ATTACK/DEFENSE at safe distance, even when outnumbered on flat ground,
+        // tanks MUST siege up instead of driving forward in Tank Mode into melee!
         TankDecisionContext ctx = baseCombatCtx(false);
         ctx.hasSiegeWorthyThreatInTriggerRange = true;
         ctx.outnumberedOnFlatGround = true;
-        assertEquals(TankAction.TANK_MODE_COMBAT, TankMicro.decideAction(ctx));
+        assertEquals(TankAction.SIEGE, TankMicro.decideAction(ctx));
 
-        // High-priority static defense / sieged tank overrides flat-ground outnumbered guard
-        ctx.hasHighPriorityStaticOrSiegedTarget = true;
+        ctx.squadStatus = Squad.Status.DEFENSE;
         assertEquals(TankAction.SIEGE, TankMicro.decideAction(ctx));
     }
 
     @Test
-    void predictedDistance24f_blocksSiegeAgainstClosingEnemies() {
-        // Enemy 220px east, charging west toward tank at -5.0 px/frame -> 24f later at 100px (< 128px)
+    void predictedDistance24f_blocksSiegeAgainstClosingMeleeButNotDistantRanged() {
+        // Melee enemy 220px east, charging west toward tank at -5.0 px/frame -> 24f later at 100px (< 128px) -> TOO CLOSE!
         double closingDist = TankMicro.computePredictedDistance(100, 100, 320, 100, -5.0, 0.0, 220, 24);
         assertEquals(100.0, closingDist, 0.5);
         assertTrue(TankMicro.isPredictedTooCloseToSiege(220, closingDist, true, false));
-        assertTrue(TankMicro.isPredictedTooCloseToSiege(220, closingDist, false, false));
+        // Ranged enemy at 220px moving toward tank stops at its firing range -> SAFE TO SIEGE!
+        assertFalse(TankMicro.isPredictedTooCloseToSiege(220, closingDist, false, false));
+        // Ranged enemy already inside 96px (< SIEGE_MIN_RANGE + 32) -> TOO CLOSE!
+        assertTrue(TankMicro.isPredictedTooCloseToSiege(88, 88.0, false, false));
 
         // Enemy stationary at 220px -> exact current distance preserved, safe to siege
         double stationaryDist = TankMicro.computePredictedDistance(100, 100, 320, 100, 0.0, 0.0, 220, 24);
@@ -375,11 +376,11 @@ public class TankMicroTest {
         assertFalse(TankMicro.isPredictedTooCloseToSiege(220, fleeingDist, true, false));
 
         // Static defense never triggers too-close check
-        assertFalse(TankMicro.isPredictedTooCloseToSiege(100, 100.0, false, true));
+        assertFalse(TankMicro.isPredictedTooCloseToSiege(80, 80.0, false, true));
     }
 
     @Test
-    void blockingBuildOrAddon_preventsSiegeAndClearsInIdle() {
+    void blockingBuildOrAddon_clearsInIdleAndNonCombatAdvanceButNeverBlocksCombatSiege() {
         // Factory 4x3 at tile (10, 10) -> addon 2x2 is at tiles (14..15, 11..12) = pixels [448..512] x [352..416]
         assertTrue(TankMicro.overlapsAddonFootprint(460, 380, 10, 10, 4, 3));
         assertFalse(TankMicro.overlapsAddonFootprint(600, 380, 10, 10, 4, 3));
@@ -392,11 +393,11 @@ public class TankMicroTest {
         assertTrue(TankMicro.overlapsCenteredFootprint(510, 510, 500, 500, 4, 3));
         assertFalse(TankMicro.overlapsCenteredFootprint(620, 510, 500, 500, 4, 3));
 
-        // In ATTACK, blocking an addon/planned building forbids sieging -> fight in Tank Mode
+        // In ATTACK/DEFENSE, combat survival wins -> still SIEGE instead of driving into melee!
         TankDecisionContext atk = baseCombatCtx(false);
         atk.hasSiegeWorthyThreatInTriggerRange = true;
         atk.blockingBuildOrAddon = true;
-        assertEquals(TankAction.TANK_MODE_COMBAT, TankMicro.decideAction(atk));
+        assertEquals(TankAction.SIEGE, TankMicro.decideAction(atk));
 
         // In IDLE, unsieged tank sitting on addon moves off; sieged tank unsieges once hold lock elapses
         TankDecisionContext idle = baseCombatCtx(false);
@@ -406,10 +407,16 @@ public class TankMicroTest {
 
         idle.isSieged = true;
         assertEquals(TankAction.UNSIEGE, TankMicro.decideAction(idle));
+
+        // IDLE choke pullback only triggers once inside IDLE_SIEGE_MAX_DIST (not while transiting through mainChoke)
+        assertTrue(TankMicro.shouldPullBackFromChokeInIdle(true, 120));
+        assertFalse(TankMicro.shouldPullBackFromChokeInIdle(true, 600),
+                "Tank transiting through rear choke toward a further defend position must not bounce back");
+        assertFalse(TankMicro.shouldPullBackFromChokeInIdle(false, 120));
     }
 
     @Test
-    void transitionCap_neverAllowsMoreThanHalfOfTanksToTransitionAtOnce() {
+    void transitionCap_staggersVoluntaryUnsiegeAndLeapfrogWithoutSendingCombatTanksIntoMelee() {
         // Single tank always allowed
         assertTrue(TankMicro.canStartModeTransition(1, 0));
         // 2 or 3 tanks: max 1 at a time (<= 50%)
@@ -426,14 +433,21 @@ public class TankMicroTest {
         assertFalse(TankMicro.isTransitioningOrPending(false, false, 1000, 500, 1020));
         assertTrue(TankMicro.isTransitioningOrPending(true, false, 500, 1000, 1008));
 
-        // Unsieged 3rd tank of 4 waits in TANK_MODE_COMBAT when 2 are already transitioning
+        // In active ATTACK/DEFENSE, unsieged tanks in trigger range MUST siege even if 2 others are transitioning,
+        // instead of driving 260px forward in Tank Mode during the 65-frame siege animation!
         TankDecisionContext siegeCtx = baseCombatCtx(false);
         siegeCtx.totalSquadTanks = 4;
         siegeCtx.transitioningSquadTanks = 2;
         siegeCtx.hasSiegeWorthyThreatInTriggerRange = true;
-        assertEquals(TankAction.TANK_MODE_COMBAT, TankMicro.decideAction(siegeCtx));
+        assertEquals(TankAction.SIEGE, TankMicro.decideAction(siegeCtx));
 
-        // Sieged tank delays voluntary unsiege when cap is reached, EXCEPT unpeeled melee swarm!
+        // In ADVANCE, spotting a siege-worthy enemy army also triggers immediate SIEGE instead of walking in!
+        TankDecisionContext advThreat = baseCombatCtx(false);
+        advThreat.squadStatus = Squad.Status.ADVANCE;
+        advThreat.hasSiegeWorthyThreatInTriggerRange = true;
+        assertEquals(TankAction.SIEGE, TankMicro.decideAction(advThreat));
+
+        // Sieged tank still delays voluntary unsiege when cap is reached, EXCEPT unpeeled melee swarm!
         TankDecisionContext unsiegeCtx = baseCombatCtx(true);
         unsiegeCtx.totalSquadTanks = 4;
         unsiegeCtx.transitioningSquadTanks = 2;

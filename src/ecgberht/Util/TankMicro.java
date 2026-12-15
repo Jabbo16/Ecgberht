@@ -41,7 +41,7 @@ public class TankMicro {
     public static final int MIN_SIEGE_HOLD_FRAMES = 120;       // ~5.0s minimum hold after sieging (prevents yo-yo)
     public static final int LEAPFROG_MAX_VANGUARD_HOLD_FRAMES = 24 * 8; // ~8s cap to prevent leapfrog deadlock
     public static final int TARGET_LOST_GRACE_FRAMES = 48;     // ~2.0s grace against fog flicker
-    public static final int MIN_UNSIEGE_REENGAGE_FRAMES = 72;  // ~3.0s before re-sieging after unsieging
+    public static final int MIN_UNSIEGE_REENGAGE_FRAMES = 36;  // ~1.5s before re-sieging after unsieging
     public static final int LURKER_MEMORY_FRAMES = 24 * 15;    // 15s memory before unsieging near burrowed Lurkers
     public static final int PENDING_TRANSITION_GRACE_FRAMES = 12; // latency window for recently-issued siege/unsiege
     public static final double WITHDRAW_GUARD_MIN_HP_RATIO = 0.30;
@@ -238,8 +238,10 @@ public class TankMicro {
     }
 
     /**
-     * Returns true if an enemy is already too close or predicted to close inside safe siege clearance
-     * within {@link #PREDICT_SIEGE_FRAMES} frames.
+     * Returns true if an enemy is already too close or (for melee threats) predicted to close
+     * inside safe siege clearance within {@link #PREDICT_SIEGE_FRAMES} frames.
+     * Ranged enemies stop at their firing range rather than diving inside min-range, so only
+     * current close proximity blocks sieging against non-melee threats.
      */
     public static boolean isPredictedTooCloseToSiege(
             int currentDistPx,
@@ -248,9 +250,18 @@ public class TankMicro {
             boolean isStaticDef) {
         if (isStaticDef) return false;
         if (isMeleeThreat) {
-            return currentDistPx < SIEGE_MIN_RANGE + 112 || predictedDistPx < PREDICTED_MIN_SAFE_SIEGE_DIST;
+            return currentDistPx < SIEGE_MIN_RANGE + 80 || predictedDistPx < PREDICTED_MIN_SAFE_SIEGE_DIST;
         }
-        return currentDistPx < SIEGE_MIN_RANGE + 48 || predictedDistPx < PREDICTED_MIN_SAFE_SIEGE_DIST;
+        return currentDistPx < SIEGE_MIN_RANGE + 32;
+    }
+
+    /**
+     * In IDLE, only pull back from a choke when the tank has already reached its defensive zone
+     * around that choke; tanks in transit through a rear choke toward a further defend position
+     * must continue through the choke rather than ping-ponging back to the main base.
+     */
+    public static boolean shouldPullBackFromChokeInIdle(boolean blockingChoke, int distToMoveTarget) {
+        return blockingChoke && distToMoveTarget <= IDLE_SIEGE_MAX_DIST;
     }
 
     /**
@@ -392,12 +403,10 @@ public class TankMicro {
                     }
                     return TankAction.UNSIEGE;
                 } else {
-                    // Unsieged in combat: decide whether to siege up
-                    boolean flatOutnumberedBlock = ctx.outnumberedOnFlatGround && !ctx.hasHighPriorityStaticOrSiegedTarget;
+                    // Unsieged in active combat: siege immediately whenever a siege-worthy threat is in
+                    // trigger range at safe distance (never throttle combat SIEGE or drive unsieged tanks
+                    // forward into melee while other tanks transition).
                     if (ctx.siegeResearched
-                            && canTransition
-                            && !ctx.blockingBuildOrAddon
-                            && !flatOutnumberedBlock
                             && ctx.hasSiegeWorthyThreatInTriggerRange
                             && !ctx.hasEnemyCloseWhenUnsieged
                             && !ctx.hasDangerousMeleeInsideMinRange
@@ -479,12 +488,11 @@ public class TankMicro {
                     }
                     return TankAction.UNSIEGE;
                 }
-                // Siege immediately when spotting static defense, sieged tanks, or high-ground defenses while advancing
+                // Siege immediately when spotting static defense, sieged tanks, high-ground defenses,
+                // or a siege-worthy combat army while advancing so tanks never walk unsieged into range!
                 if (ctx.siegeResearched
-                        && canTransition
-                        && !ctx.blockingBuildOrAddon
                         && (ctx.hasHighPriorityStaticOrSiegedTarget
-                        || (ctx.hasHighGroundDefenseAhead && !unsiegeCooldownActive))
+                        || ((ctx.hasHighGroundDefenseAhead || ctx.hasSiegeWorthyThreatInTriggerRange) && !unsiegeCooldownActive))
                         && !ctx.hasEnemyCloseWhenUnsieged
                         && !ctx.hasDangerousMeleeInsideMinRange) {
                     return TankAction.SIEGE;

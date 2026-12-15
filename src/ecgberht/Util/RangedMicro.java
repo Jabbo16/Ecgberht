@@ -145,8 +145,8 @@ public class RangedMicro {
         boolean enemyTooClose = (targetIsThreateningMelee && ctx.distToTarget <= ctx.myRange + 32.0)
                 || (ctx.hasCloseMeleeThreat && ctx.closestMeleeDist <= 96.0);
 
-        // Unsieged Tanks shouldn't kite excessively unless melee is actually closing in
-        if (ctx.isTankMode && !enemyTooClose && ctx.distToSquadCenter < 160.0) {
+        // Unsieged Tanks shouldn't kite excessively or dive into 32px melee unless melee is actually closing in
+        if (ctx.isTankMode && !enemyTooClose) {
             return RangedAction.SHOOT_TARGET;
         }
 
@@ -155,9 +155,9 @@ public class RangedMicro {
             return RangedAction.KITE_BACK;
         }
 
-        // Close distance against sieged tanks or repairing bunker SCVs; for stationary non-attacking
-        // buildings, only step closer when near the edge of range to avoid Move<->Attack1 churn!
-        if (ctx.targetIsSiegedTank || ctx.targetIsRepairingBunkerSCV) {
+        // Close distance against sieged tanks or repairing bunker SCVs (never for unsieged Tanks!);
+        // for stationary non-attacking buildings, only step closer when near the edge of range to avoid Move<->Attack1 churn!
+        if (!ctx.isTankMode && (ctx.targetIsSiegedTank || ctx.targetIsRepairingBunkerSCV)) {
             return ctx.distToTarget > 32.0 ? RangedAction.MOVE_CLOSER : RangedAction.SHOOT_TARGET;
         }
         if (ctx.targetIsNonAttackingBuilding) {

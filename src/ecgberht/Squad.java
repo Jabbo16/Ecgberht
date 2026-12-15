@@ -993,18 +993,18 @@ public class Squad implements Comparable<Squad> {
         }
         ctx.nearbyAlliedEscorts = nearbyEscorts;
 
-        // Combine simulation enemies with any visible nearby static defenses / sieged tanks / lurkers
+        // Combine simulation enemies with any visible nearby ground combat threats / static defenses
         // so tanks siege and fire reliably even during ADVANCE or across split enemy clusters
         Set<UnitInfo> tankEnemies = new HashSet<>(squadSim.enemies);
         for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-            if (e == null || e.flying || !e.visible) continue;
-            if (Util.isStaticDefense(e)
+            if (e == null || e.flying || !e.visible || e.isUndetected()) continue;
+            boolean isGroundCombatOrStatic = Util.isStaticDefense(e)
                     || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
                     || e.unitType == UnitType.Terran_Siege_Tank_Tank_Mode
-                    || e.unitType == UnitType.Zerg_Lurker) {
-                if (u.getDistance(e) <= TankMicro.SIEGE_KEEP_RANGE) {
-                    tankEnemies.add(e);
-                }
+                    || e.unitType == UnitType.Zerg_Lurker
+                    || (!e.unitType.isBuilding() && (e.unitType.canAttack() || e.unitType.isSpellcaster()));
+            if (isGroundCombatOrStatic && u.getDistance(e) <= TankMicro.SIEGE_KEEP_RANGE) {
+                tankEnemies.add(e);
             }
         }
 
@@ -1068,7 +1068,7 @@ public class Squad implements Comparable<Squad> {
             int triggerRange = (isHighValueStaticOrSieged || isStaticDef)
                     ? TankMicro.SIEGE_STATIC_TRIGGER : TankMicro.SIEGE_TRIGGER_RANGE;
             if (distance >= TankMicro.SIEGE_MIN_RANGE && distance <= triggerRange
-                    && (e.health + e.shields >= 60 || visibleThreats > 2 || isHighValueStaticOrSieged || isStaticDef)) {
+                    && (e.health + e.shields >= 60 || visibleThreats >= 2 || isHighValueStaticOrSieged || isStaticDef)) {
                 ctx.hasSiegeWorthyThreatInTriggerRange = true;
                 if (isHighValueStaticOrSieged) {
                     ctx.hasHighPriorityStaticOrSiegedTarget = true;
@@ -1252,7 +1252,7 @@ public class Squad implements Comparable<Squad> {
                             }
                         }
                     } else if (moveTarget != null) {
-                        if (ctx.blockingChoke) {
+                        if (TankMicro.shouldPullBackFromChokeInIdle(ctx.blockingChoke, ctx.distToMoveTarget)) {
                             Position retreatPos = getGs().getNearestCC(u.position, false);
                             if (retreatPos != null) UtilMicro.move(st, resolveUnitGroundGoal(u, retreatPos));
                         } else {
