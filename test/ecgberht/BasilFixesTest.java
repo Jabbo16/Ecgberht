@@ -435,4 +435,96 @@ public class BasilFixesTest {
                 2800, 1200, false, 2600.0, 1100.0),
                 "Enemy-side expansions remain valid proactive mine targets");
     }
+
+    @Test
+    void scoutingTree_continuesSendingScoutBetweenBasesAndSkipsDuringMineralWalk() {
+        // 2-player / final-base deduction sets enemyMainBase before arrival, so SendScout must keep moving
+        assertTrue(ecgberht.BehaviourTrees.Scouting.SendScout.shouldKeepScouting(false, 1));
+        assertTrue(ecgberht.BehaviourTrees.Scouting.SendScout.shouldKeepScouting(true, 1));
+        assertFalse(ecgberht.BehaviourTrees.Scouting.SendScout.shouldKeepScouting(true, 2));
+        assertFalse(ecgberht.BehaviourTrees.Scouting.SendScout.shouldKeepScouting(true, 0));
+        assertFalse(ecgberht.BehaviourTrees.Scouting.SendScout.shouldKeepScouting(false, 0));
+
+        // CheckMineralWalk pure step transitions
+        assertEquals(ecgberht.BehaviourTrees.Scouting.CheckMineralWalk.MineralWalkStep.WALKING,
+                ecgberht.BehaviourTrees.Scouting.CheckMineralWalk.evaluateMineralWalkStep(true, 96.0, false, 3));
+        assertEquals(ecgberht.BehaviourTrees.Scouting.CheckMineralWalk.MineralWalkStep.DONE,
+                ecgberht.BehaviourTrees.Scouting.CheckMineralWalk.evaluateMineralWalkStep(true, 24.0, false, 3));
+        assertEquals(ecgberht.BehaviourTrees.Scouting.CheckMineralWalk.MineralWalkStep.DONE,
+                ecgberht.BehaviourTrees.Scouting.CheckMineralWalk.evaluateMineralWalkStep(false, 96.0, false, 3));
+        assertEquals(ecgberht.BehaviourTrees.Scouting.CheckMineralWalk.MineralWalkStep.TIMED_OUT,
+                ecgberht.BehaviourTrees.Scouting.CheckMineralWalk.evaluateMineralWalkStep(true, 96.0, true, 12));
+
+        // Full 2-player scouting tree simulation: CheckVisibleBase sets enemyMainBase while baseVisible=false,
+        // yet SendScout must continue advancing waypoints until enemyFound=true or base becomes visible.
+        final boolean[] hasScout = {false};
+        final boolean[] hasEnemyMainBase = {false};
+        final int[] remainingSLs = {1};
+        final boolean[] mineralWalking = {false};
+        final boolean[] baseVisible = {false};
+        final boolean[] enemyFound = {false};
+        final int[] sendCount = {0};
+
+        ecgberht.brain.BrainTree tree = Ecgberht.buildScoutingTree(
+                new ecgberht.brain.BrainActionLambda("CheckScout", () ->
+                        !hasScout[0] ? ecgberht.brain.BrainStatus.SUCCESS : ecgberht.brain.BrainStatus.FAILURE),
+                new ecgberht.brain.BrainActionLambda("ChooseScout", () -> {
+                    hasScout[0] = true;
+                    return ecgberht.brain.BrainStatus.SUCCESS;
+                }),
+                new ecgberht.brain.BrainActionLambda("SendScout", () -> {
+                    if (ecgberht.BehaviourTrees.Scouting.SendScout.shouldKeepScouting(
+                            hasEnemyMainBase[0], remainingSLs[0])) {
+                        sendCount[0]++;
+                        return ecgberht.brain.BrainStatus.SUCCESS;
+                    }
+                    hasScout[0] = false;
+                    return ecgberht.brain.BrainStatus.FAILURE;
+                }),
+                new ecgberht.brain.BrainActionLambda("CheckMineralWalk", () ->
+                        mineralWalking[0] ? ecgberht.brain.BrainStatus.FAILURE : ecgberht.brain.BrainStatus.SUCCESS),
+                new ecgberht.brain.BrainActionLambda("CheckVisibleBase", () -> {
+                    if (remainingSLs[0] == 1) {
+                        hasEnemyMainBase[0] = true;
+                    }
+                    if (baseVisible[0] && remainingSLs[0] > 0) {
+                        remainingSLs[0]--;
+                        return ecgberht.brain.BrainStatus.SUCCESS;
+                    }
+                    return ecgberht.brain.BrainStatus.FAILURE;
+                }),
+                new ecgberht.brain.BrainActionLambda("CheckEnemyBaseVisible", () -> {
+                    if (enemyFound[0]) {
+                        hasScout[0] = false;
+                        remainingSLs[0] = 0;
+                        return ecgberht.brain.BrainStatus.SUCCESS;
+                    }
+                    return ecgberht.brain.BrainStatus.FAILURE;
+                })
+        );
+
+        // Tick 1: 2p scout chosen and sent
+        tree.getRootNode().evaluate();
+        assertTrue(hasScout[0]);
+        assertEquals(1, sendCount[0]);
+
+        // Tick 2: CheckVisibleBase deduces enemyMainBase on the 1 remaining SL while still not visible;
+        // SendScout must NOT abort the scout and must keep ticking intermediate waypoints
+        tree.getRootNode().evaluate();
+        assertTrue(hasEnemyMainBase[0]);
+        assertTrue(hasScout[0]);
+        assertEquals(2, sendCount[0]);
+
+        // Tick 3: active mineral walk returns FAILURE, so SendScout does not cancel rightClick(mineral)
+        mineralWalking[0] = true;
+        tree.getRootNode().evaluate();
+        assertEquals(2, sendCount[0]);
+
+        // Tick 4: mineral walk finishes and enemy building is spotted -> hands off & stops sending
+        mineralWalking[0] = false;
+        enemyFound[0] = true;
+        tree.getRootNode().evaluate();
+        assertFalse(hasScout[0]);
+        assertEquals(2, sendCount[0]);
+    }
 }

@@ -18,31 +18,35 @@ public class SendScout extends BrainAction {
         super(name, gh);
     }
 
+    public static boolean shouldKeepScouting(boolean hasEnemyMainBase, int remainingScoutStartLocations) {
+        // CheckVisibleBase sets enemyMainBase once only 1 start location remains, while keeping it in
+        // scoutSLs until scouted/visible so the scout still finishes walking there.
+        return remainingScoutStartLocations > 0 && (!hasEnemyMainBase || remainingScoutStartLocations == 1);
+    }
+
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.enemyMainBase == null) {
-                if (!gameState.scoutSLs.isEmpty()) {
-                    List<Base> aux = new ArrayList<>();
-                    for (Base b : gameState.scoutSLs) {
-                        if (gameState.fortressSpecialBLs.containsKey(b)) continue;
-                        if (gameState.getStrat().name.equals("PlasmaWraithHell")) {
+            if (shouldKeepScouting(gameState.enemyMainBase != null, gameState.scoutSLs.size())) {
+                List<Base> aux = new ArrayList<>();
+                for (Base b : gameState.scoutSLs) {
+                    if (gameState.fortressSpecialBLs.containsKey(b)) continue;
+                    if (gameState.getStrat().name.equals("PlasmaWraithHell")) {
+                        ecgberht.Util.UtilMicro.move((MobileUnit) gameState.chosenScout, b.getLocation().toPosition());
+                        return BrainStatus.SUCCESS;
+                    } else if (Util.isConnected(b.getLocation(), gameState.chosenScout.getTilePosition())) {
+                        boolean moved = gameState.chosenScout instanceof Worker
+                                ? ecgberht.Util.UtilMicro.moveSCV((Worker) gameState.chosenScout, b.getLocation().toPosition())
+                                : true;
+                        if (!(gameState.chosenScout instanceof Worker)) {
                             ecgberht.Util.UtilMicro.move((MobileUnit) gameState.chosenScout, b.getLocation().toPosition());
+                        }
+                        if (moved) {
                             return BrainStatus.SUCCESS;
-                        } else if (Util.isConnected(b.getLocation(), gameState.chosenScout.getTilePosition())) {
-                            boolean moved = gameState.chosenScout instanceof Worker
-                                    ? ecgberht.Util.UtilMicro.moveSCV((Worker) gameState.chosenScout, b.getLocation().toPosition())
-                                    : true;
-                            if (!(gameState.chosenScout instanceof Worker)) {
-                                ecgberht.Util.UtilMicro.move((MobileUnit) gameState.chosenScout, b.getLocation().toPosition());
-                            }
-                            if (moved) {
-                                return BrainStatus.SUCCESS;
-                            }
-                        } else aux.add(b);
-                    }
-                    gameState.scoutSLs.removeAll(aux);
+                        }
+                    } else aux.add(b);
                 }
+                gameState.scoutSLs.removeAll(aux);
             }
             if (gameState.getStrat().name.equals("PlasmaWraithHell")) {
                 ((MobileUnit) gameState.chosenScout).stop(false);

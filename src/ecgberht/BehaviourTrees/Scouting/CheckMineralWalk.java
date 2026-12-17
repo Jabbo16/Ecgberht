@@ -14,12 +14,36 @@ public class CheckMineralWalk extends BrainAction {
     }
 
     private MineralPatch movingMineral = null;
+    private int movingScoutId = -1;
+    private int lastFailedMineralId = -1;
+
+    public enum MineralWalkStep {
+        WALKING,
+        DONE,
+        TIMED_OUT
+    }
+
+    public static MineralWalkStep evaluateMineralWalkStep(
+            boolean mineralExists,
+            double distanceToMineral,
+            boolean scoutIdle,
+            int framesSinceLastCommand) {
+        if (!mineralExists || distanceToMineral < 32.0) {
+            return MineralWalkStep.DONE;
+        }
+        if (scoutIdle && framesSinceLastCommand >= 12) {
+            return MineralWalkStep.TIMED_OUT;
+        }
+        return MineralWalkStep.WALKING;
+    }
 
     private MineralPatch getCloserMineral() {
         double bestDist = Double.MAX_VALUE;
         MineralPatch closerMineral = null;
         for (MineralPatch mineralPatch : gameState.walkingMinerals) {
-            if (!mineralPatch.isVisible() || gameState.chosenScout.getDistance(mineralPatch) <= 32 * 4) continue;
+            if (!mineralPatch.isVisible()
+                    || mineralPatch.getId() == lastFailedMineralId
+                    || gameState.chosenScout.getDistance(mineralPatch) <= 32 * 4) continue;
             double dist = mineralPatch.getDistance(gameState.scoutSLs.iterator().next().getLocation().toPosition());
             if (dist > gameState.chosenScout.getDistance(gameState.scoutSLs.iterator().next().getLocation().toPosition()))
                 continue;
@@ -37,25 +61,43 @@ public class CheckMineralWalk extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.chosenScout == null) return BrainStatus.FAILURE;
-            if (gameState.scoutSLs.isEmpty()) return BrainStatus.SUCCESS;
-            if (gameState.walkingMinerals.isEmpty()) {
+            if (gameState.chosenScout == null) {
+                movingMineral = null;
+                movingScoutId = -1;
+                lastFailedMineralId = -1;
+                return BrainStatus.FAILURE;
+            }
+            int scoutId = gameState.chosenScout.getId();
+            if (movingScoutId != scoutId) {
+                movingMineral = null;
+                movingScoutId = scoutId;
+                lastFailedMineralId = -1;
+            }
+            if (gameState.scoutSLs.isEmpty() || gameState.walkingMinerals.isEmpty()) {
+                movingMineral = null;
                 return BrainStatus.SUCCESS;
             }
             if (movingMineral == null) {
                 MineralPatch target = getCloserMineral();
                 if (target == null) {
-                    if (gameState.chosenScout.getOrderTarget() != null)
-                        gameState.chosenScout.move(gameState.scoutSLs.iterator().next().getLocation().toPosition());
                     return BrainStatus.SUCCESS;
                 }
                 movingMineral = target;
                 gameState.chosenScout.rightClick(target, false);
                 return BrainStatus.FAILURE;
-            } else if (gameState.chosenScout.getDistance(movingMineral) < 32) {
-                gameState.chosenScout.move(gameState.scoutSLs.iterator().next().getLocation().toPosition());
-                movingMineral = null;
             }
+            MineralWalkStep step = evaluateMineralWalkStep(
+                    movingMineral.exists(),
+                    gameState.chosenScout.getDistance(movingMineral),
+                    gameState.chosenScout.isIdle(),
+                    gameState.frameCount - gameState.chosenScout.getLastCommandFrame());
+            if (step == MineralWalkStep.WALKING) {
+                return BrainStatus.FAILURE;
+            }
+            if (step == MineralWalkStep.TIMED_OUT) {
+                lastFailedMineralId = movingMineral.getId();
+            }
+            movingMineral = null;
             return BrainStatus.SUCCESS;
         } catch (Exception e) {
             System.err.println(this.getClass().getSimpleName());

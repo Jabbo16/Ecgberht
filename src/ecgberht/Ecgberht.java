@@ -517,12 +517,23 @@ public class Ecgberht implements BWEventListener {
         CheckMineralWalk cMW = new CheckMineralWalk("Check Mineral Walk", gs);
         CheckVisibleBase cVB = new CheckVisibleBase("Check visible Base", gs);
         CheckEnemyBaseVisible cEBV = new CheckEnemyBaseVisible("Check Enemy Base Visible", gs);
+        scoutingTree = buildScoutingTree(cSc, chSc, sSc, cMW, cVB, cEBV);
+    }
+
+    public static BrainTree buildScoutingTree(
+            BrainNode cSc,
+            BrainNode chSc,
+            BrainNode sSc,
+            BrainNode cMW,
+            BrainNode cVB,
+            BrainNode cEBV) {
         BrainSequence scoutFalse = new BrainSequence("Scout ", cSc, chSc, sSc);
-        BrainSelector EnemyFound = new BrainSelector("Enemy found in base location", cEBV, sSc);
-        BrainSequence scoutTrue = new BrainSequence("Scout True", cMW, cVB, EnemyFound);
-        BrainSelector Scouting = new BrainSelector("Select Scouting Plan", scoutFalse, scoutTrue);
-        scoutingTree = new BrainTree("Movement Tree");
-        scoutingTree.addSubNode(Scouting);
+        BrainSelector enemyFound = new BrainSelector("Enemy found in base location", cEBV, sSc);
+        BrainSequence scoutTrue = new BrainSequence("Scout True", cMW, new BrainSucceeder("Check visible Base", cVB), enemyFound);
+        BrainSelector scouting = new BrainSelector("Select Scouting Plan", scoutFalse, scoutTrue);
+        BrainTree tree = new BrainTree("Movement Tree");
+        tree.addSubNode(scouting);
+        return tree;
     }
 
     private static void initDefenseTree() {
