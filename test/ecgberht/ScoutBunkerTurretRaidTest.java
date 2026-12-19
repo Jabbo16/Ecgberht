@@ -108,6 +108,19 @@ public class ScoutBunkerTurretRaidTest {
         // 12-Hatch: 2 bases at 02:20
         assertEquals(IntelligenceAgency.EnemyStrats.FastHatch,
                 IntelligenceAgency.classifyZergOpening(24 * 140, false, false, -1, 2, 11, 0, true));
+        // Hatch-before-Pool started at 02:07 (finishes ~02:57) must NOT trigger EarlyPool/NinePool
+        // even if scout only saw 6-8 drones while exploring minerals once
+        assertEquals(IntelligenceAgency.EnemyStrats.Unknown,
+                IntelligenceAgency.classifyZergOpening(24 * 127, true, false, 24 * 50, 1, 6, 0, true));
+        assertEquals(IntelligenceAgency.EnemyStrats.Unknown,
+                IntelligenceAgency.classifyZergOpening(24 * 135, true, false, 24 * 42, 1, 8, 0, true));
+
+        // Historical naughty assumption clears once scouting disproves early pool
+        assertTrue(IntelligenceAgency.shouldClearNaughtyAssumption(24 * 127, true, false, 24 * 50, 1, 0));
+        assertTrue(IntelligenceAgency.shouldClearNaughtyAssumption(24 * 140, false, false, -1, 2, 0));
+        assertTrue(IntelligenceAgency.shouldClearNaughtyAssumption(24 * 170, false, false, -1, 1, 0));
+        assertFalse(IntelligenceAgency.shouldClearNaughtyAssumption(24 * 120, true, false, 24 * 10, 1, 0));
+        assertFalse(IntelligenceAgency.shouldClearNaughtyAssumption(24 * 140, false, false, -1, 1, 2));
 
         // Early Lurker Rush detection (NLPRbot: Lair @ 02:23 + Hydra Den @ 02:52)
         assertTrue(IntelligenceAgency.isEarlyLurkerThreat(24 * 180, true, true, false, 1));

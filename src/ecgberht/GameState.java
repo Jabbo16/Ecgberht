@@ -1384,7 +1384,6 @@ public class GameState {
             }
             if (reallyNaughty || poolers.contains(EI.opponent.toLowerCase().replace(" ", ""))) {
                 EI.naughty = true;
-                IntelligenceAgency.setEnemyStrat(IntelligenceAgency.EnemyStrats.EarlyPool);
                 return;
             }
             EI.naughty = false;

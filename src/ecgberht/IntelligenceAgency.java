@@ -267,8 +267,10 @@ public class IntelligenceAgency {
             boolean poolTimingVeryEarly = hasPool
                     && (poolCompleted ? frameCount <= 24 * 120
                     : (poolRemainingBuildTime >= 0 && frameCount + poolRemainingBuildTime <= 24 * 120));
+            boolean poolKnownLateForEarly = hasPool && !poolCompleted
+                    && poolRemainingBuildTime >= 0 && frameCount + poolRemainingBuildTime > 24 * 120;
             boolean veryEarlyLings = enemyZerglings >= 2 && frameCount <= 24 * 135;
-            boolean lowDronePool = exploredMinerals && hasPool && enemyDrones <= 6;
+            boolean lowDronePool = exploredMinerals && hasPool && !poolKnownLateForEarly && enemyDrones <= 6;
             if (poolTimingVeryEarly || veryEarlyLings || lowDronePool) {
                 return EnemyStrats.EarlyPool;
             }
@@ -277,8 +279,10 @@ public class IntelligenceAgency {
             boolean poolTimingNinePool = hasPool
                     && (poolCompleted ? frameCount <= 24 * 152
                     : (poolRemainingBuildTime >= 0 && frameCount + poolRemainingBuildTime <= 24 * 152));
+            boolean poolKnownLateForNine = hasPool && !poolCompleted
+                    && poolRemainingBuildTime >= 0 && frameCount + poolRemainingBuildTime > 24 * 152;
             boolean earlyLings = enemyZerglings >= 2 && frameCount <= 24 * 165;
-            boolean midDronePool = exploredMinerals && hasPool && enemyDrones >= 7 && enemyDrones <= 10;
+            boolean midDronePool = exploredMinerals && hasPool && !poolKnownLateForNine && enemyDrones >= 7 && enemyDrones <= 10;
             if (poolTimingNinePool || earlyLings || midDronePool) {
                 return EnemyStrats.NinePool;
             }
@@ -316,13 +320,38 @@ public class IntelligenceAgency {
             if (u.visible && u.unit instanceof Building) {
                 int rem = ((Building) u.unit).getRemainingBuildTime();
                 if (bestRemaining == -1 || rem < bestRemaining) bestRemaining = rem;
+            } else if (u.estimatedCompletionFrame > 0) {
+                int rem = Math.max(0, u.estimatedCompletionFrame - getGs().frameCount);
+                if (bestRemaining == -1 || rem < bestRemaining) bestRemaining = rem;
             }
         }
         return bestRemaining;
     }
 
+    /**
+     * Clears a historical naughty/early-pool assumption when scouting proves the Zerg opponent
+     * is playing a macro or standard-timing opening instead of an early pool rush.
+     */
+    public static boolean shouldClearNaughtyAssumption(
+            int frameCount,
+            boolean hasPool,
+            boolean poolCompleted,
+            int poolRemainingBuildTime,
+            int enemyBases,
+            int enemyZerglings) {
+        if (enemyZerglings >= 2 && frameCount <= 24 * 165) return false;
+        if (enemyBases >= 2 && frameCount <= 24 * 210) return true;
+        if (hasPool && !poolCompleted && poolRemainingBuildTime >= 0
+                && frameCount + poolRemainingBuildTime > 24 * 152) {
+            return true;
+        }
+        return frameCount >= 24 * 165
+                && (!hasPool || (!poolCompleted && poolRemainingBuildTime >= 0
+                && frameCount + poolRemainingBuildTime > 24 * 152));
+    }
+
     private static boolean detectEarlyPool() {
-        if (getGs().frameCount < 24 * 60 * 2.5 && getGs().enemyStartBase != null && !getGs().learningManager.isNaughty()) {
+        if (getGs().frameCount < 24 * 60 * 2.5 && getGs().enemyStartBase != null) {
             int drones = IntelligenceAgency.getNumEnemyWorkers();
             boolean foundPool = enemyHasType(UnitType.Zerg_Spawning_Pool);
             boolean[] poolDone = new boolean[]{false};
@@ -430,6 +459,17 @@ public class IntelligenceAgency {
                 if (detectEarlyPool()) return;
                 if (detectNinePool()) return;
                 if (detectFastHatch()) return;
+                if (getGs().learningManager.isNaughty() && getGs().enemyStartBase != null) {
+                    boolean foundPool = enemyHasType(UnitType.Zerg_Spawning_Pool);
+                    boolean[] poolDone = new boolean[]{false};
+                    int poolRem = getEarliestPoolRemainingTime(poolDone);
+                    int lings = getNumberEnemyType(UnitType.Zerg_Zergling);
+                    if (shouldClearNaughtyAssumption(
+                            getGs().frameCount, foundPool, poolDone[0], poolRem,
+                            getNumEnemyBases(mainEnemy), lings)) {
+                        getGs().learningManager.setNaughty(false);
+                    }
+                }
                 break;
             case Terran:
                 if (detectMechRush()) return;
@@ -469,6 +509,9 @@ public class IntelligenceAgency {
                     getNumEnemyBases(mainEnemy), drones, getNumberEnemyType(UnitType.Zerg_Zergling), exploredMinerals);
             if (cls == EnemyStrats.FastHatch) {
                 enemyStrat = EnemyStrats.FastHatch;
+                if (getGs().learningManager.isNaughty()) {
+                    getGs().learningManager.setNaughty(false);
+                }
                 Util.sendText("Nice 12 Hatch");
                 if (!getGs().getStrat().name.contains("GreedyFE") && !getGs().getStrat().proxy && !getGs().getStrat().trainUnits.contains(UnitType.Terran_Wraith)) {
                     getGs().iReallyWantToExpand = true;
