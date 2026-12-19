@@ -57,6 +57,7 @@ public class Squad implements Comparable<Squad> {
     private Status previousStatus = Status.IDLE;
     private int lastStatusChangeFrame = -1000;
     private double squadMedianForwardProj = 0.0;
+    private int squadGroundCount = 0;
     private Map<Integer, Integer> squadSlotIndex = new HashMap<>();
     private Position cachedAdvanceWaypoint = null;
 
@@ -552,6 +553,7 @@ public class Squad implements Comparable<Squad> {
     private void computeSquadMovementState() {
         squadSlotIndex.clear();
         squadMedianForwardProj = 0.0;
+        squadGroundCount = 0;
         cachedAdvanceWaypoint = attack;
         if (center == null || attack == null || members.isEmpty()) return;
 
@@ -565,6 +567,7 @@ public class Squad implements Comparable<Squad> {
         for (UnitInfo m : members) {
             if (m == null || m.unit == null || !m.unit.exists()) continue;
             activeMembers.add(m);
+            if (!m.flying) squadGroundCount++;
             if (len > 1.0 && !m.flying) {
                 double proj = ((m.position.getX() - center.getX()) * dx + (m.position.getY() - center.getY()) * dy) / len;
                 projs.add(proj);
@@ -587,6 +590,38 @@ public class Squad implements Comparable<Squad> {
         }
     }
 
+    private double computeForwardProj(UnitInfo u) {
+        if (center == null || attack == null || u == null || u.position == null) return 0.0;
+        double dx = attack.getX() - center.getX();
+        double dy = attack.getY() - center.getY();
+        double len = Math.sqrt(dx * dx + dy * dy);
+        if (len <= 1.0) return 0.0;
+        return ((u.position.getX() - center.getX()) * dx + (u.position.getY() - center.getY()) * dy) / len;
+    }
+
+    /** True when a ground unit already crossed a choke (different BWEM area) and leads the squad median. */
+    private boolean isUnitAheadAcrossChoke(UnitInfo u) {
+        if (u == null || u.flying || center == null || u.tileposition == null) return false;
+        if (getGs().bwem == null || getGs().bwem.getMap() == null) return false;
+        TilePosition ct = center.toTilePosition();
+        if (!getGs().getGame().getBWMap().isValidPosition(ct)
+                || !getGs().getGame().getBWMap().isValidPosition(u.tileposition)) return false;
+        bwem.Area uArea = getGs().bwem.getMap().getArea(u.tileposition);
+        bwem.Area cArea = getGs().bwem.getMap().getArea(ct);
+        boolean differentArea = uArea != null && cArea != null && !uArea.equals(cArea);
+        return SquadMovement.isAheadAcrossChoke(
+                differentArea, computeForwardProj(u), squadMedianForwardProj, !squadSim.enemies.isEmpty());
+    }
+
+    /** Overextended units on the far side of a choke hold there instead of walking back through it. */
+    private void pullBackOrHold(UnitInfo u) {
+        if (isUnitAheadAcrossChoke(u)) {
+            UtilMicro.attack((MobileUnit) u.unit, u.position);
+        } else {
+            UtilMicro.attack((MobileUnit) u.unit, resolveUnitGroundGoal(u, center));
+        }
+    }
+
     private boolean isUnitOverextendedInAdvance(UnitInfo u) {
         if (center == null || attack == null || u == null || u.flying) return false;
         double dx = attack.getX() - center.getX();
@@ -596,8 +631,10 @@ public class Squad implements Comparable<Squad> {
         double proj = ((u.position.getX() - center.getX()) * dx + (u.position.getY() - center.getY()) * dy) / len;
         boolean hasCloseEnemies = !squadSim.enemies.isEmpty();
         int uid = u.unit.getId();
+        double maxLead = SquadMovement.scaleCohesionRadiusForSquadSize(
+                SquadMovement.MAX_STRAGGLER_LEAD_PX, squadGroundCount);
         boolean waiting = SquadMovement.shouldWaitForStragglersWithHysteresis(
-                proj, squadMedianForwardProj, hasCloseEnemies, unitsWaitingForStragglers.contains(uid));
+                proj, squadMedianForwardProj, hasCloseEnemies, unitsWaitingForStragglers.contains(uid), maxLead);
         if (waiting) unitsWaitingForStragglers.add(uid);
         else unitsWaitingForStragglers.remove(uid);
         return waiting;
@@ -605,9 +642,15 @@ public class Squad implements Comparable<Squad> {
 
     private boolean shouldAdvanceUnitRegroupToCenter(UnitInfo u, double enterDist, double exitDist) {
         int uid = u.unit.getId();
+        if (isUnitAheadAcrossChoke(u)) {
+            unitsRegroupingInAdvance.remove(uid);
+            return false;
+        }
+        double enter = SquadMovement.scaleCohesionRadiusForSquadSize(enterDist, squadGroundCount);
+        double exit = SquadMovement.scaleCohesionRadiusForSquadSize(exitDist, squadGroundCount);
         double dist = Util.broodWarDistance(u.position, center);
         boolean regroup = SquadMovement.shouldRegroupUnitToCenter(
-                dist, unitsRegroupingInAdvance.contains(uid), enterDist, exitDist);
+                dist, unitsRegroupingInAdvance.contains(uid), enter, exit);
         if (regroup) unitsRegroupingInAdvance.add(uid);
         else unitsRegroupingInAdvance.remove(uid);
         return regroup;
@@ -752,7 +795,7 @@ public class Squad implements Comparable<Squad> {
                     return;
                 }
                 if (isUnitOverextendedInAdvance(u) && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
-                    UtilMicro.attack((MobileUnit) u.unit, center);
+                    pullBackOrHold(u);
                     return;
                 }
                 if (tryClearDestructibleNeutralBlocker(u, attack, false)) {
@@ -855,7 +898,7 @@ public class Squad implements Comparable<Squad> {
                     return;
                 }
                 if (isUnitOverextendedInAdvance(u) && getGs().getGame().getBWMap().isWalkable(center.toWalkPosition())) {
-                    UtilMicro.attack((MobileUnit) u.unit, resolveUnitGroundGoal(u, center));
+                    pullBackOrHold(u);
                     return;
                 }
                 if (shouldAdvanceUnitRegroupToCenter(u, 300.0, 200.0)

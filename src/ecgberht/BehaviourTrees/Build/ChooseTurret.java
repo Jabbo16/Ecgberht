@@ -53,9 +53,18 @@ public class ChooseTurret extends BrainAction {
             boolean isProxy,
             int frameCount,
             int existingOrPlannedTurrets) {
+        return needsProactiveChokeTurret(enemyRace, isProxy, frameCount, existingOrPlannedTurrets, false);
+    }
+
+    public static boolean needsProactiveChokeTurret(
+            org.openbw.bwapi4j.type.Race enemyRace,
+            boolean isProxy,
+            int frameCount,
+            int existingOrPlannedTurrets,
+            boolean protossFastExpandedOrRoboNoCitadel) {
         if (isProxy || existingOrPlannedTurrets > 0) return false;
         if (enemyRace == org.openbw.bwapi4j.type.Race.Protoss) {
-            return frameCount >= 24 * 315;
+            return frameCount >= (protossFastExpandedOrRoboNoCitadel ? 24 * 390 : 24 * 315);
         }
         if (enemyRace == org.openbw.bwapi4j.type.Race.Zerg) {
             return frameCount >= 24 * 270;
@@ -84,8 +93,13 @@ public class ChooseTurret extends BrainAction {
             for (Building w : gameState.tech.buildingLot) {
                 if (w instanceof MissileTurret) existingOrPlannedTurrets++;
             }
+            boolean protossFEOrRobo = !IntelligenceAgency.enemyHasType(
+                    UnitType.Protoss_Citadel_of_Adun, UnitType.Protoss_Templar_Archives)
+                    && (IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ProtossFE
+                    || IntelligenceAgency.enemyHasType(UnitType.Protoss_Robotics_Facility));
             boolean proactiveChoke = needsProactiveChokeTurret(
-                    gameState.enemyRace, gameState.getStrat().proxy, gameState.frameCount, existingOrPlannedTurrets);
+                    gameState.enemyRace, gameState.getStrat().proxy, gameState.frameCount, existingOrPlannedTurrets,
+                    protossFEOrRobo);
 
             if (urgentOnly && !hasThreat && !proactiveChoke) {
                 return BrainStatus.FAILURE;

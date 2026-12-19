@@ -84,9 +84,43 @@ public class SquadMovement {
             double medianForwardProjPx,
             boolean hasCloseEnemies,
             boolean currentlyWaiting) {
+        return shouldWaitForStragglersWithHysteresis(
+                unitForwardProjPx, medianForwardProjPx, hasCloseEnemies, currentlyWaiting, MAX_STRAGGLER_LEAD_PX);
+    }
+
+    public static boolean shouldWaitForStragglersWithHysteresis(
+            double unitForwardProjPx,
+            double medianForwardProjPx,
+            boolean hasCloseEnemies,
+            boolean currentlyWaiting,
+            double maxLeadPx) {
         if (hasCloseEnemies) return false;
-        double threshold = currentlyWaiting ? (MAX_STRAGGLER_LEAD_PX - 70.0) : MAX_STRAGGLER_LEAD_PX;
+        double threshold = currentlyWaiting ? (maxLeadPx - 70.0) : maxLeadPx;
         return (unitForwardProjPx - medianForwardProjPx) > threshold;
+    }
+
+    /**
+     * Scales cohesion radii (regroup-to-center and vanguard pacing) with the number of ground units.
+     * A 40+ unit bio ball naturally spans far more than 280px, so fixed radii kept yanking the outer
+     * ring back to the center every frame, making big armies crawl and pile up inside chokes.
+     */
+    public static double scaleCohesionRadiusForSquadSize(double basePx, int groundUnits) {
+        int extra = Math.max(0, groundUnits - 6);
+        return Math.min(basePx * 2.2, basePx + 22.0 * Math.sqrt(extra));
+    }
+
+    /**
+     * Units that already passed a choke (different BWEM area than the squad center) and are ahead
+     * of the median must never be pulled back through it: that two-way traffic is what jams chokes.
+     * They hold on the far side instead while the rest of the squad flows through.
+     */
+    public static boolean isAheadAcrossChoke(
+            boolean differentAreaThanCenter,
+            double unitForwardProjPx,
+            double medianForwardProjPx,
+            boolean hasCloseEnemies) {
+        if (hasCloseEnemies || !differentAreaThanCenter) return false;
+        return unitForwardProjPx >= medianForwardProjPx;
     }
 
     /**

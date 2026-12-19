@@ -59,6 +59,21 @@ public class SquadMovementTest {
         assertTrue(SquadMovement.shouldWaitForStragglersWithHysteresis(280.0, 100.0, false, true));
         assertFalse(SquadMovement.shouldWaitForStragglersWithHysteresis(240.0, 100.0, false, true));
 
+        // Cohesion radius scales with ground squad size (big bio balls must not be yanked to center)
+        assertEquals(280.0, SquadMovement.scaleCohesionRadiusForSquadSize(280.0, 6), 0.001);
+        double r40 = SquadMovement.scaleCohesionRadiusForSquadSize(280.0, 40);
+        assertTrue(r40 > 380.0 && r40 <= 280.0 * 2.2, "40-unit army should tolerate ~400px spread");
+        assertEquals(280.0 * 2.2, SquadMovement.scaleCohesionRadiusForSquadSize(280.0, 500), 0.001);
+        assertFalse(SquadMovement.shouldRegroupUnitToCenter(350.0, false,
+                SquadMovement.scaleCohesionRadiusForSquadSize(280.0, 40),
+                SquadMovement.scaleCohesionRadiusForSquadSize(180.0, 40)));
+
+        // Units ahead across a choke hold instead of being pulled back through it
+        assertTrue(SquadMovement.isAheadAcrossChoke(true, 150.0, 20.0, false));
+        assertFalse(SquadMovement.isAheadAcrossChoke(true, -50.0, 20.0, false), "Laggers behind still regroup");
+        assertFalse(SquadMovement.isAheadAcrossChoke(false, 150.0, 20.0, false));
+        assertFalse(SquadMovement.isAheadAcrossChoke(true, 150.0, 20.0, true), "Never while in combat");
+
         // Bunker boarding guard: never spam rightClick into a full Bunker (4/4)
         assertFalse(ecgberht.SquadManager.shouldOrderMarineIntoBunker(4, false, false, 30));
         assertFalse(ecgberht.SquadManager.shouldOrderMarineIntoBunker(2, true, false, 30));

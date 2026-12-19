@@ -421,6 +421,11 @@ public class ScoutBunkerTurretRaidTest {
         assertFalse(ecgberht.BehaviourTrees.Build.ChooseBay.needsProactiveTvPBay(Race.Protoss, false, 24 * 200, true, true, false, 2));
         assertFalse(ecgberht.BehaviourTrees.Build.ChooseBay.needsProactiveTvPBay(Race.Protoss, false, 24 * 300, false, true, true, 2));
         assertFalse(ecgberht.BehaviourTrees.Build.ChooseBay.needsProactiveTvPBay(Race.Protoss, true, 24 * 330, true, true, true, 2));
+        // Nexus-first / Robo without Citadel: blind anti-DT Bay delayed from 05:00 to 06:15
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseBay.needsProactiveTvPBay(Race.Protoss, false, 24 * 304, true, true, false, 2, true));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseBay.needsProactiveTvPBay(Race.Protoss, false, 24 * 375, true, true, false, 2, true));
+        // Scouted Citadel still triggers immediately
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseBay.needsProactiveTvPBay(Race.Protoss, false, 24 * 250, true, true, true, 2, true));
 
         // Urgent Science Facility yields when under active base attack with low minerals/army
         assertTrue(ecgberht.BehaviourTrees.Build.ChooseScience.shouldAllowUrgentScienceFacility(true, false, 200, 8));
@@ -451,6 +456,9 @@ public class ScoutBunkerTurretRaidTest {
         assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 315, 1));
         assertTrue(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Zerg, false, 24 * 270, 0));
         assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, true, 24 * 350, 0));
+        // Nexus-first / Robo Protoss without Citadel: no blind choke turret at 05:15
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 330, 0, true));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 390, 0, true));
 
         // Urgent ComSat (allows 2nd ComSat under cloaked threat) & SCV yield for 1st ComSat
         assertTrue(ecgberht.BehaviourTrees.AddonBuild.ChooseComsatStation.shouldAllowUrgentComsat(false, false, 18));
