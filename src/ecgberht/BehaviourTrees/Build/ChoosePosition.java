@@ -31,6 +31,45 @@ public class ChoosePosition extends BrainAction {
     }
 
     /**
+     * Prevents skipping our natural expansion for the 3rd base on a single-frame transient
+     * !isBuildable check when expanding to our 2nd base. Only skips the natural if an actual
+     * enemy building occupies the site or it was recently destroyed.
+     */
+    public static boolean shouldSkipExpansionForUnbuildableTile(
+            boolean isNatural,
+            int ownedCCCount,
+            boolean isVisible,
+            boolean isBuildable,
+            boolean hasEnemyBuildingOnSite,
+            boolean recentlyDestroyed) {
+        if (!isVisible || isBuildable) return false;
+        if (isNatural && ownedCCCount <= 1 && !hasEnemyBuildingOnSite && !recentlyDestroyed) {
+            return false;
+        }
+        return true;
+    }
+
+    private boolean hasEnemyBuildingOnBaseFootprint(TilePosition baseTile) {
+        if (baseTile == null || gameState.unitStorage == null) return false;
+        int bx = baseTile.getX();
+        int by = baseTile.getY();
+        int bw = UnitType.Terran_Command_Center.tileWidth();
+        int bh = UnitType.Terran_Command_Center.tileHeight();
+        for (UnitInfo ui : gameState.unitStorage.getEnemyUnits().values()) {
+            if (ui == null || ui.unitType == null || !ui.unitType.isBuilding() || !ui.lastPositionValid) continue;
+            TilePosition ut = ui.visible && ui.tileposition != null ? ui.tileposition : ui.lastTileposition;
+            if (ut == null) continue;
+            int ux = ut.getX();
+            int uy = ut.getY();
+            int uw = ui.unitType.tileWidth();
+            int uh = ui.unitType.tileHeight();
+            boolean overlaps = ux < bx + bw && ux + uw > bx && uy < by + bh && uy + uh > by;
+            if (overlaps) return true;
+        }
+        return false;
+    }
+
+    /**
      * Pure expansion base scorer (lower is better): favors the natural for the 2nd base,
      * and for 3rd+ bases balances proximity to our main with safety away from the enemy
      * and avoidance of contested or recently destroyed expansion sites.
@@ -305,8 +344,16 @@ public class ChoosePosition extends BrainAction {
                 }
                 List<Base> remove = new ArrayList<>();
                 for (Base b : valid) {
-                    if (gameState.getGame().getBWMap().isVisible(b.getLocation())
-                            && !gameState.getGame().getBWMap().isBuildable(b.getLocation(), true)) {
+                    boolean isNatBase = gameState.naturalArea != null && gameState.naturalArea.equals(b.getArea());
+                    boolean isVisible = gameState.getGame().getBWMap().isVisible(b.getLocation());
+                    boolean isBuildable = !isVisible || gameState.getGame().getBWMap().isBuildable(b.getLocation(), true);
+                    boolean hasEnemyBuildingOnSite = isNatBase && !isBuildable
+                            && hasEnemyBuildingOnBaseFootprint(b.getLocation());
+                    boolean recentlyDestroyed = isNatBase
+                            && ecgberht.BuildingMap.isBaseRecentlyDestroyed(b.getLocation(), gameState.frameCount);
+                    if (shouldSkipExpansionForUnbuildableTile(
+                            isNatBase, gameState.CCs.size(), isVisible, isBuildable,
+                            hasEnemyBuildingOnSite, recentlyDestroyed)) {
                         remove.add(b);
                         continue;
                     }

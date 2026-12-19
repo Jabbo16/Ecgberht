@@ -206,6 +206,12 @@ public class ScoutBunkerTurretRaidTest {
         assertTrue(safeThird < enemySideThird, "3rd base away from enemy should beat closer expansion toward enemy");
         assertTrue(safeThird < destroyedThird, "Safe expansion should beat recently destroyed CC site");
 
+        // Do not skip natural for 3rd base on transient !isBuildable while on 1 CC without enemy building
+        assertFalse(ChoosePosition.shouldSkipExpansionForUnbuildableTile(true, 1, true, false, false, false));
+        assertTrue(ChoosePosition.shouldSkipExpansionForUnbuildableTile(true, 1, true, false, true, false));
+        assertTrue(ChoosePosition.shouldSkipExpansionForUnbuildableTile(true, 1, true, false, false, true));
+        assertTrue(ChoosePosition.shouldSkipExpansionForUnbuildableTile(false, 1, true, false, false, false));
+
         // Destroyed CC cooldown tracking
         TilePosition lostThird = new TilePosition(5, 36);
         BuildingMap.markDestroyedCCBase(lostThird, 10000, 24 * 60 * 3);
