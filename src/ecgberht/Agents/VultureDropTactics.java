@@ -54,6 +54,10 @@ public class VultureDropTactics {
         if (stratName == null) return false;
         return "FullMech".equals(stratName)
                 || "MechGreedyFE".equals(stratName)
+                || "SiegeExpand".equals(stratName)
+                || "TwoFacVultureTank".equals(stratName)
+                || "OneFacFE".equals(stratName)
+                || "OneOneOne".equals(stratName)
                 || "VultureRush".equals(stratName)
                 || stratName.contains("BioMech");
     }

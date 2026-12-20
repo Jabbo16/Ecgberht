@@ -55,11 +55,11 @@ public class ChooseAcademy extends BrainAction {
             if (urgentOnly && !strat.buildUnits.contains(UnitType.Terran_Academy) && !urgentCloakThreat) {
                 return BrainStatus.FAILURE;
             }
-            if (urgentOnly && (strat.name.equals("FullMech") || strat.name.equals("MechGreedyFE"))
+            if (urgentOnly && (strat.name.equals("FullMech") || strat.name.equals("MechGreedyFE") || strat.isMechStrategy())
                     && !urgentCloakThreat) {
                 return BrainStatus.FAILURE;
             }
-            if (strat.name.equals("FullMech") || strat.name.equals("MechGreedyFE")) {
+            if (strat.name.equals("FullMech") || strat.name.equals("MechGreedyFE") || strat.isMechStrategy()) {
                 if (shouldBuildMechAcademy(
                         gameState.CCs.size(),
                         gameState.tech.Fs.size(),

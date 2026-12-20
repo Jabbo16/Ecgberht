@@ -58,7 +58,12 @@ public class FloatingBarracksTactics {
     }
 
     public static boolean isMechStrategy(String stratName) {
-        return "FullMech".equals(stratName) || "MechGreedyFE".equals(stratName);
+        return "FullMech".equals(stratName)
+                || "MechGreedyFE".equals(stratName)
+                || "SiegeExpand".equals(stratName)
+                || "TwoFacVultureTank".equals(stratName)
+                || "OneFacFE".equals(stratName)
+                || "OneOneOne".equals(stratName);
     }
 
     /**

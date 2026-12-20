@@ -3,6 +3,7 @@ import ecgberht.brain.*;
 
 import ecgberht.GameState;
 import ecgberht.IntelligenceAgency;
+import ecgberht.Strategy;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
@@ -28,7 +29,8 @@ public class ChoosePort extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            String strat = gameState.getStrat().name;
+            Strategy strategy = gameState.getStrat();
+            String strat = strategy.name;
             int totalPort = Util.countBuildingAll(UnitType.Terran_Starport);
             boolean urgentDtPort = IntelligenceAgency.enemyHasType(UnitType.Protoss_Dark_Templar) && totalPort == 0;
             if (urgentOnly) {
@@ -36,8 +38,8 @@ public class ChoosePort extends BrainAction {
                     return BrainStatus.FAILURE;
                 }
             }
-            if (!urgentDtPort && (strat.equals("FullMech") || strat.equals("MechGreedyFE"))) {
-                if (Util.getNumberCCs() < 2) return BrainStatus.FAILURE;
+            if (!urgentDtPort && (strat.equals("FullMech") || strat.equals("MechGreedyFE") || strategy.isMechStrategy())) {
+                if (!"OneOneOne".equals(strat) && Util.getNumberCCs() < 2) return BrainStatus.FAILURE;
                 Player self = gameState.getPlayer();
                 if (totalPort >= 1 &&
                         !self.isResearching(TechType.Tank_Siege_Mode) && !self.hasResearched(TechType.Tank_Siege_Mode)) {

@@ -22,6 +22,11 @@ public class ChooseMarine extends BrainAction {
     public BrainStatus execute() {
         try {
             if (!gameState.tech.MBs.isEmpty() && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Marine)) {
+                if (gameState.isOpeningActive()
+                        && ecgberht.Openings.OpeningExecutor.shouldCapMarines(
+                                gameState.getStrat().getOpeningPlan(), gameState.buildOpeningSnapshot())) {
+                    return BrainStatus.FAILURE;
+                }
                 String strat = gameState.getStrat().name;
                 boolean wantsTanks = gameState.getStrat().trainUnits.contains(UnitType.Terran_Siege_Tank_Tank_Mode);
                 int totalTanks = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
@@ -59,7 +64,9 @@ public class ChooseMarine extends BrainAction {
                         gameState.mil.defense)) {
                     return BrainStatus.FAILURE;
                 }
-                if ((strat.equals("FullMech") || strat.equals("MechGreedyFE") || strat.equals("2PortWraith") || strat.equals("TwoPortWraith"))
+                if ((strat.equals("FullMech") || strat.equals("MechGreedyFE")
+                        || gameState.getStrat().isMechStrategy()
+                        || strat.equals("2PortWraith") || strat.equals("TwoPortWraith"))
                         && marines > (gameState.enemyRace == Race.Zerg ? 4 : 2) && !gameState.mil.defense)
                     return BrainStatus.FAILURE;
                 if (strat.equals("VultureRush") && marines > 2 && !gameState.mil.defense)

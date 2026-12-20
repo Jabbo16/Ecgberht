@@ -59,9 +59,24 @@ public class ChooseArmory extends BrainAction {
             boolean siegeResearched,
             boolean siegeResearching,
             boolean delayNonEssentialTech) {
+        boolean pureMech = "FullMech".equals(stratName) || "MechGreedyFE".equals(stratName)
+                || "SiegeExpand".equals(stratName) || "TwoFacVultureTank".equals(stratName)
+                || "OneFacFE".equals(stratName) || "OneOneOne".equals(stratName);
+        return canStartStandardArmory(
+                stratName, factoryCount, facForArmory, siegeResearched, siegeResearching, delayNonEssentialTech, pureMech);
+    }
+
+    public static boolean canStartStandardArmory(
+            String stratName,
+            int factoryCount,
+            int facForArmory,
+            boolean siegeResearched,
+            boolean siegeResearching,
+            boolean delayNonEssentialTech,
+            boolean isMechStrategy) {
         if (factoryCount <= 0 || factoryCount < facForArmory) return false;
         if (delayNonEssentialTech) return false;
-        boolean pureMech = "FullMech".equals(stratName) || "MechGreedyFE".equals(stratName);
+        boolean pureMech = isMechStrategy || "FullMech".equals(stratName) || "MechGreedyFE".equals(stratName);
         if (pureMech) {
             return siegeResearched || siegeResearching;
         }
@@ -96,7 +111,8 @@ public class ChooseArmory extends BrainAction {
                         gameState.getStrat().facForArmory,
                         siegeResearched,
                         siegeResearching,
-                        delayNonEssential)) {
+                        delayNonEssential,
+                        gameState.getStrat().isMechStrategy())) {
                     return BrainStatus.FAILURE;
                 }
             }

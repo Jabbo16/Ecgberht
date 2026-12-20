@@ -273,7 +273,7 @@ public class MacroManager {
         ctx.stratName = strat.name;
         ctx.proxy = strat.proxy;
         ctx.isBioMech = strat.name.contains("BioMech");
-        ctx.isMech = strat.name.equals("FullMech") || strat.name.equals("MechGreedyFE");
+        ctx.isMech = strat.isMechStrategy();
         ctx.raxPerCC = strat.raxPerCC;
         ctx.facPerCC = strat.facPerCC;
         ctx.portPerCC = strat.portPerCC;
@@ -496,10 +496,11 @@ public class MacroManager {
                     && ctx.supplyLeft > 0;
         }
 
-        // Dedicated 2-Factory openings (JoyORush, TheNitekat, VultureRush)
+        // Dedicated 2-Factory openings (JoyORush, TheNitekat, VultureRush, TwoFacVultureTank)
         boolean twoFacOpener = "JoyORush".equals(ctx.stratName)
                 || "TheNitekat".equals(ctx.stratName)
-                || "VultureRush".equals(ctx.stratName);
+                || "VultureRush".equals(ctx.stratName)
+                || "TwoFacVultureTank".equals(ctx.stratName);
         if (twoFacOpener && currentTotal == 1) {
             if (ctx.pendingFactories > 0) return false;
             return ctx.miningWorkers >= 11
@@ -582,7 +583,12 @@ public class MacroManager {
         if (totalFactories <= 0) return 0;
         if ("VultureRush".equals(stratName) || "TheNitekat".equals(stratName)) return 1;
         if (isBioMech) return totalFactories;
-        if ("FullMech".equals(stratName) || "MechGreedyFE".equals(stratName)) {
+        if ("FullMech".equals(stratName)
+                || "MechGreedyFE".equals(stratName)
+                || "SiegeExpand".equals(stratName)
+                || "TwoFacVultureTank".equals(stratName)
+                || "OneFacFE".equals(stratName)
+                || "OneOneOne".equals(stratName)) {
             return Math.max(1, (int) Math.ceil(totalFactories * 0.6));
         }
         return totalFactories;
@@ -654,6 +660,9 @@ public class MacroManager {
         if (ctx.underAttack || ctx.enemyIsRushing) return false;
         if ("14CC".equals(ctx.stratName)
                 || ctx.stratName.contains("GreedyFE")
+                || "OneRaxFE".equals(ctx.stratName)
+                || "SiegeExpand".equals(ctx.stratName)
+                || "OneFacFE".equals(ctx.stratName)
                 || ctx.iReallyWantToExpand) {
             return true;
         }
@@ -716,6 +725,8 @@ public class MacroManager {
      */
     public static boolean canTrainTankByRatio(String stratName, int totalTanks, int marines) {
         if (stratName != null && (stratName.equals("FullMech") || stratName.equals("MechGreedyFE")
+                || stratName.equals("SiegeExpand") || stratName.equals("TwoFacVultureTank")
+                || stratName.equals("OneFacFE") || stratName.equals("OneOneOne")
                 || stratName.equals("JoyORush") || stratName.equals("TheNitekat") || stratName.equals("VultureRush"))) {
             return true;
         }
@@ -978,6 +989,10 @@ public class MacroManager {
     public boolean isFactoryOpeningStrategy(String stratName) {
         return "FullMech".equals(stratName)
                 || "MechGreedyFE".equals(stratName)
+                || "SiegeExpand".equals(stratName)
+                || "TwoFacVultureTank".equals(stratName)
+                || "OneFacFE".equals(stratName)
+                || "OneOneOne".equals(stratName)
                 || "TwoPortWraith".equals(stratName)
                 || "VultureRush".equals(stratName)
                 || "JoyORush".equals(stratName)

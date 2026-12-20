@@ -457,7 +457,8 @@ public class ChoosePosition extends BrainAction {
                 boolean isGreedyOr14CC = gameState.getStrat().name.equals("MechGreedyFE")
                         || gameState.getStrat().name.equals("BioGreedyFE")
                         || gameState.getStrat().name.equals("14CC")
-                        || gameState.getStrat().name.equals("BioMechGreedyFE");
+                        || gameState.getStrat().name.equals("BioMechGreedyFE")
+                        || gameState.getStrat().isFastExpandOpening();
                 boolean enemyThreatAtNatural = false;
                 if (gameState.naturalChoke != null) {
                     org.openbw.bwapi4j.Position natChokePos = gameState.naturalChoke.getCenter().toPosition();

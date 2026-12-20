@@ -199,6 +199,39 @@ public class StrategyManager {
         if (getGs().naturalChoke != null) getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
     }
 
+    public Strategy createMidgameStrategy(String name) {
+        if (name == null) return null;
+        switch (name) {
+            case "FullMech":
+                return new FullMech();
+            case "BioGreedyFE":
+                return new BioGreedyFE();
+            case "BioMechFE":
+                return new BioMechFE();
+            case "FullBioFE":
+                return new FullBioFE();
+            case "FullBio":
+                return new FullBio();
+            case "BioMech":
+                return new BioMech();
+            case "MechGreedyFE":
+                return new MechGreedyFE();
+            case "BioMechGreedyFE":
+                return new BioMechGreedyFE();
+            default:
+                return null;
+        }
+    }
+
+    public static String chooseLurkerTransitionTarget(String stratName, int numCCs, int frameCount) {
+        if ((stratName != null && (stratName.contains("FE") || "OneRaxFE".equals(stratName) || "TwoRaxAcademy".equals(stratName)))
+                || numCCs >= 2
+                || frameCount >= 24 * 60 * 4) {
+            return "BioMechFE";
+        }
+        return "BioMech";
+    }
+
     /**
      * Pure gate deciding when pure-Bio TvZ strategies should transition into BioMech (Siege Tanks
      * + Siege Mode) against Lurker tech so gas is converted into long-range Lurker counters instead
@@ -211,7 +244,11 @@ public class StrategyManager {
             int academies,
             int barracks) {
         if (enemyRace != Race.Zerg || !enemyHasLurkerTech || stratName == null) return false;
-        if (!("FullBio".equals(stratName) || "FullBioFE".equals(stratName) || "BioGreedyFE".equals(stratName))) {
+        if (!("FullBio".equals(stratName)
+                || "FullBioFE".equals(stratName)
+                || "BioGreedyFE".equals(stratName)
+                || "OneRaxFE".equals(stratName)
+                || "TwoRaxAcademy".equals(stratName))) {
             return false;
         }
         return academies >= 1 && barracks >= 2;

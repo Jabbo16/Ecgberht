@@ -412,7 +412,8 @@ public class IntelligenceAgency {
             Util.sendText("Bad zerg!, bad!");
             getGs().playSound("rushed.mp3");
             String strat = getGs().getStrat().name;
-            if (strat.contains("GreedyFE") || strat.equals("14CC")) { // TODO cancel 14CC??
+            if (strat.contains("GreedyFE") || strat.equals("14CC") || strat.equals("OneRaxFE")) { // TODO cancel 14CC??
+                getGs().openingFinished = true;
                 getGs().setStrat(new FullBio());
                 getGs().mil.defendPosition = getRushDefenseAnchor();
                 Ecgberht.transition();
@@ -432,7 +433,11 @@ public class IntelligenceAgency {
         if (currentStratName == null) return null;
         if (currentStratName.contains("GreedyFE")
                 || currentStratName.equals("FullMech")
-                || currentStratName.equals("14CC")) {
+                || currentStratName.equals("14CC")
+                || currentStratName.equals("SiegeExpand")
+                || currentStratName.equals("OneFacFE")
+                || currentStratName.equals("OneOneOne")
+                || currentStratName.equals("TwoFacVultureTank")) {
             return "BioMech";
         }
         return null;
@@ -594,12 +599,8 @@ public class IntelligenceAgency {
             Util.sendText(drones == 10 || foundExtractor ? "Nice Overpool" : "Nice 9 pool");
             getGs().getStrat().bunker = true;
             String strat = getGs().getStrat().name;
-            if (strat.equals("14CC")) { // TODO cancel 14CC??
-                getGs().setStrat(new FullBio());
-                getGs().mil.defendPosition = getRushDefenseAnchor();
-                Ecgberht.transition();
-            }
-            if (strat.contains("GreedyFE")) { // TODO cancel FE??
+            if (strat.equals("14CC") || strat.contains("GreedyFE") || strat.equals("OneRaxFE")) { // TODO cancel 14CC??
+                getGs().openingFinished = true;
                 getGs().setStrat(new FullBio());
                 getGs().mil.defendPosition = getRushDefenseAnchor();
                 Ecgberht.transition();

@@ -215,6 +215,35 @@ public class Ecgberht implements BWEventListener {
                 gs.setStrat(new BioMechFE());
                 transition();
             }
+            if (!gs.openingFinished && gs.getStrat() != null && gs.getStrat().getOpeningPlan() != null) {
+                ecgberht.Openings.OpeningPlan plan = gs.getStrat().getOpeningPlan();
+                ecgberht.Openings.OpeningSnapshot snap = gs.buildOpeningSnapshot();
+                if (ecgberht.Openings.OpeningExecutor.shouldAbortOpening(plan, snap)) {
+                    gs.openingFinished = true;
+                    Strategy pivot = gs.enemyRace == Race.Zerg ? new FullBio() : new BioMech();
+                    pivot.bunker = true;
+                    Util.sendText("Aborting opening " + gs.getStrat().name + " to " + pivot.name + " due to pressure");
+                    gs.setStrat(pivot);
+                    transition();
+                } else if (ecgberht.Openings.OpeningExecutor.isOpeningComplete(plan, snap)) {
+                    gs.openingFinished = true;
+                    String targetName = gs.getStrat().getMidgameTransitionName(gs.enemyRace);
+                    if (targetName != null && !targetName.equals(gs.getStrat().name)) {
+                        boolean enemyLurker = gs.enemyRace == Race.Zerg && (
+                                IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.LurkerRush
+                                || IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg)
+                                || (IntelligenceAgency.enemyHasType(UnitType.Zerg_Lair)
+                                        && IntelligenceAgency.enemyHasType(UnitType.Zerg_Hydralisk_Den)));
+                        if (enemyLurker) targetName = "BioMechFE";
+                        Strategy next = gs.scipio.createMidgameStrategy(targetName);
+                        if (next != null) {
+                            Util.sendText("Opening " + gs.getStrat().name + " complete, transitioning to " + next.name);
+                            gs.setStrat(next);
+                            transition();
+                        }
+                    }
+                }
+            }
             boolean enemyLurkerTech = IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.LurkerRush
                     || IntelligenceAgency.enemyHasType(UnitType.Zerg_Lurker, UnitType.Zerg_Lurker_Egg)
                     || (IntelligenceAgency.enemyHasType(UnitType.Zerg_Lair)
@@ -225,7 +254,10 @@ public class Ecgberht implements BWEventListener {
                     enemyLurkerTech,
                     Util.countBuildingAll(UnitType.Terran_Academy),
                     Util.countBuildingAll(UnitType.Terran_Barracks))) {
-                Strategy next = gs.getStrat().name.contains("FE") ? new BioMechFE() : new BioMech();
+                String target = StrategyManager.chooseLurkerTransitionTarget(
+                        gs.getStrat().name, Util.getNumberCCs(), gs.frameCount);
+                Strategy next = "BioMechFE".equals(target) ? new BioMechFE() : new BioMech();
+                gs.openingFinished = true;
                 Util.sendText("Transitioning to " + next.name + " vs Lurkers");
                 gs.setStrat(next);
                 transition();
@@ -346,17 +378,18 @@ public class Ecgberht implements BWEventListener {
         ChooseScience cSciUrg = new ChooseScience("Choose Urgent Science Facility", gs, true);
         ChooseBarracks cBarUrg = new ChooseBarracks("Choose Urgent Barracks", gs, true);
 
-        BrainSelector chooseUrgentBuilding = new BrainSelector("Choose Urgent Building", cSup, cBun, cTurUrg);
-        chooseUrgentBuilding.addSubNode(cBayUrg);
-        chooseUrgentBuilding.addSubNode(cEUrg);
-        chooseUrgentBuilding.addSubNode(cRefUrg);
-        chooseUrgentBuilding.addSubNode(cNB);
-        chooseUrgentBuilding.addSubNode(cAcaUrg);
-        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Factory)) chooseUrgentBuilding.addSubNode(cFarUrg);
-        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Armory)) chooseUrgentBuilding.addSubNode(cArmUrg);
-        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Starport)) chooseUrgentBuilding.addSubNode(cPorUrg);
-        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Science_Facility)) chooseUrgentBuilding.addSubNode(cSciUrg);
-        chooseUrgentBuilding.addSubNode(cBarUrg);
+        ChooseOpeningBuilding cOpen = new ChooseOpeningBuilding("Choose Opening Building", gs);
+        BrainSelector chooseUrgentBuilding = new BrainSelector("Choose Urgent Building", cSup, cBun, cTurUrg, cOpen);
+        BrainCondition bayGate = new BrainCondition("Urgent Bay Gate", () -> !gs.isOpeningActive() || IntelligenceAgency.enemyHasAirOrCloakedThreats());
+        chooseUrgentBuilding.addSubNode(new BrainSequence("Gated Urgent Bay", bayGate, cBayUrg));
+        BrainSelector standardUrgentSelector = new BrainSelector("Standard Urgent Selector", cEUrg, cRefUrg, cNB, cAcaUrg);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Factory)) standardUrgentSelector.addSubNode(cFarUrg);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Armory)) standardUrgentSelector.addSubNode(cArmUrg);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Starport)) standardUrgentSelector.addSubNode(cPorUrg);
+        if (gs.getStrat().buildUnits.contains(UnitType.Terran_Science_Facility)) standardUrgentSelector.addSubNode(cSciUrg);
+        standardUrgentSelector.addSubNode(cBarUrg);
+        chooseUrgentBuilding.addSubNode(new BrainSequence("Standard Urgent Buildings",
+                new BrainCondition("No Active Opening", () -> !gs.isOpeningActive()), standardUrgentSelector));
 
         ChoosePosition cpUrg = new ChoosePosition("Choose Position Urgent", gs);
         ChooseWorker cwUrg = new ChooseWorker("Choose Worker Urgent", gs);
@@ -375,6 +408,7 @@ public class Ecgberht implements BWEventListener {
 
         // Tier 3: Macro buildings (runs AFTER trainTree; strict cash, never preempts urgent buildings)
         BrainCondition noPendingUrgent = new BrainCondition("No Pending Urgent Building", () -> gs.chosenToBuild == UnitType.None);
+        BrainCondition openingDoneForMacro = new BrainCondition("Opening Done For Macro", () -> !gs.isOpeningActive());
         ChooseNothingBuilding cNBMacro = new ChooseNothingBuilding("Choose Nothing Macro", gs);
         ChooseExpand cEMacro = new ChooseExpand("Choose Macro Expansion", gs, false);
         ChooseTurret cTurMacro = new ChooseTurret("Choose Macro Turret", gs, false);
@@ -401,7 +435,7 @@ public class Ecgberht implements BWEventListener {
         CheckResourcesBuilding crbMacro = new CheckResourcesBuilding("Check Cash Macro", gs, false);
         Move mMacro = new Move("Move Macro Building", gs);
 
-        BrainSequence macroMove = new BrainSequence("MacroBuildMove", noPendingUrgent, chooseMacroBuilding, cpMacro, cwMacro, crbMacro, mMacro);
+        BrainSequence macroMove = new BrainSequence("MacroBuildMove", noPendingUrgent, openingDoneForMacro, chooseMacroBuilding, cpMacro, cwMacro, crbMacro, mMacro);
         macroBuildTree = new BrainTree("Macro Building Tree");
         macroBuildTree.addSubNode(macroMove);
     }

@@ -48,6 +48,12 @@ public class ChooseNothingTrain extends BrainAction {
                 gameState.chosenUnit = UnitType.None;
                 return BrainStatus.SUCCESS;
             }
+            if (gameState.isOpeningActive()
+                    && ecgberht.Openings.OpeningExecutor.shouldPauseTrainingForNextStep(
+                            gameState.getStrat().getOpeningPlan(), gameState.buildOpeningSnapshot())) {
+                gameState.chosenUnit = UnitType.None;
+                return BrainStatus.SUCCESS;
+            }
             // Bio Builds and no Stim: only pause 0-gas production if Academy is idle, gas is ready/close, and not under defense
             boolean stim = gameState.getStrat().techToResearch.contains(TechType.Stim_Packs);
             if (ecgberht.Modules.MacroManager.shouldPauseForCriticalTech(

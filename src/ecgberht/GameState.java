@@ -49,6 +49,7 @@ public class GameState {
     public boolean firstScout = true;
     public boolean iReallyWantToExpand = false;
     public boolean islandExpand;
+    public boolean openingFinished = false;
     public boolean testScenarioMode = false;
         public Mechanical chosenUnitRepair = null;
     public BuildingMap map;
@@ -1648,7 +1649,7 @@ public class GameState {
         strat.wallNatural = false;
         if (!strat.proxy && !strat.name.toLowerCase().contains("proxy")
                 && !strat.name.toLowerCase().contains("bbs") && !learningManager.isNaughty()) {
-            boolean isFastExpand = strat.name.contains("FE") || strat.name.equals("14CC");
+            boolean isFastExpand = strat.isFastExpandOpening();
             if (enemyRace == Race.Zerg || enemyRace == Race.Unknown || enemyRace == Race.Protoss) {
                 strat.wallMain = true;
             } else if (enemyRace == Race.Terran && isFastExpand) {
@@ -1660,6 +1661,72 @@ public class GameState {
     public void setStrat(Strategy strat) {
         configureWalling(strat);
         scipio.strat = strat;
+        if (frameCount > 0) openingFinished = true;
+    }
+
+    public boolean isOpeningActive() {
+        return !openingFinished
+                && getStrat() != null
+                && getStrat().getOpeningPlan() != null
+                && !ecgberht.Openings.OpeningExecutor.isOpeningComplete(
+                        getStrat().getOpeningPlan(), buildOpeningSnapshot());
+    }
+
+    public ecgberht.Openings.OpeningSnapshot buildOpeningSnapshot() {
+        ecgberht.Openings.OpeningSnapshot snap = new ecgberht.Openings.OpeningSnapshot();
+        snap.frameCount = frameCount;
+        snap.supplyUsed = getPlayer().supplyUsed();
+        snap.availMinerals = macro.getAvailableMinerals(this);
+        snap.availGas = macro.getAvailableGas(this);
+        snap.marineCount = Util.countUnitTypeSelf(UnitType.Terran_Marine);
+
+        snap.totalCounts.put(UnitType.Terran_Supply_Depot, Util.countBuildingAll(UnitType.Terran_Supply_Depot));
+        snap.totalCounts.put(UnitType.Terran_Barracks, Util.countBuildingAll(UnitType.Terran_Barracks));
+        snap.totalCounts.put(UnitType.Terran_Refinery, Util.countBuildingAll(UnitType.Terran_Refinery));
+        snap.totalCounts.put(UnitType.Terran_Command_Center, Util.countBuildingAll(UnitType.Terran_Command_Center));
+        snap.totalCounts.put(UnitType.Terran_Factory, Util.countBuildingAll(UnitType.Terran_Factory));
+        snap.totalCounts.put(UnitType.Terran_Bunker, Util.countBuildingAll(UnitType.Terran_Bunker));
+        snap.totalCounts.put(UnitType.Terran_Academy, Util.countBuildingAll(UnitType.Terran_Academy));
+        snap.totalCounts.put(UnitType.Terran_Engineering_Bay, Util.countBuildingAll(UnitType.Terran_Engineering_Bay));
+        snap.totalCounts.put(UnitType.Terran_Starport, Util.countBuildingAll(UnitType.Terran_Starport));
+        snap.totalCounts.put(UnitType.Terran_Armory, Util.countBuildingAll(UnitType.Terran_Armory));
+
+        snap.completedCCs = CCs.size();
+        snap.completedBarracks = tech.MBs.size();
+        snap.completedFactories = tech.Fs.size();
+        snap.completedStarports = tech.Ps.size();
+
+        int free = 0;
+        for (Entry<VespeneGeyser, Boolean> entry : vespeneGeysers.entrySet()) {
+            if (!Boolean.TRUE.equals(entry.getValue())) free++;
+        }
+        snap.freeGeysers = free;
+
+        snap.underRealAttack = ecgberht.Modules.MacroManager.isUnderRealBaseAttack(this);
+        snap.enemyIsRushing = IntelligenceAgency.enemyIsRushing();
+
+        boolean natThreatened = false;
+        if (naturalArea != null && bwem != null && bwem.getMap() != null && unitStorage != null) {
+            Base natBase = BLs != null && BLs.size() > 1 ? BLs.get(1) : null;
+            for (UnitInfo e : unitStorage.getEnemyUnits().values()) {
+                if (e == null || !e.lastPositionValid || e.lastPosition == null || e.unitType == null) continue;
+                if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
+                if (!e.unitType.isBuilding() && !(e.unit instanceof Attacker)) continue;
+                if (frameCount - e.lastVisibleFrame > 24 * 15) continue;
+                Area eArea = e.lastTileposition != null && getGame() != null && getGame().getBWMap() != null
+                        && getGame().getBWMap().isValidPosition(e.lastTileposition)
+                        ? bwem.getMap().getArea(e.lastTileposition) : null;
+                if (naturalArea.equals(eArea)
+                        || (natBase != null && e.lastPosition.getDistance(natBase.getCenter()) <= 384)) {
+                    natThreatened = true;
+                    break;
+                }
+            }
+        }
+        snap.naturalThreatened = natThreatened;
+        snap.ccCancelCooldown = frameCount - lastCancelledCCFrame < 24 * 60;
+        snap.hasAvailableExpansion = BLs != null && BLs.size() > 1;
+        return snap;
     }
 
     MutablePair<MineralPatch, MineralPatch> getMineralWalkPatchesFortress(Base b) {
@@ -1708,7 +1775,13 @@ public class GameState {
     public static String choosePivotAfterEarlyCCCancel(
             String stratName, Race enemyRace, int completedCCs, int frameCount) {
         if (stratName == null || completedCCs > 1 || frameCount > 24 * 60 * 5) return null;
-        if (!"14CC".equals(stratName) && !stratName.contains("GreedyFE")) return null;
+        if (!"14CC".equals(stratName)
+                && !stratName.contains("GreedyFE")
+                && !"OneRaxFE".equals(stratName)
+                && !"SiegeExpand".equals(stratName)
+                && !"OneFacFE".equals(stratName)) {
+            return null;
+        }
         return enemyRace == Race.Zerg ? "FullBio" : "BioMech";
     }
 
