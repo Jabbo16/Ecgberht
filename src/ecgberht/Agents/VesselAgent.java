@@ -28,6 +28,32 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
     private Unit oldTarget;
     private int lastSpellCastFrame = -100;
     private static final int SPELL_CAST_COOLDOWN = 16;
+    private boolean retreatingForRepair = false;
+
+    public static final double FOLLOW_ENTER_DIST_PX = 260.0;
+    public static final double HOVER_ENTER_DIST_PX = 160.0;
+    public static final double KITE_EXIT_DIST_PX = 180.0;
+    public static final int REPAIR_RETREAT_HP = 110;
+    public static final int REPAIR_RESUME_HP = 180;
+
+    /**
+     * Pure hysteresis helper for Science Vessel FOLLOW <-> HOVER <-> KITE state selection.
+     */
+    public static Status choosePositionStatus(
+            Status currentStatus,
+            double distToCenterPx,
+            boolean hasAirEnemies,
+            boolean airThreatImmediate,
+            boolean simAirLose) {
+        if (hasAirEnemies) {
+            if (airThreatImmediate || simAirLose) return Status.KITE;
+            if (currentStatus == Status.KITE && distToCenterPx < KITE_EXIT_DIST_PX) return Status.KITE;
+            return distToCenterPx >= HOVER_ENTER_DIST_PX ? Status.FOLLOW : Status.HOVER;
+        }
+        if (currentStatus == Status.FOLLOW && distToCenterPx > HOVER_ENTER_DIST_PX) return Status.FOLLOW;
+        if (distToCenterPx >= FOLLOW_ENTER_DIST_PX) return Status.FOLLOW;
+        return Status.HOVER;
+    }
 
     /**
      * Pure scoring helper for Irradiate targets (adds high priority for Defilers & Ultralisks!).
@@ -179,9 +205,21 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
     }
 
     private void hover() {
-        Position attack = follow != null ? follow.attack : center;
-        if (attack == null || !getGs().getGame().getBWMap().isValidPosition(attack)) return;
-        UtilMicro.move(unit, attack);
+        if (center == null) return;
+        Position targetPos = center;
+        Position attack = follow != null ? follow.attack : null;
+        if (attack != null && center.getDistance(attack) > 32.0) {
+            double dx = attack.getX() - center.getX();
+            double dy = attack.getY() - center.getY();
+            double len = Math.hypot(dx, dy);
+            targetPos = Util.cropPosition(new Position(
+                    center.getX() + (int) Math.round((dx / len) * 80.0),
+                    center.getY() + (int) Math.round((dy / len) * 80.0)));
+        }
+        if (!getGs().getGame().getBWMap().isValidPosition(targetPos)) return;
+        if (unit.getPosition().getDistance(targetPos) > 48.0) {
+            UtilMicro.moveExact(unit, targetPos);
+        }
     }
 
     private Position chooseFallbackAllyPosition() {
@@ -462,15 +500,26 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             }
         }
         if ((status == Status.IRRADIATE || status == Status.DMATRIX || status == Status.EMP) && target != null) return;
+        int hp = unit.getHitPoints();
+        if (hp <= REPAIR_RETREAT_HP) retreatingForRepair = true;
+        else if (hp >= REPAIR_RESUME_HP) retreatingForRepair = false;
+        if (retreatingForRepair && !getGs().testScenarioMode) {
+            status = Status.RETREAT;
+            return;
+        }
         boolean needDetectionForCloaked = mySimMix.enemies.stream()
                 .anyMatch(e -> e != null && (e.unitType == UnitType.Protoss_Dark_Templar || e.burrowed || e.cloaked));
-        if (!mySimAir.enemies.isEmpty()) {
-            if (unit.isUnderAttack() || chasenByScourge || sporeColony) status = Status.KITE;
-            else if (Util.broodWarDistance(unit.getPosition(), center) >= 100) status = Status.FOLLOW;
-            else if (mySimAir.lose) status = Status.KITE;
-        } else if (mySimMix.lose && !needDetectionForCloaked) status = Status.RETREAT;
-        else if (Util.broodWarDistance(unit.getPosition(), center) >= 200) status = Status.FOLLOW;
-        else status = Status.HOVER;
+        double distToCenter = Util.broodWarDistance(unit.getPosition(), center);
+        if (mySimAir.enemies.isEmpty() && mySimMix.lose && !needDetectionForCloaked) {
+            status = Status.RETREAT;
+            return;
+        }
+        status = choosePositionStatus(
+                status,
+                distToCenter,
+                !mySimAir.enemies.isEmpty(),
+                unit.isUnderAttack() || chasenByScourge || sporeColony,
+                mySimAir.lose);
     }
 
     private void retreat() {
@@ -499,7 +548,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
         return this.unit.getId() - v1.getId();
     }
 
-    enum Status {DMATRIX, KITE, FOLLOW, IDLE, RETREAT, IRRADIATE, HOVER, EMP}
+    public enum Status {DMATRIX, KITE, FOLLOW, IDLE, RETREAT, IRRADIATE, HOVER, EMP}
 
 }
 

@@ -10,6 +10,7 @@ public class SquadMovement {
 
     public static final int REGROUP_MIN_HOLD_FRAMES = 32;
     public static final int ATTACK_MIN_HOLD_FRAMES = 24;
+    public static final int ADVANCE_MIN_HOLD_FRAMES = 12;
     public static final int DEFENSE_MIN_HOLD_FRAMES = 36;
     public static final int SMALL_SQUAD_MERGE_THRESHOLD = 8;
     public static final int MAX_STRAGGLER_LEAD_PX = 220;
@@ -40,6 +41,10 @@ public class SquadMovement {
                 && (desiredStatus == Squad.Status.IDLE || desiredStatus == Squad.Status.ADVANCE)
                 && framesSinceLastChange < ATTACK_MIN_HOLD_FRAMES) {
             return Squad.Status.ATTACK;
+        }
+        if (previousStatus == Squad.Status.ADVANCE && desiredStatus == Squad.Status.IDLE
+                && framesSinceLastChange < ADVANCE_MIN_HOLD_FRAMES) {
+            return Squad.Status.ADVANCE;
         }
         if (previousStatus == Squad.Status.DEFENSE && desiredStatus == Squad.Status.IDLE
                 && framesSinceLastChange < DEFENSE_MIN_HOLD_FRAMES) {
@@ -173,6 +178,19 @@ public class SquadMovement {
             return distToChokePx <= CHOKE_ARRIVAL_RADIUS_PX;
         }
         return distToChokePx <= CHOKE_ARRIVAL_RADIUS_PX;
+    }
+
+    /**
+     * Advances past a choke waypoint if the unit is within arrival radius OR is already
+     * meaningfully closer to the next waypoint than the choke center is (prevents yanking
+     * units backward around wide chokes).
+     */
+    public static boolean hasPassedChoke(
+            double distFromToChokePx,
+            double distFromToNextPx,
+            double distChokeToNextPx) {
+        if (distFromToChokePx <= CHOKE_ARRIVAL_RADIUS_PX) return true;
+        return distChokeToNextPx > 0.0 && distFromToNextPx + 32.0 < distChokeToNextPx;
     }
 
     /**

@@ -141,6 +141,11 @@ public class UtilMicro {
                 && currentFrame - prevFrame < 4) {
             return true;
         }
+        // Prevent consecutive-frame STOP -> ATTACK_POS thrashing (e.g. IDLE stop/attack edge)
+        if (prevFrame >= 0 && prevKind == CommandKind.STOP && newKind == CommandKind.ATTACK_POS
+                && currentFrame - prevFrame < 6) {
+            return true;
+        }
         // Never let generic ATTACK_POS overwrite a recent focus-fire ATTACK_UNIT order (stops Attack1 <-> AttackMove thrashing)
         if (prevFrame >= 0 && prevKind == CommandKind.ATTACK_UNIT && newKind == CommandKind.ATTACK_POS
                 && currentFrame - prevFrame < ATTACK_UNIT_TO_POS_HOLD_FRAMES) {
@@ -400,8 +405,16 @@ public class UtilMicro {
                         continue;
                     }
                     Position cpPos = cp.getCenter().toPosition();
-                    boolean hasNext = i < path.size() - 1;
-                    if (!SquadMovement.shouldAdvancePastChoke(from.getDistance(cpPos), hasNext)) {
+                    Position nextPos = to;
+                    for (int j = i + 1; j < path.size(); j++) {
+                        ChokePoint ncp = path.get(j);
+                        if (ncp != null && ncp.getCenter() != null && !ncp.isBlocked() && ncp.getBlockingNeutral() == null) {
+                            nextPos = ncp.getCenter().toPosition();
+                            break;
+                        }
+                    }
+                    if (!SquadMovement.hasPassedChoke(
+                            from.getDistance(cpPos), from.getDistance(nextPos), cpPos.getDistance(nextPos))) {
                         if (tm != null && tm.lineCrossesStaticBlocker(from, cpPos)) {
                             Position detourWp = getCachedGroundDetourWaypoint(tm, from, cpPos);
                             if (detourWp != null) return detourWp;
@@ -1098,6 +1111,9 @@ public class UtilMicro {
         if (isAlreadyStoppedOrder(u.getOrder())) return;
         CommandRecord prev = lastCommands.get(u.getId());
         if (prev != null && prev.kind == CommandKind.STOP && frame - prev.frame < getLatencyAdjustedCooldown(STOP_COOLDOWN_FRAMES)) {
+            return;
+        }
+        if (prev != null && prev.kind == CommandKind.ATTACK_POS && frame - prev.frame < 6) {
             return;
         }
         if (u.stop(false)) {

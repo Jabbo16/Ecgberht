@@ -214,6 +214,23 @@ public class Squad implements Comparable<Squad> {
         return center;
     }
 
+    /**
+     * Pure guard against choke-arrival deadlocks: never apply backward/lateral formation
+     * offsets (e.g. -120px SiegeTank, -60px Medic) to intermediate choke waypoints, which
+     * mathematically prevented units from ever arriving within the 112px choke radius.
+     */
+    public static boolean shouldApplyFormationOffset(double distUnitGoalToFinalAttackPx) {
+        return distUnitGoalToFinalAttackPx <= 160.0;
+    }
+
+    private Position resolveGoalWithOptionalFormation(UnitInfo u, Position unitGoal, Position finalAttack) {
+        if (unitGoal == null) return null;
+        if (finalAttack == null || shouldApplyFormationOffset(unitGoal.getDistance(finalAttack))) {
+            return getFormationPosition(u, unitGoal, false);
+        }
+        return unitGoal;
+    }
+
     private Position getFormationPosition(UnitInfo u, Position target) {
         return getFormationPosition(u, target, false);
     }
@@ -527,7 +544,7 @@ public class Squad implements Comparable<Squad> {
             double pushLen = Math.sqrt(pushDx * pushDx + pushDy * pushDy);
             // In push zone only when still advancing toward attack (>260px away) and a fresh threat lies ahead
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-                if (e == null || e.flying || e.lastPosition == null) continue;
+                if (e == null || e.flying || e.lastPosition == null || !e.lastPositionValid) continue;
                 boolean isGroundStatic = e.unitType == UnitType.Protoss_Photon_Cannon
                         || e.unitType == UnitType.Zerg_Sunken_Colony
                         || e.unitType == UnitType.Terran_Bunker;
@@ -537,7 +554,7 @@ public class Squad implements Comparable<Squad> {
                         || (!e.unitType.isBuilding() && e.unitType.canAttack() && e.visible));
                 if (!isGroundStatic && !isFreshMobile) continue;
                 double d = squadTankCenter.getDistance(e.lastPosition);
-                if (isGroundStatic && d <= TankMicro.SIEGE_KEEP_RANGE && squadSiegedTankCount > 0) {
+                if (isGroundStatic && d <= TankMicro.SIEGE_MAX_RANGE && squadSiegedTankCount > 0) {
                     squadTanksShellingStaticDef = true;
                 }
                 if (pushLen > 260.0 && d <= TankMicro.LEAPFROG_PUSH_ZONE_PX) {
@@ -742,9 +759,15 @@ public class Squad implements Comparable<Squad> {
                 break;
             case REGROUP:
                 if (squadTanksShellingStaticDef && squadTankCenter != null) {
-                    // Screen near our sieged tanks instead of walking into Cannons/Sunkens while tanks shell them
+                    // Screen near our sieged tanks instead of walking into Cannons/Sunkens,
+                    // while still firing at any enemy already inside weapon range.
                     if (u.getDistance(squadTankCenter) > 192) {
                         UtilMicro.attack((MobileUnit) u.unit, squadTankCenter);
+                    } else if (u.unit instanceof Attacker && !u.unit.isStartingAttack() && !u.unit.isAttackFrame()) {
+                        UnitInfo volley = findInRangeRetreatVolleyTarget(u);
+                        if (volley != null) {
+                            UtilMicro.attack(u, volley);
+                        }
                     }
                     return;
                 }
@@ -808,7 +831,7 @@ public class Squad implements Comparable<Squad> {
                     return;
                 } else if (attack != null || cachedAdvanceWaypoint != null) {
                     Position unitGoal = attack != null ? resolveUnitGroundGoal(u, attack) : cachedAdvanceWaypoint;
-                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, unitGoal, false));
+                    UtilMicro.attack((MobileUnit) u.unit, resolveGoalWithOptionalFormation(u, unitGoal, attack));
                 }
                 break;
         }
@@ -908,7 +931,7 @@ public class Squad implements Comparable<Squad> {
                     return;
                 } else if (attack != null || cachedAdvanceWaypoint != null) {
                     Position unitGoal = attack != null ? resolveUnitGroundGoal(u, attack) : cachedAdvanceWaypoint;
-                    UtilMicro.attack((MobileUnit) u.unit, getFormationPosition(u, unitGoal, false));
+                    UtilMicro.attack((MobileUnit) u.unit, resolveGoalWithOptionalFormation(u, unitGoal, attack));
                 }
                 break;
         }
@@ -1247,7 +1270,12 @@ public class Squad implements Comparable<Squad> {
                 : null;
         if (ctx.isSieged && siegeTarget == null) {
             ctx.hasAnyValidSiegeTarget = false;
+            if (state.noValidTargetSinceFrame < 0) state.noValidTargetSinceFrame = frame;
+        } else {
+            state.noValidTargetSinceFrame = -1;
         }
+        ctx.noValidTargetSinceFrame = state.noValidTargetSinceFrame;
+        ctx.currentlyStoppedInIdle = (u.currentOrder == Order.Stop || u.currentOrder == Order.PlayerGuard);
 
         TankMicro.TankAction action = TankMicro.decideAction(ctx);
         switch (action) {
@@ -1328,7 +1356,7 @@ public class Squad implements Comparable<Squad> {
                         UtilMicro.attack(st, resolveUnitGroundGoal(u, center));
                     } else if (attack != null || cachedAdvanceWaypoint != null) {
                         Position unitGoal = attack != null ? resolveUnitGroundGoal(u, attack) : cachedAdvanceWaypoint;
-                        UtilMicro.attack(st, getFormationPosition(u, unitGoal, false));
+                        UtilMicro.attack(st, resolveGoalWithOptionalFormation(u, unitGoal, attack));
                     }
                 }
                 break;
@@ -1415,7 +1443,11 @@ public class Squad implements Comparable<Squad> {
                     return;
                 }
             }
-            UtilMicro.heal(u, getFormationPosition(uInfo, advGoal, true));
+            if (attack == null || shouldApplyFormationOffset(advGoal.getDistance(attack))) {
+                UtilMicro.heal(u, getFormationPosition(uInfo, advGoal, true));
+            } else {
+                UtilMicro.heal(u, advGoal);
+            }
         } else if ((status == Status.ATTACK || status == Status.DEFENSE) && attack != null) {
             Position bioFront = getBioVanguardCenter();
             Position threatRef = getClosestVisibleCombatEnemyPos(bioFront != null ? bioFront : u.getPosition());

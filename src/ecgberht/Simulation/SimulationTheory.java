@@ -131,6 +131,7 @@ public class SimulationTheory {
         // Enemy Clusters
         List<UnitInfo> enemyUnits = new ArrayList<>();
         for (UnitInfo u : getGs().unitStorage.getEnemyUnits().values()) {
+            if (u == null || !u.lastPositionValid || u.lastPosition == null || u.unitType == null) continue;
             if (getGs().getStrat().proxy && u.unitType.isWorker() && (Util.isInOurBases(u) && !u.unit.isAttacking()))
                 continue;
             if (u.unitType == UnitType.Zerg_Larva || (u.unitType == UnitType.Zerg_Egg && !u.player.isNeutral()))
@@ -159,6 +160,35 @@ public class SimulationTheory {
     }
 
     /**
+     * Pure memory-safe validity check for cached enemy units inside combat simulations.
+     * Prevents wiping fogged enemy units on cached frames (raw BWAPI {@code unit.exists()}
+     * returns {@code false} for every fogged enemy), which previously caused 2-frame
+     * ATTACK -> ADVANCE and BaseScout Combat <-> Scout flickering.
+     */
+    public static boolean isCachedEnemyStillValid(
+            boolean stillTrackedInMemory,
+            boolean lastPositionValid,
+            boolean isStaticDefense,
+            boolean burrowed,
+            boolean isSiegedTank,
+            int framesSinceVisible) {
+        if (!stillTrackedInMemory || !lastPositionValid) return false;
+        return isStaticDefense || burrowed || isSiegedTank || framesSinceVisible <= 24 * 6;
+    }
+
+    private boolean isCachedEnemyValid(UnitInfo u, int frame) {
+        if (u == null || u.unit == null || u.unitType == null) return false;
+        boolean tracked = getGs().unitStorage.getEnemyUnits().containsKey(u.unit);
+        return isCachedEnemyStillValid(
+                tracked,
+                u.lastPositionValid,
+                Util.isStaticDefense(u.unitType),
+                u.burrowed,
+                u.unitType == UnitType.Terran_Siege_Tank_Siege_Mode,
+                frame - u.lastVisibleFrame);
+    }
+
+    /**
      * Main method that runs every frame
      * If needed creates the clusters and SimInfos and run the simulations on them
      */
@@ -169,14 +199,14 @@ public class SimulationTheory {
                 && frame - lastSimFrame < SIM_CACHE_INTERVAL_FRAMES
                 && frame > 0;
         if (canReuseCache) {
-            // Prune destroyed units from cached clusters/simulations
+            // Prune destroyed units from cached clusters/simulations using memory abstraction for enemies
             friendly.forEach(c -> c.units.removeIf(u -> u == null || u.unit == null || !u.unit.exists()));
             friendly.removeIf(c -> c.units.isEmpty());
-            enemies.forEach(c -> c.units.removeIf(u -> u == null || u.unit == null || !u.unit.exists()));
+            enemies.forEach(c -> c.units.removeIf(u -> !isCachedEnemyValid(u, frame)));
             enemies.removeIf(c -> c.units.isEmpty());
             simulations.forEach(s -> {
                 s.allies.removeIf(u -> u == null || u.unit == null || !u.unit.exists());
-                s.enemies.removeIf(u -> u == null || u.unit == null || !u.unit.exists());
+                s.enemies.removeIf(u -> !isCachedEnemyValid(u, frame));
             });
             if (!friendly.isEmpty()) {
                 getGs().sqManager.createSquads(friendly);

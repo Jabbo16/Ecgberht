@@ -28,7 +28,9 @@ public class TankMicro {
     public static final int SPLASH_RADIUS = 44;            // 40px splash + margin
     public static final int CHOKE_CLEARANCE = 96;          // keep chokes passable when sieging in IDLE
     public static final int IDLE_SIEGE_MAX_DIST = 240;     // siege when within 240px of defend pos
+    public static final int IDLE_STOP_HOLD_DIST = 180;     // hysteresis inner band before re-moving in IDLE
     public static final int IDLE_UNSIEGE_MIN_DIST = 360;   // only unsiege in IDLE if > 360px away (hysteresis)
+    public static final int SILENT_SIEGE_UNSIEGE_FRAMES = 24 * 6; // unsiege after 6s with no valid target to fire at
     public static final int LEAPFROG_PUSH_ZONE_PX = 680;   // begin staggered leapfrog within 680px of threats
     public static final int LEAPFROG_STEP_AHEAD_PX = 160;  // vanguard sieges once >= 160px ahead of rear siege line
     public static final int ESCORT_MAX_LEAD_PX = 200;      // escorts hold near tank line instead of overextending
@@ -52,6 +54,7 @@ public class TankMicro {
         public int lastSiegeFrame = -1000;
         public int lastUnsiegeFrame = -1000;
         public int lastThreatSeenFrame = -1000;
+        public int noValidTargetSinceFrame = -1;
     }
 
     public enum TankAction {
@@ -114,6 +117,8 @@ public class TankMicro {
         public int lastSiegeFrame = -1000;
         public int lastUnsiegeFrame = -1000;
         public int lastThreatSeenFrame = -1000;
+        public int noValidTargetSinceFrame = -1;
+        public boolean currentlyStoppedInIdle = false;
     }
 
     public static void resetStaticState() {
@@ -397,8 +402,15 @@ public class TankMicro {
                     // No target in siege range right now: stay sieged if threat hovers in keep range,
                     // a burrowed/undetected Lurker is remembered nearby (15s), within grace/hold lock,
                     // or > 50% of tanks are already transitioning.
-                    if (ctx.hasThreatInKeepRange || ctx.hasRememberedLurkerNearby || recentlySawThreat
-                            || holdLockActive || !canTransition) {
+                    boolean silentTooLong = ctx.noValidTargetSinceFrame >= 0
+                            && (ctx.frameCount - ctx.noValidTargetSinceFrame) >= SILENT_SIEGE_UNSIEGE_FRAMES
+                            && !ctx.hasHighPriorityStaticOrSiegedTarget
+                            && !ctx.hasRememberedLurkerNearby;
+                    if (!silentTooLong && (ctx.hasThreatInKeepRange || ctx.hasRememberedLurkerNearby || recentlySawThreat
+                            || holdLockActive || !canTransition)) {
+                        return TankAction.WAIT;
+                    }
+                    if (silentTooLong && !canTransition) {
                         return TankAction.WAIT;
                     }
                     return TankAction.UNSIEGE;
@@ -458,7 +470,7 @@ public class TankMicro {
                                 && !ctx.hasDangerousMeleeInsideMinRange) {
                             return TankAction.SIEGE;
                         }
-                        return TankAction.WAIT;
+                        return TankAction.MOVE_TO_POSITION;
                     }
                     return TankAction.MOVE_TO_POSITION;
                 }
@@ -539,7 +551,8 @@ public class TankMicro {
                     if (!ctx.hasMoveTarget) {
                         return TankAction.WAIT;
                     }
-                    if (ctx.distToMoveTarget > IDLE_SIEGE_MAX_DIST) {
+                    int idleMoveThreshold = ctx.currentlyStoppedInIdle ? IDLE_SIEGE_MAX_DIST : IDLE_STOP_HOLD_DIST;
+                    if (ctx.distToMoveTarget > idleMoveThreshold) {
                         return TankAction.MOVE_TO_POSITION;
                     }
                     // Within defensive zone: never siege right on top of a choke blocking our army!
@@ -552,7 +565,7 @@ public class TankMicro {
                         }
                         return TankAction.STOP;
                     }
-                    return TankAction.WAIT;
+                    return TankAction.MOVE_TO_POSITION;
                 }
         }
         return TankAction.WAIT;
