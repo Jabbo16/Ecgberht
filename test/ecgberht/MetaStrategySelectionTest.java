@@ -22,26 +22,31 @@ public class MetaStrategySelectionTest {
     }
 
     @Test
-    void activeMetaRosters_containProMetaAndExcludeCheeseAnd14CCVsZerg() {
+    void activeMetaRosters_containProMetaAndProxiesAndExcludeJoyORushAnd14CCVsZerg() {
         List<String> zerg = StrategyManager.getActiveMetaRoster(Race.Zerg);
-        assertEquals(Arrays.asList("OneRaxFE", "TwoRaxAcademy", "BioMechFE", "TwoPortWraith"), zerg);
+        assertEquals(Arrays.asList("OneRaxFE", "TwoRaxAcademy", "BioMechFE", "TwoPortWraith", "ProxyEightRax", "ProxyBBS"), zerg);
         assertFalse(zerg.contains("14CC"));
 
         List<String> terran = StrategyManager.getActiveMetaRoster(Race.Terran);
-        assertEquals(Arrays.asList("OneFacFE", "TwoFacVultureTank", "OneOneOne", "14CC"), terran);
+        assertEquals(Arrays.asList("OneFacFE", "TwoFacVultureTank", "OneOneOne", "14CC", "ProxyEightRax", "ProxyBBS"), terran);
 
         List<String> protoss = StrategyManager.getActiveMetaRoster(Race.Protoss);
-        assertEquals(Arrays.asList("SiegeExpand", "TwoFacVultureTank", "14CC", "OneOneOne"), protoss);
+        assertEquals(Arrays.asList("SiegeExpand", "TwoFacVultureTank", "14CC", "OneOneOne", "ProxyEightRax", "ProxyBBS"), protoss);
 
         List<String> unknown = StrategyManager.getActiveMetaRoster(Race.Unknown);
-        assertEquals(Arrays.asList("TwoRaxAcademy", "OneFacFE"), unknown);
+        assertEquals(Arrays.asList("TwoRaxAcademy", "OneFacFE", "ProxyBBS"), unknown);
         assertEquals(unknown, StrategyManager.getActiveMetaRoster(null));
 
         for (List<String> roster : Arrays.asList(zerg, terran, protoss, unknown)) {
-            assertFalse(roster.contains("ProxyEightRax"));
-            assertFalse(roster.contains("ProxyBBS"));
             assertFalse(roster.contains("JoyORush"));
         }
+
+        for (List<String> raceRoster : Arrays.asList(zerg, terran, protoss)) {
+            int size = raceRoster.size();
+            assertEquals("ProxyEightRax", raceRoster.get(size - 2));
+            assertEquals("ProxyBBS", raceRoster.get(size - 1));
+        }
+        assertTrue(unknown.contains("ProxyBBS"));
     }
 
     @Test
@@ -111,13 +116,17 @@ public class MetaStrategySelectionTest {
         for (int i = 0; i < 5; i++) history.add(game("BioMechFE", false));
         agg.put("BioMechFE", new MutablePair<>(1, 5));
 
-        // Give OneRaxFE and TwoPortWraith mediocre records so comparison is between TwoRaxAcademy and BioMechFE
+        // Give OneRaxFE, TwoPortWraith, ProxyEightRax, and ProxyBBS mediocre records so comparison is between TwoRaxAcademy and BioMechFE
         for (int i = 0; i < 3; i++) {
             history.add(game("OneRaxFE", false));
             history.add(game("TwoPortWraith", false));
+            history.add(game("ProxyEightRax", false));
+            history.add(game("ProxyBBS", false));
         }
         agg.put("OneRaxFE", new MutablePair<>(0, 3));
         agg.put("TwoPortWraith", new MutablePair<>(0, 3));
+        agg.put("ProxyEightRax", new MutablePair<>(0, 3));
+        agg.put("ProxyBBS", new MutablePair<>(0, 3));
 
         String bestBeforeSlump = StrategyManager.selectBestStrategyName(
                 StrategyManager.getActiveMetaRoster(Race.Zerg), agg, history, Race.Zerg, 4, false, 0.7);
@@ -227,5 +236,56 @@ public class MetaStrategySelectionTest {
         String tvz4 = StrategyManager.selectBestStrategyName(
                 Arrays.asList("TwoRaxAcademy", "14CC"), agg, history, Race.Zerg, 4, false, 0.7);
         assertEquals("TwoRaxAcademy", tvz4);
+    }
+
+    @Test
+    void proxyStrategies_selectedWhenWinningVsGreedyAndDroppedAfterRecentLosses() {
+        List<LearningManager.EnemyHistory.EnemyGame> history = new ArrayList<>();
+        Map<String, MutablePair<Integer, Integer>> agg = new HashMap<>();
+
+        // All non-proxy TvP openings and ProxyBBS have modest 1-3 records
+        for (String name : Arrays.asList("SiegeExpand", "TwoFacVultureTank", "14CC", "OneOneOne", "ProxyBBS")) {
+            history.add(game(Race.Protoss, name, true, IntelligenceAgency.EnemyStrats.ProtossFE));
+            for (int i = 0; i < 3; i++) {
+                history.add(game(Race.Protoss, name, false, IntelligenceAgency.EnemyStrats.ProtossFE));
+            }
+            agg.put(name, new MutablePair<>(1, 3));
+        }
+
+        // ProxyEightRax has a 5-0 recent record vs greedy ProtossFE
+        for (int i = 0; i < 5; i++) {
+            history.add(game(Race.Protoss, "ProxyEightRax", true, IntelligenceAgency.EnemyStrats.ProtossFE));
+        }
+        agg.put("ProxyEightRax", new MutablePair<>(5, 0));
+
+        String chosen = StrategyManager.selectBestStrategyName(
+                StrategyManager.getActiveMetaRoster(Race.Protoss), agg, history, Race.Protoss, 4, false, 0.7);
+        assertEquals("ProxyEightRax", chosen);
+
+        // Now give ProxyEightRax 900 legacy wins + 8 recent losses while SiegeExpand is 3-1
+        List<LearningManager.EnemyHistory.EnemyGame> slumpHistory = new ArrayList<>();
+        Map<String, MutablePair<Integer, Integer>> slumpAgg = new HashMap<>();
+        for (String name : Arrays.asList("TwoFacVultureTank", "14CC", "OneOneOne", "ProxyBBS")) {
+            slumpHistory.add(game(Race.Protoss, name, true, IntelligenceAgency.EnemyStrats.ProtossFE));
+            for (int i = 0; i < 3; i++) {
+                slumpHistory.add(game(Race.Protoss, name, false, IntelligenceAgency.EnemyStrats.ProtossFE));
+            }
+            slumpAgg.put(name, new MutablePair<>(1, 3));
+        }
+
+        slumpHistory.add(game(Race.Protoss, "SiegeExpand", false, IntelligenceAgency.EnemyStrats.ProtossFE));
+        for (int i = 0; i < 3; i++) {
+            slumpHistory.add(game(Race.Protoss, "SiegeExpand", true, IntelligenceAgency.EnemyStrats.ProtossFE));
+        }
+        slumpAgg.put("SiegeExpand", new MutablePair<>(3, 1));
+
+        for (int i = 0; i < 8; i++) {
+            slumpHistory.add(game(Race.Protoss, "ProxyEightRax", false, IntelligenceAgency.EnemyStrats.ProtossFE));
+        }
+        slumpAgg.put("ProxyEightRax", new MutablePair<>(900, 8));
+
+        String chosenAfterSlump = StrategyManager.selectBestStrategyName(
+                StrategyManager.getActiveMetaRoster(Race.Protoss), slumpAgg, slumpHistory, Race.Protoss, 4, false, 0.7);
+        assertNotEquals("ProxyEightRax", chosenAfterSlump);
     }
 }

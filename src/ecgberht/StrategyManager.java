@@ -72,16 +72,16 @@ public class StrategyManager {
     }
 
     public static List<String> getActiveMetaRoster(Race enemyRace) {
-        if (enemyRace == null) return Arrays.asList("TwoRaxAcademy", "OneFacFE");
+        if (enemyRace == null) return Arrays.asList("TwoRaxAcademy", "OneFacFE", "ProxyBBS");
         switch (enemyRace) {
             case Zerg:
-                return Arrays.asList("OneRaxFE", "TwoRaxAcademy", "BioMechFE", "TwoPortWraith");
+                return Arrays.asList("OneRaxFE", "TwoRaxAcademy", "BioMechFE", "TwoPortWraith", "ProxyEightRax", "ProxyBBS");
             case Terran:
-                return Arrays.asList("OneFacFE", "TwoFacVultureTank", "OneOneOne", "14CC");
+                return Arrays.asList("OneFacFE", "TwoFacVultureTank", "OneOneOne", "14CC", "ProxyEightRax", "ProxyBBS");
             case Protoss:
-                return Arrays.asList("SiegeExpand", "TwoFacVultureTank", "14CC", "OneOneOne");
+                return Arrays.asList("SiegeExpand", "TwoFacVultureTank", "14CC", "OneOneOne", "ProxyEightRax", "ProxyBBS");
             default:
-                return Arrays.asList("TwoRaxAcademy", "OneFacFE");
+                return Arrays.asList("TwoRaxAcademy", "OneFacFE", "ProxyBBS");
         }
     }
 
