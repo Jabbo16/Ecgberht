@@ -29,10 +29,12 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
 
     private static final int PATH_RECALC_FRAMES = 24;
     private static final int MOVE_COOLDOWN_FRAMES = 24;
+    private static final int URGENT_EVADE_COOLDOWN_FRAMES = 12;
     private static final int SAME_TARGET_REISSUE_FRAMES = 72;
 
     public Barracks unit;
     private boolean mapClearedAfterLift = false;
+    private TilePosition pendingLiftTile = null;
     private boolean retreatingForRepair = false;
     private int atHomeWaitStartFrame = -1;
     private int lastRepairHp = -1;
@@ -49,6 +51,10 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
         this.unit = unit;
     }
 
+    public boolean isWaitingForRepair() {
+        return retreatingForRepair || status == Status.RETREAT || status == Status.IDLE;
+    }
+
     @Override
     public boolean runAgent() {
         try {
@@ -59,6 +65,11 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
 
             boolean flying = unit.isFlying();
             if (flying && !mapClearedAfterLift) {
+                if (pendingLiftTile != null) {
+                    getGs().map.updateMap(pendingLiftTile, UnitType.Terran_Barracks, true);
+                    getGs().testMap = getGs().map.clone();
+                    pendingLiftTile = null;
+                }
                 mapClearedAfterLift = true;
             }
 
@@ -66,7 +77,8 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
             Position myPos = unit.getPosition();
 
             Position tankSpotTarget = findTankSpotPosition(threatMap);
-            Position scoutTarget = tankSpotTarget == null ? findScoutPosition() : null;
+            Position scoutTarget = (tankSpotTarget == null || getGs().enemyMainBase == null)
+                    ? findScoutPosition(threatMap) : null;
 
             FloatingBarracksTactics.FloatingContext ctx = new FloatingBarracksTactics.FloatingContext();
             boolean canRepairAtHome = !ecgberht.Util.ScenarioDetector.shouldDisableRepairRetreat(
@@ -76,6 +88,10 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
             ctx.retreatingForRepair = retreatingForRepair;
             ctx.allowRepairRetreat = canRepairAtHome && actualFrame >= repairBlockUntilFrame;
             ctx.currentTileAirThreat = threatMap != null ? threatMap.getAirThreatAtPos(myPos) : 0.0;
+            ctx.predictiveAirThreat = threatMap != null
+                    ? threatMap.getPredictiveAirThreat(myPos, unit.getVelocityX(), unit.getVelocityY(), false) : 0.0;
+            ctx.underAttack = unit.isUnderAttack();
+            ctx.abortLiftForDefense = getGs().mil.defense;
             ctx.hasTankPushToSpot = tankSpotTarget != null;
             ctx.hasScoutTarget = scoutTarget != null;
 
@@ -88,9 +104,7 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
                     if (!unit.isTraining()) {
                         TilePosition oldTile = unit.getTilePosition();
                         if (unit.lift()) {
-                            getGs().map.updateMap(oldTile, UnitType.Terran_Barracks, true);
-                            getGs().testMap = getGs().map.clone();
-                            mapClearedAfterLift = true;
+                            pendingLiftTile = oldTile;
                         }
                     }
                     break;
@@ -105,13 +119,13 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
                     status = Status.KITE;
                     Position fallbackAnchor = lastTankAnchor != null ? lastTankAnchor : getHomeRepairPosition();
                     if (threatMap != null) {
-                        Position safe = threatMap.computeSafeSteering(myPos, fallbackAnchor, true, false, 0.08, 96);
+                        Position safe = threatMap.computeSafeSteering(myPos, fallbackAnchor, true, false, 0.08, 160);
                         if (safe != null) {
-                            moveFlying(safe);
+                            moveFlying(safe, true);
                             return false;
                         }
                     }
-                    if (fallbackAnchor != null) moveFlying(fallbackAnchor);
+                    if (fallbackAnchor != null) moveFlying(fallbackAnchor, true);
                     else navigateHomeForRepair(threatMap);
                     break;
 
@@ -119,8 +133,10 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
                     retreatingForRepair = false;
                     status = Status.ATTACK;
                     if (tankSpotTarget != null) {
-                        // Stay directly over/ahead of our Tank line when nearby instead of taking a huge A* detour around 1 AA unit
-                        if (myPos.getDistance(tankSpotTarget) <= 640) {
+                        double spotThreat = threatMap != null ? threatMap.getAirThreatAtPos(tankSpotTarget) : 0.0;
+                        boolean directSafe = spotThreat < FloatingBarracksTactics.EVADE_AA_THREAT_THRESHOLD
+                                && ctx.currentTileAirThreat < FloatingBarracksTactics.EVADE_AA_THREAT_THRESHOLD;
+                        if (myPos.getDistance(tankSpotTarget) <= 640 && directSafe) {
                             if (myPos.getDistance(tankSpotTarget) > 48) {
                                 moveFlying(tankSpotTarget);
                             }
@@ -170,11 +186,9 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
                 }
             }
             if (tanks.isEmpty()) continue;
-            // Follow Tank army in ALL statuses (including IDLE/defending siege lines!),
-            // prioritizing active combat/push squads and sieged tank lines
-            int score = tanks.size() * 10
-                    + (hasSieged ? 15 : 0)
-                    + (s.status != Squad.Status.IDLE ? 8 : 0);
+            // Follow Tank army in ALL statuses, strongly prioritizing active combat/push/defense squads
+            int score = FloatingBarracksTactics.scoreTankSquadForSpotting(
+                    tanks.size(), hasSieged, s.status != Squad.Status.IDLE);
             if (score > bestScore) {
                 bestScore = score;
                 bestTankSquad = s;
@@ -241,7 +255,11 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
             boolean isKeySiegeTarget = Util.isStaticDefense(e.unitType)
                     || e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
                     || e.unitType == UnitType.Terran_Siege_Tank_Tank_Mode
-                    || e.unitType == UnitType.Zerg_Lurker;
+                    || e.unitType == UnitType.Zerg_Lurker
+                    || e.unitType == UnitType.Protoss_Dragoon
+                    || e.unitType == UnitType.Protoss_Reaver
+                    || e.unitType == UnitType.Terran_Goliath
+                    || e.unitType == UnitType.Protoss_High_Templar;
             if (!isKeySiegeTarget) continue;
             if (!e.unitType.isBuilding() && !e.visible && actualFrame - e.lastVisibleFrame > 24 * 15) continue;
             double d = frontAnchor.getDistance(e.lastPosition);
@@ -273,22 +291,39 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
                 foggedThreatPos != null ? foggedThreatPos.getY() : 0,
                 frontAaThreat,
                 unit.getHitPoints());
-        return Util.cropPosition(new Position(spot[0], spot[1]));
+        Position spotPos = Util.cropPosition(new Position(spot[0], spot[1]));
+        if (threatMap != null) {
+            double spotAa = threatMap.getAirThreatAtPos(spotPos);
+            if (spotAa >= FloatingBarracksTactics.EVADE_AA_THREAT_THRESHOLD && unit.getHitPoints() < 800) {
+                int[] pulledBack = FloatingBarracksTactics.computeTankSpotPosition(
+                        frontAnchor.getX(), frontAnchor.getY(), aim.getX(), aim.getY(),
+                        bestHasSieged, bestTankSquad.status == Squad.Status.REGROUP,
+                        bestTankSquad.status == Squad.Status.IDLE, foggedThreatPos != null,
+                        foggedThreatPos != null ? foggedThreatPos.getX() : 0,
+                        foggedThreatPos != null ? foggedThreatPos.getY() : 0,
+                        spotAa, unit.getHitPoints());
+                spotPos = Util.cropPosition(new Position(pulledBack[0], pulledBack[1]));
+            }
+        }
+        return spotPos;
     }
 
-    private Position findScoutPosition() {
+    private Position findScoutPosition(ThreatMap threatMap) {
         if (getGs().baseManager == null) return null;
         List<BaseManager.Garrison> bases = getGs().baseManager.getScoutingBasesSorted();
         if (bases.isEmpty()) return null;
-        BaseManager.Garrison target = bases.get(0);
-        Position pos = target.tile.toPosition();
-        if (getGs().getGame().getBWMap().isVisible(target.tile) || unit.getPosition().getDistance(pos) < 260) {
-            target.lastFrameVisible = actualFrame;
-            if (bases.size() > 1) {
-                pos = bases.get(1).tile.toPosition();
+        for (BaseManager.Garrison target : bases) {
+            Position pos = target.tile.toPosition();
+            if (threatMap != null && threatMap.getAirThreatAtPos(pos) >= FloatingBarracksTactics.EVADE_AA_THREAT_THRESHOLD) {
+                continue;
             }
+            if (getGs().getGame().getBWMap().isVisible(target.tile) || unit.getPosition().getDistance(pos) < 260) {
+                target.lastFrameVisible = actualFrame;
+                continue;
+            }
+            return pos;
         }
-        return pos;
+        return null;
     }
 
     private void navigateSafelyTo(ThreatMap threatMap, Position goal, boolean preferEdges) {
@@ -305,7 +340,7 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
                 lastPathFrame = actualFrame;
             }
             if (cachedPath != null && cachedPath.reachable) {
-                Position wp = cachedPath.getLookaheadWaypoint(5);
+                Position wp = cachedPath.getLookaheadWaypoint(myPos, 5);
                 if (wp != null && wp.getDistance(myPos) > 48) {
                     moveFlying(wp);
                     return;
@@ -315,10 +350,36 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
         moveFlying(goal);
     }
 
+    private Position findWalkableRepairHoverPos(Position home) {
+        if (home == null) return null;
+        org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
+        if (bwMap.isValidPosition(home) && bwMap.isWalkable(home.toWalkPosition())) return home;
+        TilePosition baseTile = home.toTilePosition();
+        for (int r = 1; r <= 5; r++) {
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dy = -r; dy <= r; dy++) {
+                    if (Math.abs(dx) != r && Math.abs(dy) != r) continue;
+                    TilePosition tp = new TilePosition(baseTile.getX() + dx, baseTile.getY() + dy);
+                    Position p = new Position(tp.getX() * 32 + 16, tp.getY() * 32 + 16);
+                    if (bwMap.isValidPosition(p) && bwMap.isWalkable(p.toWalkPosition())) {
+                        return p;
+                    }
+                }
+            }
+        }
+        return home;
+    }
+
     private void navigateHomeForRepair(ThreatMap threatMap) {
-        Position home = getHomeRepairPosition();
+        Position home = findWalkableRepairHoverPos(getHomeRepairPosition());
         if (home == null) return;
-        if (unit.getPosition().getDistance(home) <= 200) {
+        double distHome = unit.getPosition().getDistance(home);
+        if (distHome <= 200) {
+            if (distHome > 64) {
+                moveFlying(home);
+            } else if (Math.hypot(unit.getVelocityX(), unit.getVelocityY()) > 0.3) {
+                ecgberht.Util.UnitCommands.move(unit, home);
+            }
             int hp = unit.getHitPoints();
             if (hp >= FloatingBarracksTactics.REPAIRED_RESUME_THRESHOLD) {
                 retreatingForRepair = false;
@@ -329,7 +390,7 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
             if (atHomeWaitStartFrame < 0 || hp > lastRepairHp) {
                 atHomeWaitStartFrame = actualFrame;
                 lastRepairHp = hp;
-            } else if (actualFrame - atHomeWaitStartFrame >= 24 * 12) {
+            } else if (actualFrame - atHomeWaitStartFrame >= 24 * 16) {
                 retreatingForRepair = false;
                 atHomeWaitStartFrame = -1;
                 lastRepairHp = -1;
@@ -368,14 +429,19 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
     }
 
     private void moveFlying(Position target) {
+        moveFlying(target, false);
+    }
+
+    private void moveFlying(Position target, boolean urgent) {
         if (target == null || !getGs().getGame().getBWMap().isValidPosition(target)) return;
+        int cooldown = urgent ? URGENT_EVADE_COOLDOWN_FRAMES : MOVE_COOLDOWN_FRAMES;
         if (lastMoveTarget != null) {
             double dist = lastMoveTarget.getDistance(target);
             if (dist <= 48 && unit.getOrder() == org.openbw.bwapi4j.type.Order.Move
                     && actualFrame - lastMoveCommandFrame < SAME_TARGET_REISSUE_FRAMES) {
                 return;
             }
-            if (actualFrame - lastMoveCommandFrame < MOVE_COOLDOWN_FRAMES && dist <= 160) {
+            if (actualFrame - lastMoveCommandFrame < cooldown && dist <= 160) {
                 return;
             }
         }

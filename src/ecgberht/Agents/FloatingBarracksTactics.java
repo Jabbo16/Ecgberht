@@ -7,8 +7,9 @@ package ecgberht.Agents;
  */
 public class FloatingBarracksTactics {
 
-    public static final int LOW_HP_RETREAT_THRESHOLD = 420;      // 42% of 1000 HP
-    public static final int REPAIRED_RESUME_THRESHOLD = 850;     // 85% of 1000 HP
+    public static final int LOW_HP_RETREAT_THRESHOLD = 450;      // 45% of 1000 HP
+    public static final int REPAIRED_RESUME_THRESHOLD = 880;     // 88% of 1000 HP
+    public static final double EVADE_AA_THREAT_THRESHOLD = 11.0; // react to single Dragoon/Hydra/Muta/Wraith (12.0+)
     public static final int WALL_LIFT_MIN_FRAME = 24 * 60 * 5;   // 5:00 minimum before lifting a wall piece
 
     // Vision & siege geometry constants (pixels)
@@ -49,6 +50,9 @@ public class FloatingBarracksTactics {
         public boolean retreatingForRepair = false;
         public boolean allowRepairRetreat = true;
         public double currentTileAirThreat = 0.0;
+        public double predictiveAirThreat = 0.0;
+        public boolean underAttack = false;
+        public boolean abortLiftForDefense = false;
         public boolean hasTankPushToSpot = false;
         public boolean hasScoutTarget = false;
     }
@@ -77,11 +81,19 @@ public class FloatingBarracksTactics {
     }
 
     /**
+     * Scores a Tank squad for Floating Barracks vision priority so active combat/push/defense
+     * squads always outrank idle home guards.
+     */
+    public static int scoreTankSquadForSpotting(int tankCount, boolean hasSieged, boolean isActivePushOrDefense) {
+        return tankCount * 10 + (hasSieged ? 15 : 0) + (isActivePushOrDefense ? 30 : 0);
+    }
+
+    /**
      * Pure tactical decision function for a Floating Barracks agent.
      */
     public static FloatingAction decideAction(FloatingContext ctx) {
         if (!ctx.isFlying) {
-            return FloatingAction.LIFT_OFF;
+            return ctx.abortLiftForDefense ? FloatingAction.HOLD_HOME : FloatingAction.LIFT_OFF;
         }
 
         // 1. Repair hysteresis: survive with 1000 HP buffer and get repaired cleanly at base
@@ -95,8 +107,9 @@ public class FloatingBarracksTactics {
             }
         }
 
-        // 2. Evade lethal concentrated AA (Goliaths/Dragoons/Turrets/Hydras)
-        if (ctx.currentTileAirThreat >= 24.0 || (ctx.currentTileAirThreat >= 16.0 && ctx.hp < 750)) {
+        // 2. Evade AA proactively using both current tile and predictive lookahead threat
+        double effThreat = Math.max(ctx.currentTileAirThreat, ctx.predictiveAirThreat);
+        if (effThreat >= EVADE_AA_THREAT_THRESHOLD || (ctx.underAttack && ctx.hp < 850)) {
             return FloatingAction.EVADE_AA;
         }
 
@@ -139,10 +152,10 @@ public class FloatingBarracksTactics {
             double dy = threatY - anchorY;
             double dist = Math.hypot(dx, dy);
             if (dist > 1.0) {
-                // Place Barracks so the fogged/high-ground threat sits comfortably inside 256px sight radius
-                // while staying as far back from enemy AA as possible.
-                double lead = Math.max(120.0, Math.min(260.0, dist - 144.0));
-                if (aaThreatAtFront >= 22.0 && currentHp < 700) {
+                // Place Barracks so the fogged/high-ground target stays inside 256px sight radius
+                // with maximum safe stand-off from enemy AA.
+                double lead = Math.max(120.0, Math.min(240.0, dist - 208.0));
+                if (aaThreatAtFront >= EVADE_AA_THREAT_THRESHOLD && currentHp < 800) {
                     lead = Math.max(96.0, lead - 64.0);
                 }
                 return new int[]{
@@ -161,7 +174,7 @@ public class FloatingBarracksTactics {
         double lead = hasSiegedTanks
                 ? SPOT_LEAD_SIEGED_PX
                 : (squadIdle ? SPOT_LEAD_IDLE_PX : SPOT_LEAD_ADVANCE_PX);
-        if (aaThreatAtFront >= 22.0 && currentHp < 700) {
+        if (aaThreatAtFront >= EVADE_AA_THREAT_THRESHOLD && currentHp < 800) {
             lead = Math.max(80.0, lead - 80.0);
         }
         return new int[]{

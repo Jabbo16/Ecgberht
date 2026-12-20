@@ -121,4 +121,33 @@ public class FloatingBarracksTacticsTest {
         assertEquals(1000, regroupSpot[0]);
         assertEquals(1000, regroupSpot[1]);
     }
+
+    @Test
+    void aaSurvivalAndActiveSquadPriority_evadeSingleRangedAAAndPreferActivePush() {
+        FloatingContext ctx = new FloatingContext();
+        ctx.isFlying = true;
+        ctx.hp = 900;
+        ctx.hasTankPushToSpot = true;
+        ctx.currentTileAirThreat = 12.0; // Single Dragoon/Hydra/Muta
+        assertEquals(FloatingAction.EVADE_AA, FloatingBarracksTactics.decideAction(ctx));
+
+        ctx.currentTileAirThreat = 0.0;
+        ctx.predictiveAirThreat = 12.0;
+        assertEquals(FloatingAction.EVADE_AA, FloatingBarracksTactics.decideAction(ctx));
+
+        ctx.predictiveAirThreat = 0.0;
+        ctx.underAttack = true;
+        ctx.hp = 800;
+        assertEquals(FloatingAction.EVADE_AA, FloatingBarracksTactics.decideAction(ctx));
+
+        // Defense aborts liftoff
+        ctx.isFlying = false;
+        ctx.abortLiftForDefense = true;
+        assertEquals(FloatingAction.HOLD_HOME, FloatingBarracksTactics.decideAction(ctx));
+
+        // Active 3-tank pushing squad outranks idle 4-tank home guard
+        int activeScore = FloatingBarracksTactics.scoreTankSquadForSpotting(3, true, true);
+        int idleScore = FloatingBarracksTactics.scoreTankSquadForSpotting(4, true, false);
+        assertTrue(activeScore > idleScore);
+    }
 }

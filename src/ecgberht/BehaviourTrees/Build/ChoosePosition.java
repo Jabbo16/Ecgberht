@@ -825,13 +825,25 @@ public class ChoosePosition extends BrainAction {
 
     private List<TilePosition> collectExposedBaseAndProductionAnchors() {
         List<TilePosition> anchors = new ArrayList<>();
-        for (Unit u : gameState.tech.MBs) if (u != null && u.exists()) anchors.add(u.getTilePosition());
-        for (Unit u : gameState.tech.Fs) if (u != null && u.exists()) anchors.add(u.getTilePosition());
-        for (Unit u : gameState.tech.Ps) if (u != null && u.exists()) anchors.add(u.getTilePosition());
+        for (Unit u : gameState.tech.MBs) {
+            if (u != null && u.exists() && !(u instanceof Building && ((Building) u).isFlying())) {
+                anchors.add(u.getTilePosition());
+            }
+        }
+        for (Unit u : gameState.tech.Fs) {
+            if (u != null && u.exists() && !(u instanceof Building && ((Building) u).isFlying())) {
+                anchors.add(u.getTilePosition());
+            }
+        }
+        for (Unit u : gameState.tech.Ps) {
+            if (u != null && u.exists() && !(u instanceof Building && ((Building) u).isFlying())) {
+                anchors.add(u.getTilePosition());
+            }
+        }
         for (ResearchingFacility u : gameState.tech.UBs) if (u != null && u.exists()) anchors.add(u.getTilePosition());
         for (Unit u : gameState.SBs) if (u != null && u.exists()) anchors.add(u.getTilePosition());
         for (CommandCenter cc : gameState.CCs.values()) {
-            if (cc != null && cc.exists() && cc.isCompleted()) anchors.add(cc.getTilePosition());
+            if (cc != null && cc.exists() && cc.isCompleted() && !cc.isFlying()) anchors.add(cc.getTilePosition());
         }
         return anchors;
     }
