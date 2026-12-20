@@ -721,10 +721,11 @@ public class Squad implements Comparable<Squad> {
                 if (getGs().getStrat().proxy)
                     return;
                 Position move = null;
-                if (!getGs().tech.DBs.isEmpty() && getGs().CCs.size() <= 2) {
-                    Unit bunker = getGs().tech.DBs.keySet().iterator().next();
+                Position bunkerPos = (!getGs().tech.DBs.isEmpty() && getGs().CCs.size() <= 2)
+                        ? findNearestActiveBunker(u.position, 1200.0) : null;
+                if (bunkerPos != null) {
                     if (u.currentOrder != Order.Stop)
-                        move = bunker.getPosition();
+                        move = bunkerPos;
                 } else if (getGs().mil.defendPosition != null) {
                     if (u.currentOrder != Order.Stop)
                         move = getGs().mil.defendPosition;
@@ -774,9 +775,24 @@ public class Squad implements Comparable<Squad> {
                 int uid = u.unit.getId();
                 int frame = getGs().frameCount;
                 boolean retreatCommitted = frame < unitRegroupRetreatUntilFrame.getOrDefault(uid, -1000);
+                boolean isBio = u.unit instanceof Marine || u.unit instanceof Firebat;
+                Position nearBunker = isBio
+                        ? findNearestActiveBunker(u.position, RangedMicro.BUNKER_RETREAT_SEARCH_RADIUS_PX) : null;
+                boolean allMelee = squadSim.enemies.stream().noneMatch(e -> Util.getWeapon(e, u).maxRange() > 32);
+                double closestMeleeDist = Double.MAX_VALUE;
+                if (u.position != null) {
+                    for (UnitInfo e : squadSim.enemies) {
+                        if (e == null || !e.lastPositionValid || e.lastPosition == null) continue;
+                        WeaponType ew = Util.getWeapon(e, u);
+                        if (ew != null && ew != WeaponType.None && ew.maxRange() <= 32) {
+                            double d = u.position.getDistance(e.lastPosition);
+                            if (d < closestMeleeDist) closestMeleeDist = d;
+                        }
+                    }
+                }
                 if (!retreatCommitted && (((MobileUnit) u.unit).isDefenseMatrixed()
                         || getGs().sim.farFromFight(u, squadSim, false)
-                        || squadSim.enemies.stream().noneMatch(e -> Util.getWeapon(e, u).maxRange() > 32))) {
+                        || RangedMicro.shouldBypassRegroupForMeleeOnly(allMelee, nearBunker != null, closestMeleeDist))) {
                     executeRangedAttackLogic(u);
                     return;
                 }
@@ -786,6 +802,33 @@ public class Squad implements Comparable<Squad> {
                     if (handleBioLurkerMicro(u, true)) {
                         return;
                     }
+                }
+                if (nearBunker != null && u.position != null
+                        && RangedMicro.shouldRetreatBioToBunker(true, u.position.getDistance(nearBunker))) {
+                    double hpRatio = (double) u.unit.getHitPoints() / Math.max(1, u.unitType.maxHitPoints());
+                    if (u.position.getDistance(nearBunker) > RangedMicro.BUNKER_RETREAT_ARRIVE_RADIUS_PX) {
+                        if (!u.unit.isAttackFrame() && !u.unit.isStartingAttack()
+                                && hpRatio >= RangedMicro.RETREAT_VOLLEY_MIN_HP_RATIO
+                                && closestMeleeDist > 64.0) {
+                            UnitInfo volleyTarget = findInRangeRetreatVolleyTarget(u);
+                            if (volleyTarget != null) {
+                                UtilMicro.attack(u, volleyTarget);
+                                int shotDmg = FocusFire.estimateShotDamage(u.unitType, volleyTarget.unitType, volleyTarget.flying);
+                                FocusFire.reserveDamage(volleyTarget.id, shotDmg, frame);
+                                return;
+                            }
+                        }
+                        unitRegroupRetreatUntilFrame.put(uid, frame + 18);
+                        UtilMicro.move((MobileUnit) u.unit, resolveUnitGroundGoal(u, nearBunker));
+                    } else if (!u.unit.isAttackFrame() && !u.unit.isStartingAttack()) {
+                        UnitInfo volleyTarget = findInRangeRetreatVolleyTarget(u);
+                        if (volleyTarget != null) {
+                            UtilMicro.attack(u, volleyTarget);
+                            int shotDmg = FocusFire.estimateShotDamage(u.unitType, volleyTarget.unitType, volleyTarget.flying);
+                            FocusFire.reserveDamage(volleyTarget.id, shotDmg, frame);
+                        }
+                    }
+                    return;
                 }
                 // Allow a crisp zero-walk volley while retreating if weapon is ready and an enemy is already in range!
                 if (!u.unit.isAttackFrame() && !u.unit.isStartingAttack()) {
@@ -1385,12 +1428,31 @@ public class Squad implements Comparable<Squad> {
                 return;
             }
         }
+        boolean allowBunkerMedic = !getGs().getStrat().proxy
+                && status != Status.ADVANCE
+                && (status != Status.ATTACK || !getGs().needToAttack());
+        Position nearBunker = allowBunkerMedic
+                ? findNearestActiveBunker(u.getPosition(), RangedMicro.BUNKER_RETREAT_SEARCH_RADIUS_PX) : null;
         PlayerUnit healTarget = u.getEnergy() >= 1 ? getHealTarget(u, marinesToHeal) : null;
+        if (healTarget != null && nearBunker != null
+                && healTarget.getPosition().getDistance(nearBunker) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX + 64.0) {
+            healTarget = null;
+        }
         if (healTarget != null) {
             UtilMicro.heal(u, healTarget);
             marinesToHeal.add(healTarget);
         } else if (status == Status.IDLE) {
             Position bioFront = getBioVanguardCenter();
+            if (nearBunker != null && (bioFront == null
+                    || bioFront.getDistance(nearBunker) <= RangedMicro.DEFENSIVE_LEASH_RADIUS_PX + 32.0)) {
+                Position standOff = getBunkerMedicStandOffPos(nearBunker);
+                if (standOff != null && u.getPosition().getDistance(standOff) > 48.0) {
+                    UtilMicro.move(u, resolveUnitGroundGoal(uInfo, standOff));
+                } else if (Util.shouldIStop(u.getPosition())) {
+                    UtilMicro.stop(u);
+                }
+                return;
+            }
             Position threatRef = getGs().mil.defendPosition != null ? getGs().mil.defendPosition
                     : (getGs().mainChoke != null ? getGs().mainChoke.getCenter().toPosition() : null);
             if (bioFront != null && threatRef != null && bioFront.getDistance(threatRef) > 16.0) {
@@ -1426,6 +1488,13 @@ public class Squad implements Comparable<Squad> {
                 });
                 return;
             }
+            if (nearBunker != null) {
+                Position standOff = getBunkerMedicStandOffPos(nearBunker);
+                if (standOff != null && u.getPosition().getDistance(standOff) > 80.0) {
+                    UtilMicro.move(u, resolveUnitGroundGoal(uInfo, standOff));
+                }
+                return;
+            }
             Position pos = getGs().getNearestCC(u.getPosition(), true);
             if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
             if (Util.broodWarDistance(pos, u.getPosition()) >= 400)
@@ -1450,6 +1519,16 @@ public class Squad implements Comparable<Squad> {
             }
         } else if ((status == Status.ATTACK || status == Status.DEFENSE) && attack != null) {
             Position bioFront = getBioVanguardCenter();
+            if (nearBunker != null && (u.getPosition().getDistance(nearBunker) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX
+                    || (bioFront != null && bioFront.getDistance(nearBunker) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX))) {
+                Position standOff = getBunkerMedicStandOffPos(nearBunker);
+                if (standOff != null && u.getPosition().getDistance(standOff) > 48.0) {
+                    UtilMicro.move(u, resolveUnitGroundGoal(uInfo, standOff));
+                } else if (Util.shouldIStop(u.getPosition())) {
+                    UtilMicro.stop(u);
+                }
+                return;
+            }
             Position threatRef = getClosestVisibleCombatEnemyPos(bioFront != null ? bioFront : u.getPosition());
             if (threatRef == null) threatRef = attack;
             if (bioFront != null && threatRef != null) {
@@ -2258,13 +2337,35 @@ public class Squad implements Comparable<Squad> {
                         u.position.getX(), u.position.getY(),
                         squadUndetectedLurkerCoords, RangedMicro.LURKER_SAFE_STAGE_RADIUS_PX);
         ctx.targetIsBurrowedLurker = target.unitType == UnitType.Zerg_Lurker && target.burrowed;
-        Position defenseAnchor = (status == Status.DEFENSE && !(u.unit instanceof SiegeTank))
-                ? findDefensiveCoverAnchor(u) : null;
+        Position defenseAnchor = null;
+        boolean isBio = u.unit instanceof Marine || u.unit instanceof Firebat;
+        boolean allowBunkerAnchor = isBio && !getGs().getStrat().proxy
+                && (status == Status.DEFENSE || (status == Status.ATTACK && !getGs().needToAttack()));
+        if (allowBunkerAnchor) {
+            Position bunkerAnchor = findNearestActiveBunker(u.position, RangedMicro.BUNKER_ANCHOR_SEARCH_RADIUS_PX);
+            if (bunkerAnchor != null) {
+                Position homeCC = getHomeReferenceForBunker(bunkerAnchor);
+                if (target.lastPosition == null || homeCC == null
+                        || target.lastPosition.getDistance(homeCC) + 64.0 >= bunkerAnchor.getDistance(homeCC)) {
+                    defenseAnchor = bunkerAnchor;
+                    ctx.bunkerAnchorActive = true;
+                    ctx.defensiveLeashActive = true;
+                    ctx.distFromDefenseAnchor = u.position != null ? u.position.getDistance(bunkerAnchor) : 0.0;
+                    ctx.targetBeyondDefensiveLeash = target.lastPosition != null
+                            && target.lastPosition.getDistance(bunkerAnchor) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX;
+                }
+            }
+        }
+        if (defenseAnchor == null && status == Status.DEFENSE && !(u.unit instanceof SiegeTank)) {
+            defenseAnchor = findDefensiveCoverAnchor(u);
+            if (defenseAnchor != null) {
+                ctx.defensiveLeashActive = true;
+                ctx.distFromDefenseAnchor = u.position != null ? u.position.getDistance(defenseAnchor) : 0.0;
+                ctx.targetBeyondDefensiveLeash = target.lastPosition != null
+                        && target.lastPosition.getDistance(defenseAnchor) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX + 32.0;
+            }
+        }
         if (defenseAnchor != null) {
-            ctx.defensiveLeashActive = true;
-            ctx.distFromDefenseAnchor = u.position != null ? u.position.getDistance(defenseAnchor) : 0.0;
-            ctx.targetBeyondDefensiveLeash = target.lastPosition != null
-                    && target.lastPosition.getDistance(defenseAnchor) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX + 32.0;
             ctx.targetOutrangesOrHarasses = targetRange > range + 8.0
                     || target.unitType == UnitType.Protoss_Dragoon
                     || target.unitType == UnitType.Protoss_Shuttle
@@ -2298,7 +2399,8 @@ public class Squad implements Comparable<Squad> {
                     }
                     return;
                 }
-                if (defenseAnchor != null && ctx.distFromDefenseAnchor > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX) {
+                double holdDist = ctx.bunkerAnchorActive ? 128.0 : RangedMicro.DEFENSIVE_LEASH_RADIUS_PX;
+                if (defenseAnchor != null && ctx.distFromDefenseAnchor > holdDist) {
                     UtilMicro.move((MobileUnit) u.unit, defenseAnchor);
                 } else if (u.currentOrder != Order.Stop && u.currentOrder != Order.PlayerGuard
                         && Util.shouldIStop(u.position)) {
@@ -2337,9 +2439,10 @@ public class Squad implements Comparable<Squad> {
                         return;
                     }
                 }
-                Position safeFallback = !getGs().tech.DBs.isEmpty()
-                        ? getGs().tech.DBs.keySet().iterator().next().getPosition()
-                        : getGs().getNearestCC(u.position, false);
+                Position safeFallback = findNearestActiveBunker(u.position, RangedMicro.BUNKER_RETREAT_SEARCH_RADIUS_PX);
+                if (safeFallback == null) {
+                    safeFallback = getGs().getNearestCC(u.position, false);
+                }
                 ThreatMap tm = getGs().threatMap;
                 // Compute slight lateral divergence away from clumped nearby allies and prefer high ground on 360-deg kite
                 if (tm != null && safeFallback != null && target.lastPosition != null) {
@@ -2376,6 +2479,63 @@ public class Squad implements Comparable<Squad> {
                 }
                 return;
         }
+    }
+
+    private Position findNearestActiveBunker(Position ref, double maxDistPx) {
+        if (ref == null || getGs().tech.DBs.isEmpty()) return null;
+        Position defPos = getGs().mil.defendPosition;
+        bwem.Area mainArea = (getGs().mainCC != null && getGs().mainCC.first != null)
+                ? getGs().mainCC.first.getArea() : null;
+        bwem.Area natArea = getGs().naturalArea;
+        boolean expandedToNatural = getGs().CCs.size() >= 2;
+
+        Position bestActive = null;
+        double bestActiveDist = Double.MAX_VALUE;
+        Position bestFallback = null;
+        double bestFallbackDist = Double.MAX_VALUE;
+        for (Bunker b : getGs().tech.DBs.keySet()) {
+            if (b == null || !b.exists() || !b.isCompleted()) continue;
+            Position bPos = b.getPosition();
+            if (bPos == null) continue;
+            double d = ref.getDistance(bPos);
+            if (d > maxDistPx) continue;
+            bwem.Area bunkerArea = (getGs().bwem != null && getGs().bwem.getMap() != null)
+                    ? getGs().bwem.getMap().getArea(b.getTilePosition()) : null;
+            boolean bunkerInMain = mainArea != null && mainArea.equals(bunkerArea);
+            boolean bunkerInNat = natArea != null && natArea.equals(bunkerArea);
+            double distToDef = defPos != null ? bPos.getDistance(defPos) : 0.0;
+            boolean obsoleteMain = RangedMicro.isObsoleteMainBunker(
+                    expandedToNatural, bunkerInMain, bunkerInNat, distToDef);
+            if (!obsoleteMain) {
+                if (d < bestActiveDist) {
+                    bestActiveDist = d;
+                    bestActive = bPos;
+                }
+            } else if (d < bestFallbackDist) {
+                bestFallbackDist = d;
+                bestFallback = bPos;
+            }
+        }
+        return bestActive != null ? bestActive : bestFallback;
+    }
+
+    private Position getHomeReferenceForBunker(Position bunkerPos) {
+        Position pos = bunkerPos != null ? getGs().getNearestCC(bunkerPos, true) : null;
+        if (pos == null) {
+            pos = getGs().getPlayer().getStartLocation().toPosition();
+        }
+        return pos;
+    }
+
+    private Position getBunkerMedicStandOffPos(Position bunkerPos) {
+        if (bunkerPos == null) return null;
+        Position home = getHomeReferenceForBunker(bunkerPos);
+        if (home == null) return bunkerPos;
+        int[] pt = RangedMicro.computeBunkerMedicStandOffPos(
+                bunkerPos.getX(), bunkerPos.getY(),
+                home.getX(), home.getY(),
+                RangedMicro.BUNKER_MEDIC_STANDOFF_PX);
+        return Util.cropPosition(new Position(pt[0], pt[1]));
     }
 
     private Position findDefensiveCoverAnchor(UnitInfo u) {

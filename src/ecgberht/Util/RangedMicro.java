@@ -29,6 +29,11 @@ public class RangedMicro {
     public static final double SCARAB_STEP_DIST_PX = 80.0;
     public static final double IRRADIATE_ALLY_ISOLATION_RADIUS_PX = 96.0; // 3 tiles isolation from own organics
     public static final double IRRADIATE_RUSH_ENEMY_RANGE_PX = 320.0;     // 10 tiles range to rush enemy organics
+    public static final double BUNKER_ANCHOR_SEARCH_RADIUS_PX = 512.0;
+    public static final double BUNKER_RETREAT_SEARCH_RADIUS_PX = 750.0;
+    public static final double BUNKER_RETREAT_ARRIVE_RADIUS_PX = 96.0;
+    public static final double BUNKER_MEDIC_STANDOFF_PX = 56.0;
+    public static final double MELEE_FORCE_RETREAT_DIST_PX = 144.0;
 
     public enum IrradiateAction {
         NONE,
@@ -67,6 +72,7 @@ public class RangedMicro {
         public boolean targetIsBurrowedLurker = false;
         public int nearbyAlliedAttackers = 0;
         public boolean defensiveLeashActive = false;
+        public boolean bunkerAnchorActive = false;
         public boolean targetBeyondDefensiveLeash = false;
         public boolean targetOutrangesOrHarasses = false;
         public double distFromDefenseAnchor = 0.0;
@@ -124,6 +130,13 @@ public class RangedMicro {
                 ctx.defensiveLeashActive,
                 ctx.targetBeyondDefensiveLeash,
                 ctx.targetOutrangesOrHarasses,
+                ctx.distToTarget,
+                ctx.myRange)) {
+            return RangedAction.HOLD_DEFENSIVE_LEASH;
+        }
+        if (shouldHoldBunkerAnchor(
+                ctx.bunkerAnchorActive,
+                ctx.targetBeyondDefensiveLeash,
                 ctx.distToTarget,
                 ctx.myRange)) {
             return RangedAction.HOLD_DEFENSIVE_LEASH;
@@ -703,6 +716,60 @@ public class RangedMicro {
             return false; // canFire always wins when target is in range!
         }
         return defensiveLeashActive && targetBeyondLeash && targetOutrangesOrHarasses;
+    }
+
+    /**
+     * Bunker anchor gate: holds ranged bio units near an active Bunker instead of chasing
+     * out-of-range enemies beyond the defensive leash, while always allowing shots when in range.
+     */
+    public static boolean shouldHoldBunkerAnchor(
+            boolean bunkerAnchorActive,
+            boolean targetBeyondLeash,
+            double distToTargetPx,
+            double myRangePx) {
+        if (distToTargetPx <= myRangePx + 8.0) {
+            return false;
+        }
+        return bunkerAnchorActive && targetBeyondLeash;
+    }
+
+    /**
+     * Allows bypassing REGROUP against melee-only enemies only when no active friendly Bunker
+     * is nearby and all melee threats are still farther than {@link #MELEE_FORCE_RETREAT_DIST_PX}.
+     */
+    public static boolean shouldBypassRegroupForMeleeOnly(
+            boolean allEnemiesMelee,
+            boolean hasFriendlyBunkerNearby,
+            double closestMeleeDistPx) {
+        return allEnemiesMelee && !hasFriendlyBunkerNearby && closestMeleeDistPx > MELEE_FORCE_RETREAT_DIST_PX;
+    }
+
+    /**
+     * Returns true when a bio unit should retreat toward a nearby active Bunker instead of the main CC.
+     */
+    public static boolean shouldRetreatBioToBunker(boolean hasNearbyActiveBunker, double distToBunkerPx) {
+        return hasNearbyActiveBunker && distToBunkerPx <= BUNKER_RETREAT_SEARCH_RADIUS_PX;
+    }
+
+    /**
+     * Computes a safe Medic standoff position stepping {@code offsetPx} from the Bunker toward home.
+     */
+    public static int[] computeBunkerMedicStandOffPos(
+            int bunkerX,
+            int bunkerY,
+            int homeX,
+            int homeY,
+            double offsetPx) {
+        double dx = homeX - bunkerX;
+        double dy = homeY - bunkerY;
+        double len = Math.hypot(dx, dy);
+        if (len < 4.0) {
+            return new int[]{bunkerX, bunkerY};
+        }
+        return new int[]{
+                (int) Math.round(bunkerX + (dx / len) * offsetPx),
+                (int) Math.round(bunkerY + (dy / len) * offsetPx)
+        };
     }
 
     /**
