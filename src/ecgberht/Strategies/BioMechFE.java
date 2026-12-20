@@ -1,5 +1,7 @@
 package ecgberht.Strategies;
 
+import ecgberht.Openings.OpeningBook;
+import ecgberht.Openings.OpeningPlan;
 import ecgberht.Strategy;
 import ecgberht.Util.Util;
 import org.openbw.bwapi4j.type.TechType;
@@ -84,6 +86,11 @@ public class BioMechFE extends Strategy {
     @Override
     public boolean requiredUnitsForAttack() {
         return Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode) >= 3;
+    }
+
+    @Override
+    public OpeningPlan getOpeningPlan() {
+        return OpeningBook.bioMechFE();
     }
 }
 

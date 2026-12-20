@@ -1,5 +1,7 @@
 package ecgberht;
 
+import ecgberht.Openings.OpeningPlan;
+import org.openbw.bwapi4j.type.Race;
 import org.openbw.bwapi4j.type.TechType;
 import org.openbw.bwapi4j.type.UnitType;
 import org.openbw.bwapi4j.type.UpgradeType;
@@ -72,6 +74,32 @@ public abstract class Strategy implements Comparable<Strategy> {
 
     public boolean requiredUnitsForAttack() {
         return true;
+    }
+
+    public OpeningPlan getOpeningPlan() {
+        return null;
+    }
+
+    public String getMidgameTransitionName(Race enemyRace) {
+        OpeningPlan p = getOpeningPlan();
+        return p != null ? p.defaultMidgameTarget : null;
+    }
+
+    public boolean isFastExpandOpening() {
+        return "14CC".equals(name)
+                || "OneRaxFE".equals(name)
+                || "SiegeExpand".equals(name)
+                || "OneFacFE".equals(name)
+                || (name != null && name.contains("FE"));
+    }
+
+    public boolean isMechStrategy() {
+        return "FullMech".equals(name)
+                || "MechGreedyFE".equals(name)
+                || "SiegeExpand".equals(name)
+                || "TwoFacVultureTank".equals(name)
+                || "OneFacFE".equals(name)
+                || "OneOneOne".equals(name);
     }
 }
 

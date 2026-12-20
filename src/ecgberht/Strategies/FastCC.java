@@ -1,5 +1,7 @@
 package ecgberht.Strategies;
 
+import ecgberht.Openings.OpeningBook;
+import ecgberht.Openings.OpeningPlan;
 import ecgberht.Strategy;
 import org.openbw.bwapi4j.type.UnitType;
 
@@ -55,6 +57,11 @@ public class FastCC extends Strategy {
 
     @Override
     public void initUpgradesToResearch() {
+    }
+
+    @Override
+    public OpeningPlan getOpeningPlan() {
+        return OpeningBook.fastCC();
     }
 }
 

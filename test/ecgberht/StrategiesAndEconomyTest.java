@@ -25,7 +25,9 @@ public class StrategiesAndEconomyTest {
                 new FullMech(), new MechGreedyFE(), new FastCC(),
                 new TwoPortWraith(), new VultureRush(), new JoyORush(),
                 new TheNitekat(), new ProxyBBS(), new ProxyEightRax(),
-                new PlasmaWraithHell()
+                new PlasmaWraithHell(),
+                new OneRaxFE(), new TwoRaxAcademy(), new SiegeExpand(),
+                new TwoFacVultureTank(), new OneFacFE(), new OneOneOne()
         );
 
         for (Strategy s : all) {
@@ -65,6 +67,65 @@ public class StrategiesAndEconomyTest {
         assertEquals("14CC", new FastCC().name);
         assertEquals(0, new BioGreedyFE().armyForExpand);
         assertEquals(2, new TwoPortWraith().portPerCC);
+    }
+
+    @Test
+    void proMetaOpenings_haveValidOpeningPlansTransitionsAndArchetypeFlags() {
+        OneRaxFE oneRaxFE = new OneRaxFE();
+        TwoRaxAcademy twoRaxAcademy = new TwoRaxAcademy();
+        SiegeExpand siegeExpand = new SiegeExpand();
+        TwoFacVultureTank twoFacVultureTank = new TwoFacVultureTank();
+        OneFacFE oneFacFE = new OneFacFE();
+        OneOneOne oneOneOne = new OneOneOne();
+
+        FastCC fastCC = new FastCC();
+        BioMechFE bioMechFE = new BioMechFE();
+        TwoPortWraith twoPortWraith = new TwoPortWraith();
+
+        for (Strategy s : Arrays.asList(oneRaxFE, twoRaxAcademy, siegeExpand, twoFacVultureTank,
+                oneFacFE, oneOneOne, fastCC, bioMechFE, twoPortWraith)) {
+            assertNotNull(s.getOpeningPlan(), s.name + " should return a non-null OpeningPlan");
+            assertEquals(s.name, s.getOpeningPlan().openingId);
+            assertFalse(s.getOpeningPlan().steps.isEmpty());
+        }
+
+        // Default null OpeningPlan and midgame target for legacy non-opening strategies
+        assertNull(new FullBio().getOpeningPlan());
+        assertNull(new FullBio().getMidgameTransitionName(Race.Zerg));
+
+        // Midgame transitions
+        assertEquals("BioGreedyFE", oneRaxFE.getMidgameTransitionName(Race.Protoss));
+        assertEquals("BioGreedyFE", oneRaxFE.getMidgameTransitionName(Race.Zerg));
+        assertEquals("FullBioFE", twoRaxAcademy.getMidgameTransitionName(Race.Zerg));
+        assertEquals("BioMechFE", twoRaxAcademy.getMidgameTransitionName(Race.Protoss));
+        assertEquals("BioMechFE", twoRaxAcademy.getMidgameTransitionName(Race.Terran));
+        assertEquals("FullMech", siegeExpand.getMidgameTransitionName(Race.Terran));
+        assertEquals("FullMech", twoFacVultureTank.getMidgameTransitionName(Race.Protoss));
+        assertEquals("BioMechFE", oneFacFE.getMidgameTransitionName(Race.Zerg));
+        assertEquals("FullMech", oneFacFE.getMidgameTransitionName(Race.Protoss));
+        assertEquals("FullMech", oneFacFE.getMidgameTransitionName(Race.Terran));
+        assertEquals("FullMech", oneOneOne.getMidgameTransitionName(Race.Terran));
+
+        // Archetype flags: isFastExpandOpening()
+        assertTrue(oneRaxFE.isFastExpandOpening());
+        assertTrue(siegeExpand.isFastExpandOpening());
+        assertTrue(oneFacFE.isFastExpandOpening());
+        assertTrue(fastCC.isFastExpandOpening());
+        assertTrue(bioMechFE.isFastExpandOpening());
+        assertFalse(twoRaxAcademy.isFastExpandOpening());
+        assertFalse(twoFacVultureTank.isFastExpandOpening());
+        assertFalse(oneOneOne.isFastExpandOpening());
+
+        // Archetype flags: isMechStrategy()
+        assertTrue(new FullMech().isMechStrategy());
+        assertTrue(new MechGreedyFE().isMechStrategy());
+        assertTrue(siegeExpand.isMechStrategy());
+        assertTrue(twoFacVultureTank.isMechStrategy());
+        assertTrue(oneFacFE.isMechStrategy());
+        assertTrue(oneOneOne.isMechStrategy());
+        assertFalse(oneRaxFE.isMechStrategy());
+        assertFalse(twoRaxAcademy.isMechStrategy());
+        assertFalse(bioMechFE.isMechStrategy());
     }
 
     @Test
