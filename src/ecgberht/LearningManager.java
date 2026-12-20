@@ -202,7 +202,7 @@ public class LearningManager {
         public boolean legacyMerged = false;
         public LinkedList<EnemyGame> history = new LinkedList<>();
 
-        static class EnemyGame {
+        public static class EnemyGame {
             private String opponent;
             private String race;
             private String outcome;
@@ -210,13 +210,33 @@ public class LearningManager {
             private String mapName;
             public String opponentStrategy;
 
-            EnemyGame(String opponent, Race race, boolean outcome, String strategy, String mapName, IntelligenceAgency.EnemyStrats enemyStrat) {
+            public EnemyGame(String opponent, Race race, boolean outcome, String strategy, String mapName, IntelligenceAgency.EnemyStrats enemyStrat) {
                 this.opponent = opponent;
-                this.race = Util.raceToString(race);
+                this.race = race != null ? Util.raceToString(race) : "Unknown";
                 this.outcome = outcome ? "Win" : "Lose";
                 this.strategy = strategy;
                 this.mapName = mapName;
-                this.opponentStrategy = enemyStrat.toString();
+                this.opponentStrategy = enemyStrat != null ? enemyStrat.toString() : "Unknown";
+            }
+
+            public String getStrategy() {
+                return strategy;
+            }
+
+            public String getOutcome() {
+                return outcome;
+            }
+
+            public boolean isWin() {
+                return "Win".equalsIgnoreCase(outcome);
+            }
+
+            public String getOpponentStrategy() {
+                return opponentStrategy;
+            }
+
+            public String getMapName() {
+                return mapName;
             }
         }
     }

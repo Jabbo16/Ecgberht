@@ -27,6 +27,31 @@ public class StrategyManager {
     private TheNitekat tNK = new TheNitekat();
     private JoyORush jOR = new JoyORush();
     private FastCC fastCC = new FastCC();
+    private OneRaxFE oneRaxFE = new OneRaxFE();
+    private TwoRaxAcademy twoRaxAcademy = new TwoRaxAcademy();
+    private SiegeExpand siegeExpand = new SiegeExpand();
+    private TwoFacVultureTank twoFacVultureTank = new TwoFacVultureTank();
+    private OneFacFE oneFacFE = new OneFacFE();
+    private OneOneOne oneOneOne = new OneOneOne();
+
+    public static final double RECENCY_DECAY = 0.88;
+    public static final int RECENT_WINDOW = 20;
+    public static final double LEGACY_PRIOR_CAP = 4.0;
+    public static final double LEGACY_PRIOR_WEIGHT = 0.35;
+
+    public static class EffectiveStats {
+        public final double effWins;
+        public final double effLosses;
+        public final double recentWinRate;
+        public final int recentGames;
+
+        public EffectiveStats(double effWins, double effLosses, double recentWinRate, int recentGames) {
+            this.effWins = effWins;
+            this.effLosses = effLosses;
+            this.recentWinRate = recentWinRate;
+            this.recentGames = recentGames;
+        }
+    }
 
     public Strategy strat;
 
@@ -46,73 +71,36 @@ public class StrategyManager {
         }
     }
 
-    private void initBaseStrategies() {
-        Consumer<Strategy> addStrat = (strat) -> {
-            strategies.put(strat.name, new MutablePair<>(0, 0));
-            nameStrat.put(strat.name, strat);
-        };
-        switch (getGs().enemyRace) {
+    public static List<String> getActiveMetaRoster(Race enemyRace) {
+        if (enemyRace == null) return Arrays.asList("TwoRaxAcademy", "OneFacFE");
+        switch (enemyRace) {
             case Zerg:
-                addStrat.accept(bGFE);
-                addStrat.accept(tPW);
-                addStrat.accept(pER);
-                addStrat.accept(bFE);
-                addStrat.accept(fastCC);
-                addStrat.accept(bMGFE);
-                addStrat.accept(bbs);
-                addStrat.accept(bM);
-                addStrat.accept(FM);
-                addStrat.accept(b);
-                addStrat.accept(bMFE);
-                addStrat.accept(vR);
-                addStrat.accept(tNK);
-                break;
-
+                return Arrays.asList("OneRaxFE", "TwoRaxAcademy", "BioMechFE", "TwoPortWraith");
             case Terran:
-                addStrat.accept(FM);
-                addStrat.accept(fastCC);
-                addStrat.accept(pER);
-                addStrat.accept(bMGFE);
-                addStrat.accept(tPW);
-                addStrat.accept(bM);
-                addStrat.accept(mGFE);
-                addStrat.accept(bbs);
-                addStrat.accept(bFE);
-                addStrat.accept(bGFE);
-                addStrat.accept(b);
-                addStrat.accept(bMFE);
-                addStrat.accept(vR);
-                addStrat.accept(tNK);
-                break;
-
+                return Arrays.asList("OneFacFE", "TwoFacVultureTank", "OneOneOne", "14CC");
             case Protoss:
-                addStrat.accept(FM);
-                addStrat.accept(jOR);
-                addStrat.accept(pER);
-                addStrat.accept(fastCC);
-                addStrat.accept(mGFE);
-                addStrat.accept(bM);
-                addStrat.accept(bMGFE);
-                addStrat.accept(b);
-                addStrat.accept(bGFE);
-                addStrat.accept(bMFE);
-                addStrat.accept(bFE);
-                addStrat.accept(vR);
-                addStrat.accept(tNK);
-                break;
+                return Arrays.asList("SiegeExpand", "TwoFacVultureTank", "14CC", "OneOneOne");
+            default:
+                return Arrays.asList("TwoRaxAcademy", "OneFacFE");
+        }
+    }
 
-            case Unknown:
-                addStrat.accept(b);
-                addStrat.accept(FM);
-                addStrat.accept(bM);
-                addStrat.accept(bGFE);
-                addStrat.accept(bMGFE);
-                addStrat.accept(bbs);
-                addStrat.accept(mGFE);
-                addStrat.accept(jOR);
-                addStrat.accept(bMFE);
-                addStrat.accept(bFE);
-                break;
+    public Strategy getStrategyByName(String name) {
+        return nameStrat.get(name);
+    }
+
+    private void initBaseStrategies() {
+        List<Strategy> allStrategies = Arrays.asList(
+                oneRaxFE, twoRaxAcademy, siegeExpand, twoFacVultureTank, oneFacFE, oneOneOne,
+                b, bbs, bM, bFE, bMFE, FM, bGFE, mGFE, bMGFE, tPW, pER, vR, tNK, jOR, fastCC
+        );
+        for (Strategy s : allStrategies) {
+            nameStrat.put(s.name, s);
+        }
+        for (String activeName : getActiveMetaRoster(getGs().enemyRace)) {
+            if (nameStrat.containsKey(activeName)) {
+                strategies.put(activeName, new MutablePair<>(0, 0));
+            }
         }
     }
 
@@ -163,43 +151,52 @@ public class StrategyManager {
         return enemyHasCompletedTier2Tech && estimatedEnemyArmySize >= myProxyArmySize;
     }
 
+    private static Map<String, MutablePair<Integer, Integer>> aggregateHistoryCounts(LearningManager.EnemyInfo ei) {
+        Map<String, MutablePair<Integer, Integer>> counts = new LinkedHashMap<>();
+        if (ei == null || ei.history == null) return counts;
+        for (LearningManager.EnemyInfo.StrategyOpponentHistory r : ei.history) {
+            if (r == null || r.strategyName == null) continue;
+            MutablePair<Integer, Integer> pair = counts.computeIfAbsent(r.strategyName, k -> new MutablePair<>(0, 0));
+            pair.first += r.wins;
+            pair.second += r.losses;
+        }
+        return counts;
+    }
+
     void choose14CCTransition() {
         double C = 0.75;
-        int totalGamesPlayed = getGs().learningManager.getEnemyInfo().wins + getGs().learningManager.getEnemyInfo().losses;
-        List<String> validTransitions = new ArrayList<>();
+        List<String> validTransitions;
         switch (getGs().enemyRace) {
             case Zerg:
                 // Never transition a 2-base 14CC opening into 1-base TwoPortWraith (late 05:35 Starport dies to Mutas)
-                validTransitions.addAll(Arrays.asList(bGFE.name, bMGFE.name, bMFE.name));
+                validTransitions = Arrays.asList(bGFE.name, bMFE.name, bMGFE.name);
                 break;
             case Terran:
             case Protoss:
-                validTransitions.addAll(Arrays.asList(FM.name, bMGFE.name, bGFE.name));
+                validTransitions = Arrays.asList(FM.name, mGFE.name, bMFE.name);
                 break;
             default:
-                validTransitions.addAll(Arrays.asList(bGFE.name, bMGFE.name, FM.name));
+                validTransitions = Arrays.asList(FM.name, bGFE.name, bMFE.name);
                 break;
         }
-        String bestUCBStrategy = null;
-        double bestUCBStrategyVal = Double.NEGATIVE_INFINITY;
-        for (Map.Entry<String, MutablePair<Integer, Integer>> strat : strategies.entrySet()) {
-            if (!validTransitions.contains(strat.getKey())) continue;
-            double val = computeUCB(strat.getValue().first, strat.getValue().second, totalGamesPlayed, C);
-            if (val > bestUCBStrategyVal) {
-                bestUCBStrategy = strat.getKey();
-                bestUCBStrategyVal = val;
-            }
-        }
+        LearningManager lm = getGs().learningManager;
+        LearningManager.EnemyInfo ei = lm != null ? lm.getEnemyInfo() : null;
+        List<LearningManager.EnemyHistory.EnemyGame> recentHistory = lm != null ? lm.getEnemyHistory() : Collections.emptyList();
+        Map<String, MutablePair<Integer, Integer>> aggregateCounts = aggregateHistoryCounts(ei);
+
+        String bestUCBStrategy = selectBestStrategyName(
+                validTransitions, aggregateCounts, recentHistory,
+                getGs().enemyRace, getGs().mapSize, false, C);
         Strategy chosen = bestUCBStrategy != null ? nameStrat.get(bestUCBStrategy) : null;
-        if (chosen == null) chosen = bGFE;
-        Util.sendText("Transitioning from 14CC to " + chosen.name + " with UCB: " + bestUCBStrategyVal);
+        if (chosen == null) chosen = getGs().enemyRace == Race.Zerg ? bMFE : FM;
+        Util.sendText("Transitioning from 14CC to " + chosen.name);
         strat = chosen;
         syncUnitTech();
         getGs().configureWalling(strat);
         if (getGs().naturalChoke != null) getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
     }
 
-    public Strategy createMidgameStrategy(String name) {
+    public static Strategy createMidgameStrategy(String name) {
         if (name == null) return null;
         switch (name) {
             case "FullMech":
@@ -334,7 +331,106 @@ public class StrategyManager {
     }
 
     public static boolean isGreedyZergOpening(String stratName) {
-        return "14CC".equals(stratName) || (stratName != null && stratName.contains("GreedyFE"));
+        return "14CC".equals(stratName)
+                || "OneRaxFE".equals(stratName)
+                || (stratName != null && stratName.contains("GreedyFE"));
+    }
+
+    public static EffectiveStats computeEffectiveStats(
+            String stratName,
+            List<LearningManager.EnemyHistory.EnemyGame> chronologicalHistory,
+            int aggregateWins,
+            int aggregateLosses) {
+        double effWins = 0.0;
+        double effLosses = 0.0;
+        int recentWins = 0;
+        int recentGames = 0;
+        int totalHistoryGamesForStrat = 0;
+
+        if (stratName != null && chronologicalHistory != null) {
+            for (int i = chronologicalHistory.size() - 1; i >= 0; i--) {
+                LearningManager.EnemyHistory.EnemyGame g = chronologicalHistory.get(i);
+                if (g == null || !stratName.equals(g.getStrategy())) continue;
+                totalHistoryGamesForStrat++;
+                if (recentGames < RECENT_WINDOW) {
+                    int age = recentGames;
+                    double w = Math.pow(RECENCY_DECAY, age);
+                    if (g.isWin()) {
+                        effWins += w;
+                        recentWins++;
+                    } else {
+                        effLosses += w;
+                    }
+                    recentGames++;
+                }
+            }
+        }
+
+        double recentWinRate = recentGames > 0 ? (double) recentWins / recentGames : 0.0;
+        int safeWins = Math.max(0, aggregateWins);
+        int safeLosses = Math.max(0, aggregateLosses);
+        int totalAgg = safeWins + safeLosses;
+        int olderGames = Math.max(0, totalAgg - totalHistoryGamesForStrat);
+        if (olderGames > 0 && totalAgg > 0) {
+            double priorGames = Math.min(LEGACY_PRIOR_CAP, olderGames * LEGACY_PRIOR_WEIGHT);
+            double aggWR = (double) safeWins / totalAgg;
+            effWins += priorGames * aggWR;
+            effLosses += priorGames * (1.0 - aggWR);
+        }
+        return new EffectiveStats(effWins, effLosses, recentWinRate, recentGames);
+    }
+
+    public static double computeDecayedUCB(EffectiveStats stats, double totalEffGames, double c) {
+        double effGames = stats.effWins + stats.effLosses;
+        if (effGames <= 1e-9) return 0.85;
+        double wr = stats.effWins / effGames;
+        double ratio = Math.max(1.0, Math.max(totalEffGames, effGames) / effGames);
+        double score = wr + c * Math.sqrt(Math.log(ratio));
+        if (stats.recentGames >= 5 && stats.recentWinRate >= 0.80) score += 0.08;
+        return score;
+    }
+
+    public static String selectBestStrategyName(
+            List<String> activeRoster,
+            Map<String, MutablePair<Integer, Integer>> aggregateCounts,
+            List<LearningManager.EnemyHistory.EnemyGame> recentHistory,
+            Race enemyRace,
+            int mapSize,
+            boolean blockGreedyVsZerg,
+            double c) {
+        if (activeRoster == null || activeRoster.isEmpty()) return null;
+        List<String> eligible = new ArrayList<>();
+        for (String name : activeRoster) {
+            if (name == null) continue;
+            if (blockGreedyVsZerg && enemyRace == Race.Zerg && isGreedyZergOpening(name)) continue;
+            eligible.add(name);
+        }
+        if (eligible.isEmpty()) return null;
+
+        Map<String, EffectiveStats> statsByName = new LinkedHashMap<>();
+        double totalEffGames = 0.0;
+        for (String name : eligible) {
+            MutablePair<Integer, Integer> agg = aggregateCounts != null ? aggregateCounts.get(name) : null;
+            int aggWins = agg != null ? agg.first : 0;
+            int aggLosses = agg != null ? agg.second : 0;
+            EffectiveStats stats = computeEffectiveStats(name, recentHistory, aggWins, aggLosses);
+            statsByName.put(name, stats);
+            totalEffGames += stats.effWins + stats.effLosses;
+        }
+
+        String bestName = null;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        for (String name : eligible) {
+            double score = computeDecayedUCB(statsByName.get(name), totalEffGames, c);
+            if (!blockGreedyVsZerg && enemyRace != Race.Zerg && totalEffGames > 0 && "14CC".equals(name) && mapSize == 4) {
+                score += 0.03;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                bestName = name;
+            }
+        }
+        return bestName;
     }
 
     /**
@@ -375,7 +471,7 @@ public class StrategyManager {
             if (ConfigManager.getConfig().ecgConfig.humanMode && Math.round(Math.random() * 10) < 5) {
                 return this.getRandomStrategy();
             }
-            if (getGs().enemyRace == Race.Zerg && EI.naughty) return b;
+            if (getGs().enemyRace == Race.Zerg && EI.naughty) return twoRaxAcademy;
             if (getGs().bw.getBWMap().mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67")) { // Plasma!!!
                 getGs().maxWraiths = 200; // HELL
                 return new PlasmaWraithHell();
@@ -396,47 +492,32 @@ public class StrategyManager {
                 blockGreedyVsZerg = shouldBlockGreedyVsZerg(oppStrats);
             }
             int totalGamesPlayed = EI.wins + EI.losses;
-            for (LearningManager.EnemyInfo.StrategyOpponentHistory r : EI.history) {
-                if (strategies.containsKey(r.strategyName)) {
-                    strategies.get(r.strategyName).first += r.wins;
-                    strategies.get(r.strategyName).second += r.losses;
+            if (EI.history != null) {
+                for (LearningManager.EnemyInfo.StrategyOpponentHistory r : EI.history) {
+                    if (r != null && strategies.containsKey(r.strategyName)) {
+                        strategies.get(r.strategyName).first += r.wins;
+                        strategies.get(r.strategyName).second += r.losses;
+                    }
                 }
             }
-            double maxWinRate = 0.0;
-            String bestStrat = null;
-            int totalGamesBestS = 0;
-            for (Map.Entry<String, MutablePair<Integer, Integer>> s : strategies.entrySet()) {
-                if (blockGreedyVsZerg && isGreedyZergOpening(s.getKey())) continue;
-                int totalGames = s.getValue().first + s.getValue().second;
-                if (totalGames < 2) continue;
-                double winRate = (double) s.getValue().first / totalGames;
-                if (winRate >= 0.75 && winRate > maxWinRate) {
-                    maxWinRate = winRate;
-                    bestStrat = s.getKey();
-                    totalGamesBestS = totalGames;
-                }
-            }
-            if (maxWinRate != 0.0 && bestStrat != null) {
-                Util.sendText("Using best Strategy: " + bestStrat + " with winrate " + maxWinRate * 100 + "% and " + totalGamesBestS + " games played");
-                return nameStrat.get(bestStrat);
-            }
-            double C = 0.7;
-            String bestUCBStrategy = null;
-            double bestUCBStrategyVal = Double.NEGATIVE_INFINITY;
-            for (Map.Entry<String, MutablePair<Integer, Integer>> strat : strategies.entrySet()) {
-                if (blockGreedyVsZerg && isGreedyZergOpening(strat.getKey())) continue;
-                double val = computeUCB(strat.getValue().first, strat.getValue().second, totalGamesPlayed, C);
-                if (!blockGreedyVsZerg && totalGamesPlayed > 0 && strat.getKey().equals("14CC") && getGs().mapSize == 4) val += 0.03;
-                if (val > bestUCBStrategyVal) {
-                    bestUCBStrategy = strat.getKey();
-                    bestUCBStrategyVal = val;
-                }
-            }
+            String bestUCBStrategy = selectBestStrategyName(
+                    new ArrayList<>(strategies.keySet()),
+                    strategies,
+                    getGs().learningManager.getEnemyHistory(),
+                    getGs().enemyRace,
+                    getGs().mapSize,
+                    blockGreedyVsZerg,
+                    0.7);
             Strategy chosen = bestUCBStrategy != null ? nameStrat.get(bestUCBStrategy) : null;
-            if (chosen == null) chosen = b;
+            if (chosen == null) {
+                if (getGs().enemyRace == Race.Zerg) chosen = twoRaxAcademy;
+                else if (getGs().enemyRace == Race.Terran) chosen = oneFacFE;
+                else if (getGs().enemyRace == Race.Protoss) chosen = siegeExpand;
+                else chosen = b;
+            }
             if (totalGamesPlayed < 1)
                 Util.sendText("I dont know you that well yet, lets pick " + chosen.name);
-            else Util.sendText("Chose: " + chosen.name + " with UCB: " + bestUCBStrategyVal);
+            else Util.sendText("Chose: " + chosen.name + " with decayed UCB");
             return chosen;
         } catch (Exception e) {
             System.err.println("Error initStrat, using default strategy");
