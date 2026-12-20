@@ -99,4 +99,16 @@ public class BioBunkerDefenseTest {
         assertEquals(RangedAction.SHOOT_TARGET, RangedMicro.decideRangedAction(zealotCtx));
         assertEquals(RangedAction.SHOOT_TARGET, RangedMicro.decideRangedAction(dragoonCtx));
     }
+
+    @Test
+    void isPositionBehindBunker_checks64PxMarginTowardHome() {
+        // Strictly more than 64px closer to home than the Bunker -> behind the Bunker
+        assertTrue(RangedMicro.isPositionBehindBunker(100.0, 200.0));
+        assertTrue(RangedMicro.isPositionBehindBunker(135.9, 200.0));
+
+        // Exactly 64px closer or farther away -> NOT behind the Bunker
+        assertFalse(RangedMicro.isPositionBehindBunker(136.0, 200.0));
+        assertFalse(RangedMicro.isPositionBehindBunker(200.0, 200.0));
+        assertFalse(RangedMicro.isPositionBehindBunker(350.0, 200.0));
+    }
 }

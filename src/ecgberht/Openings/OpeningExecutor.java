@@ -81,7 +81,7 @@ public final class OpeningExecutor {
         if (next == null || !next.pauseUnitsForStep) {
             return false;
         }
-        if (snap.supplyUsed < Math.max(0, (next.triggerSupply - 1) * 2)) {
+        if (snap.supplyUsed < next.triggerSupply * 2) {
             return false;
         }
         if (next.building == UnitType.Terran_Command_Center

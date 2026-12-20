@@ -791,7 +791,8 @@ public class Squad implements Comparable<Squad> {
                     }
                 }
                 if (!retreatCommitted && (((MobileUnit) u.unit).isDefenseMatrixed()
-                        || getGs().sim.farFromFight(u, squadSim, false)
+                        || (getGs().sim.farFromFight(u, squadSim, false)
+                        && !(nearBunker != null && u.position != null && u.position.getDistance(nearBunker) > RangedMicro.BUNKER_RETREAT_ARRIVE_RADIUS_PX))
                         || RangedMicro.shouldBypassRegroupForMeleeOnly(allMelee, nearBunker != null, closestMeleeDist))) {
                     executeRangedAttackLogic(u);
                     return;
@@ -1433,9 +1434,12 @@ public class Squad implements Comparable<Squad> {
                 && (status != Status.ATTACK || !getGs().needToAttack());
         Position nearBunker = allowBunkerMedic
                 ? findNearestActiveBunker(u.getPosition(), RangedMicro.BUNKER_RETREAT_SEARCH_RADIUS_PX) : null;
+        Position homeCC = nearBunker != null ? getHomeReferenceForBunker(nearBunker) : null;
         PlayerUnit healTarget = u.getEnergy() >= 1 ? getHealTarget(u, marinesToHeal) : null;
         if (healTarget != null && nearBunker != null
-                && healTarget.getPosition().getDistance(nearBunker) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX + 64.0) {
+                && healTarget.getPosition().getDistance(nearBunker) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX + 64.0
+                && !(homeCC != null && RangedMicro.isPositionBehindBunker(
+                        healTarget.getPosition().getDistance(homeCC), nearBunker.getDistance(homeCC)))) {
             healTarget = null;
         }
         if (healTarget != null) {
@@ -1519,7 +1523,10 @@ public class Squad implements Comparable<Squad> {
             }
         } else if ((status == Status.ATTACK || status == Status.DEFENSE) && attack != null) {
             Position bioFront = getBioVanguardCenter();
-            if (nearBunker != null && (u.getPosition().getDistance(nearBunker) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX
+            boolean bioBehindBunker = nearBunker != null && bioFront != null && homeCC != null
+                    && RangedMicro.isPositionBehindBunker(bioFront.getDistance(homeCC), nearBunker.getDistance(homeCC));
+            if (nearBunker != null && !bioBehindBunker
+                    && (u.getPosition().getDistance(nearBunker) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX
                     || (bioFront != null && bioFront.getDistance(nearBunker) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX))) {
                 Position standOff = getBunkerMedicStandOffPos(nearBunker);
                 if (standOff != null && u.getPosition().getDistance(standOff) > 48.0) {
@@ -2340,13 +2347,14 @@ public class Squad implements Comparable<Squad> {
         Position defenseAnchor = null;
         boolean isBio = u.unit instanceof Marine || u.unit instanceof Firebat;
         boolean allowBunkerAnchor = isBio && !getGs().getStrat().proxy
-                && (status == Status.DEFENSE || (status == Status.ATTACK && !getGs().needToAttack()));
+                && (status == Status.DEFENSE || status == Status.REGROUP || (status == Status.ATTACK && !getGs().needToAttack()));
         if (allowBunkerAnchor) {
             Position bunkerAnchor = findNearestActiveBunker(u.position, RangedMicro.BUNKER_ANCHOR_SEARCH_RADIUS_PX);
             if (bunkerAnchor != null) {
                 Position homeCC = getHomeReferenceForBunker(bunkerAnchor);
                 if (target.lastPosition == null || homeCC == null
-                        || target.lastPosition.getDistance(homeCC) + 64.0 >= bunkerAnchor.getDistance(homeCC)) {
+                        || !RangedMicro.isPositionBehindBunker(
+                                target.lastPosition.getDistance(homeCC), bunkerAnchor.getDistance(homeCC))) {
                     defenseAnchor = bunkerAnchor;
                     ctx.bunkerAnchorActive = true;
                     ctx.defensiveLeashActive = true;

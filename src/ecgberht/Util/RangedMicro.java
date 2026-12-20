@@ -942,4 +942,12 @@ public class RangedMicro {
                 (int) Math.round(myY + (dy / len) * step)
         };
     }
+
+    /**
+     * Returns true when a position is significantly closer to our home base than our Bunker
+     * (by more than 64px), indicating an enemy or defender behind the Bunker line.
+     */
+    public static boolean isPositionBehindBunker(double posToHomePx, double bunkerToHomePx) {
+        return posToHomePx + 64.0 < bunkerToHomePx;
+    }
 }

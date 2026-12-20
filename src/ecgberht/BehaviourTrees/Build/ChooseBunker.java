@@ -50,6 +50,13 @@ public class ChooseBunker extends BrainAction {
         return false;
     }
 
+    public static boolean shouldBuildBunkerNow(
+            boolean openingActive,
+            boolean emergencyNeedBunker,
+            boolean stratWantsBunker) {
+        return openingActive ? emergencyNeedBunker : (emergencyNeedBunker || stratWantsBunker);
+    }
+
     /**
      * Skip building an empty Bunker past 03:30 when we have no bio units to garrison it
      * (e.g., right after losing a fight or exiting a proxy with 0 Marines at home) so those
@@ -77,8 +84,12 @@ public class ChooseBunker extends BrainAction {
             if (shouldSkipEmptyBunker(gameState.frameCount, friendlyBio, earlyPoolRush)) {
                 return BrainStatus.FAILURE;
             }
-            boolean wantBunker = needBunker() || gameState.getStrat().bunker
-                    || IntelligenceAgency.enemyIsRushing() || gameState.learningManager.isNaughty();
+            boolean emergencyBunker = needBunker()
+                    || IntelligenceAgency.enemyIsRushing()
+                    || gameState.learningManager.isNaughty()
+                    || ecgberht.Modules.MacroManager.isUnderRealBaseAttack(gameState);
+            boolean wantBunker = shouldBuildBunkerNow(
+                    gameState.isOpeningActive(), emergencyBunker, gameState.getStrat().bunker);
             int totalBunkers = Util.countBuildingAll(UnitType.Terran_Bunker);
             boolean needFirst = totalBunkers == 0;
             boolean needForwardNat = shouldBuildForwardNaturalBunker(

@@ -341,7 +341,8 @@ public class Util {
                 if (isStaticDefense(u.unitType)) {
                     relevantEnemies.add(u);
                 }
-            } else if (!u.unitType.isWorker()
+            } else if (u.lastPositionValid
+                    && !u.unitType.isWorker()
                     && (u.unitType.canAttack() || u.unitType.isSpellcaster())
                     && nowFrame - u.lastVisibleFrame <= 24 * 35) {
                 relevantEnemies.add(u);

@@ -1,5 +1,6 @@
 package ecgberht.Openings;
 
+import ecgberht.BehaviourTrees.Build.ChooseBunker;
 import org.junit.jupiter.api.Test;
 import org.openbw.bwapi4j.type.UnitType;
 
@@ -260,12 +261,12 @@ public class OpeningExecutorTest {
         s.availMinerals = 180;
         s.availGas = 80;
 
-        // Below (16 - 1) * 2 = 30 -> false
-        s.supplyUsed = 29;
+        // Below 16 * 2 = 32 (including (16 - 1) * 2 = 30) -> false so SCV training is never frozen early
+        s.supplyUsed = 30;
         assertFalse(OpeningExecutor.shouldPauseTrainingForNextStep(plan, s));
 
-        // At 30 supply with enough gas (80 >= 75) and low minerals (180 < 250) -> true
-        s.supplyUsed = 30;
+        // At 32 supply (16 * 2) with enough gas (80 >= 75) and low minerals (180 < 250) -> true
+        s.supplyUsed = 32;
         assertTrue(OpeningExecutor.shouldPauseTrainingForNextStep(plan, s));
 
         // Gas not ready (74 < 75) -> false (keep training SCVs while mining gas)
@@ -286,11 +287,13 @@ public class OpeningExecutorTest {
         assertFalse(OpeningExecutor.shouldPauseTrainingForNextStep(plan, s));
         s.enemyIsRushing = false;
 
-        // Next step: 20 CC #2 (pause=true, 400M / 0G -> pause when supply >= 38 and minerals < 450)
+        // Next step: 20 CC #2 (pause=true, 400M / 0G -> pause when supply >= 40 and minerals < 450)
         s.totalCounts.put(UnitType.Terran_Factory, 1);
-        s.supplyUsed = 38;
         s.availGas = 0;
         s.availMinerals = 449;
+        s.supplyUsed = 38;
+        assertFalse(OpeningExecutor.shouldPauseTrainingForNextStep(plan, s));
+        s.supplyUsed = 40;
         assertTrue(OpeningExecutor.shouldPauseTrainingForNextStep(plan, s));
 
         s.availMinerals = 450;
@@ -317,9 +320,11 @@ public class OpeningExecutorTest {
         ws.totalCounts.put(UnitType.Terran_Barracks, 1);
         ws.totalCounts.put(UnitType.Terran_Refinery, 1);
         ws.totalCounts.put(UnitType.Terran_Factory, 1);
-        ws.supplyUsed = 38; // (20 - 1) * 2
+        ws.supplyUsed = 38; // (20 - 1) * 2 -> false
         ws.availMinerals = 199;
         ws.availGas = 75;
+        assertFalse(OpeningExecutor.shouldPauseTrainingForNextStep(wraith, ws));
+        ws.supplyUsed = 40; // 20 * 2 -> true
         assertTrue(OpeningExecutor.shouldPauseTrainingForNextStep(wraith, ws));
         ws.availMinerals = 200;
         assertFalse(OpeningExecutor.shouldPauseTrainingForNextStep(wraith, ws));
@@ -377,5 +382,20 @@ public class OpeningExecutorTest {
         assertTrue(OpeningExecutor.isOpeningComplete(empty, baseSnap()));
         assertTrue(OpeningExecutor.isOpeningComplete(null, baseSnap()));
         assertTrue(OpeningExecutor.isOpeningComplete(mech, null));
+    }
+
+    @Test
+    void chooseBunker_shouldBuildBunkerNow_gatesStratBunkerDuringActiveOpening() {
+        // While opening is active, only emergency bunker needs bypass the plan
+        assertFalse(ChooseBunker.shouldBuildBunkerNow(true, false, true));
+        assertFalse(ChooseBunker.shouldBuildBunkerNow(true, false, false));
+        assertTrue(ChooseBunker.shouldBuildBunkerNow(true, true, false));
+        assertTrue(ChooseBunker.shouldBuildBunkerNow(true, true, true));
+
+        // Once opening completes, either emergency or strat.bunker allows building
+        assertFalse(ChooseBunker.shouldBuildBunkerNow(false, false, false));
+        assertTrue(ChooseBunker.shouldBuildBunkerNow(false, false, true));
+        assertTrue(ChooseBunker.shouldBuildBunkerNow(false, true, false));
+        assertTrue(ChooseBunker.shouldBuildBunkerNow(false, true, true));
     }
 }

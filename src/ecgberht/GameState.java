@@ -50,6 +50,8 @@ public class GameState {
     public boolean iReallyWantToExpand = false;
     public boolean islandExpand;
     public boolean openingFinished = false;
+    private int cachedNatThreatFrame = -1;
+    private boolean cachedNatThreatValue = false;
     public boolean testScenarioMode = false;
         public Mechanical chosenUnitRepair = null;
     public BuildingMap map;
@@ -1706,22 +1708,28 @@ public class GameState {
         snap.enemyIsRushing = IntelligenceAgency.enemyIsRushing();
 
         boolean natThreatened = false;
-        if (naturalArea != null && bwem != null && bwem.getMap() != null && unitStorage != null) {
-            Base natBase = BLs != null && BLs.size() > 1 ? BLs.get(1) : null;
-            for (UnitInfo e : unitStorage.getEnemyUnits().values()) {
-                if (e == null || !e.lastPositionValid || e.lastPosition == null || e.unitType == null) continue;
-                if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
-                if (!e.unitType.isBuilding() && !(e.unit instanceof Attacker)) continue;
-                if (frameCount - e.lastVisibleFrame > 24 * 15) continue;
-                Area eArea = e.lastTileposition != null && getGame() != null && getGame().getBWMap() != null
-                        && getGame().getBWMap().isValidPosition(e.lastTileposition)
-                        ? bwem.getMap().getArea(e.lastTileposition) : null;
-                if (naturalArea.equals(eArea)
-                        || (natBase != null && e.lastPosition.getDistance(natBase.getCenter()) <= 384)) {
-                    natThreatened = true;
-                    break;
+        if (cachedNatThreatFrame == frameCount) {
+            natThreatened = cachedNatThreatValue;
+        } else {
+            if (naturalArea != null && bwem != null && bwem.getMap() != null && unitStorage != null) {
+                Base natBase = BLs != null && BLs.size() > 1 ? BLs.get(1) : null;
+                for (UnitInfo e : unitStorage.getEnemyUnits().values()) {
+                    if (e == null || !e.lastPositionValid || e.lastPosition == null || e.unitType == null) continue;
+                    if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
+                    if (!e.unitType.isBuilding() && !(e.unit instanceof Attacker)) continue;
+                    if (frameCount - e.lastVisibleFrame > 24 * 15) continue;
+                    Area eArea = e.lastTileposition != null && getGame() != null && getGame().getBWMap() != null
+                            && getGame().getBWMap().isValidPosition(e.lastTileposition)
+                            ? bwem.getMap().getArea(e.lastTileposition) : null;
+                    if (naturalArea.equals(eArea)
+                            || (natBase != null && e.lastPosition.getDistance(natBase.getCenter()) <= 384)) {
+                        natThreatened = true;
+                        break;
+                    }
                 }
             }
+            cachedNatThreatFrame = frameCount;
+            cachedNatThreatValue = natThreatened;
         }
         snap.naturalThreatened = natThreatened;
         snap.ccCancelCooldown = frameCount - lastCancelledCCFrame < 24 * 60;
