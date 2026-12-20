@@ -30,7 +30,9 @@ public class ThreatMap {
 
     private static final int UPDATE_INTERVAL_FRAMES = 6;
     private static final int MOBILE_MEMORY_FRAMES = 24 * 12; // 12 seconds
-    private static final int MAX_ASTAR_EXPANSIONS = 12000;
+    private static final int MAX_ASTAR_EXPANSIONS = 3500;
+    private static final int MAX_ASTAR_EDGE_AIR_EXPANSIONS = 8000;
+    public static final int MAX_ASTAR_CALLS_PER_FRAME = 6;
     public static final int PREDICTIVE_FLYER_FRAMES = 16; // ~0.67s lookahead for flyers with inertia
     public static final double CORNER_AVOID_MARGIN_PX = 256.0;
     public static final int ESCAPE_360_STEPS = 12; // 30-degree steps across full 360 degrees
@@ -57,6 +59,34 @@ public class ThreatMap {
     private final boolean[] closedBuf;
 
     private int lastUpdateFrame = -100;
+    private int astarBudgetFrame = -1;
+    private int astarCallsThisFrame = 0;
+
+    /**
+     * Resets the per-frame global A* call budget so a single frame cannot stall on dozens
+     * of simultaneous path searches in large late-game battles.
+     */
+    public void beginFrame(int frame) {
+        if (frame != astarBudgetFrame) {
+            astarBudgetFrame = frame;
+            astarCallsThisFrame = 0;
+        }
+    }
+
+    public int getAstarCallsThisFrame() {
+        return astarCallsThisFrame;
+    }
+
+    public boolean tryConsumeAstarBudget() {
+        if (astarBudgetFrame < 0) {
+            return true;
+        }
+        if (astarCallsThisFrame >= MAX_ASTAR_CALLS_PER_FRAME) {
+            return false;
+        }
+        astarCallsThisFrame++;
+        return true;
+    }
 
     public static class SafePathResult {
         public final boolean reachable;
@@ -304,6 +334,7 @@ public class ThreatMap {
 
     public void updateIfNeeded(GameState gs) {
         if (gs == null) return;
+        beginFrame(gs.frameCount);
         if (gs.frameCount - lastUpdateFrame < UPDATE_INTERVAL_FRAMES && lastUpdateFrame >= 0) {
             return;
         }
@@ -505,6 +536,10 @@ public class ThreatMap {
             return new SafePathResult(true, single, t, t);
         }
 
+        if (!tryConsumeAstarBudget()) {
+            return new SafePathResult(false, Collections.emptyList(), Double.MAX_VALUE, Double.MAX_VALUE);
+        }
+
         // If ground start or goal tile is slightly unwalkable (e.g. ramp edge or mineral patch), snap to nearest walkable neighbor
         if (!flying && !walkable[startTx][startTy]) {
             int[] snappedStart = findNearestWalkableTile(startTx, startTy, 4);
@@ -544,7 +579,8 @@ public class ThreatMap {
         int bestIdx = startIdx;
         double bestH = octileHeuristic(startTx, startTy, goalTx, goalTy);
 
-        while (!open.isEmpty() && expansions < MAX_ASTAR_EXPANSIONS) {
+        int maxExpansions = (flying && preferMapEdges) ? MAX_ASTAR_EDGE_AIR_EXPANSIONS : MAX_ASTAR_EXPANSIONS;
+        while (!open.isEmpty() && expansions < maxExpansions) {
             double[] cur = open.poll();
             int curIdx = (int) cur[0];
             if (closed[curIdx]) continue;

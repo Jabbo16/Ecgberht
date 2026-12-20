@@ -295,26 +295,69 @@ public class Util {
         return chooseAttackPosition(p, flying, false, null);
     }
 
+    private static final class CachedAttackPos {
+        final int frame;
+        final Position pos;
+
+        CachedAttackPos(int frame, Position pos) {
+            this.frame = frame;
+            this.pos = pos;
+        }
+    }
+
+    private static final java.util.Map<Long, CachedAttackPos> attackPosCache = new java.util.HashMap<>();
+    private static int attackPosCacheLastFrame = -1;
+    private static final int ATTACK_POS_CACHE_FRAMES = 24;
+
     public static Position chooseAttackPosition(Position p, boolean flying, boolean preferSoftTargets, Position avoidTargetPos) {
+        if (p == null) return null;
+        int nowFrame = getGs().frameCount;
+        if (nowFrame < attackPosCacheLastFrame || attackPosCache.size() > 64) {
+            attackPosCache.clear();
+        }
+        attackPosCacheLastFrame = nowFrame;
+        int ax = avoidTargetPos != null ? (avoidTargetPos.getX() / 128) : 0x3FF;
+        int ay = avoidTargetPos != null ? (avoidTargetPos.getY() / 128) : 0x3FF;
+        long key = (((long) (p.getX() / 128) & 0x3FFL) << 32)
+                | (((long) (p.getY() / 128) & 0x3FFL) << 22)
+                | ((long) ax << 12)
+                | ((long) ay << 2)
+                | (flying ? 2L : 0L)
+                | (preferSoftTargets ? 1L : 0L);
+        CachedAttackPos cached = attackPosCache.get(key);
+        if (cached != null && nowFrame - cached.frame >= 0 && nowFrame - cached.frame < ATTACK_POS_CACHE_FRAMES) {
+            return cached.pos;
+        }
+
         Position chosen = null;
         double maxScore = 0;
         java.util.Collection<UnitInfo> allEnemyUnits = getGs().unitStorage.getEnemyUnits().values();
-        int nowFrame = getGs().frameCount;
-        for (UnitInfo b : allEnemyUnits.stream().filter(u -> u != null && u.unitType != null && u.unitType.isBuilding()).collect(Collectors.toSet())) {
-            if (b.lastPosition == null) continue;
+        List<UnitInfo> enemyBuildings = new ArrayList<>();
+        List<UnitInfo> relevantEnemies = new ArrayList<>();
+        for (UnitInfo u : allEnemyUnits) {
+            if (u == null || u.unitType == null || u.lastPosition == null) continue;
+            if (u.unitType.isBuilding()) {
+                enemyBuildings.add(u);
+                if (isStaticDefense(u.unitType)) {
+                    relevantEnemies.add(u);
+                }
+            } else if (!u.unitType.isWorker()
+                    && (u.unitType.canAttack() || u.unitType.isSpellcaster())
+                    && nowFrame - u.lastVisibleFrame <= 24 * 35) {
+                relevantEnemies.add(u);
+            }
+        }
+        for (UnitInfo b : enemyBuildings) {
             if (avoidTargetPos != null && b.lastPosition.getDistance(avoidTargetPos) <= 512.0) continue;
             double dist = flying ? b.lastPosition.getDistance(p) : Util.getGroundDistance(p, b.lastPosition);
             if (!flying && dist == Integer.MAX_VALUE) continue;
             int nearbyStaticDef = 0;
             int nearbyCombat = 0;
-            for (UnitInfo e : allEnemyUnits) {
-                if (e == null || e.lastPosition == null || e.unitType == null) continue;
+            for (UnitInfo e : relevantEnemies) {
                 if (e.lastPosition.getDistance(b.lastPosition) > 384.0) continue;
                 if (isStaticDefense(e.unitType)) {
                     nearbyStaticDef++;
-                } else if (!e.unitType.isBuilding() && !e.unitType.isWorker()
-                        && (e.unitType.canAttack() || e.unitType.isSpellcaster())
-                        && nowFrame - e.lastVisibleFrame <= 24 * 35) {
+                } else {
                     nearbyCombat++;
                 }
             }
@@ -328,12 +371,16 @@ public class Util {
         }
         // If avoidTargetPos filtered out all buildings, fall back without the exclusion
         if (chosen == null && avoidTargetPos != null) {
-            return chooseAttackPosition(p, flying, preferSoftTargets, null);
+            Position fallback = chooseAttackPosition(p, flying, preferSoftTargets, null);
+            attackPosCache.put(key, new CachedAttackPos(nowFrame, fallback));
+            return fallback;
         }
         if (chosen == null && getGs().baseManager != null) {
             for (BaseManager.Garrison g : getGs().baseManager.getScoutingBasesSorted()) {
                 if (!flying && g.island) continue;
-                return g.tile.toPosition();
+                Position scoutPos = g.tile.toPosition();
+                attackPosCache.put(key, new CachedAttackPos(nowFrame, scoutPos));
+                return scoutPos;
             }
         }
         // Fallback for small custom/micro scenarios with no enemy buildings and no BWEM bases:
@@ -358,8 +405,11 @@ public class Util {
                     bestAny = e.lastPosition;
                 }
             }
-            chosen = bestCombat != null ? bestCombat : bestAny;
+            Position fallback = bestCombat != null ? bestCombat : bestAny;
+            attackPosCache.put(key, new CachedAttackPos(nowFrame, fallback));
+            return fallback;
         }
+        attackPosCache.put(key, new CachedAttackPos(nowFrame, chosen));
         return chosen;
     }
 

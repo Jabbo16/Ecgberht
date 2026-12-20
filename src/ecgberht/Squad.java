@@ -197,6 +197,7 @@ public class Squad implements Comparable<Squad> {
     private boolean tryClearDestructibleNeutralBlocker(UnitInfo u, Position goal, boolean hasEnemyInRange) {
         if (u == null || u.flying || u.position == null || goal == null || hasEnemyInRange) return false;
         if (!(u.unit instanceof Attacker) || u.unit instanceof Medic) return false;
+        if ((getGs().frameCount + u.unit.getId()) % 12 != 0) return false;
         boolean noUnblockedPath = Util.getGroundDistance(u.position, goal) == Integer.MAX_VALUE;
         boolean stuck = isGroundUnitStuck(u);
         if (!noUnblockedPath && !stuck) return false;
@@ -1510,7 +1511,7 @@ public class Squad implements Comparable<Squad> {
         double nearbyMedicEnergy = 0.0;
         int nearbyOrganicMissingHp = 0;
         if (stimmer.position != null) {
-            for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
+            for (UnitInfo ally : members) {
                 if (ally == null || ally.unit == null || !ally.unit.exists() || ally.position == null) continue;
                 if (stimmer.position.getDistance(ally.position) > RangedMicro.STIM_MEDIC_RADIUS_PX) continue;
                 if (ally.unit instanceof Medic) {

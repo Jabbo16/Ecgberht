@@ -433,8 +433,11 @@ public class UtilMicro {
         if (cached != null && frame - cached.frame >= 0 && frame - cached.frame < 18) {
             res = cached.path;
         } else {
-            if (groundDetourCache.size() > 128) {
-                groundDetourCache.clear();
+            if (groundDetourCache.size() >= 512) {
+                groundDetourCache.entrySet().removeIf(e -> frame - e.getValue().frame >= 24 || frame < e.getValue().frame);
+                if (groundDetourCache.size() >= 512) {
+                    groundDetourCache.clear();
+                }
             }
             res = tm.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 0.0);
             groundDetourCache.put(key, new CachedGroundDetour(frame, res));
@@ -486,20 +489,17 @@ public class UtilMicro {
                 }
             }
         }
+        java.util.List<Unit> neutralBlockers = new ArrayList<>();
+        java.util.Map<TilePosition, Integer> blockerTileCounts = new HashMap<>();
         for (Unit u : getGs().getGame().getAllUnits()) {
             if (u == null || !u.exists() || stackedIds.contains(u.getId())) continue;
-            UnitType type = u.getType();
-            if (!ThreatMap.isNeutralStaticBlockerType(type)) continue;
-            boolean stackedByOverlap = false;
-            for (Unit other : getGs().getGame().getAllUnits()) {
-                if (other == null || other == u || !other.exists()) continue;
-                if (ThreatMap.isNeutralStaticBlockerType(other.getType())
-                        && other.getTilePosition().equals(u.getTilePosition())) {
-                    stackedByOverlap = true;
-                    break;
-                }
-            }
-            if (stackedByOverlap) continue;
+            if (!ThreatMap.isNeutralStaticBlockerType(u.getType())) continue;
+            neutralBlockers.add(u);
+            TilePosition tp = u.getTilePosition();
+            blockerTileCounts.merge(tp, 1, Integer::sum);
+        }
+        for (Unit u : neutralBlockers) {
+            if (blockerTileCounts.getOrDefault(u.getTilePosition(), 0) > 1) continue;
             double score = scoreNeutralBlockerCandidate(u, from, goal, weaponRangePx, false, true);
             if (score < bestScore) {
                 bestScore = score;

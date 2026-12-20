@@ -34,11 +34,11 @@ public class SimulationTheory {
     private BWAPI4JAgentFactory factory;
     private Evaluator evaluator;
     private int radius = UnitType.Terran_Siege_Tank_Siege_Mode.groundWeapon().maxRange();
-    private int simFrames = 500;
-    private int iterations = 10;
+    private int simFrames = 300;
+    private int iterations = 4;
 
     private int lastSimFrame = -100;
-    private static final int SIM_CACHE_INTERVAL_FRAMES = 3;
+    private static final int SIM_CACHE_INTERVAL_FRAMES = 6;
 
     public SimulationTheory(BW bw) {
         simulator = new Simulator.Builder().build();

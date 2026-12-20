@@ -15,6 +15,8 @@ import static ecgberht.Ecgberht.getGs;
 
 public class BaseScoutAgent extends Agent {
     private SimInfo mySim;
+    private List<ecgberht.BaseManager.Garrison> cachedScoutBases = null;
+    private int cachedScoutBasesFrame = -100;
 
     public BaseScoutAgent(Unit unit) {
         super(unit);
@@ -109,11 +111,16 @@ public class BaseScoutAgent extends Agent {
                 }
                 return false;
             } else if (status == Status.SCOUT) {
-                List<ecgberht.BaseManager.Garrison> bases = getGs().baseManager.getScoutingBasesSorted()
-                        .stream()
-                        .filter(g -> myUnit.getType().isFlyer()
-                                || (!g.island && Util.getGroundDistance(myUnit.getPosition(), g.tile.toPosition()) != Integer.MAX_VALUE))
-                        .collect(Collectors.toList());
+                int nowFrame = getGs().frameCount;
+                if (cachedScoutBases == null || nowFrame - cachedScoutBasesFrame >= 24 || nowFrame < cachedScoutBasesFrame) {
+                    cachedScoutBases = getGs().baseManager.getScoutingBasesSorted()
+                            .stream()
+                            .filter(g -> myUnit.getType().isFlyer()
+                                    || (!g.island && Util.getGroundDistance(myUnit.getPosition(), g.tile.toPosition()) != Integer.MAX_VALUE))
+                            .collect(Collectors.toList());
+                    cachedScoutBasesFrame = nowFrame;
+                }
+                List<ecgberht.BaseManager.Garrison> bases = cachedScoutBases;
                 if (bases.isEmpty()) {
                     Position dest = getGs().mapCenter;
                     if (dest != null && myUnit.getDistance(dest) > 220) {
