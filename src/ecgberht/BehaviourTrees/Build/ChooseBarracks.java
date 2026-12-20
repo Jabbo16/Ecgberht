@@ -71,8 +71,18 @@ public class ChooseBarracks extends BrainAction {
             boolean underAttack,
             boolean enemyIsRushing,
             int frameCount) {
+        return shouldDelayBarracksFor14CC(stratName, totalCommandCenters, underAttack, enemyIsRushing, frameCount, false);
+    }
+
+    public static boolean shouldDelayBarracksFor14CC(
+            String stratName,
+            int totalCommandCenters,
+            boolean underAttack,
+            boolean enemyIsRushing,
+            int frameCount,
+            boolean ccRecentlyCancelled) {
         if (!"14CC".equals(stratName) || totalCommandCenters >= 2) return false;
-        if (underAttack || enemyIsRushing) return false;
+        if (underAttack || enemyIsRushing || ccRecentlyCancelled) return false;
         return frameCount < 24 * 60 * 3;
     }
 
@@ -97,7 +107,8 @@ public class ChooseBarracks extends BrainAction {
                     Util.countBuildingAll(UnitType.Terran_Command_Center),
                     gameState.macro.buildContext(gameState).underAttack,
                     ecgberht.IntelligenceAgency.enemyIsRushing(),
-                    gameState.frameCount)) {
+                    gameState.frameCount,
+                    gameState.frameCount - gameState.lastCancelledCCFrame < 24 * 90)) {
                 return BrainStatus.FAILURE;
             }
             if (!gameState.getStrat().techToResearch.contains(TechType.Stim_Packs) && gameState.getStrat().raxPerCC == 1

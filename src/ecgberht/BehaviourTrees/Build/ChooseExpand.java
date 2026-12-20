@@ -98,6 +98,15 @@ public class ChooseExpand extends BrainAction {
         return armySize >= 10;
     }
 
+    public static boolean canUrgentFastExpand(
+            int completedCCs,
+            boolean underAttack,
+            boolean enemyIsRushing,
+            boolean natThreatened,
+            boolean ccCancelCooldown) {
+        return completedCCs == 1 && !underAttack && !enemyIsRushing && !natThreatened && !ccCancelCooldown;
+    }
+
     private boolean isNaturalThreatened() {
         if (gameState.naturalArea == null || gameState.bwem == null || gameState.bwem.getMap() == null) {
             return false;
@@ -170,7 +179,12 @@ public class ChooseExpand extends BrainAction {
                     ctx.enemyIsRushing || IntelligenceAgency.enemyIsRushing(),
                     natThreatened,
                     simLosing);
-            boolean isUrgentFastExpand = gameState.CCs.size() == 1 && !ctx.underAttack && !ctx.enemyIsRushing && (
+            boolean isUrgentFastExpand = canUrgentFastExpand(
+                    gameState.CCs.size(),
+                    ctx.underAttack,
+                    ctx.enemyIsRushing || IntelligenceAgency.enemyIsRushing(),
+                    natThreatened,
+                    gameState.frameCount - gameState.lastCancelledCCFrame < 24 * 60) && (
                     gameState.iReallyWantToExpand
                             || lateNaturalSave
                             || (strat.equals("14CC") && gameState.supplyMan.getSupplyUsed() >= 28)

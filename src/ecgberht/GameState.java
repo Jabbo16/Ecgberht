@@ -115,6 +115,7 @@ public class GameState {
     public Building disrupterBuilding = null;
     public Building proxyBuilding = null;
     private final Map<Integer, Integer> lastCancelCommandFrame = new HashMap<>();
+    public int lastCancelledCCFrame = -10000;
     private int lastVespeneAdjustFrame = -1000;
     public BW bw;
     public Worker naughtySCV = null;
@@ -1679,6 +1680,17 @@ public class GameState {
         return currentFrame - bwapiLastCommandFrame >= 8;
     }
 
+    /**
+     * Pure pivot decision when an early expansion Command Center is cancelled under attack.
+     * Switches greedy FE/14CC openings into a safer 1-base defense/macro strategy.
+     */
+    public static String choosePivotAfterEarlyCCCancel(
+            String stratName, Race enemyRace, int completedCCs, int frameCount) {
+        if (stratName == null || completedCCs > 1 || frameCount > 24 * 60 * 5) return null;
+        if (!"14CC".equals(stratName) && !stratName.contains("GreedyFE")) return null;
+        return enemyRace == Race.Zerg ? "FullBio" : "BioMech";
+    }
+
     void cancelDyingThings() { // TODO test
         List<SCV> toRemove = new ArrayList<>();
         for (Entry<SCV, Building> b : eco.workerTask.entrySet()) {
@@ -1701,6 +1713,18 @@ public class GameState {
                     frameCount, localLast, b.getLastCommandFrame())) {
                 if (b.getType() != UnitType.Terran_Command_Center) {
                     BuildingMap.markKilledBuildingZone(b.getTilePosition(), b.getType(), frameCount, 24 * 25);
+                } else {
+                    lastCancelledCCFrame = frameCount;
+                    String pivot = choosePivotAfterEarlyCCCancel(getStrat().name, enemyRace, CCs.size(), frameCount);
+                    if ("FullBio".equals(pivot)) {
+                        setStrat(new ecgberht.Strategies.FullBio());
+                        if (mainChoke != null) mil.defendPosition = mainChoke.getCenter().toPosition();
+                        Ecgberht.transition();
+                    } else if ("BioMech".equals(pivot)) {
+                        setStrat(new ecgberht.Strategies.BioMech());
+                        if (mainChoke != null) mil.defendPosition = mainChoke.getCenter().toPosition();
+                        Ecgberht.transition();
+                    }
                 }
                 lastCancelCommandFrame.put(b.getId(), frameCount);
                 b.cancelConstruction();

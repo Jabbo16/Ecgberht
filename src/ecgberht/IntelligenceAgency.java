@@ -350,29 +350,74 @@ public class IntelligenceAgency {
                 && frameCount + poolRemainingBuildTime > 24 * 152));
     }
 
+    /**
+     * Pure classifier for early Zergling rushes when the scout has not yet found the enemy main
+     * base (e.g. blocked or delayed scout). Triggers EarlyPool/NinePool based on early ling
+     * sightings or lings arriving near our main/natural.
+     */
+    public static EnemyStrats classifyUnscoutedZerglingRush(
+            int frameCount,
+            int enemyZerglings,
+            int zerglingsNearOurBase) {
+        if (enemyZerglings >= 2 && frameCount <= 24 * 155) {
+            return EnemyStrats.EarlyPool;
+        }
+        if (zerglingsNearOurBase >= 2 && frameCount <= 24 * 210) {
+            return frameCount <= 24 * 175 ? EnemyStrats.EarlyPool : EnemyStrats.NinePool;
+        }
+        if (enemyZerglings >= 4 && frameCount <= 24 * 195) {
+            return EnemyStrats.NinePool;
+        }
+        return EnemyStrats.Unknown;
+    }
+
+    private static int countEnemyZerglingsNearOurBase() {
+        int count = 0;
+        org.openbw.bwapi4j.Position mainPos = !getGs().BLs.isEmpty() && getGs().BLs.get(0) != null
+                ? getGs().BLs.get(0).getCenter() : null;
+        org.openbw.bwapi4j.Position natPos = getGs().BLs.size() > 1 && getGs().BLs.get(1) != null
+                ? getGs().BLs.get(1).getCenter() : null;
+        for (UnitInfo u : getGs().unitStorage.getEnemyUnitsWithValidPosition()) {
+            if (u == null || u.unitType != UnitType.Zerg_Zergling || u.lastPosition == null) continue;
+            if (getGs().enemyInBase.contains(u)
+                    || (mainPos != null && u.lastPosition.getDistance(mainPos) <= 1000.0)
+                    || (natPos != null && u.lastPosition.getDistance(natPos) <= 900.0)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     private static boolean detectEarlyPool() {
-        if (getGs().frameCount < 24 * 60 * 2.5 && getGs().enemyStartBase != null) {
+        int frame = getGs().frameCount;
+        int lings = getNumberEnemyType(UnitType.Zerg_Zergling);
+        EnemyStrats cls = EnemyStrats.Unknown;
+        if (frame < 24 * 60 * 2.5 && getGs().enemyStartBase != null) {
             int drones = IntelligenceAgency.getNumEnemyWorkers();
             boolean foundPool = enemyHasType(UnitType.Zerg_Spawning_Pool);
             boolean[] poolDone = new boolean[]{false};
             int poolRem = getEarliestPoolRemainingTime(poolDone);
-            int lings = getNumberEnemyType(UnitType.Zerg_Zergling);
-            EnemyStrats cls = classifyZergOpening(
-                    getGs().frameCount, foundPool, poolDone[0], poolRem,
+            cls = classifyZergOpening(
+                    frame, foundPool, poolDone[0], poolRem,
                     getNumEnemyBases(mainEnemy), drones, lings, exploredMinerals);
-            if (cls == EnemyStrats.EarlyPool) {
-                enemyStrat = EnemyStrats.EarlyPool;
-                getGs().learningManager.setNaughty(true);
-                Util.sendText("Bad zerg!, bad!");
-                getGs().playSound("rushed.mp3");
-                String strat = getGs().getStrat().name;
-                if (strat.contains("GreedyFE") || strat.equals("14CC")) { // TODO cancel 14CC??
-                    getGs().setStrat(new FullBio());
-                    getGs().mil.defendPosition = getRushDefenseAnchor();
-                    Ecgberht.transition();
-                }
-                return true;
+        }
+        if (cls != EnemyStrats.EarlyPool && frame <= 24 * 210) {
+            if (classifyUnscoutedZerglingRush(frame, lings, countEnemyZerglingsNearOurBase()) == EnemyStrats.EarlyPool) {
+                cls = EnemyStrats.EarlyPool;
             }
+        }
+        if (cls == EnemyStrats.EarlyPool) {
+            enemyStrat = EnemyStrats.EarlyPool;
+            getGs().learningManager.setNaughty(true);
+            Util.sendText("Bad zerg!, bad!");
+            getGs().playSound("rushed.mp3");
+            String strat = getGs().getStrat().name;
+            if (strat.contains("GreedyFE") || strat.equals("14CC")) { // TODO cancel 14CC??
+                getGs().setStrat(new FullBio());
+                getGs().mil.defendPosition = getRushDefenseAnchor();
+                Ecgberht.transition();
+            }
+            return true;
         }
         return false;
     }
@@ -453,7 +498,7 @@ public class IntelligenceAgency {
 
     private static void detectEnemyStrategy() {
         if (enemyStrat != EnemyStrats.Unknown) return;
-        if (!exploredMinerals) exploredMinerals = checkExploredEnemyMinerals();
+        if (!exploredMinerals && getGs().enemyStartBase != null) exploredMinerals = checkExploredEnemyMinerals();
         switch (getGs().enemyRace) {
             case Zerg:
                 if (detectEarlyPool()) return;
@@ -526,33 +571,40 @@ public class IntelligenceAgency {
     }
 
     private static boolean detectNinePool() {
-        if (getGs().frameCount <= 24 * 185 && getGs().enemyStartBase != null) {
-            int drones = IntelligenceAgency.getNumEnemyWorkers();
+        int frame = getGs().frameCount;
+        int drones = IntelligenceAgency.getNumEnemyWorkers();
+        boolean foundExtractor = enemyHasType(UnitType.Zerg_Extractor);
+        int lings = getNumberEnemyType(UnitType.Zerg_Zergling);
+        EnemyStrats cls = EnemyStrats.Unknown;
+        if (frame <= 24 * 185 && getGs().enemyStartBase != null) {
             boolean foundPool = enemyHasType(UnitType.Zerg_Spawning_Pool);
-            boolean foundExtractor = enemyHasType(UnitType.Zerg_Extractor);
             boolean[] poolDone = new boolean[]{false};
             int poolRem = getEarliestPoolRemainingTime(poolDone);
-            int lings = getNumberEnemyType(UnitType.Zerg_Zergling);
-            EnemyStrats cls = classifyZergOpening(
-                    getGs().frameCount, foundPool, poolDone[0], poolRem,
+            cls = classifyZergOpening(
+                    frame, foundPool, poolDone[0], poolRem,
                     getNumEnemyBases(mainEnemy), drones, lings, exploredMinerals);
-            if (cls == EnemyStrats.NinePool) {
-                enemyStrat = EnemyStrats.NinePool;
-                Util.sendText(drones == 10 || foundExtractor ? "Nice Overpool" : "Nice 9 pool");
-                getGs().getStrat().bunker = true;
-                String strat = getGs().getStrat().name;
-                if (strat.equals("14CC")) { // TODO cancel 14CC??
-                    getGs().setStrat(new FullBio());
-                    getGs().mil.defendPosition = getRushDefenseAnchor();
-                    Ecgberht.transition();
-                }
-                if (strat.contains("GreedyFE")) { // TODO cancel FE??
-                    getGs().setStrat(new FullBio());
-                    getGs().mil.defendPosition = getRushDefenseAnchor();
-                    Ecgberht.transition();
-                }
-                return true;
+        }
+        if (cls != EnemyStrats.NinePool && frame <= 24 * 210) {
+            if (classifyUnscoutedZerglingRush(frame, lings, countEnemyZerglingsNearOurBase()) == EnemyStrats.NinePool) {
+                cls = EnemyStrats.NinePool;
             }
+        }
+        if (cls == EnemyStrats.NinePool) {
+            enemyStrat = EnemyStrats.NinePool;
+            Util.sendText(drones == 10 || foundExtractor ? "Nice Overpool" : "Nice 9 pool");
+            getGs().getStrat().bunker = true;
+            String strat = getGs().getStrat().name;
+            if (strat.equals("14CC")) { // TODO cancel 14CC??
+                getGs().setStrat(new FullBio());
+                getGs().mil.defendPosition = getRushDefenseAnchor();
+                Ecgberht.transition();
+            }
+            if (strat.contains("GreedyFE")) { // TODO cancel FE??
+                getGs().setStrat(new FullBio());
+                getGs().mil.defendPosition = getRushDefenseAnchor();
+                Ecgberht.transition();
+            }
+            return true;
         }
         return false;
     }
@@ -579,7 +631,6 @@ public class IntelligenceAgency {
 
     static void onFrame() {
         updateMaxAmountTypes();
-        if (getGs().enemyStartBase == null) return;
         detectEnemyStrategy();
         detectMidGameTransitions();
     }
@@ -759,6 +810,7 @@ public class IntelligenceAgency {
     }
 
     private static boolean checkExploredEnemyMinerals() {
+        if (getGs().enemyStartBase == null) return false;
         for (Mineral m : getGs().enemyStartBase.getMinerals()) {
             if (!getGs().getGame().getBWMap().isExplored(m.getUnit().getTilePosition())) return false;
         }
