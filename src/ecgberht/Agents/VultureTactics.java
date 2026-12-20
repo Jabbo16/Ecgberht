@@ -689,6 +689,28 @@ public class VultureTactics {
         return distancePx <= effectiveRange + RANGED_DANGER_BUFFER_PX;
     }
 
+    public static final double SIM_ENEMY_MAX_DIST_PX = 480.0;
+    public static final int RETREAT_REPAIR_ENROUTE_TIMEOUT_FRAMES = 24 * 20;
+    public static final int RETREAT_REPAIR_ARRIVAL_RADIUS_PX = 280;
+    public static final int RETREAT_REPAIR_RETRY_BLOCK_FRAMES = 24 * 45;
+    public static final double RALLY_MAX_GROUND_THREAT = 8.0;
+    public static final double RALLY_MAX_STATIC_THREAT = 12.0;
+
+    /** Filters distant/invalid simulation enemies so far-away clusters don't trigger EVADE_THREAT. */
+    public static boolean isSimEnemyRelevantForVulture(boolean lastPositionValid, double distancePx) {
+        return lastPositionValid && distancePx <= SIM_ENEMY_MAX_DIST_PX;
+    }
+
+    /** Prevents Vultures blocked en route to a CC from remaining in RETREAT_REPAIR indefinitely. */
+    public static boolean isRetreatRepairEnRouteTimedOut(int startFrame, int currentFrame) {
+        return startFrame >= 0 && currentFrame - startFrame >= RETREAT_REPAIR_ENROUTE_TIMEOUT_FRAMES;
+    }
+
+    /** Checks both mobile and static ground threat before staging a raid pack in mid-map. */
+    public static boolean isRallyPointSafe(double mobileGroundThreat, double staticGroundThreat) {
+        return mobileGroundThreat < RALLY_MAX_GROUND_THREAT && staticGroundThreat < RALLY_MAX_STATIC_THREAT;
+    }
+
     /**
      * Detects a Vulture wedged on terrain/buildings/choke corners while attempting to move.
      */

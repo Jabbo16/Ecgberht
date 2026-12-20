@@ -49,9 +49,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private int dropRaidUntilFrame = -1000;
     private Position dropRaidCenter = null;
     private boolean retreatingForRepair = false;
+    private int retreatRepairStartFrame = -1;
     private int atHomeRepairWaitStartFrame = -1;
     private int lastRepairCheckHp = -1;
     private int repairRetryBlockUntilFrame = -1000;
+    private int stuckAttempts = 0;
+    private boolean atRallyAnchor = false;
     private ThreatMap.SafePathResult cachedPath = null;
     private Position cachedGoal = null;
     private double cachedPathPeakStatic = 0.0;
@@ -74,6 +77,17 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     public VultureAgent(Unit unit) {
         super(unit);
         this.unit = (Vulture) unit;
+    }
+
+    public static void clearDestroyedUnit(Unit u) {
+        if (u == null) return;
+        VultureTactics.releaseMineReservationsByVulture(u.getId());
+        if (designatedScout != null && u.equals(designatedScout.unit)) {
+            designatedScout = null;
+        }
+        if (secondaryScout != null && u.equals(secondaryScout.unit)) {
+            secondaryScout = null;
+        }
     }
 
     private boolean issueSpiderMine(Position target) {
@@ -111,7 +125,11 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                             && getGs().getGame().getBWMap().isBuildable(target.toTilePosition(), true)
                             && (tm == null || tm.getStaticGroundThreatAtPos(target) < 12.0)) {
                         if (!hasFriendlyMineNear(target, 160)) {
-                            return issueSpiderMine(target);
+                            if (unit.getPosition().getDistance(target) <= 320.0) {
+                                return issueSpiderMine(target);
+                            }
+                            moveWithSafeScoutPath(tm, target);
+                            return true;
                         }
                     }
                 }
@@ -221,7 +239,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         // (prevents 10-frame Voronoi flip-flopping between two equidistant expansions/chokes!)
         if (cachedProactiveMinePos != null && actualFrame - cachedProactiveMineFrame < 24 * 14) {
             boolean stillValid = bwMap.isValidPosition(cachedProactiveMinePos)
-                    && !hasFriendlyMineNear(cachedProactiveMinePos, 192)
+                    && !hasFriendlyMineNear(cachedProactiveMinePos, 240)
                     && (threatMap == null || threatMap.getStaticGroundThreatAtPos(cachedProactiveMinePos) < 12.0)
                     && !isNearOurOwnBase(cachedProactiveMinePos, 420);
             if (stillValid) {
@@ -581,10 +599,15 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             boolean speedResearched = getGs().getPlayer().getUpgradeLevel(UpgradeType.Ion_Thrusters) > 0;
             int nearbyAlliedVultures = countNearbyAlliedVultures(myPos, 320);
 
-            // Gather nearby ground enemies (SimInfo + visible unitStorage within 380px)
+            // Gather nearby ground enemies (distance-filtered SimInfo + visible unitStorage within 380px)
             Set<UnitInfo> nearbyEnemies = new HashSet<>();
             if (mySim != null && mySim.enemies != null) {
-                nearbyEnemies.addAll(mySim.enemies);
+                for (UnitInfo e : mySim.enemies) {
+                    if (e != null && e.lastPosition != null
+                            && VultureTactics.isSimEnemyRelevantForVulture(e.lastPositionValid, myPos.getDistance(e.lastPosition))) {
+                        nearbyEnemies.add(e);
+                    }
+                }
             }
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
                 if (e != null && !e.flying && e.visible && e.lastPosition != null && myPos.getDistance(e.lastPosition) <= 380) {
@@ -592,13 +615,13 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 }
             }
 
-            // Evaluate threat profile around this Vulture (ignoring harmless/non-ground-attacking & fleeing enemies)
+            // Evaluate threat profile around this Vulture (using UnitInfo memory, ignoring harmless & fleeing enemies)
             boolean onlyKiteableMelees = true;
             boolean hasStaticDefenseThreat = false;
             boolean hasActiveThreatNearby = false;
             double closestThreatDist = Double.MAX_VALUE;
             for (UnitInfo e : nearbyEnemies) {
-                if (e == null || e.flying || !e.unit.exists()) continue;
+                if (e == null || e.flying || !e.lastPositionValid || e.unitType == null) continue;
                 boolean canHitMe = Util.canAttack(e, unitInfo);
                 if (!canHitMe) continue;
                 boolean enemyFleeing = e.visible && e.position != null && !e.unitType.isBuilding()
@@ -805,19 +828,23 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 return false;
             }
 
+            if (action != VultureTactics.VultureAction.RETREAT_REPAIR) {
+                retreatRepairStartFrame = -1;
+            }
+            if (action != VultureTactics.VultureAction.RALLY_RAID_PACK) {
+                atRallyAnchor = false;
+            }
             // Track movement progress and unstick Vultures wedged against terrain/buildings
             boolean attemptingMove = (action == VultureTactics.VultureAction.RAID_SAFE_PATH
-                    || action == VultureTactics.VultureAction.RALLY_RAID_PACK
+                    || (action == VultureTactics.VultureAction.RALLY_RAID_PACK && !atRallyAnchor)
                     || action == VultureTactics.VultureAction.LAY_MAP_MINE
                     || action == VultureTactics.VultureAction.MAP_CONTROL_SCOUT
                     || action == VultureTactics.VultureAction.RETREAT_REPAIR
                     || action == VultureTactics.VultureAction.EVADE_THREAT
                     || action == VultureTactics.VultureAction.KITE_SAFE)
                     && atHomeRepairWaitStartFrame < 0;
-            if (lastProgressPos == null || !attemptingMove || myPos.getDistance(lastProgressPos) >= 24.0) {
-                lastProgressPos = myPos;
-                lastProgressFrame = actualFrame;
-            } else if (actualFrame < unstickUntilFrame && unstickTarget != null) {
+            if (attemptingMove && actualFrame < unstickUntilFrame && unstickTarget != null) {
+                // Commit to the full unstick window before checking progress so 24px nudges don't abort recovery
                 if (cd == 0 && (bestTarget != null && ctx.targetInRange || fallbackInRangeTarget != null)) {
                     UnitInfo shotTarget = (bestTarget != null && ctx.targetInRange) ? bestTarget : fallbackInRangeTarget;
                     UtilMicro.attack(unitInfo, shotTarget);
@@ -826,6 +853,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 }
                 UtilMicro.moveExact(unit, unstickTarget);
                 return false;
+            }
+            if (lastProgressPos == null || !attemptingMove || myPos.getDistance(lastProgressPos) >= 24.0) {
+                lastProgressPos = myPos;
+                lastProgressFrame = actualFrame;
             } else if (VultureTactics.isStuck(
                     myPos.getX(), myPos.getY(),
                     lastProgressPos.getX(), lastProgressPos.getY(),
@@ -854,6 +885,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     }
                 }
                 Position escape = findClearUnstickPosition(myPos);
+                stuckAttempts++;
                 lastProgressPos = myPos;
                 lastProgressFrame = actualFrame;
                 if (escape != null) {
@@ -1154,10 +1186,14 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private void navigateSafelyToHome(ThreatMap threatMap) {
         Position home = getHomeRepairPosition();
         if (home == null) return;
-        if (unit.getPosition().getDistance(home) <= 180) {
+        if (retreatRepairStartFrame < 0) {
+            retreatRepairStartFrame = actualFrame;
+        }
+        if (unit.getPosition().getDistance(home) <= VultureTactics.RETREAT_REPAIR_ARRIVAL_RADIUS_PX) {
             int hp = unit.getHitPoints();
             if (hp >= VultureTactics.REPAIRED_RESUME_THRESHOLD) {
                 retreatingForRepair = false;
+                retreatRepairStartFrame = -1;
                 atHomeRepairWaitStartFrame = -1;
                 lastRepairCheckHp = -1;
                 return;
@@ -1168,10 +1204,19 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             } else if (actualFrame - atHomeRepairWaitStartFrame >= 24 * 10) {
                 // Failsafe: if no SCV/minerals could repair us for 10s, resume map control instead of softlocking
                 retreatingForRepair = false;
+                retreatRepairStartFrame = -1;
                 atHomeRepairWaitStartFrame = -1;
                 lastRepairCheckHp = -1;
-                repairRetryBlockUntilFrame = actualFrame + 24 * 15;
+                repairRetryBlockUntilFrame = actualFrame + VultureTactics.RETREAT_REPAIR_RETRY_BLOCK_FRAMES;
             }
+            return;
+        }
+        if (VultureTactics.isRetreatRepairEnRouteTimedOut(retreatRepairStartFrame, actualFrame)) {
+            retreatingForRepair = false;
+            retreatRepairStartFrame = -1;
+            atHomeRepairWaitStartFrame = -1;
+            lastRepairCheckHp = -1;
+            repairRetryBlockUntilFrame = actualFrame + VultureTactics.RETREAT_REPAIR_RETRY_BLOCK_FRAMES;
             return;
         }
         atHomeRepairWaitStartFrame = -1;
@@ -1201,11 +1246,13 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 {3, 0}, {-3, 0}, {0, 3}, {0, -3}};
         Position bestPos = null;
         int bestClearance = -1;
-        for (int[] d : dirs) {
+        int startIdx = Math.abs(unit.getId() + stuckAttempts) % dirs.length;
+        for (int k = 0; k < dirs.length; k++) {
+            int[] d = dirs[(startIdx + k) % dirs.length];
             TilePosition tp = new TilePosition(curTile.getX() + d[0], curTile.getY() + d[1]);
             Position center = new Position(tp.getX() * 32 + 16, tp.getY() * 32 + 16);
             if (!bwMap.isValidPosition(center) || !bwMap.isWalkable(center.toWalkPosition())) continue;
-            if (tm != null && !tm.isWalkable(tp.getX(), tp.getY())) continue;
+            if (tm != null && (!tm.isWalkable(tp.getX(), tp.getY()) || tm.getGroundThreatAtPos(center) >= 10.0)) continue;
             // Count walkable surrounding walk-tiles (3x3 tile clearance proxy) to step away from choke corners
             int clearance = 0;
             for (int ox = -24; ox <= 24; ox += 16) {
@@ -1373,14 +1420,20 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         } else {
             // Pack leader stages safely near map center / defensive front while pack arrives
             Position center = getGs().mapCenter;
-            if (center != null && (threatMap == null || threatMap.getStaticGroundThreatAtPos(center) < 12.0)) {
+            if (center != null && (threatMap == null
+                    || VultureTactics.isRallyPointSafe(
+                            threatMap.getGroundThreatAtPos(center),
+                            threatMap.getStaticGroundThreatAtPos(center)))) {
                 rallyPos = center;
             } else {
                 rallyPos = getHomeRepairPosition();
             }
         }
         if (rallyPos != null && myPos.getDistance(rallyPos) > 220) {
+            atRallyAnchor = false;
             moveWithSafeScoutPath(threatMap, rallyPos);
+        } else {
+            atRallyAnchor = true;
         }
     }
 
@@ -1455,6 +1508,9 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                             targetGarrison.lastFrameVisible = getGs().frameCount;
                             return;
                         }
+                        // Avoid infinite retry if mine placement fails on this tile
+                        targetGarrison.lastFrameVisible = actualFrame;
+                        wantsMineHere = false;
                     }
                 }
             }
@@ -1463,6 +1519,9 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             targetGarrison.lastFrameVisible = getGs().frameCount;
             if (bases.size() > idx + 1) {
                 targetGarrison = bases.get(idx + 1);
+                targetPos = targetGarrison.tile.toPosition();
+            } else if (bases.size() > 1) {
+                targetGarrison = bases.get(0);
                 targetPos = targetGarrison.tile.toPosition();
             } else {
                 return;

@@ -360,4 +360,19 @@ public class VultureTacticsTest {
         assertFalse(VultureTactics.shouldSkipMiningOwnExpansion(2200, 2200),
                 "Contested mid-map expansion should be mined");
     }
+
+    @Test
+    void midMapAntiStuckHelpers_filterFarSimEnemiesTimeOutRepairAndCheckMobileThreat() {
+        assertTrue(VultureTactics.isSimEnemyRelevantForVulture(true, 350.0));
+        assertFalse(VultureTactics.isSimEnemyRelevantForVulture(true, 700.0));
+        assertFalse(VultureTactics.isSimEnemyRelevantForVulture(false, 100.0));
+
+        assertFalse(VultureTactics.isRetreatRepairEnRouteTimedOut(100, 100 + 24 * 10));
+        assertTrue(VultureTactics.isRetreatRepairEnRouteTimedOut(100, 100 + 24 * 20));
+        assertFalse(VultureTactics.isRetreatRepairEnRouteTimedOut(-1, 5000));
+
+        assertTrue(VultureTactics.isRallyPointSafe(0.0, 0.0));
+        assertFalse(VultureTactics.isRallyPointSafe(10.0, 0.0));
+        assertFalse(VultureTactics.isRallyPointSafe(0.0, 12.0));
+    }
 }

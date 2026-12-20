@@ -1270,15 +1270,13 @@ public class Ecgberht implements BWEventListener {
                         }
                         gs.testMap = gs.map.clone();
                     }
+                    VultureAgent.clearDestroyedUnit(arg0);
                     ecgberht.Agents.Agent removedAgent = gs.mil.agents.remove(arg0);
                     if (removedAgent instanceof WraithAgent) {
                         gs.shipNames.add(((WraithAgent) removedAgent).name);
                     }
                     if (gs.designatedBaseScout != null && arg0.equals(gs.designatedBaseScout.myUnit)) {
                         gs.designatedBaseScout = null;
-                    }
-                    if (VultureAgent.designatedScout != null && arg0.equals(VultureAgent.designatedScout.unit)) {
-                        VultureAgent.designatedScout = null;
                     }
                     if (gs.mil.chosenDropShip != null && arg0.equals(gs.mil.chosenDropShip.myUnit)) {
                         gs.mil.chosenDropShip = null;
