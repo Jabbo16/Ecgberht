@@ -1,0 +1,43 @@
+package ecgberht.Openings;
+
+import org.openbw.bwapi4j.type.UnitType;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Pure value object capturing the game-state snapshot needed to evaluate an {@link OpeningPlan}
+ * without depending on live BWAPI {@code Game} or {@code Player} objects.
+ */
+public class OpeningSnapshot {
+
+    public int frameCount;
+    /**
+     * BWAPI doubled supply used (1 SCV = 2, 1 Marine = 2).
+     */
+    public int supplyUsed;
+    public int availMinerals;
+    public int availGas;
+    public int marineCount;
+    /**
+     * Total counts of each building type (completed + in-progress + queued, e.g. from Util.countBuildingAll).
+     */
+    public Map<UnitType, Integer> totalCounts = new HashMap<>();
+    public int completedCCs;
+    public int completedBarracks;
+    public int completedFactories;
+    public int completedStarports;
+    public int freeGeysers;
+    public boolean underRealAttack;
+    public boolean enemyIsRushing;
+    public boolean naturalThreatened;
+    public boolean ccCancelCooldown;
+    public boolean hasAvailableExpansion;
+
+    public int countTotal(UnitType type) {
+        if (totalCounts == null || type == null) {
+            return 0;
+        }
+        return totalCounts.getOrDefault(type, 0);
+    }
+}
