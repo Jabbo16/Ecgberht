@@ -35,7 +35,9 @@ public class ChooseRepairer extends BrainAction {
                 if (!ecgberht.Util.Util.isConnected(u.getTilePosition(), chosenTile)) continue;
                 double dist = u.getDistance(chosen);
                 if (dist > maxDistPx) continue;
-                if (closestWorker == null || dist < closestWorker.getDistance(chosen)) {
+                boolean betterHp = closestWorker != null && u.getHitPoints() >= 25 && closestWorker.getHitPoints() < 25;
+                boolean avoidWeak = closestWorker != null && u.getHitPoints() < 25 && closestWorker.getHitPoints() >= 25;
+                if (closestWorker == null || betterHp || (!avoidWeak && dist < closestWorker.getDistance(chosen))) {
                     closestWorker = (SCV) u;
                 }
             }
@@ -45,7 +47,9 @@ public class ChooseRepairer extends BrainAction {
                 double dist = u.getDistance(chosen);
                 if (dist > maxDistPx) continue;
                 if (!u.isCarryingMinerals()) {
-                    if (closestWorker == null || dist < closestWorker.getDistance(chosen)) {
+                    boolean betterHp = closestWorker != null && u.getHitPoints() >= 25 && closestWorker.getHitPoints() < 25;
+                    boolean avoidWeak = closestWorker != null && u.getHitPoints() < 25 && closestWorker.getHitPoints() >= 25;
+                    if (closestWorker == null || betterHp || (!avoidWeak && dist < closestWorker.getDistance(chosen))) {
                         closestWorker = (SCV) u;
                     }
                 } else if (dist <= 320.0) {
@@ -58,6 +62,19 @@ public class ChooseRepairer extends BrainAction {
             if (closestCarryingWorker != null
                     && (closestWorker == null || closestWorker.getDistance(chosen) > 480.0)) {
                 closestWorker = closestCarryingWorker;
+            }
+            // Emergency gas SCV fallback for dying Bunkers, Command Centers, or Dropships
+            if (closestWorker == null && (urgentBuilding
+                    || gameState.chosenUnitRepair instanceof org.openbw.bwapi4j.unit.Dropship)) {
+                for (Worker u : gameState.eco.workerGas.keySet()) {
+                    if (u == null || !u.exists() || u.getLastCommandFrame() == frame) continue;
+                    if (!ecgberht.Util.Util.isConnected(u.getTilePosition(), chosenTile)) continue;
+                    double dist = u.getDistance(chosen);
+                    if (dist > maxDistPx) continue;
+                    if (closestWorker == null || dist < closestWorker.getDistance(chosen)) {
+                        closestWorker = (SCV) u;
+                    }
+                }
             }
             if (closestWorker != null) {
                 gameState.chosenRepairer = closestWorker;

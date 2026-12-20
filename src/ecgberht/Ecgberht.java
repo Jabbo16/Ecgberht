@@ -1270,6 +1270,14 @@ public class Ecgberht implements BWEventListener {
                         }
                         gs.testMap = gs.map.clone();
                     }
+                    java.util.Iterator<Entry<SCV, Mechanical>> anyRepIt = gs.eco.repairerTask.entrySet().iterator();
+                    while (anyRepIt.hasNext()) {
+                        Entry<SCV, Mechanical> r = anyRepIt.next();
+                        if (r.getValue() != null && r.getValue().equals(arg0)) {
+                            gs.workerIdle.add(r.getKey());
+                            anyRepIt.remove();
+                        }
+                    }
                     VultureAgent.clearDestroyedUnit(arg0);
                     ecgberht.Agents.Agent removedAgent = gs.mil.agents.remove(arg0);
                     if (removedAgent instanceof WraithAgent) {
