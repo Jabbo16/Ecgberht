@@ -375,4 +375,162 @@ public class VultureTacticsTest {
         assertFalse(VultureTactics.isRallyPointSafe(10.0, 0.0));
         assertFalse(VultureTactics.isRallyPointSafe(0.0, 12.0));
     }
+
+    @Test
+    void winningPacksAndSquadSupport_engageStaticDefensesInsteadOfEvading() {
+        // Pure helper gates
+        assertTrue(VultureTactics.canEngageStaticDefense(false, 5, false));
+        assertFalse(VultureTactics.canEngageStaticDefense(false, 4, false));
+        assertTrue(VultureTactics.canEngageStaticDefense(false, 2, true));
+        assertFalse(VultureTactics.canEngageStaticDefense(false, 1, true));
+        assertFalse(VultureTactics.canEngageStaticDefense(true, 6, true));
+
+        // 5+ Vultures with !simLose score Cannons/Sunkens/Bunkers positively
+        assertTrue(VultureTactics.scoreVultureTarget(
+                UnitType.Protoss_Photon_Cannon, 100, 100, 140, 26.0, 26.0, false, false, 5, false) > 0.0);
+        assertTrue(VultureTactics.scoreVultureTarget(
+                UnitType.Zerg_Sunken_Colony, 300, 300, 140, 26.0, 26.0, false, false, 5, false) > 0.0);
+        assertTrue(VultureTactics.scoreVultureTarget(
+                UnitType.Terran_Bunker, 350, 350, 140, 26.0, 26.0, false, false, 5, false) > 0.0);
+
+        // 2+ Vultures with squad support and !simLose also score static defenses positively
+        assertTrue(VultureTactics.scoreVultureTarget(
+                UnitType.Protoss_Photon_Cannon, 100, 100, 140, 26.0, 26.0, false, false, 2, true) > 0.0);
+
+        // Solo Vulture still rejects Cannons/Sunkens/Bunkers
+        assertTrue(VultureTactics.scoreVultureTarget(
+                UnitType.Protoss_Photon_Cannon, 100, 100, 140, 26.0, 26.0, false, false, 1, false) < 0.0);
+
+        // decideAction: 5+ Vultures or 2+ with squad support attack static defense instead of evading
+        VultureDecisionContext packCtx = new VultureDecisionContext();
+        packCtx.hp = 80;
+        packCtx.hasEnemiesNearby = true;
+        packCtx.hasStaticDefenseThreat = true;
+        packCtx.currentTileStaticThreat = 20.0;
+        packCtx.onlyKiteableMelees = false;
+        packCtx.simLose = false;
+        packCtx.nearbyAlliedVultures = 5;
+        packCtx.canOverwhelmStaticDefense = true;
+        packCtx.hasGoodTarget = true;
+        packCtx.weaponCooldown = 0;
+        assertEquals(VultureAction.ATTACK_TARGET, VultureTactics.decideAction(packCtx));
+
+        // 2 Vultures + squad support also attacks instead of evading
+        packCtx.nearbyAlliedVultures = 2;
+        packCtx.hasFriendlyArmySupport = true;
+        assertEquals(VultureAction.ATTACK_TARGET, VultureTactics.decideAction(packCtx));
+
+        // Solo Vulture without support/pack still evades static defense
+        VultureDecisionContext soloCtx = new VultureDecisionContext();
+        soloCtx.hp = 80;
+        soloCtx.hasEnemiesNearby = true;
+        soloCtx.hasStaticDefenseThreat = true;
+        soloCtx.currentTileStaticThreat = 20.0;
+        soloCtx.onlyKiteableMelees = false;
+        soloCtx.canOverwhelmStaticDefense = false;
+        soloCtx.hasGoodTarget = false;
+        assertEquals(VultureAction.EVADE_THREAT, VultureTactics.decideAction(soloCtx));
+    }
+
+    @Test
+    void vulturePackOrSquadSupport_scoresReaverHighAndEngages() {
+        assertTrue(VultureTactics.canEngageHeavyOrReaver(UnitType.Protoss_Reaver, false, 3, false));
+        assertTrue(VultureTactics.canEngageHeavyOrReaver(UnitType.Protoss_Reaver, false, 1, true));
+        assertFalse(VultureTactics.canEngageHeavyOrReaver(UnitType.Protoss_Reaver, false, 2, false));
+        assertFalse(VultureTactics.canEngageHeavyOrReaver(UnitType.Protoss_Reaver, true, 4, true));
+
+        double packReaverScore = VultureTactics.scoreVultureTarget(
+                UnitType.Protoss_Reaver, 100, 100, 140, 0.0, 24.0, false, false, 3, false);
+        double supportReaverScore = VultureTactics.scoreVultureTarget(
+                UnitType.Protoss_Reaver, 100, 100, 140, 0.0, 24.0, false, false, 1, true);
+        double soloReaverScore = VultureTactics.scoreVultureTarget(
+                UnitType.Protoss_Reaver, 100, 100, 140, 0.0, 24.0, false, false, 1, false);
+
+        assertTrue(packReaverScore > 20.0, "3+ winning Vultures must score Reaver > 20, got " + packReaverScore);
+        assertTrue(supportReaverScore > 20.0, "Squad-supported Vulture must score Reaver > 20, got " + supportReaverScore);
+        assertTrue(soloReaverScore < 0.0, "Solo unsupported Vulture must reject Reaver");
+
+        VultureDecisionContext reaverCtx = new VultureDecisionContext();
+        reaverCtx.hp = 80;
+        reaverCtx.hasEnemiesNearby = true;
+        reaverCtx.onlyKiteableMelees = false;
+        reaverCtx.simLose = false;
+        reaverCtx.nearbyAlliedVultures = 3;
+        reaverCtx.hasGoodTarget = true;
+        reaverCtx.weaponCooldown = 0;
+        assertEquals(VultureAction.ATTACK_TARGET, VultureTactics.decideAction(reaverCtx));
+    }
+
+    @Test
+    void squadSupport_engagesDragoonsAndTanksAndSupportsActiveSquadWhenWalled() {
+        assertTrue(VultureTactics.canEngageHeavyOrReaver(UnitType.Protoss_Dragoon, false, 1, true));
+        assertTrue(VultureTactics.canEngageHeavyOrReaver(UnitType.Protoss_Dragoon, false, 3, false));
+        assertTrue(VultureTactics.canEngageHeavyOrReaver(UnitType.Terran_Siege_Tank_Siege_Mode, false, 1, true));
+        assertTrue(VultureTactics.canEngageHeavyOrReaver(UnitType.Terran_Siege_Tank_Tank_Mode, false, 3, false));
+        assertFalse(VultureTactics.canEngageHeavyOrReaver(UnitType.Protoss_Dragoon, false, 2, false));
+        assertFalse(VultureTactics.canEngageHeavyOrReaver(UnitType.Terran_Siege_Tank_Siege_Mode, true, 4, true));
+
+        double supportedDragoon = VultureTactics.scoreVultureTarget(
+                UnitType.Protoss_Dragoon, 100, 100, 140, 0.0, 14.0, false, false, 1, true);
+        double supportedSiegeTank = VultureTactics.scoreVultureTarget(
+                UnitType.Terran_Siege_Tank_Siege_Mode, 150, 150, 140, 24.0, 24.0, false, false, 2, true);
+        assertTrue(supportedDragoon > 0.0);
+        assertTrue(supportedSiegeTank > 0.0);
+
+        // With friendly army support, !simLose, and good target, do NOT return EVADE_THREAT even near static threat
+        VultureDecisionContext fightCtx = new VultureDecisionContext();
+        fightCtx.hp = 80;
+        fightCtx.hasEnemiesNearby = true;
+        fightCtx.hasFriendlyArmySupport = true;
+        fightCtx.simLose = false;
+        fightCtx.hasGoodTarget = true;
+        fightCtx.hasStaticDefenseThreat = true;
+        fightCtx.onlyKiteableMelees = false;
+        fightCtx.weaponCooldown = 0;
+        assertEquals(VultureAction.ATTACK_TARGET, VultureTactics.decideAction(fightCtx));
+
+        fightCtx.weaponCooldown = 10;
+        assertEquals(VultureAction.CHASE_TARGET, VultureTactics.decideAction(fightCtx));
+
+        // No enemies, no viable raid path, active squad -> SUPPORT_SQUAD regardless of totalActiveVultures
+        VultureDecisionContext supportCtx = new VultureDecisionContext();
+        supportCtx.hp = 80;
+        supportCtx.hasEnemiesNearby = false;
+        supportCtx.hasViableRaidPath = false;
+        supportCtx.hasActiveSquadToSupport = true;
+        supportCtx.totalActiveVultures = 1;
+        assertEquals(VultureAction.SUPPORT_SQUAD, VultureTactics.decideAction(supportCtx));
+
+        supportCtx.totalActiveVultures = 5;
+        assertEquals(VultureAction.SUPPORT_SQUAD, VultureTactics.decideAction(supportCtx));
+
+        // Without active squad, fallback behavior in section 8 remains unchanged
+        supportCtx.hasActiveSquadToSupport = false;
+        supportCtx.totalActiveVultures = 1;
+        assertEquals(VultureAction.MAP_CONTROL_SCOUT, VultureTactics.decideAction(supportCtx));
+        supportCtx.totalActiveVultures = 5;
+        assertEquals(VultureAction.RALLY_RAID_PACK, VultureTactics.decideAction(supportCtx));
+    }
+
+    @Test
+    void vulturePack_crushesSingleDragoonInsteadOfEvadingOrKitingOutOfRange() {
+        double packDragoonScore = VultureTactics.scoreVultureTarget(
+                UnitType.Protoss_Dragoon, 100, 100, 280, 0.0, 22.0, false, false, 10, false);
+        assertTrue(packDragoonScore > 8.0,
+                "10 winning Vultures must score Dragoon > 8.0 even at 280px/groundThreat=22, got " + packDragoonScore);
+
+        VultureDecisionContext packCtx = new VultureDecisionContext();
+        packCtx.hp = 80;
+        packCtx.hasEnemiesNearby = true;
+        packCtx.onlyKiteableMelees = false;
+        packCtx.simLose = false;
+        packCtx.nearbyAlliedVultures = 10;
+        packCtx.hasGoodTarget = true;
+        packCtx.weaponCooldown = 0;
+        assertEquals(VultureAction.ATTACK_TARGET, VultureTactics.decideAction(packCtx));
+
+        packCtx.weaponCooldown = 15;
+        assertEquals(VultureAction.CHASE_TARGET, VultureTactics.decideAction(packCtx),
+                "Winning Vulture pack must close in on Dragoon during cooldown instead of kiting out of range");
+    }
 }

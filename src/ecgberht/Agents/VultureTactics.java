@@ -87,6 +87,7 @@ public class VultureTactics {
         PATROL_SHOT,
         RAID_SAFE_PATH,
         RALLY_RAID_PACK,
+        SUPPORT_SQUAD,
         LAY_MAP_MINE,
         MAP_CONTROL_SCOUT
     }
@@ -133,6 +134,35 @@ public class VultureTactics {
         public boolean inDropRaidMode = false;
         public boolean corneredOrStuck = false;
         public boolean anyGroundTargetInRange = false;
+        public boolean hasFriendlyArmySupport = false;
+        public boolean canOverwhelmStaticDefense = false;
+        public boolean hasActiveSquadToSupport = false;
+    }
+
+    public static boolean canEngageStaticDefense(
+            boolean simLose,
+            int nearbyAlliedVultures,
+            boolean hasFriendlyArmySupport) {
+        return !simLose && (nearbyAlliedVultures >= 5 || (hasFriendlyArmySupport && nearbyAlliedVultures >= 2));
+    }
+
+    public static boolean canEngageHeavyOrReaver(
+            UnitType type,
+            boolean simLose,
+            int nearbyAlliedVultures,
+            boolean hasFriendlyArmySupport) {
+        if (simLose || type == null) return false;
+        if (type == UnitType.Protoss_Reaver
+                || type == UnitType.Protoss_Dragoon
+                || type == UnitType.Terran_Siege_Tank_Tank_Mode
+                || type == UnitType.Terran_Siege_Tank_Siege_Mode
+                || type == UnitType.Terran_Goliath
+                || type == UnitType.Protoss_Archon
+                || type == UnitType.Zerg_Ultralisk
+                || type == UnitType.Zerg_Lurker) {
+            return nearbyAlliedVultures >= 3 || hasFriendlyArmySupport;
+        }
+        return false;
     }
 
     /**
@@ -208,8 +238,12 @@ public class VultureTactics {
                     && ctx.currentTileStaticThreat < 14.0
                     && ctx.hp >= 60;
 
+            boolean supportedFight = ctx.hasFriendlyArmySupport && !ctx.simLose && ctx.hasGoodTarget;
+
             // Never stand in static defense fire or fight losing ranged battles head-on
-            if (ctx.currentTileStaticThreat >= 16.0 || ctx.hasStaticDefenseThreat) {
+            if ((ctx.currentTileStaticThreat >= 16.0 || ctx.hasStaticDefenseThreat)
+                    && !ctx.canOverwhelmStaticDefense
+                    && !supportedFight) {
                 if (ctx.hasGoodTarget && ctx.targetInRange && ctx.weaponCooldown == 0
                         && ctx.currentTileStaticThreat < 16.0) {
                     return VultureAction.ATTACK_TARGET;
@@ -229,6 +263,11 @@ public class VultureTactics {
 
             // Cooldown or enemy too close -> kite safely (never kite away from harmless or fleeing targets!)
             if (ctx.weaponCooldown > 0) {
+                if (!ctx.simLose && !ctx.onlyKiteableMelees
+                        && (ctx.nearbyAlliedVultures >= 3 || ctx.hasFriendlyArmySupport)
+                        && ctx.hasGoodTarget && !ctx.inDropRaidMode) {
+                    return VultureAction.CHASE_TARGET;
+                }
                 if (!ctx.hasActiveThreatNearby
                         || (!ctx.targetCanAttackMe && ctx.closestThreatDist > ctx.myGroundRange * 0.75)
                         || (ctx.targetMovingAway && ctx.closestThreatDist > ctx.myGroundRange * 0.65)) {
@@ -279,7 +318,8 @@ public class VultureTactics {
             return VultureAction.LAY_MAP_MINE;
         }
 
-        // 8. When 3+ Vultures exist, keep non-scouts grouped at a forward staging point instead of sending everyone to scout
+        // 8. Support active combat squads when raid paths are walled, or stage/scout as before
+        if (ctx.hasActiveSquadToSupport) return VultureAction.SUPPORT_SQUAD;
         return ctx.totalActiveVultures >= 3 ? VultureAction.RALLY_RAID_PACK : VultureAction.MAP_CONTROL_SCOUT;
     }
 
@@ -609,7 +649,8 @@ public class VultureTactics {
             double distancePx,
             double targetTileStaticThreat,
             double targetTileGroundThreat) {
-        return scoreVultureTarget(type, health, maxHealth, distancePx, targetTileStaticThreat, targetTileGroundThreat, false);
+        return scoreVultureTarget(type, health, maxHealth, distancePx,
+                targetTileStaticThreat, targetTileGroundThreat, false, true, 1, false);
     }
 
     /**
@@ -626,8 +667,43 @@ public class VultureTactics {
             double targetTileStaticThreat,
             double targetTileGroundThreat,
             boolean inDropRaidMode) {
+        return scoreVultureTarget(type, health, maxHealth, distancePx,
+                targetTileStaticThreat, targetTileGroundThreat, inDropRaidMode, true, 1, false);
+    }
+
+    /**
+     * Scores a ground target with pack/squad-support awareness so winning Vulture packs or
+     * combined-arms Vultures can engage Reavers, heavy units, and static defenses cleanly.
+     */
+    public static double scoreVultureTarget(
+            UnitType type,
+            int health,
+            int maxHealth,
+            double distancePx,
+            double targetTileStaticThreat,
+            double targetTileGroundThreat,
+            boolean inDropRaidMode,
+            boolean simLose,
+            int nearbyAlliedVultures,
+            boolean hasFriendlyArmySupport) {
         if (type == null || type == UnitType.None) return -1e9;
         double baseValue = getConcussiveTargetValue(type);
+        boolean overwhelmStatic = canEngageStaticDefense(simLose, nearbyAlliedVultures, hasFriendlyArmySupport);
+        boolean winningGroup = !inDropRaidMode && !simLose && (nearbyAlliedVultures >= 3 || hasFriendlyArmySupport);
+        boolean isStatic = type == UnitType.Protoss_Photon_Cannon
+                || type == UnitType.Zerg_Sunken_Colony
+                || type == UnitType.Terran_Bunker;
+        if (!inDropRaidMode) {
+            if (type == UnitType.Protoss_Reaver
+                    && canEngageHeavyOrReaver(type, simLose, nearbyAlliedVultures, hasFriendlyArmySupport)) {
+                baseValue = 23.0;
+            } else if (isStatic && overwhelmStatic) {
+                baseValue = 16.0;
+            } else if (baseValue < 0.0
+                    && canEngageHeavyOrReaver(type, simLose, nearbyAlliedVultures, hasFriendlyArmySupport)) {
+                baseValue = 15.0;
+            }
+        }
         if (baseValue <= 0.0) return -1e9;
 
         int safeHp = Math.max(1, health);
@@ -644,12 +720,17 @@ public class VultureTactics {
             return baseValue * killBonus * rangeFactor - 20.0 - targetTileStaticThreat * 2.5;
         }
 
+        double effectiveGroundThreat = overwhelmStatic
+                ? Math.max(0.0, targetTileGroundThreat - targetTileStaticThreat)
+                : targetTileGroundThreat;
+        double staticWeight = overwhelmStatic ? 0.45 : 2.8;
+        double groundWeight = winningGroup ? 0.2 : 0.9;
         double score = baseValue * killBonus * rangeFactor
-                - targetTileStaticThreat * 2.8
-                - Math.max(0.0, targetTileGroundThreat - 12.0) * 0.9;
+                - targetTileStaticThreat * staticWeight
+                - Math.max(0.0, effectiveGroundThreat - 12.0) * groundWeight;
 
         // Hard rejection of targets parked inside Photon Cannon / Sunken / Bunker / Siege Tank zones
-        if (targetTileStaticThreat >= 18.0) {
+        if (!overwhelmStatic && targetTileStaticThreat >= 18.0) {
             score -= 45.0;
         }
         return score;

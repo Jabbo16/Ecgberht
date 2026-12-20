@@ -3,6 +3,7 @@ package ecgberht.Agents;
 import bwem.Base;
 import ecgberht.BaseManager;
 import ecgberht.Simulation.SimInfo;
+import ecgberht.Squad;
 import ecgberht.UnitInfo;
 import ecgberht.Util.FocusFire;
 import ecgberht.Util.MutablePair;
@@ -654,8 +655,14 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 dropRaidCenter = null;
             }
 
+            boolean simLose = mySim != null && mySim.lose;
+            boolean hasFriendlyArmySupport = hasFriendlyArmySupportNearby(myPos, 420.0);
+            boolean canOverwhelmStaticDefense = VultureTactics.canEngageStaticDefense(
+                    simLose, nearbyAlliedVultures, hasFriendlyArmySupport);
+
             // Select best Concussive target (during drop raids, laser-focus workers in mineral line!)
-            UnitInfo bestTarget = chooseBestConcussiveTarget(nearbyEnemies, threatMap, inDropRaidMode);
+            UnitInfo bestTarget = chooseBestConcussiveTarget(
+                    nearbyEnemies, threatMap, inDropRaidMode, simLose, nearbyAlliedVultures, hasFriendlyArmySupport);
 
             // Select best enemy mineral line & plan safe flanking A* route on a cadence (reusing winning A* path!)
             Position raidGoal;
@@ -716,7 +723,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             int cd = unit.getGroundWeapon().cooldown();
             double myRange = unitInfo.groundRange > 0 ? unitInfo.groundRange : 160.0;
             // Clear detected enemy Spider Mines safely from outside their 3-tile trigger radius
-            if (cd == 0 && (threatMap == null || threatMap.getStaticGroundThreatAtPos(myPos) < 16.0)) {
+            if (cd == 0 && (canOverwhelmStaticDefense || threatMap == null || threatMap.getStaticGroundThreatAtPos(myPos) < 16.0)) {
                 UnitInfo safeEnemyMine = null;
                 double safeMineDist = Double.MAX_VALUE;
                 for (UnitInfo e : nearbyEnemies) {
@@ -755,6 +762,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     && myPos.getDistance(lastProgressPos) < 16.0;
             UnitInfo fallbackInRangeTarget = findClosestGroundTargetInRange(nearbyEnemies, myRange + 16);
 
+            Squad supportSquad = (this != designatedScout && this != secondaryScout)
+                    ? findActiveCombatSquadToSupport()
+                    : null;
+
             VultureTactics.VultureDecisionContext ctx = new VultureTactics.VultureDecisionContext();
             boolean canRepairAtHome = !ecgberht.Util.ScenarioDetector.shouldDisableRepairRetreat(
                     Util.countUnitTypeSelf(UnitType.Terran_SCV));
@@ -772,8 +783,11 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             ctx.hasEnemiesNearby = !nearbyEnemies.isEmpty();
             ctx.hasActiveThreatNearby = hasActiveThreatNearby;
             ctx.onlyKiteableMelees = onlyKiteableMelees;
-            ctx.simLose = mySim != null && mySim.lose;
+            ctx.simLose = simLose;
             ctx.hasStaticDefenseThreat = hasStaticDefenseThreat;
+            ctx.hasFriendlyArmySupport = hasFriendlyArmySupport;
+            ctx.canOverwhelmStaticDefense = canOverwhelmStaticDefense;
+            ctx.hasActiveSquadToSupport = (supportSquad != null && !ctx.isDesignatedScout && !ctx.isSecondaryScout);
             ctx.currentTileGroundThreat = threatMap != null ? threatMap.getGroundThreatAtPos(myPos) : 0.0;
             ctx.currentTileStaticThreat = threatMap != null ? threatMap.getStaticGroundThreatAtPos(myPos) : 0.0;
             ctx.weaponCooldown = cd;
@@ -808,6 +822,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             } else if ((action == VultureTactics.VultureAction.RAID_SAFE_PATH
                     || action == VultureTactics.VultureAction.MAP_CONTROL_SCOUT
                     || action == VultureTactics.VultureAction.RALLY_RAID_PACK
+                    || action == VultureTactics.VultureAction.SUPPORT_SQUAD
                     || action == VultureTactics.VultureAction.LAY_MAP_MINE)
                     && actualFrame < evadeHoldUntilFrame) {
                 action = VultureTactics.VultureAction.EVADE_THREAT;
@@ -837,6 +852,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             // Track movement progress and unstick Vultures wedged against terrain/buildings
             boolean attemptingMove = (action == VultureTactics.VultureAction.RAID_SAFE_PATH
                     || (action == VultureTactics.VultureAction.RALLY_RAID_PACK && !atRallyAnchor)
+                    || action == VultureTactics.VultureAction.SUPPORT_SQUAD
                     || action == VultureTactics.VultureAction.LAY_MAP_MINE
                     || action == VultureTactics.VultureAction.MAP_CONTROL_SCOUT
                     || action == VultureTactics.VultureAction.RETREAT_REPAIR
@@ -997,6 +1013,24 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     rallyForRaidPack(threatMap, raidGoal);
                     break;
 
+                case SUPPORT_SQUAD:
+                    retreatingForRepair = false;
+                    status = Status.ATTACK;
+                    attackUnit = null;
+                    if (supportSquad != null) {
+                        Position goal = supportSquad.getSquadCenter() != null
+                                ? supportSquad.getSquadCenter()
+                                : supportSquad.attack;
+                        if (goal != null) {
+                            if (myPos.getDistance(goal) <= 320) {
+                                UtilMicro.attack(unit, goal);
+                            } else {
+                                moveWithSafeScoutPath(threatMap, goal);
+                            }
+                        }
+                    }
+                    break;
+
                 case LAY_MAP_MINE:
                     retreatingForRepair = false;
                     status = Status.SCOUT;
@@ -1142,11 +1176,77 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         return count;
     }
 
-    private UnitInfo chooseBestConcussiveTarget(Set<UnitInfo> enemies, ThreatMap threatMap, boolean inDropRaidMode) {
+    private boolean hasFriendlyArmySupportNearby(Position myPos, double radius) {
+        if (myPos == null) return false;
+        int friendlyArmyNearby = 0;
+        for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
+            if (ally == null || ally.unit == null || !ally.unit.exists() || ally.id == unit.getId()) continue;
+            if (!ally.completed || ally.position == null) continue;
+            UnitType at = ally.unitType;
+            if (at == UnitType.Terran_Marine
+                    || at == UnitType.Terran_Firebat
+                    || at == UnitType.Terran_Siege_Tank_Tank_Mode
+                    || at == UnitType.Terran_Siege_Tank_Siege_Mode
+                    || at == UnitType.Terran_Goliath
+                    || at == UnitType.Terran_Wraith
+                    || at == UnitType.Terran_Bunker) {
+                if (ally.getDistance(myPos) <= radius) {
+                    friendlyArmyNearby++;
+                    if (friendlyArmyNearby >= 2) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private Squad findActiveCombatSquadToSupport() {
+        if (getGs().sqManager == null || getGs().sqManager.squads == null) return null;
+        Squad best = null;
+        int bestStrength = 0;
+        for (Squad s : getGs().sqManager.squads.values()) {
+            if (s == null || s.members == null || s.members.isEmpty()) continue;
+            boolean activeStatus = s.status == Squad.Status.ATTACK
+                    || s.status == Squad.Status.DEFENSE
+                    || (s.status == Squad.Status.ADVANCE && (s.hasActiveSimEnemies() || s.attack != null));
+            if (!activeStatus) continue;
+            if (s.getSquadCenter() == null && s.attack == null) continue;
+            int combatUnits = 0;
+            int strength = 0;
+            for (UnitInfo m : s.members) {
+                if (m == null || m.unit == null || !m.unit.exists()) continue;
+                if (m.unitType != UnitType.Terran_Medic) {
+                    combatUnits++;
+                }
+                strength++;
+                if (m.unitType == UnitType.Terran_Siege_Tank_Tank_Mode
+                        || m.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
+                        || m.unitType == UnitType.Terran_Goliath
+                        || m.unitType == UnitType.Terran_Vulture
+                        || m.unitType == UnitType.Terran_Wraith
+                        || m.unitType == UnitType.Terran_Valkyrie) {
+                    strength++;
+                }
+            }
+            if (combatUnits <= 0) continue;
+            if (strength > bestStrength) {
+                bestStrength = strength;
+                best = s;
+            }
+        }
+        return best;
+    }
+
+    private UnitInfo chooseBestConcussiveTarget(
+            Set<UnitInfo> enemies,
+            ThreatMap threatMap,
+            boolean inDropRaidMode,
+            boolean simLose,
+            int nearbyAlliedVultures,
+            boolean hasFriendlyArmySupport) {
         UnitInfo chosen = null;
-        double bestScore = 0.0; // reject negative-value targets (Dragoons, Tanks, Cannons, Bunkers)
+        double bestScore = 0.0; // reject negative-value targets (Dragoons, Tanks, Cannons, Bunkers) unless supported/pack
         for (UnitInfo e : enemies) {
-            if (e == null || e.flying || !e.visible || !e.unit.exists()) continue;
+            if (e == null || e.flying || !e.visible || !e.lastPositionValid || e.lastPosition == null || !e.unit.exists()) continue;
             if (e.isUndetected()) continue;
             if (e.unitType == UnitType.Zerg_Larva || e.unitType == UnitType.Zerg_Egg) continue;
 
@@ -1155,7 +1255,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             double groundThreat = threatMap != null ? threatMap.getGroundThreatAtPos(e.lastPosition) : 0.0;
             double score = VultureTactics.scoreVultureTarget(
                     e.unitType, e.health, e.unitType.maxHitPoints(),
-                    dist, staticThreat, groundThreat, inDropRaidMode);
+                    dist, staticThreat, groundThreat, inDropRaidMode,
+                    simLose, nearbyAlliedVultures, hasFriendlyArmySupport);
             int reserved = FocusFire.getReservedDamage(e.id, actualFrame);
             if (reserved > 0) {
                 int shotDmg = FocusFire.estimateShotDamage(UnitType.Terran_Vulture, e.unitType, false);
