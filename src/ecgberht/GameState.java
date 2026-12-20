@@ -1365,6 +1365,37 @@ public class GameState {
         }
     }
 
+    /**
+     * Pure historical pooler classifier: marks a Zerg opponent as naughty if either
+     * 3+ of its last 4 games were EarlyPool, or >= 50% of its full history (4+ games)
+     * was EarlyPool/NinePool. For short histories (< 4 games), avoids wiping a prior
+     * naughty flag from a single non-pool game.
+     */
+    public static boolean shouldMarkHistoricalPooler(
+            List<String> opponentStrategies, boolean previouslyNaughty) {
+        if (opponentStrategies == null || opponentStrategies.isEmpty()) {
+            return previouslyNaughty;
+        }
+        int total = opponentStrategies.size();
+        int recentEarlyPool = 0;
+        for (int i = Math.max(0, total - 4); i < total; i++) {
+            if ("EarlyPool".equals(opponentStrategies.get(i))) recentEarlyPool++;
+        }
+        if (recentEarlyPool >= 3) return true;
+        int poolCount = 0;
+        for (String s : opponentStrategies) {
+            if ("EarlyPool".equals(s) || "NinePool".equals(s)) poolCount++;
+        }
+        if (total >= 4) {
+            return poolCount * 2 >= total;
+        }
+        int nonPoolCount = total - poolCount;
+        if (previouslyNaughty) {
+            return nonPoolCount < 2;
+        }
+        return poolCount >= 2;
+    }
+
     void alwaysPools() {
         try {
             if (enemyRace != Race.Zerg) return;
@@ -1372,22 +1403,12 @@ public class GameState {
                     "dawidloranc", "chriscoxe", "zzzkbot", "middleschoolstrats", "zercgberht", "killalll", "ohfish",
                     "jumpydoggobot", "upstarcraftai2016"));
             LearningManager.EnemyInfo EI = learningManager.getEnemyInfo();
-            LinkedList<LearningManager.EnemyHistory.EnemyGame> history = new LinkedList<>(learningManager.getEnemyHistory());
-            Collections.reverse(history);
-            int count = 0;
-            boolean reallyNaughty = false;
-            for (int ii = 0; ii < history.size() && ii < 4; ii++) {
-                if ("EarlyPool".equals(history.get(ii).opponentStrategy)) count++;
-                if (count > 2) {
-                    reallyNaughty = true;
-                    break;
-                }
+            List<String> strats = new ArrayList<>();
+            for (LearningManager.EnemyHistory.EnemyGame g : learningManager.getEnemyHistory()) {
+                if (g != null) strats.add(g.opponentStrategy);
             }
-            if (reallyNaughty || poolers.contains(EI.opponent.toLowerCase().replace(" ", ""))) {
-                EI.naughty = true;
-                return;
-            }
-            EI.naughty = false;
+            EI.naughty = poolers.contains(EI.opponent.toLowerCase().replace(" ", ""))
+                    || shouldMarkHistoricalPooler(strats, EI.naughty);
         } catch (Exception e) {
             System.err.println("alwaysPools Exception");
             e.printStackTrace();

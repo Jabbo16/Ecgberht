@@ -5,6 +5,8 @@ import ecgberht.BehaviourTrees.Build.ChooseExpand;
 import org.junit.jupiter.api.Test;
 import org.openbw.bwapi4j.type.Race;
 
+import java.util.Arrays;
+import java.util.Collections;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class EarlyRushAndOpeningGuardTest {
@@ -47,5 +49,36 @@ public class EarlyRushAndOpeningGuardTest {
         assertFalse(ChooseExpand.canUrgentFastExpand(1, false, false, true, false));
         assertFalse(ChooseExpand.canUrgentFastExpand(1, false, false, false, true));
         assertFalse(ChooseExpand.canUrgentFastExpand(2, false, false, false, false));
+    }
+
+    @Test
+    void shouldMarkHistoricalPooler_usesFullHistoryAndRecentWindow() {
+        // Full history >= 50% EarlyPool/NinePool marks naughty even if last 4 games were not EarlyPool
+        assertTrue(GameState.shouldMarkHistoricalPooler(
+                Arrays.asList("EarlyPool", "NinePool", "EarlyPool", "FastHatch", "Unknown", "MutaliskRush"), false));
+        // Below 50% and < 3 recent EarlyPool -> not naughty
+        assertFalse(GameState.shouldMarkHistoricalPooler(
+                Arrays.asList("EarlyPool", "FastHatch", "FastHatch", "Unknown"), false));
+        // 3 of last 4 EarlyPool -> naughty regardless of older macro history
+        assertTrue(GameState.shouldMarkHistoricalPooler(
+                Arrays.asList("FastHatch", "FastHatch", "FastHatch", "FastHatch", "EarlyPool", "EarlyPool", "Unknown", "EarlyPool"), false));
+        // Short history (< 4) keeps previous naughty flag unless 2+ non-pool games observed
+        assertTrue(GameState.shouldMarkHistoricalPooler(Collections.singletonList("LurkerRush"), true));
+        assertFalse(GameState.shouldMarkHistoricalPooler(Arrays.asList("FastHatch", "Unknown"), true));
+        assertTrue(GameState.shouldMarkHistoricalPooler(Arrays.asList("NinePool", "EarlyPool"), false));
+        assertFalse(GameState.shouldMarkHistoricalPooler(Arrays.asList("NinePool", "FastHatch"), false));
+    }
+
+    @Test
+    void greedyZergOpeningGuard_blocksGreedyOpeningsVsFrequentPoolers() {
+        assertTrue(StrategyManager.isGreedyZergOpening("14CC"));
+        assertTrue(StrategyManager.isGreedyZergOpening("BioGreedyFE"));
+        assertTrue(StrategyManager.isGreedyZergOpening("BioMechGreedyFE"));
+        assertFalse(StrategyManager.isGreedyZergOpening("FullBio"));
+        assertFalse(StrategyManager.isGreedyZergOpening("BioMechFE"));
+
+        assertFalse(StrategyManager.shouldBlockGreedyVsZerg(Arrays.asList("EarlyPool", "EarlyPool")));
+        assertTrue(StrategyManager.shouldBlockGreedyVsZerg(Arrays.asList("EarlyPool", "NinePool", "FastHatch")));
+        assertFalse(StrategyManager.shouldBlockGreedyVsZerg(Arrays.asList("EarlyPool", "FastHatch", "Unknown", "MutaliskRush")));
     }
 }

@@ -292,6 +292,23 @@ public class StrategyManager {
        return iter.next().getValue();
     }
 
+    public static boolean isGreedyZergOpening(String stratName) {
+        return "14CC".equals(stratName) || (stratName != null && stratName.contains("GreedyFE"));
+    }
+
+    /**
+     * Blocks exploring/selecting greedy TvZ openings (14CC, *GreedyFE) when the opponent has
+     * played EarlyPool or NinePool in >= 50% of a 3+ game recorded history.
+     */
+    public static boolean shouldBlockGreedyVsZerg(List<String> opponentStrategies) {
+        if (opponentStrategies == null || opponentStrategies.size() < 3) return false;
+        int poolCount = 0;
+        for (String s : opponentStrategies) {
+            if ("EarlyPool".equals(s) || "NinePool".equals(s)) poolCount++;
+        }
+        return poolCount * 2 >= opponentStrategies.size();
+    }
+
     private Strategy initStrat() {
         try {
             LearningManager.EnemyInfo EI = getGs().learningManager.getEnemyInfo();
@@ -329,6 +346,14 @@ public class StrategyManager {
                 return bFE;
             }
             removeStrategiesMapSpecific();
+            boolean blockGreedyVsZerg = false;
+            if (getGs().enemyRace == Race.Zerg) {
+                List<String> oppStrats = new ArrayList<>();
+                for (LearningManager.EnemyHistory.EnemyGame g : getGs().learningManager.getEnemyHistory()) {
+                    if (g != null) oppStrats.add(g.opponentStrategy);
+                }
+                blockGreedyVsZerg = shouldBlockGreedyVsZerg(oppStrats);
+            }
             int totalGamesPlayed = EI.wins + EI.losses;
             for (LearningManager.EnemyInfo.StrategyOpponentHistory r : EI.history) {
                 if (strategies.containsKey(r.strategyName)) {
@@ -340,6 +365,7 @@ public class StrategyManager {
             String bestStrat = null;
             int totalGamesBestS = 0;
             for (Map.Entry<String, MutablePair<Integer, Integer>> s : strategies.entrySet()) {
+                if (blockGreedyVsZerg && isGreedyZergOpening(s.getKey())) continue;
                 int totalGames = s.getValue().first + s.getValue().second;
                 if (totalGames < 2) continue;
                 double winRate = (double) s.getValue().first / totalGames;
@@ -357,8 +383,9 @@ public class StrategyManager {
             String bestUCBStrategy = null;
             double bestUCBStrategyVal = Double.NEGATIVE_INFINITY;
             for (Map.Entry<String, MutablePair<Integer, Integer>> strat : strategies.entrySet()) {
+                if (blockGreedyVsZerg && isGreedyZergOpening(strat.getKey())) continue;
                 double val = computeUCB(strat.getValue().first, strat.getValue().second, totalGamesPlayed, C);
-                if (totalGamesPlayed > 0 && strat.getKey().equals("14CC") && getGs().mapSize == 4) val += 0.03;
+                if (!blockGreedyVsZerg && totalGamesPlayed > 0 && strat.getKey().equals("14CC") && getGs().mapSize == 4) val += 0.03;
                 if (val > bestUCBStrategyVal) {
                     bestUCBStrategy = strat.getKey();
                     bestUCBStrategyVal = val;
