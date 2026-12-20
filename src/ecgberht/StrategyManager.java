@@ -266,8 +266,12 @@ public class StrategyManager {
             strat.upgradesToResearch.add(org.openbw.bwapi4j.type.UpgradeType.Ion_Thrusters);
         }
 
-        boolean hasWraiths = strat.trainUnits.contains(UnitType.Terran_Wraith) || getGs().unitStorage.getAllyUnits().values().stream().anyMatch(u -> u.unitType == UnitType.Terran_Wraith);
-        if (hasWraiths) {
+        boolean wantsCloak = ecgberht.BehaviourTrees.Upgrade.ChooseWraithCloak.shouldResearchCloakingField(
+                strat.name,
+                (int) getGs().unitStorage.getAllyUnits().values().stream().filter(u -> u.unitType == UnitType.Terran_Wraith).count(),
+                getGs().mil.wraithsTrained,
+                !getGs().islandBases.isEmpty());
+        if (wantsCloak) {
             strat.techToResearch.add(org.openbw.bwapi4j.type.TechType.Cloaking_Field);
         }
 

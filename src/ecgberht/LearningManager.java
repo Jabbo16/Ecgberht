@@ -30,26 +30,82 @@ public class LearningManager {
         return name.replaceAll("[^a-zA-Z0-9._-]", "_");
     }
 
-    private void readOpponentHistory(String opponentName) {
-        Gson enemyHistoryJSON = new Gson();
-        String filename = sanitizeFileName(opponentName) + "_" + enemyInfo.race + "-History.json";
+    public static void mergeEnemyInfo(EnemyInfo primary, EnemyInfo legacy) {
+        if (primary == null || legacy == null || primary.legacyMerged) return;
+        primary.wins += legacy.wins;
+        primary.losses += legacy.losses;
+        primary.naughty = primary.naughty || legacy.naughty;
+        primary.defendHarass = primary.defendHarass || legacy.defendHarass;
+        if (primary.history == null) primary.history = new ArrayList<>();
+        if (legacy.history != null) {
+            for (EnemyInfo.StrategyOpponentHistory leg : legacy.history) {
+                if (leg == null || leg.strategyName == null) continue;
+                boolean merged = false;
+                for (EnemyInfo.StrategyOpponentHistory cur : primary.history) {
+                    if (cur != null && cur.mapSize == leg.mapSize && leg.strategyName.equals(cur.strategyName)) {
+                        cur.wins += leg.wins;
+                        cur.losses += leg.losses;
+                        merged = true;
+                        break;
+                    }
+                }
+                if (!merged) {
+                    EnemyInfo.StrategyOpponentHistory copy = new EnemyInfo.StrategyOpponentHistory(leg.strategyName, leg.mapSize, true);
+                    copy.wins = leg.wins;
+                    copy.losses = leg.losses;
+                    primary.history.add(copy);
+                }
+            }
+        }
+        primary.legacyMerged = true;
+    }
+
+    public static void mergeEnemyHistory(EnemyHistory primary, EnemyHistory legacy) {
+        if (primary == null || legacy == null || primary.legacyMerged) return;
+        if (primary.history == null) primary.history = new LinkedList<>();
+        if (legacy.history != null && !legacy.history.isEmpty()) {
+            LinkedList<EnemyHistory.EnemyGame> combined = new LinkedList<>(legacy.history);
+            combined.addAll(primary.history);
+            primary.history = combined;
+        }
+        primary.legacyMerged = true;
+    }
+
+    private <T> T readFirstExisting(Gson gson, String filename, Class<T> clazz) {
         String[] paths = {"bwapi-data/read/" + filename, "bwapi-data/write/" + filename, "bwapi-data/AI/" + filename};
         try {
             for (String path : paths) {
                 if (Files.exists(Paths.get(path))) {
                     try (FileReader reader = new FileReader(path)) {
-                        EnemyHistory loaded = enemyHistoryJSON.fromJson(reader, EnemyHistory.class);
-                        if (loaded != null) {
-                            if (loaded.history == null) loaded.history = new LinkedList<>();
-                            enemyHistory = loaded;
-                        }
+                        return gson.fromJson(reader, clazz);
                     }
-                    return;
                 }
             }
         } catch (Exception e) {
-            System.err.println("readOpponentHistory");
+            System.err.println("readFirstExisting " + filename);
             e.printStackTrace();
+        }
+        return null;
+    }
+
+    private void readOpponentHistory(String opponentName) {
+        Gson gson = new Gson();
+        String sanitized = sanitizeFileName(opponentName);
+        String sanitizedFile = sanitized + "_" + enemyInfo.race + "-History.json";
+        String legacyFile = opponentName + "_" + enemyInfo.race + "-History.json";
+        EnemyHistory loaded = readFirstExisting(gson, sanitizedFile, EnemyHistory.class);
+        EnemyHistory legacy = !legacyFile.equals(sanitizedFile)
+                ? readFirstExisting(gson, legacyFile, EnemyHistory.class) : null;
+        if (loaded != null) {
+            if (loaded.history == null) loaded.history = new LinkedList<>();
+            if (legacy != null && !loaded.legacyMerged) {
+                mergeEnemyHistory(loaded, legacy);
+            }
+            enemyHistory = loaded;
+        } else if (legacy != null) {
+            if (legacy.history == null) legacy.history = new LinkedList<>();
+            legacy.legacyMerged = true;
+            enemyHistory = legacy;
         }
     }
 
@@ -79,25 +135,23 @@ public class LearningManager {
     }
 
     private void readOpponentInfo(String opponentName) {
-        Gson enemyInfoJSON = new Gson();
-        String filename = sanitizeFileName(opponentName) + "_" + enemyInfo.race + ".json";
-        String[] paths = {"bwapi-data/read/" + filename, "bwapi-data/write/" + filename, "bwapi-data/AI/" + filename};
-        try {
-            for (String path : paths) {
-                if (Files.exists(Paths.get(path))) {
-                    try (FileReader reader = new FileReader(path)) {
-                        EnemyInfo loaded = enemyInfoJSON.fromJson(reader, EnemyInfo.class);
-                        if (loaded != null) {
-                            if (loaded.history == null) loaded.history = new ArrayList<>();
-                            enemyInfo = loaded;
-                        }
-                    }
-                    return;
-                }
+        Gson gson = new Gson();
+        String sanitized = sanitizeFileName(opponentName);
+        String sanitizedFile = sanitized + "_" + enemyInfo.race + ".json";
+        String legacyFile = opponentName + "_" + enemyInfo.race + ".json";
+        EnemyInfo loaded = readFirstExisting(gson, sanitizedFile, EnemyInfo.class);
+        EnemyInfo legacy = !legacyFile.equals(sanitizedFile)
+                ? readFirstExisting(gson, legacyFile, EnemyInfo.class) : null;
+        if (loaded != null) {
+            if (loaded.history == null) loaded.history = new ArrayList<>();
+            if (legacy != null && !loaded.legacyMerged) {
+                mergeEnemyInfo(loaded, legacy);
             }
-        } catch (Exception e) {
-            System.err.println("readOpponentInfo");
-            e.printStackTrace();
+            enemyInfo = loaded;
+        } else if (legacy != null) {
+            if (legacy.history == null) legacy.history = new ArrayList<>();
+            legacy.legacyMerged = true;
+            enemyInfo = legacy;
         }
     }
 
@@ -145,6 +199,7 @@ public class LearningManager {
     }
 
     public static class EnemyHistory {
+        public boolean legacyMerged = false;
         public LinkedList<EnemyGame> history = new LinkedList<>();
 
         static class EnemyGame {
@@ -173,6 +228,7 @@ public class LearningManager {
         public int losses = 0;
         public boolean naughty = false;
         public boolean defendHarass = false;
+        public boolean legacyMerged = false;
         public List<StrategyOpponentHistory> history = new ArrayList<>();
 
         EnemyInfo(String opponent, Race race) {

@@ -14,10 +14,27 @@ public class ChooseWraithCloak extends BrainAction {
         super(name, gh);
     }
 
+    /**
+     * Pure gate preventing BioMech/BioMechFE from wasting 150m/150g (and Control Tower demand)
+     * on Cloaking Field when 0-1 Wraiths exist.
+     */
+    public static boolean shouldResearchCloakingField(
+            String stratName, int wraithCount, int wraithsTrained, boolean isIslandMap) {
+        if (isIslandMap || "TwoPortWraith".equals(stratName) || "PlasmaWraithHell".equals(stratName)) {
+            return true;
+        }
+        return Math.max(wraithCount, wraithsTrained) >= 2;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
             if (gameState.tech.UBs.isEmpty()) return BrainStatus.FAILURE;
+            String stratName = gameState.getStrat() != null ? gameState.getStrat().name : "";
+            int wraithCount = ecgberht.Util.Util.countUnitTypeSelf(org.openbw.bwapi4j.type.UnitType.Terran_Wraith);
+            if (!shouldResearchCloakingField(stratName, wraithCount, gameState.mil.wraithsTrained, !gameState.islandBases.isEmpty())) {
+                return BrainStatus.FAILURE;
+            }
             for (ResearchingFacility u : gameState.tech.UBs) {
                 if (!(u instanceof ControlTower)) continue;
                 if (!gameState.getPlayer().hasResearched(TechType.Cloaking_Field) && u.canResearch(TechType.Cloaking_Field) && !u.isResearching() && !u.isUpgrading()) {

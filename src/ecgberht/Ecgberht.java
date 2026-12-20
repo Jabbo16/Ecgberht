@@ -230,7 +230,13 @@ public class Ecgberht implements BWEventListener {
                 gs.setStrat(next);
                 transition();
             }
-            if (gs.getStrat().trainUnits.contains(UnitType.Terran_Wraith) && !gs.getStrat().techToResearch.contains(TechType.Cloaking_Field)) {
+            if (gs.getStrat().trainUnits.contains(UnitType.Terran_Wraith)
+                    && !gs.getStrat().techToResearch.contains(TechType.Cloaking_Field)
+                    && ecgberht.BehaviourTrees.Upgrade.ChooseWraithCloak.shouldResearchCloakingField(
+                            gs.getStrat().name,
+                            Util.countUnitTypeSelf(UnitType.Terran_Wraith),
+                            gs.mil.wraithsTrained,
+                            !gs.islandBases.isEmpty())) {
                 gs.getStrat().techToResearch.add(TechType.Cloaking_Field);
                 transition();
             }

@@ -19,8 +19,11 @@ public class ChooseTank extends BrainAction {
     public BrainStatus execute() {
         try {
             if (!gameState.tech.Fs.isEmpty()) {
-                if (gameState.getStrat().trainUnits.contains(UnitType.Terran_Wraith) &&
-                        gameState.maxWraiths - Util.countUnitTypeSelf(UnitType.Terran_Wraith) > 0 && Math.random() * 10 <= 1) {
+                if (gameState.getStrat().portPerCC > 0
+                        && !gameState.tech.Ps.isEmpty()
+                        && gameState.getStrat().trainUnits.contains(UnitType.Terran_Wraith)
+                        && gameState.maxWraiths - Util.countUnitTypeSelf(UnitType.Terran_Wraith) > 0
+                        && Math.random() * 10 <= 1) {
                     return BrainStatus.FAILURE;
                 }
                 String strat = gameState.getStrat().name;
