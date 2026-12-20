@@ -36,6 +36,8 @@ public class UtilMicro {
     private static final Map<Long, CachedGroundDetour> groundDetourCache = new HashMap<>();
     // Neutral unit IDs that rejected attack() (e.g. map-editor invincible neutral buildings)
     private static final java.util.Set<Integer> invincibleNeutralIds = new java.util.HashSet<>();
+    // Per-SCV waypoint commitment / anti-backtrack state for long ground moves
+    private static final WaypointHysteresis scvWaypoints = new WaypointHysteresis();
 
     private static final class CachedGroundDetour {
         final int frame;
@@ -107,6 +109,7 @@ public class UtilMicro {
         lastCommands.clear();
         groundDetourCache.clear();
         invincibleNeutralIds.clear();
+        scvWaypoints.clear();
         totalCommandsIssued = 0;
     }
 
@@ -271,6 +274,9 @@ public class UtilMicro {
         if (navTarget == null || !bwMap.isValidPosition(navTarget)) {
             navTarget = target;
         }
+        int[] wp = scvWaypoints.choose(scv.getId(), frame, scvPos.getX(), scvPos.getY(),
+                target.getX(), target.getY(), navTarget.getX(), navTarget.getY());
+        navTarget = new Position(wp[0], wp[1]);
         Position targetPos = scv.getTargetPosition();
         CommandRecord prev = lastCommands.get(scv.getId());
         if (stuck && prev != null && prev.kind == CommandKind.MOVE
