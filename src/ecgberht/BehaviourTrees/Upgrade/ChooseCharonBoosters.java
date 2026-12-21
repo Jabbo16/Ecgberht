@@ -2,6 +2,7 @@ package ecgberht.BehaviourTrees.Upgrade;
 import ecgberht.brain.*;
 
 import ecgberht.GameState;
+import ecgberht.IntelligenceAgency;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
 import org.openbw.bwapi4j.type.UnitType;
@@ -13,6 +14,25 @@ public class ChooseCharonBoosters extends BrainAction {
 
     public ChooseCharonBoosters(String name, GameState gh) {
         super(name, gh);
+    }
+
+    /**
+     * Promote Charon Boosters to the urgent upgrade tree once we have at least 2 Goliaths
+     * and the opponent has confirmed air units/tech so it isn't blocked by secondary tech delays.
+     */
+    public static boolean shouldUrgentCharonBoosters(
+            boolean stratWantsCharon,
+            int goliathCount,
+            boolean enemyHasConfirmedAirThreat) {
+        return stratWantsCharon && goliathCount >= 2 && enemyHasConfirmedAirThreat;
+    }
+
+    public static boolean hasConfirmedAirThreat() {
+        return IntelligenceAgency.enemyHasType(
+                UnitType.Zerg_Spire, UnitType.Zerg_Greater_Spire, UnitType.Zerg_Mutalisk, UnitType.Zerg_Guardian,
+                UnitType.Protoss_Stargate, UnitType.Protoss_Fleet_Beacon, UnitType.Protoss_Carrier,
+                UnitType.Protoss_Scout, UnitType.Protoss_Arbiter, UnitType.Protoss_Corsair, UnitType.Protoss_Shuttle,
+                UnitType.Terran_Wraith, UnitType.Terran_Battlecruiser, UnitType.Terran_Valkyrie, UnitType.Terran_Dropship);
     }
 
     @Override

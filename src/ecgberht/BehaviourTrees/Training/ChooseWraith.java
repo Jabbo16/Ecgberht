@@ -15,6 +15,21 @@ public class ChooseWraith extends BrainAction {
         super(name, gh);
     }
 
+    public static int computeEnemyHeavyAA(
+            int enemyGoliaths,
+            int enemyValkyries,
+            int enemyCorsairs,
+            int enemyScourge,
+            int enemyMutalisks,
+            int enemyWraiths) {
+        return Math.max(0, enemyGoliaths)
+                + Math.max(0, enemyValkyries)
+                + Math.max(0, enemyCorsairs)
+                + Math.max(0, enemyScourge)
+                + (enemyMutalisks >= 6 ? 4 : 0)
+                + (enemyWraiths >= 6 ? 4 : 0);
+    }
+
     /**
      * Avoid bleeding resources into Wraiths when the opponent already has mass anti-air + detection
      * (e.g. Observers + Dragoons, Goliaths, Corsairs, Valkyries), unless on an island map or PlasmaWraithHell.
@@ -74,11 +89,13 @@ public class ChooseWraith extends BrainAction {
                 }
                 boolean enemyHasObserver = IntelligenceAgency.enemyHasType(UnitType.Protoss_Observer);
                 int enemyDragoons = IntelligenceAgency.getNumberEnemyType(UnitType.Protoss_Dragoon);
-                int enemyHeavyAA = IntelligenceAgency.getNumberEnemyType(UnitType.Terran_Goliath)
-                        + IntelligenceAgency.getNumberEnemyType(UnitType.Terran_Valkyrie)
-                        + IntelligenceAgency.getNumberEnemyType(UnitType.Protoss_Corsair)
-                        + IntelligenceAgency.getNumberEnemyType(UnitType.Zerg_Scourge)
-                        + (IntelligenceAgency.getNumberEnemyType(UnitType.Zerg_Mutalisk) >= 6 ? 4 : 0);
+                int enemyHeavyAA = computeEnemyHeavyAA(
+                        IntelligenceAgency.getNumberEnemyType(UnitType.Terran_Goliath),
+                        IntelligenceAgency.getNumberEnemyType(UnitType.Terran_Valkyrie),
+                        IntelligenceAgency.getNumberEnemyType(UnitType.Protoss_Corsair),
+                        IntelligenceAgency.getNumberEnemyType(UnitType.Zerg_Scourge),
+                        IntelligenceAgency.getNumberEnemyType(UnitType.Zerg_Mutalisk),
+                        IntelligenceAgency.getNumberEnemyType(UnitType.Terran_Wraith));
                 int effectiveMax = computeEffectiveMaxWraiths(
                         gameState.maxWraiths,
                         stratName,

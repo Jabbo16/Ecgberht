@@ -447,11 +447,22 @@ public class Ecgberht implements BWEventListener {
         CheckResourcesUpgrade cRUUrg = new CheckResourcesUpgrade("Check Resources Urgent Upgrade", gs);
         ChooseStimUpgrade cSU = new ChooseStimUpgrade("Choose Stimpack upgrade", gs);
         ChooseSiegeMode cSM = new ChooseSiegeMode("Choose Siege Mode", gs);
+        ChooseVultureMines cVMUrg = new ChooseVultureMines("Choose Urgent Vulture Mines", gs);
+        ChooseCharonBoosters cCBUrg = new ChooseCharonBoosters("Choose Urgent Charon Boosters", gs);
         ChooseMarineRange cMRUrg = new ChooseMarineRange("Choose Urgent Marine Range", gs);
         ResearchUpgrade rUUrg = new ResearchUpgrade("Research Urgent Upgrade", gs);
         BrainSelector chooseUrgentUp = new BrainSelector("Choose Urgent Upgrade");
         chooseUrgentUp.addSubNode(new BrainSequence("Check SU", new BrainCondition("Want SU", () -> gs.getStrat().techToResearch.contains(TechType.Stim_Packs)), cSU, cRUUrg));
         chooseUrgentUp.addSubNode(new BrainSequence("Check SM", new BrainCondition("Want SM", () -> gs.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode)), cSM, cRUUrg));
+        chooseUrgentUp.addSubNode(new BrainSequence("Check VM Urgent",
+                new BrainCondition("Want VM Urgent", () -> ChooseSiegeMode.shouldPreferMinesOverSiegeVsProtoss(gs)),
+                cVMUrg, cRUUrg));
+        chooseUrgentUp.addSubNode(new BrainSequence("Check CB Urgent",
+                new BrainCondition("Want CB Urgent", () -> ChooseCharonBoosters.shouldUrgentCharonBoosters(
+                        gs.getStrat().upgradesToResearch.contains(UpgradeType.Charon_Boosters),
+                        Util.countUnitTypeSelf(UnitType.Terran_Goliath),
+                        ChooseCharonBoosters.hasConfirmedAirThreat())),
+                cCBUrg, cRUUrg));
         chooseUrgentUp.addSubNode(new BrainSequence("Check MR Urgent",
                 new BrainCondition("Want MR Urgent", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.U_238_Shells)
                         && Util.countUnitTypeSelf(UnitType.Terran_Marine) >= 6),

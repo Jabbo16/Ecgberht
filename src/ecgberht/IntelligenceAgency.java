@@ -817,6 +817,14 @@ public class IntelligenceAgency {
         return Math.min(24, goliaths);
     }
 
+    public static int computeProactiveProtossGoliaths(
+            boolean isMechStrategy, int frameCount, boolean hasCompletedArmory, int currentTarget) {
+        if (isMechStrategy && hasCompletedArmory && frameCount >= 24 * 60 * 8) {
+            return Math.max(currentTarget, 3);
+        }
+        return currentTarget;
+    }
+
     private static int updateGoliaths() {
         int goliaths = 0;
         Integer amount;
@@ -846,6 +854,10 @@ public class IntelligenceAgency {
                 if (stargateAmount != null && stargateAmount > 0) goliaths += 3;
                 amount = mainEnemyUnitTypeAmount.get(UnitType.Protoss_Carrier);
                 goliaths += amount != null ? (amount * 3) : 0;
+
+                boolean hasCompletedArmory = getGs().tech.UBs.stream().anyMatch(u -> u instanceof Armory);
+                goliaths = computeProactiveProtossGoliaths(
+                        getGs().getStrat().isMechStrategy(), getGs().frameCount, hasCompletedArmory, goliaths);
                 break;
         }
         return Math.min(20, goliaths);
@@ -879,10 +891,24 @@ public class IntelligenceAgency {
         return Math.min(6, Math.min(lingTarget, marineCap));
     }
 
+    public static int computeDesiredFirebats(
+            int enemyZerglings,
+            int myMarines,
+            boolean enemyEarlyPool,
+            boolean enemyHasMutasOrSpire,
+            int enemyMutalisks) {
+        if (enemyMutalisks >= 4) return 0;
+        int desired = computeDesiredFirebats(enemyZerglings, myMarines, enemyEarlyPool);
+        return (enemyHasMutasOrSpire || enemyMutalisks > 0) ? Math.min(desired, 2) : desired;
+    }
+
     private static int updateFirebats() {
         int myMarines = Util.countUnitTypeSelf(UnitType.Terran_Marine);
         boolean earlyPool = enemyStrat == EnemyStrats.EarlyPool || enemyStrat == EnemyStrats.NinePool;
-        return computeDesiredFirebats(getNumberEnemyType(UnitType.Zerg_Zergling), myMarines, earlyPool);
+        boolean enemyMutasOrSpire = enemyHasType(UnitType.Zerg_Mutalisk, UnitType.Zerg_Spire, UnitType.Zerg_Greater_Spire);
+        int enemyMutas = getNumberEnemyType(UnitType.Zerg_Mutalisk);
+        return computeDesiredFirebats(
+                getNumberEnemyType(UnitType.Zerg_Zergling), myMarines, earlyPool, enemyMutasOrSpire, enemyMutas);
     }
 
     private static boolean canTrainVessels() {

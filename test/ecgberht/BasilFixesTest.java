@@ -527,4 +527,85 @@ public class BasilFixesTest {
         assertFalse(hasScout[0]);
         assertEquals(2, sendCount[0]);
     }
+
+    @Test
+    void slice4_tvpMinesTurretCapFirebatCapAndProactiveGoliathCharonWraith() {
+        // 1. TvP Spider Mines vs Siege Mode priority
+        assertTrue(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldPreferMinesOverSiegeVsProtoss(
+                Race.Protoss, true, false, false, 1, 0, 2, false, false),
+                "2+ Gateways without Assimilator/Cyber prioritizes Spider Mines before Siege Mode");
+        assertTrue(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldPreferMinesOverSiegeVsProtoss(
+                Race.Protoss, true, false, false, 1, 0, 1, true, true),
+                "Active early pressure in TvP prioritizes Spider Mines");
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldPreferMinesOverSiegeVsProtoss(
+                Race.Protoss, true, false, false, 1, 0, 2, true, false));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldPreferMinesOverSiegeVsProtoss(
+                Race.Protoss, true, false, false, 1, 1, 2, false, true));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldPreferMinesOverSiegeVsProtoss(
+                Race.Protoss, true, false, false, 2, 0, 2, false, true));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldPreferMinesOverSiegeVsProtoss(
+                Race.Protoss, true, false, true, 1, 0, 2, false, true));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldPreferMinesOverSiegeVsProtoss(
+                Race.Protoss, true, true, false, 1, 0, 2, false, true));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldPreferMinesOverSiegeVsProtoss(
+                Race.Zerg, true, false, false, 1, 0, 2, false, true));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseSiegeMode.shouldPreferMinesOverSiegeVsProtoss(
+                Race.Protoss, false, false, false, 1, 0, 2, false, true));
+
+        // 2. ChooseTurret defensive spending caps
+        assertEquals(0, ChooseTurret.computeRequiredTurrets(2, false, false, true, true, 0, false),
+                "Pure ground-only attack with no air/cloak threat builds 0 turrets");
+        assertEquals(2, ChooseTurret.computeRequiredTurrets(1, true, true, false, false, 300, false));
+        assertEquals(4, ChooseTurret.computeRequiredTurrets(4, true, true, false, false, 300, false),
+                "Confirmed air without Starport/Armory caps turrets at 4 even with floating gas");
+        assertEquals(12, ChooseTurret.computeRequiredTurrets(4, true, true, false, false, 300, true),
+                "Once Starport or Armory is up, standard 3/base scaling applies");
+        assertEquals(6, ChooseTurret.computeRequiredTurrets(2, true, true, false, false, 150, false));
+
+        // 3. Firebat caps vs Spire/Mutalisks
+        assertTrue(ChooseFireBat.shouldSkipFirebatsAgainstAir(true, 12, 2));
+        assertFalse(ChooseFireBat.shouldSkipFirebatsAgainstAir(true, 16, 2));
+        assertTrue(ChooseFireBat.shouldSkipFirebatsAgainstAir(true, 30, 4),
+                "4+ Mutalisks always skips Firebats regardless of Zergling count");
+        assertFalse(ChooseFireBat.shouldSkipFirebatsAgainstAir(false, 2, 0));
+
+        assertEquals(2, IntelligenceAgency.computeDesiredFirebats(24, 16, false, true, 2),
+                "Firebats capped at 2 when Spire/Mutalisks are present");
+        assertEquals(0, IntelligenceAgency.computeDesiredFirebats(24, 16, false, true, 4),
+                "0 Firebats desired once 4+ Mutalisks are out");
+        assertEquals(3, IntelligenceAgency.computeDesiredFirebats(24, 16, false, false, 0));
+
+        // 4. Proactive TvP Goliaths, urgent Charon Boosters, and Wraith cap vs mass Wraiths
+        assertEquals(3, IntelligenceAgency.computeProactiveProtossGoliaths(true, 24 * 60 * 8, true, 0));
+        assertEquals(5, IntelligenceAgency.computeProactiveProtossGoliaths(true, 24 * 60 * 8, true, 5));
+        assertEquals(0, IntelligenceAgency.computeProactiveProtossGoliaths(true, 24 * 60 * 7, true, 0));
+        assertEquals(0, IntelligenceAgency.computeProactiveProtossGoliaths(false, 24 * 60 * 8, true, 0));
+        assertEquals(0, IntelligenceAgency.computeProactiveProtossGoliaths(true, 24 * 60 * 8, false, 0));
+
+        assertTrue(ecgberht.BehaviourTrees.Training.ChooseGoliath.shouldTrainGoliath(
+                0, 3, 4, false, false, 100, false, true));
+        assertTrue(ecgberht.BehaviourTrees.Training.ChooseGoliath.shouldTrainGoliath(
+                2, 3, 2, true, false, 100, false, true));
+        assertTrue(ecgberht.BehaviourTrees.Training.ChooseGoliath.shouldTrainGoliath(
+                2, 3, 2, false, false, 200, false, true));
+        assertFalse(ecgberht.BehaviourTrees.Training.ChooseGoliath.shouldTrainGoliath(
+                2, 3, 2, false, false, 150, false, true));
+        assertFalse(ecgberht.BehaviourTrees.Training.ChooseGoliath.shouldTrainGoliath(
+                3, 6, 4, false, false, 200, false, true),
+                "Proactive guard without air threat stops at 3 Goliaths on Machine Shop Factories");
+        assertFalse(ecgberht.BehaviourTrees.Training.ChooseGoliath.shouldTrainGoliath(
+                0, 3, 4, false, false, 200, true, true),
+                "BioMech never triggers proactive non-air Goliaths");
+
+        assertTrue(ecgberht.BehaviourTrees.Upgrade.ChooseCharonBoosters.shouldUrgentCharonBoosters(true, 2, true));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseCharonBoosters.shouldUrgentCharonBoosters(true, 1, true));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseCharonBoosters.shouldUrgentCharonBoosters(true, 2, false));
+        assertFalse(ecgberht.BehaviourTrees.Upgrade.ChooseCharonBoosters.shouldUrgentCharonBoosters(false, 3, true));
+
+        assertEquals(0, ecgberht.BehaviourTrees.Training.ChooseWraith.computeEnemyHeavyAA(0, 0, 0, 0, 0, 5));
+        int wraithHeavyAA = ecgberht.BehaviourTrees.Training.ChooseWraith.computeEnemyHeavyAA(0, 0, 0, 0, 0, 6);
+        assertEquals(4, wraithHeavyAA);
+        assertEquals(2, ecgberht.BehaviourTrees.Training.ChooseWraith.computeEffectiveMaxWraiths(
+                10, "FullMech", false, false, 0, wraithHeavyAA));
+    }
 }

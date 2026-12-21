@@ -8,6 +8,7 @@ import ecgberht.brain.BrainAction;
 import ecgberht.brain.BrainStatus;
 import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.type.UnitType;
+import org.openbw.bwapi4j.unit.Armory;
 import org.openbw.bwapi4j.unit.Building;
 import org.openbw.bwapi4j.unit.EngineeringBay;
 import org.openbw.bwapi4j.unit.MissileTurret;
@@ -41,6 +42,23 @@ public class ChooseTurret extends BrainAction {
             return bases;
         }
         return reachedArmyForTurret ? 1 : 0;
+    }
+
+    public static int computeRequiredTurrets(
+            int numBases,
+            boolean hasAirOrCloakThreat,
+            boolean hasConfirmedAirThreat,
+            boolean reachedArmyForTurret,
+            boolean underGroundOnlyAttack,
+            int availGas,
+            boolean mobileAAUnlocked) {
+        if (!hasAirOrCloakThreat && !hasConfirmedAirThreat && underGroundOnlyAttack) {
+            return 0;
+        }
+        if (hasConfirmedAirThreat && !mobileAAUnlocked && availGas >= 250) {
+            return Math.min(4, Math.max(2, Math.max(1, numBases) * 2));
+        }
+        return computeRequiredTurrets(numBases, hasAirOrCloakThreat, hasConfirmedAirThreat, reachedArmyForTurret);
     }
 
     /**
@@ -97,7 +115,15 @@ public class ChooseTurret extends BrainAction {
                     UnitType.Protoss_Citadel_of_Adun, UnitType.Protoss_Templar_Archives)
                     && (IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ProtossFE
                     || IntelligenceAgency.enemyHasType(UnitType.Protoss_Robotics_Facility));
-            boolean proactiveChoke = needsProactiveChokeTurret(
+            boolean underAttack = gameState.macro.buildContext(gameState).underAttack;
+            boolean enemyHasGasOrTech = hasThreat
+                    || IntelligenceAgency.enemyHasType(
+                            UnitType.Protoss_Assimilator, UnitType.Protoss_Cybernetics_Core,
+                            UnitType.Protoss_Citadel_of_Adun, UnitType.Protoss_Robotics_Facility,
+                            UnitType.Zerg_Extractor, UnitType.Zerg_Lair, UnitType.Zerg_Hydralisk_Den,
+                            UnitType.Terran_Refinery, UnitType.Terran_Factory, UnitType.Terran_Academy);
+            boolean pureGroundUnderAttack = underAttack && !enemyHasGasOrTech;
+            boolean proactiveChoke = !pureGroundUnderAttack && needsProactiveChokeTurret(
                     gameState.enemyRace, gameState.getStrat().proxy, gameState.frameCount, existingOrPlannedTurrets,
                     protossFEOrRobo);
 
@@ -116,11 +142,17 @@ public class ChooseTurret extends BrainAction {
                     establishedBases++;
                 }
             }
+            boolean underGroundOnlyAttack = underAttack && !hasThreat && !proactiveChoke;
+            boolean mobileAAUnlocked = !gameState.tech.Ps.isEmpty()
+                    || gameState.tech.UBs.stream().anyMatch(u -> u instanceof Armory);
             int requiredTurrets = computeRequiredTurrets(
                     Math.max(1, establishedBases),
                     hasThreat,
                     hasConfirmedAir,
-                    proactiveChoke || gameState.getArmySize() >= gameState.getStrat().armyForTurret);
+                    proactiveChoke || gameState.getArmySize() >= gameState.getStrat().armyForTurret,
+                    underGroundOnlyAttack,
+                    gameState.macro.getAvailableGas(gameState),
+                    mobileAAUnlocked);
 
             if (requiredTurrets == 0) {
                 return BrainStatus.FAILURE;

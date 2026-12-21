@@ -6,6 +6,7 @@ import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainAction;
 import ecgberht.brain.BrainStatus;
+import org.openbw.bwapi4j.type.Race;
 import org.openbw.bwapi4j.type.UnitType;
 import org.openbw.bwapi4j.unit.Armory;
 import org.openbw.bwapi4j.unit.Factory;
@@ -39,10 +40,26 @@ public class ChooseGoliath extends BrainAction {
             boolean enemyHasAirThreat,
             int availGas,
             boolean isBioMech) {
+        return shouldTrainGoliath(
+                goliathCount, maxGoliaths, tankCount, hasAddonFreeFactory, enemyHasAirThreat, availGas, isBioMech, false);
+    }
+
+    public static boolean shouldTrainGoliath(
+            int goliathCount,
+            int maxGoliaths,
+            int tankCount,
+            boolean hasAddonFreeFactory,
+            boolean enemyHasAirThreat,
+            int availGas,
+            boolean isBioMech,
+            boolean proactiveProtossGuard) {
         if (goliathCount >= maxGoliaths) return false;
         if (enemyHasAirThreat) return true;
         // In BioMech strategies, only build Goliaths to counter air threats (Carriers, Mutas, BCs, etc.)
         if (isBioMech) return false;
+        if (proactiveProtossGuard && goliathCount < 3 && (tankCount >= 4 || hasAddonFreeFactory || availGas >= 200)) {
+            return true;
+        }
         // Without air threats, never steal a Machine Shop Factory from Siege Tank production unless tank mass is solid or gas is abundant
         if (!hasAddonFreeFactory && tankCount < 6 && availGas < 250) return false;
         return goliathCount < Math.max(2, tankCount);
@@ -79,9 +96,13 @@ public class ChooseGoliath extends BrainAction {
                     UnitType.Terran_Wraith, UnitType.Terran_Battlecruiser, UnitType.Terran_Dropship);
             int tanks = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
             boolean isBioMech = gameState.getStrat().name.contains("BioMech");
+            int availGas = gameState.macro.getAvailableGas(gameState);
+            boolean proactiveProtossGuard = gameState.enemyRace == Race.Protoss
+                    && !isBioMech
+                    && gameState.frameCount >= 24 * 60 * 8;
             if (!shouldTrainGoliath(
                     count, gameState.maxGoliaths, tanks, addonFreeIdle != null,
-                    enemyAir, gameState.macro.getAvailableGas(gameState), isBioMech)) {
+                    enemyAir, availGas, isBioMech, proactiveProtossGuard)) {
                 return BrainStatus.FAILURE;
             }
             gameState.chosenUnit = UnitType.Terran_Goliath;

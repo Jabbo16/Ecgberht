@@ -43,7 +43,11 @@ public class ChooseVultureMines extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.tech.UBs.isEmpty()) return BrainStatus.FAILURE;
+            if (gameState.tech.UBs.isEmpty()
+                    || gameState.getPlayer().hasResearched(TechType.Spider_Mines)
+                    || gameState.getPlayer().isResearching(TechType.Spider_Mines)) {
+                return BrainStatus.FAILURE;
+            }
             int machineShops = 0;
             for (ResearchingFacility u : gameState.tech.UBs) {
                 if (u instanceof MachineShop && u.exists() && u.isCompleted()) machineShops++;
