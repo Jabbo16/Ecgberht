@@ -14,6 +14,13 @@ _CHOSE_STRAT_RES = (
     re.compile(r"^Using best Strategy:\s*(.+)$", re.IGNORECASE),
     re.compile(r"search\s+(\S+)\s+build order", re.IGNORECASE),
     re.compile(r"^Picked (?:random|forced) strategy\s+(.+)$", re.IGNORECASE),
+    re.compile(r"^(?:Forcing|picking)\s+(\S+)", re.IGNORECASE),
+)
+_TACTICAL_ALERT_KEYWORDS = (
+    "nice gates",
+    "bad zerg",
+    "spire detected",
+    "lurker tech detected",
 )
 
 CORE_BUILDINGS: dict[str, set[str]] = {
@@ -527,6 +534,18 @@ def _nested_name(obj: Any) -> str | None:
     return str(obj) if obj is not None else None
 
 
+def _classify_chat_transition_kind(msg: str) -> str | None:
+    """Classify a target-player chat message as 'abort', 'transition', or 'alert'."""
+    low = msg.lower()
+    if "aborting opening" in low:
+        return "abort"
+    if "transitioning" in low or ("opening " in low and " complete" in low):
+        return "transition"
+    if any(kw in low for kw in _TACTICAL_ALERT_KEYWORDS):
+        return "alert"
+    return None
+
+
 def _extract_chat_info(
     raw_cmds: list[dict[str, Any]],
     computed: dict[str, Any],
@@ -587,8 +606,16 @@ def _extract_chat_info(
                     if m_chose:
                         chosen_strategy = m_chose.group(1).strip()
                         break
-            if "transitioning" in msg.lower():
-                transitions.append({"frame": frame, "time": _format_frames(frame), "message": msg})
+            kind = _classify_chat_transition_kind(msg)
+            if kind is not None:
+                transitions.append(
+                    {
+                        "frame": frame,
+                        "time": _format_frames(frame),
+                        "message": msg,
+                        "kind": kind,
+                    }
+                )
             if msg == "!" and enemy_found is None:
                 enemy_found = {"frame": frame, "time": _format_frames(frame)}
 

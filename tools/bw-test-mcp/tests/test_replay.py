@@ -307,3 +307,65 @@ def test_analyze_screp_detects_screp_attackmove_pingpong_moveunload_and_all_chat
     assert res["bot_micro_stats"]["move_unload_commands"] == 2
     assert any(a["type"] == "move_attack_pingpong" for a in res["anomalies"])
 
+
+def test_analyze_screp_captures_aborts_completions_alerts_and_forcing_strategy():
+    cmds = [
+        {"Frame": 1, "PlayerID": 0, "SenderSlotID": 1, "Type": {"Name": "Chat"}, "Message": "Forcing BioMech"},
+        {"Frame": 1200, "PlayerID": 0, "SenderSlotID": 1, "Type": {"Name": "Chat"}, "Message": "Nice gates you got there"},
+        {"Frame": 1500, "PlayerID": 0, "SenderSlotID": 1, "Type": {"Name": "Chat"}, "Message": "Bad zerg!, bad!"},
+        {
+            "Frame": 2400,
+            "PlayerID": 0,
+            "SenderSlotID": 1,
+            "Type": {"Name": "Chat"},
+            "Message": "Aborting opening SiegeExpand to BioMech due to pressure",
+        },
+        {
+            "Frame": 4800,
+            "PlayerID": 0,
+            "SenderSlotID": 1,
+            "Type": {"Name": "Chat"},
+            "Message": "Spire detected, adapting",
+        },
+        {
+            "Frame": 5200,
+            "PlayerID": 0,
+            "SenderSlotID": 1,
+            "Type": {"Name": "Chat"},
+            "Message": "Lurker tech detected, preparing detection",
+        },
+        {
+            "Frame": 6000,
+            "PlayerID": 0,
+            "SenderSlotID": 1,
+            "Type": {"Name": "Chat"},
+            "Message": "Opening TwoRaxAcademy complete, NextPhase",
+        },
+    ]
+    fake_screp = {
+        "Header": {
+            "Map": "Tau Cross",
+            "Frames": 7200,
+            "Type": {"Name": "Melee"},
+            "Players": [
+                {"SlotID": 1, "ID": 0, "Name": "Ecgberht", "Race": {"Name": "Terran"}, "Type": {"Name": "Human"}, "Team": 1},
+                {"SlotID": 2, "ID": 1, "Name": "Opponent", "Race": {"Name": "Zerg"}, "Type": {"Name": "Human"}, "Team": 2},
+            ],
+        },
+        "Computed": {"WinnerTeam": 1, "PlayerDescs": []},
+        "Commands": {"Cmds": cmds},
+    }
+
+    res = analyze_screp_data(fake_screp)
+    hl = res["chat_highlights"]
+    assert hl["chosen_strategy"] == "BioMech"
+    assert [(t["kind"], t["message"]) for t in hl["transitions"]] == [
+        ("alert", "Nice gates you got there"),
+        ("alert", "Bad zerg!, bad!"),
+        ("abort", "Aborting opening SiegeExpand to BioMech due to pressure"),
+        ("alert", "Spire detected, adapting"),
+        ("alert", "Lurker tech detected, preparing detection"),
+        ("transition", "Opening TwoRaxAcademy complete, NextPhase"),
+    ]
+    assert all({"frame", "time", "message", "kind"}.issubset(t.keys()) for t in hl["transitions"])
+

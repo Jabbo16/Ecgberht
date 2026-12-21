@@ -323,3 +323,41 @@ def test_run_scdocker_match_forwards_scenario_game_type_and_test_mode(
 
     with pytest.raises(ValueError, match="Unsupported sc-docker game_type"):
         run_scdocker_match(cfg=cfg, opponent_bot="NLPRbot", game_type="INVALID_MODE", skip_sync=True)
+
+
+def test_extract_chats_and_alerts_captures_opening_abort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    screp_exe = tmp_path / "screp.exe"
+    screp_exe.write_text("", encoding="utf-8")
+    replay_path = tmp_path / "match.rep"
+    replay_path.write_text("", encoding="utf-8")
+
+    fake_screp = {
+        "Header": {
+            "Players": [
+                {"ID": 0, "Name": "Ecgberht"},
+                {"ID": 1, "Name": "Opponent"},
+            ]
+        },
+        "Commands": {
+            "Cmds": [
+                {"Frame": 24, "PlayerID": 0, "Type": {"Name": "Chat"}, "Message": "lets pick SiegeExpand"},
+                {
+                    "Frame": 2400,
+                    "PlayerID": 0,
+                    "Type": {"Name": "Chat"},
+                    "Message": "Aborting opening SiegeExpand to BioMech due to pressure",
+                },
+            ]
+        },
+    }
+
+    class FakeProc:
+        returncode = 0
+        stdout = json.dumps(fake_screp)
+
+    monkeypatch.setattr(scdocker.subprocess, "run", lambda *_a, **_k: FakeProc())
+
+    out = scdocker._extract_chats_and_alerts(None, screp_exe, replay_path)
+    assert out["start_strat"] == "SiegeExpand"
+    assert out["end_strat"] == "BioMech"
+    assert out["alerts"] == ["01:40 Aborting opening SiegeExpand to BioMech due to pressure"]

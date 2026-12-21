@@ -450,13 +450,14 @@ def _extract_chats_and_alerts(replay_summary: dict[str, Any] | None, screp_exe: 
             if m_pick and start_strat is None:
                 start_strat = m_pick.group(1)
                 end_strat = start_strat
-            m_trans = re.search(r"Transitioning.*?to\s+([A-Za-z0-9_]+)", msg)
+            m_trans = re.search(r"(?:Transitioning.*?to|Aborting opening .+? to)\s+([A-Za-z0-9_]+)", msg)
             if m_trans:
                 end_strat = m_trans.group(1)
             if any(
                 k in msg
                 for k in (
                     "Transitioning",
+                    "Aborting opening",
                     "Lurker",
                     "Spire",
                     "9 pool",
