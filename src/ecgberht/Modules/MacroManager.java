@@ -672,6 +672,11 @@ public class MacroManager {
                 || ctx.iReallyWantToExpand) {
             return true;
         }
+        if (("FullBioFE".equals(ctx.stratName) || "BioMechFE".equals(ctx.stratName))
+                && ctx.completedBarracks >= 2
+                && (ctx.frameCount >= 24 * 255 || ctx.myArmySize >= 6)) {
+            return true;
+        }
         return !ctx.proxy && ctx.frameCount >= 24 * 60 * 6
                 && ctx.myArmySize >= 10 && ctx.availMinerals >= 150;
     }

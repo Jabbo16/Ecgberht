@@ -496,4 +496,37 @@ public class MacroManagerTest {
         assertTrue(MacroManager.isUnderRealBaseAttack(true, 1, 0, 0));
         assertFalse(MacroManager.isUnderRealBaseAttack(false, 2, 1, 3));
     }
+
+    @Test
+    void fullBioFEAndBioMechFE_pauseTrainingToAccelerateNaturalExpand() {
+        MacroContext ctx = standardBioCtx();
+        ctx.stratName = "FullBioFE";
+        ctx.myBases = 1;
+        ctx.underAttack = false;
+        ctx.enemyIsRushing = false;
+        ctx.completedBarracks = 2;
+        ctx.frameCount = 24 * 200;
+        ctx.myArmySize = 6;
+        assertTrue(macro.shouldPauseTrainingForExpand(ctx));
+
+        ctx.stratName = "BioMechFE";
+        ctx.myArmySize = 2;
+        ctx.frameCount = 24 * 255;
+        assertTrue(macro.shouldPauseTrainingForExpand(ctx));
+
+        ctx.completedBarracks = 1;
+        assertFalse(macro.shouldPauseTrainingForExpand(ctx));
+
+        ctx.completedBarracks = 2;
+        ctx.underAttack = true;
+        assertFalse(macro.shouldPauseTrainingForExpand(ctx));
+
+        ctx.underAttack = false;
+        ctx.enemyIsRushing = true;
+        assertFalse(macro.shouldPauseTrainingForExpand(ctx));
+
+        ctx.enemyIsRushing = false;
+        ctx.myBases = 2;
+        assertFalse(macro.shouldPauseTrainingForExpand(ctx));
+    }
 }

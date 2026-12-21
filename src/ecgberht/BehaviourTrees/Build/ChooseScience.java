@@ -35,6 +35,23 @@ public class ChooseScience extends BrainAction {
         return true;
     }
 
+    /**
+     * Gas-aware urgent Science Facility check so a player contained on 1 base by Lurkers/DTs
+     * can still tech to Science Vessel once enough minerals and gas are banked.
+     */
+    public static boolean shouldAllowUrgentScienceFacility(
+            boolean urgentCloakThreat,
+            boolean underAttack,
+            int availMinerals,
+            int availGas,
+            int myArmySize) {
+        if (!urgentCloakThreat) return false;
+        if (!underAttack) return true;
+        if (availMinerals >= 350 && availGas >= 250) return true;
+        if (availMinerals >= 200 && availGas >= 200 && myArmySize >= 8) return true;
+        return availMinerals >= 350 && myArmySize >= 12;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -48,6 +65,7 @@ public class ChooseScience extends BrainAction {
                     urgentDtScience,
                     ctx.underAttack,
                     ctx.availMinerals,
+                    ctx.availGas,
                     ctx.myArmySize)) {
                 return BrainStatus.FAILURE;
             }

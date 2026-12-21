@@ -1,5 +1,10 @@
 package ecgberht;
 
+import ecgberht.BehaviourTrees.Build.ChooseArmory;
+import ecgberht.BehaviourTrees.Build.ChooseExpand;
+import ecgberht.BehaviourTrees.Build.ChooseFactory;
+import ecgberht.BehaviourTrees.Build.ChoosePort;
+import ecgberht.BehaviourTrees.Build.ChooseScience;
 import ecgberht.Modules.EconomyManager;
 import ecgberht.Strategies.*;
 import ecgberht.Util.MutablePair;
@@ -173,5 +178,59 @@ public class StrategiesAndEconomyTest {
         MutablePair<Integer, Integer> p3 = new MutablePair<>(10, 21);
         assertEquals(p1, p2);
         assertNotEquals(p1, p3);
+    }
+
+    @Test
+    void oneBaseTechLockBreakers_starportScienceFactoryAndArmoryWorkUnderContainment() {
+        // ChoosePort: 1-base Starport allowed on urgent cloak/air threat or late-game gas surplus, never if Starport exists
+        assertFalse(ChoosePort.shouldAllowOneBaseStarport(1, true, 24 * 60 * 10, 500));
+        assertTrue(ChoosePort.shouldAllowOneBaseStarport(0, true, 24 * 60 * 3, 100));
+        assertTrue(ChoosePort.shouldAllowOneBaseStarport(0, false, 24 * 60 * 8, 250));
+        assertFalse(ChoosePort.shouldAllowOneBaseStarport(0, false, 24 * 60 * 8 - 1, 300));
+        assertFalse(ChoosePort.shouldAllowOneBaseStarport(0, false, 24 * 60 * 8, 249));
+
+        // ChooseScience: gas-aware urgent Science Facility unblocks 1-base contained player
+        assertFalse(ChooseScience.shouldAllowUrgentScienceFacility(false, false, 400, 300, 15));
+        assertTrue(ChooseScience.shouldAllowUrgentScienceFacility(true, false, 150, 150, 4));
+        assertTrue(ChooseScience.shouldAllowUrgentScienceFacility(true, true, 200, 200, 8));
+        assertTrue(ChooseScience.shouldAllowUrgentScienceFacility(true, true, 350, 250, 3));
+        assertFalse(ChooseScience.shouldAllowUrgentScienceFacility(true, true, 200, 120, 8));
+        assertFalse(ChooseScience.shouldAllowUrgentScienceFacility(true, true, 250, 250, 4));
+
+        // ChooseFactory: urgent Factory for BioMech vs Lurkers and FullBio/FullBioFE vs Spire/Mutas/Lurkers
+        assertFalse(ChooseFactory.shouldBuildUrgentTechFactory("FullBio", 1, 1, true, true, 300));
+        assertFalse(ChooseFactory.shouldBuildUrgentTechFactory("FullBio", 0, 0, true, true, 300));
+        assertTrue(ChooseFactory.shouldBuildUrgentTechFactory("BioMech", 0, 1, true, false, 50));
+        assertFalse(ChooseFactory.shouldBuildUrgentTechFactory("BioMechFE", 0, 1, false, true, 250));
+        assertTrue(ChooseFactory.shouldBuildUrgentTechFactory("FullBio", 0, 1, false, true, 200));
+        assertFalse(ChooseFactory.shouldBuildUrgentTechFactory("FullBio", 0, 1, false, true, 199));
+        assertTrue(ChooseFactory.shouldBuildUrgentTechFactory("FullBioFE", 0, 1, true, false, 150));
+        assertFalse(ChooseFactory.shouldBuildUrgentTechFactory("FullBioFE", 0, 1, true, false, 149));
+
+        // ChooseArmory: BioMech defers before Siege/Tank unless 3+ Mutalisks; otherwise 1 Factory + 0 Armory allows urgent air Armory
+        assertFalse(ChooseArmory.needsUrgentAirArmory(true, 1, 0, true, false, 2));
+        assertTrue(ChooseArmory.needsUrgentAirArmory(true, 1, 0, true, false, 3));
+        assertTrue(ChooseArmory.needsUrgentAirArmory(true, 1, 0, true, true, 0));
+        assertTrue(ChooseArmory.needsUrgentAirArmory(true, 1, 0, false, false, 0));
+        assertFalse(ChooseArmory.needsUrgentAirArmory(true, 0, 0, false, false, 5));
+        assertFalse(ChooseArmory.needsUrgentAirArmory(true, 1, 1, false, false, 5));
+    }
+
+    @Test
+    void twoRaxFastExpandAndTwoBaseMineralSurplusLowGasExpand_breakStallsCleanly() {
+        // FullBioFE / BioMechFE accelerate natural once 2 Barracks exist and >=04:15 or army >= 6
+        assertTrue(ChooseExpand.shouldFastExpandTwoRaxFE("FullBioFE", 2, 24 * 255, 2));
+        assertTrue(ChooseExpand.shouldFastExpandTwoRaxFE("BioMechFE", 2, 24 * 180, 6));
+        assertFalse(ChooseExpand.shouldFastExpandTwoRaxFE("FullBioFE", 1, 24 * 300, 10));
+        assertFalse(ChooseExpand.shouldFastExpandTwoRaxFE("FullBioFE", 2, 24 * 200, 5));
+        assertFalse(ChooseExpand.shouldFastExpandTwoRaxFE("FullBio", 2, 24 * 300, 10));
+
+        // 2-base mineral surplus / dry-gas deadlock breaker (e.g. 42 SCVs, >800m, 0 gas)
+        assertFalse(ChooseExpand.shouldExpandOnMineralSurplusAndLowGas(1, 900, 0, false, 12));
+        assertFalse(ChooseExpand.shouldExpandOnMineralSurplusAndLowGas(2, 900, 0, true, 12));
+        assertTrue(ChooseExpand.shouldExpandOnMineralSurplusAndLowGas(2, 800, 120, false, 6));
+        assertFalse(ChooseExpand.shouldExpandOnMineralSurplusAndLowGas(2, 800, 120, false, 5));
+        assertFalse(ChooseExpand.shouldExpandOnMineralSurplusAndLowGas(2, 800, 121, false, 12));
+        assertTrue(ChooseExpand.shouldExpandOnMineralSurplusAndLowGas(2, 1000, 300, false, 2));
     }
 }

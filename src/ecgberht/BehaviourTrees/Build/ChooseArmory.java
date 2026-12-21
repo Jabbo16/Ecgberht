@@ -3,6 +3,7 @@ import ecgberht.brain.*;
 
 import ecgberht.GameState;
 import ecgberht.IntelligenceAgency;
+import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainAction;
@@ -36,7 +37,8 @@ public class ChooseArmory extends BrainAction {
 
     /**
      * In BioMech (which already has Marines + Turrets for early anti-air), do not let urgent
-     * Armory steal gas before Siege Mode or the first Siege Tank is underway against Lurkers.
+     * Armory steal gas before Siege Mode or the first Siege Tank is underway against Lurkers,
+     * unless heavy air (3+ Mutalisks) forces immediate Goliath transition.
      */
     public static boolean needsUrgentAirArmory(
             boolean enemyHasAirThreat,
@@ -45,6 +47,17 @@ public class ChooseArmory extends BrainAction {
             boolean bioMechNeedsSiegeOrTankFirst) {
         if (bioMechNeedsSiegeOrTankFirst) return false;
         return enemyHasAirThreat && factoryCount >= 1 && existingArmories == 0;
+    }
+
+    public static boolean needsUrgentAirArmory(
+            boolean enemyHasAirThreat,
+            int factoryCount,
+            int existingArmories,
+            boolean isBioMech,
+            boolean hasSiegeOrTank,
+            int enemyMutalisks) {
+        boolean bioMechNeedsSiegeOrTankFirst = isBioMech && !hasSiegeOrTank && enemyMutalisks < 3;
+        return needsUrgentAirArmory(enemyHasAirThreat, factoryCount, existingArmories, bioMechNeedsSiegeOrTankFirst);
     }
 
     /**
@@ -87,7 +100,7 @@ public class ChooseArmory extends BrainAction {
     public BrainStatus execute() {
         try {
             boolean enemyAir = IntelligenceAgency.enemyHasType(
-                    UnitType.Zerg_Spire, UnitType.Zerg_Mutalisk, UnitType.Zerg_Guardian,
+                    UnitType.Zerg_Spire, UnitType.Zerg_Greater_Spire, UnitType.Zerg_Mutalisk, UnitType.Zerg_Guardian,
                     UnitType.Protoss_Stargate, UnitType.Protoss_Carrier, UnitType.Protoss_Scout, UnitType.Protoss_Shuttle,
                     UnitType.Terran_Starport, UnitType.Terran_Wraith, UnitType.Terran_Battlecruiser);
             int existingArmories = Util.countBuildingAll(UnitType.Terran_Armory);
@@ -95,8 +108,12 @@ public class ChooseArmory extends BrainAction {
             boolean hasSiegeOrTank = gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode)
                     || gameState.getPlayer().isResearching(TechType.Tank_Siege_Mode)
                     || Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode) > 0;
+            int enemyMutalisks = 0;
+            for (UnitInfo u : gameState.unitStorage.getEnemyUnits().values()) {
+                if (u != null && u.unitType == UnitType.Zerg_Mutalisk) enemyMutalisks++;
+            }
             boolean urgentAir = needsUrgentAirArmory(
-                    enemyAir, gameState.tech.Fs.size(), existingArmories, isBioMech && !hasSiegeOrTank);
+                    enemyAir, gameState.tech.Fs.size(), existingArmories, isBioMech, hasSiegeOrTank, enemyMutalisks);
 
             if (urgentOnly && !urgentAir) {
                 return BrainStatus.FAILURE;
@@ -116,7 +133,8 @@ public class ChooseArmory extends BrainAction {
                     return BrainStatus.FAILURE;
                 }
             }
-            if (Util.countUnitTypeSelf(UnitType.Terran_Armory) < gameState.getStrat().numArmories) {
+            int targetArmories = urgentAir ? Math.max(1, gameState.getStrat().numArmories) : gameState.getStrat().numArmories;
+            if (Util.countUnitTypeSelf(UnitType.Terran_Armory) < targetArmories) {
                 for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
                     if (w.first == UnitType.Terran_Armory) return BrainStatus.FAILURE;
                 }

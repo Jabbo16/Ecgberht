@@ -108,6 +108,35 @@ public class ChooseExpand extends BrainAction {
     }
 
     /**
+     * Accelerates natural expansion for FullBioFE / BioMechFE once 2 Barracks are up and
+     * either 04:15 (24*255) has elapsed or a minimal 6-supply defending force exists.
+     */
+    public static boolean shouldFastExpandTwoRaxFE(
+            String stratName,
+            int completedBarracks,
+            int frameCount,
+            int armySize) {
+        return ("FullBioFE".equals(stratName) || "BioMechFE".equals(stratName))
+                && completedBarracks >= 2
+                && (frameCount >= 24 * 255 || armySize >= 6);
+    }
+
+    /**
+     * Breaks the 2-base mineral-floating / dry-gas deadlock (e.g. 42 SCVs banking >800m with
+     * depleted gas) by taking a 3rd+ Command Center for fresh gas and mineral income.
+     */
+    public static boolean shouldExpandOnMineralSurplusAndLowGas(
+            int completedCCs,
+            int availMinerals,
+            int availGas,
+            boolean underAttack,
+            int armySize) {
+        return completedCCs >= 2
+                && !underAttack
+                && ((availMinerals >= 800 && availGas <= 120 && armySize >= 6) || availMinerals >= 1000);
+    }
+
+    /**
      * Delays FullMech's natural expansion until Siege Tank + Siege Mode are ready,
      * unless safeEarlyNat holds, a natural CC was already cancelled/lost, or 06:00 has passed.
      */
@@ -218,6 +247,8 @@ public class ChooseExpand extends BrainAction {
                             || ((strat.equals("BioGreedyFE") || strat.equals("MechGreedyFE")
                             || strat.equals("BioMechGreedyFE") || strat.equals("PlasmaWraithHell"))
                             && !gameState.tech.MBs.isEmpty())
+                            || shouldFastExpandTwoRaxFE(
+                            strat, gameState.tech.MBs.size(), gameState.frameCount, gameState.getArmySize())
             );
             if (urgentOnly) {
                 if (isUrgentFastExpand) {
@@ -235,7 +266,13 @@ public class ChooseExpand extends BrainAction {
                     ctx.underAttack,
                     natThreatened,
                     simLosing);
-            if (isUrgentFastExpand || safeEarlyNat || lateNaturalExpand) {
+            boolean surplusOrDryGasExpand = shouldExpandOnMineralSurplusAndLowGas(
+                    gameState.CCs.size(),
+                    ctx.availMinerals,
+                    ctx.availGas,
+                    ctx.underAttack,
+                    gameState.getArmySize());
+            if (isUrgentFastExpand || safeEarlyNat || lateNaturalExpand || surplusOrDryGasExpand) {
                 gameState.chosenToBuild = UnitType.Terran_Command_Center;
                 return BrainStatus.SUCCESS;
             }
