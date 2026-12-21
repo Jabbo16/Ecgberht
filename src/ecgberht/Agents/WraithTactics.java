@@ -21,7 +21,8 @@ public class WraithTactics {
         DECLOAK,
         DODGE_AA,
         ATTACK_TARGET,
-        NAVIGATE_SAFE_PATH
+        NAVIGATE_SAFE_PATH,
+        SUPPORT_SQUAD
     }
 
     public static class WraithDecisionContext {
@@ -48,6 +49,21 @@ public class WraithTactics {
         public boolean targetIsHighValue = false; // worker, overlord, shuttle, dropship, tank, caster
         public boolean weaponReady = true;
         public boolean hasSafeRaidPath = false;
+        public int nearbyAlliedWraiths = 1;
+        public boolean supportingWinningSquad = false;
+        public boolean canWinMixedFight = false;
+        public boolean hasActiveSquadToSupport = false;
+    }
+
+    public static boolean canCommitToWinningFight(
+            boolean supportingWinningSquad,
+            boolean canWinMixedFight,
+            boolean hasStaticAirDefenseNearby,
+            int hp,
+            int nearbyAlliedWraiths) {
+        return hp > LOW_HP_RETREAT_THRESHOLD
+                && (supportingWinningSquad
+                        || (canWinMixedFight && (!hasStaticAirDefenseNearby || nearbyAlliedWraiths >= 4)));
     }
 
     /**
@@ -58,6 +74,13 @@ public class WraithTactics {
                 && !ctx.isDetected
                 && !ctx.inDetectorGrid
                 && ctx.energy > CLOAK_LOW_ENERGY_RETREAT;
+
+        boolean commitFight = canCommitToWinningFight(
+                ctx.supportingWinningSquad,
+                ctx.canWinMixedFight,
+                ctx.hasStaticAirDefenseNearby,
+                ctx.hp,
+                ctx.nearbyAlliedWraiths);
 
         // 1. Low-HP survival retreat to friendly base for SCV repair
         if (ctx.allowRepairRetreat) {
@@ -99,6 +122,15 @@ public class WraithTactics {
 
         // 3. Anti-air self-defense vs evasion when NOT safely cloaked (light-air hit-and-run pattern)
         if (!safelyCloaked) {
+            if (commitFight && ctx.hasValidTarget) {
+                if (ctx.weaponReady) {
+                    return WraithAction.ATTACK_TARGET;
+                }
+                if (!ctx.supportingWinningSquad && ctx.currentTileAirThreat >= 22.0) {
+                    return WraithAction.DODGE_AA;
+                }
+                return WraithAction.ATTACK_TARGET;
+            }
             boolean canFightBack = !ctx.hasStaticAirDefenseNearby
                     && ctx.hasValidTarget
                     && ctx.hp > LOW_HP_RETREAT_THRESHOLD
@@ -130,7 +162,7 @@ public class WraithTactics {
                     && ctx.hp > LOW_HP_RETREAT_THRESHOLD
                     && (ctx.canWinLocalAirFight || ctx.attackedByAirThreat);
             // Allow healthy uncloaked Wraiths to engage a single medium AA unit or winable air fight
-            boolean targetSafe = safelyCloaked || selfDefenseEngage || ctx.targetTileAirThreat < 12.0
+            boolean targetSafe = safelyCloaked || selfDefenseEngage || commitFight || ctx.targetTileAirThreat < 12.0
                     || (ctx.targetTileAirThreat <= 12.0 && ctx.hp > 70);
             if (targetSafe) {
                 if (ctx.targetInWeaponRange || !ctx.hasSafeRaidPath) {
@@ -145,7 +177,10 @@ public class WraithTactics {
             }
         }
 
-        // 5. Navigate along ThreatMap A* safe path to best enemy mineral line
+        // 5. Navigate along ThreatMap A* safe path to best enemy mineral line (or support active squad)
+        if (!ctx.hasSafeRaidPath && ctx.hasActiveSquadToSupport) {
+            return WraithAction.SUPPORT_SQUAD;
+        }
         return WraithAction.NAVIGATE_SAFE_PATH;
     }
 
@@ -215,11 +250,32 @@ public class WraithTactics {
             boolean enRouteToMineralRaid,
             boolean cloakResearched,
             int alliedWraithCount) {
+        return scoreWraithTarget(type, health, maxHealth, distancePx, weaponRangePx,
+                targetTileAirThreat, targetTileDetected, safelyCloaked, enRouteToMineralRaid,
+                cloakResearched, alliedWraithCount, false, false);
+    }
+
+    public static double scoreWraithTarget(
+            UnitType type,
+            int health,
+            int maxHealth,
+            double distancePx,
+            int weaponRangePx,
+            double targetTileAirThreat,
+            boolean targetTileDetected,
+            boolean safelyCloaked,
+            boolean enRouteToMineralRaid,
+            boolean cloakResearched,
+            int alliedWraithCount,
+            boolean supportingSquad,
+            boolean canWinFight) {
         if (type == null || type == UnitType.None) return -1e9;
         double baseValue = getTargetBaseValue(type, cloakResearched, alliedWraithCount);
         if (baseValue <= 0.0) return -1e9;
 
-        if (enRouteToMineralRaid && !isHighValueHarassType(type) && !type.isFlyer()) {
+        boolean squadOrWinnableFight = supportingSquad || canWinFight;
+        if (enRouteToMineralRaid && !squadOrWinnableFight
+                && !isHighValueHarassType(type) && !type.isFlyer()) {
             return -25.0; // skip low-value ground/building distractions while flying to enemy minerals
         }
 
@@ -230,13 +286,37 @@ public class WraithTactics {
         double rangeFactor = distancePx <= weaponRangePx ? 1.45 : Math.max(0.5, 1.15 - distancePx / 900.0);
 
         double effectiveThreat = (safelyCloaked && !targetTileDetected) ? 0.0 : targetTileAirThreat;
-        double score = baseValue * killBonus * rangeFactor - effectiveThreat * 1.8;
+        double threatMultiplier = squadOrWinnableFight ? 0.6 : 1.8;
+        double score = baseValue * killBonus * rangeFactor - effectiveThreat * threatMultiplier;
+
+        if (squadOrWinnableFight) {
+            score += getSquadCombatTargetBoost(type);
+        }
 
         // Heavily reject targets sitting under turrets/cannons/spores when not safely cloaked
-        if (!safelyCloaked && targetTileAirThreat >= 18.0) {
+        boolean allowModerateStaticAA = squadOrWinnableFight
+                && (supportingSquad || alliedWraithCount >= 4)
+                && targetTileAirThreat < 32.0;
+        if (!safelyCloaked && targetTileAirThreat >= 18.0 && !allowModerateStaticAA) {
             score -= 40.0;
         }
         return score;
+    }
+
+    private static double getSquadCombatTargetBoost(UnitType type) {
+        if (type == UnitType.Protoss_Reaver || type == UnitType.Protoss_High_Templar
+                || type == UnitType.Protoss_Shuttle || type == UnitType.Protoss_Carrier
+                || type == UnitType.Protoss_Arbiter || type == UnitType.Zerg_Mutalisk
+                || type == UnitType.Zerg_Guardian || type == UnitType.Terran_Siege_Tank_Siege_Mode
+                || type == UnitType.Terran_Siege_Tank_Tank_Mode || type == UnitType.Zerg_Lurker
+                || type == UnitType.Terran_Wraith) {
+            return 14.0;
+        }
+        if (type == UnitType.Protoss_Dragoon || type == UnitType.Zerg_Hydralisk
+                || type == UnitType.Terran_Marine || type == UnitType.Terran_Goliath) {
+            return 8.0;
+        }
+        return 0.0;
     }
 
     /**

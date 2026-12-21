@@ -206,4 +206,75 @@ public class WraithTacticsTest {
         fight.attackedByAirThreat = false;
         assertEquals(WraithAction.DODGE_AA, WraithTactics.decideAction(fight));
     }
+
+    @Test
+    void squadSupport_staysEngagedOnCooldownUnderModerateAAAndScoresCombatTargetsPositively() {
+        WraithDecisionContext ctx = new WraithDecisionContext();
+        ctx.hp = 100;
+        ctx.supportingWinningSquad = true;
+        ctx.hasValidTarget = true;
+        ctx.targetInWeaponRange = true;
+        ctx.weaponReady = false;
+        ctx.currentTileAirThreat = 16.0;
+        ctx.targetTileAirThreat = 16.0;
+        ctx.aaThreatActivelyEngaging = true;
+        assertEquals(WraithAction.ATTACK_TARGET, WraithTactics.decideAction(ctx),
+                "Wraith supporting a winning squad should stay engaged on cooldown instead of dodging");
+
+        double dragoonScore = WraithTactics.scoreWraithTarget(
+                UnitType.Protoss_Dragoon, 100, 100, 150, 160,
+                14.0, false, false, true, false, 1, true, true);
+        double reaverScore = WraithTactics.scoreWraithTarget(
+                UnitType.Protoss_Reaver, 100, 100, 180, 160,
+                14.0, false, false, true, false, 1, true, true);
+        double mutaScore = WraithTactics.scoreWraithTarget(
+                UnitType.Zerg_Mutalisk, 120, 120, 150, 160,
+                16.0, false, false, true, false, 1, true, true);
+        assertTrue(dragoonScore > 0.0, "Dragoon must score positively during squad fight even en route");
+        assertTrue(reaverScore > 0.0, "Reaver must score positively during squad fight even en route");
+        assertTrue(mutaScore > 0.0, "Mutalisk must score positively during squad fight even en route");
+    }
+
+    @Test
+    void packCommitment_commitsNearStaticAAForFourPlusWraithsWhileSoloDodges() {
+        WraithDecisionContext pack = new WraithDecisionContext();
+        pack.hp = 110;
+        pack.nearbyAlliedWraiths = 4;
+        pack.canWinMixedFight = true;
+        pack.hasStaticAirDefenseNearby = true;
+        pack.hasValidTarget = true;
+        pack.targetInWeaponRange = true;
+        pack.weaponReady = true;
+        pack.currentTileAirThreat = 20.0;
+        pack.targetTileAirThreat = 20.0;
+        assertEquals(WraithAction.ATTACK_TARGET, WraithTactics.decideAction(pack),
+                "Healthy pack of 4+ Wraiths in a winnable mixed fight commits even near static AA");
+
+        WraithDecisionContext solo = new WraithDecisionContext();
+        solo.hp = 110;
+        solo.nearbyAlliedWraiths = 1;
+        solo.canWinMixedFight = true;
+        solo.hasStaticAirDefenseNearby = true;
+        solo.hasValidTarget = true;
+        solo.targetInWeaponRange = true;
+        solo.weaponReady = true;
+        solo.currentTileAirThreat = 20.0;
+        solo.targetTileAirThreat = 20.0;
+        assertEquals(WraithAction.DODGE_AA, WraithTactics.decideAction(solo),
+                "Solo Wraith still dodges static AA even if canWinMixedFight is true");
+    }
+
+    @Test
+    void navigationFallback_returnsSupportSquadWhenNoSafeRaidPathAndActiveSquadExists() {
+        WraithDecisionContext ctx = new WraithDecisionContext();
+        ctx.hp = 120;
+        ctx.hasValidTarget = false;
+        ctx.hasSafeRaidPath = false;
+        ctx.hasActiveSquadToSupport = true;
+        assertEquals(WraithAction.SUPPORT_SQUAD, WraithTactics.decideAction(ctx),
+                "Wraith with no safe raid path and an active squad should fly to support the squad");
+
+        ctx.hasSafeRaidPath = true;
+        assertEquals(WraithAction.NAVIGATE_SAFE_PATH, WraithTactics.decideAction(ctx));
+    }
 }

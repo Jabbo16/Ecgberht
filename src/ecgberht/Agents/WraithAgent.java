@@ -3,6 +3,7 @@ package ecgberht.Agents;
 import bwem.Base;
 import ecgberht.BaseManager;
 import ecgberht.Simulation.SimInfo;
+import ecgberht.Squad;
 import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.ThreatMap;
@@ -160,6 +161,13 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     && airSim != null && !airSim.lose;
 
             int nearbyAlliedWraiths = countNearbyAlliedWraiths(myPos, 320);
+            boolean supportingWinningSquad = hasNearbyActiveCombatSquad(myPos, 480.0)
+                    && mixSim != null && !mixSim.lose;
+            boolean canWinMixedFight = mixSim != null && !mixSim.lose
+                    && (canWinLocalAirFight || supportingWinningSquad
+                            || (nearbyAlliedWraiths >= 3 && !hasStaticAirDefenseNearby)
+                            || nearbyAlliedWraiths >= 4);
+            Squad supportSquad = findActiveCombatSquadToSupport();
 
             // Evaluate best harass mineral-line raid point or isolated Overlord on a staggered cadence
             int staggerOffset = Math.abs(unit.getId()) % GOAL_RECALC_FRAMES;
@@ -176,10 +184,14 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                 lastPathFrame = actualFrame;
             }
             Position raidGoal = cachedGoal;
-            boolean enRouteToMineralRaid = raidGoal != null && myPos.getDistance(raidGoal) > 240;
+            Position homeRepairPos = getHomeRepairPosition();
+            boolean enRouteToMineralRaid = raidGoal != null && myPos.getDistance(raidGoal) > 240
+                    && !supportingWinningSquad
+                    && !(getGs().mil.defense && homeRepairPos != null && myPos.getDistance(homeRepairPos) <= 900.0);
             boolean selfDefenseMode = !hasStaticAirDefenseNearby && (canWinLocalAirFight || attackedByAirThreat);
             UnitInfo bestTarget = chooseBestTarget(candidates, threatMap, safelyCloaked, enRouteToMineralRaid,
-                    cloakResearched, nearbyAlliedWraiths, selfDefenseMode);
+                    cloakResearched, nearbyAlliedWraiths, selfDefenseMode,
+                    supportingWinningSquad, canWinMixedFight);
 
             // Build decision context
             WraithTactics.WraithDecisionContext ctx = new WraithTactics.WraithDecisionContext();
@@ -202,6 +214,10 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             ctx.canWinLocalAirFight = canWinLocalAirFight;
             ctx.attackedByAirThreat = attackedByAirThreat;
             ctx.hasSafeRaidPath = cachedPath != null && cachedPath.reachable;
+            ctx.nearbyAlliedWraiths = nearbyAlliedWraiths;
+            ctx.supportingWinningSquad = supportingWinningSquad;
+            ctx.canWinMixedFight = canWinMixedFight;
+            ctx.hasActiveSquadToSupport = (supportSquad != null);
 
             if (bestTarget != null) {
                 Weapon myWeapon = bestTarget.flying ? unit.getAirWeapon() : unit.getGroundWeapon();
@@ -269,7 +285,9 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     status = Status.COMBAT;
                     attackUnit = bestTarget;
                     if (bestTarget != null) {
-                        if (ctx.targetInWeaponRange || safelyCloaked || threatMap == null) {
+                        if (ctx.supportingWinningSquad || ctx.canWinMixedFight) {
+                            UtilMicro.attack(unitInfo, bestTarget);
+                        } else if (ctx.targetInWeaponRange || safelyCloaked || threatMap == null) {
                             // Angle-gated air shot: stay at full cruise speed while aligning nose toward target
                             double distToTarget = unitInfo.getDistance(bestTarget);
                             if (ctx.weaponReady && ctx.targetInWeaponRange
@@ -295,6 +313,29 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                                 lastSteerMoveFrame = actualFrame;
                             } else {
                                 UtilMicro.attack(unitInfo, bestTarget);
+                            }
+                        }
+                    }
+                    break;
+
+                case SUPPORT_SQUAD:
+                    retreatingForRepair = false;
+                    status = Status.ATTACK;
+                    if (supportSquad != null) {
+                        Position goal = supportSquad.getSquadCenter() != null
+                                ? supportSquad.getSquadCenter()
+                                : supportSquad.attack;
+                        if (goal != null) {
+                            if (myPos.getDistance(goal) <= 320.0) {
+                                UtilMicro.attack(unit, goal);
+                            } else if (threatMap != null) {
+                                if (actualFrame - lastSteerMoveFrame >= STEER_MOVE_COOLDOWN_FRAMES) {
+                                    Position steer = threatMap.computeSafeSteering(myPos, goal, true, safelyCloaked, 0.25, 144);
+                                    UtilMicro.move(unit, steer != null ? steer : goal);
+                                    lastSteerMoveFrame = actualFrame;
+                                }
+                            } else {
+                                UtilMicro.move(unit, goal);
                             }
                         }
                     }
@@ -413,6 +454,59 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         return getGs().getPlayer().getStartLocation().toPosition();
     }
 
+    private boolean hasNearbyActiveCombatSquad(Position myPos, double radiusPx) {
+        if (myPos == null || getGs().sqManager == null || getGs().sqManager.squads == null) return false;
+        for (Squad s : getGs().sqManager.squads.values()) {
+            if (s == null || s.status == null) continue;
+            if (s.status != Squad.Status.ATTACK
+                    && s.status != Squad.Status.DEFENSE
+                    && s.status != Squad.Status.ADVANCE) {
+                continue;
+            }
+            Position center = s.getSquadCenter();
+            if (center != null && countCombatMembers(s) > 0 && center.getDistance(myPos) <= radiusPx) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Squad findActiveCombatSquadToSupport() {
+        if (getGs().sqManager == null || getGs().sqManager.squads == null) return null;
+        Squad best = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (Squad s : getGs().sqManager.squads.values()) {
+            if (s == null || s.status == null) continue;
+            if (s.status != Squad.Status.ATTACK
+                    && s.status != Squad.Status.DEFENSE
+                    && s.status != Squad.Status.ADVANCE) {
+                continue;
+            }
+            int combatMembers = countCombatMembers(s);
+            if (combatMembers <= 0) continue;
+            Position goal = s.getSquadCenter() != null ? s.getSquadCenter() : s.attack;
+            if (goal == null) continue;
+            int statusPriority = (s.status == Squad.Status.ATTACK || s.status == Squad.Status.DEFENSE) ? 1000 : 0;
+            int score = statusPriority + combatMembers;
+            if (score > bestScore) {
+                bestScore = score;
+                best = s;
+            }
+        }
+        return best;
+    }
+
+    private int countCombatMembers(Squad s) {
+        if (s == null || s.members == null || s.members.isEmpty()) return 0;
+        int count = 0;
+        for (UnitInfo m : s.members) {
+            if (m != null && m.unitType != UnitType.Terran_Medic) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     private int countNearbyAlliedWraiths(Position pos, double radius) {
         int count = 0;
         for (Agent ag : getGs().mil.agents.values()) {
@@ -529,7 +623,9 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             boolean enRouteToMineralRaid,
             boolean cloakResearched,
             int alliedWraithCount,
-            boolean selfDefenseMode) {
+            boolean selfDefenseMode,
+            boolean supportingWinningSquad,
+            boolean canWinMixedFight) {
         // Check if nearby friendly Wraiths are already focusing a high-value target for 1-volley kills
         Set<UnitInfo> allyFocusTargets = new HashSet<>();
         Position myPos = unit.getPosition();
@@ -555,7 +651,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             double score = WraithTactics.scoreWraithTarget(
                     u.unitType, u.health, u.unitType.maxHitPoints(),
                     dist, weapon.maxRange(), tileThreat, tileDetected, safelyCloaked, enRouteToMineralRaid,
-                    cloakResearched, alliedWraithCount);
+                    cloakResearched, alliedWraithCount, supportingWinningSquad, canWinMixedFight);
             if (selfDefenseMode && (u.unitType == UnitType.Zerg_Scourge || Util.canAttack(u, unitInfo))) {
                 // Boost actively attacking enemy AA/air threats in a winnable self-defense fight
                 score += u.flying ? 24.0 : 14.0;
