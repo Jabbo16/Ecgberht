@@ -98,6 +98,17 @@ public class Ecgberht implements BWEventListener {
         return gs;
     }
 
+    public static boolean shouldTransitionProxyEightRaxToFullMechVsForgeCannons(
+            String stratName,
+            Race enemyRace,
+            int frameCount,
+            boolean enemyHasForge,
+            int enemyPhotonCannons) {
+        if (!"ProxyEightRax".equals(stratName) || enemyRace != Race.Protoss) return false;
+        if (frameCount > 24 * 60 * 5) return false;
+        return (enemyHasForge && enemyPhotonCannons >= 1) || enemyPhotonCannons >= 2;
+    }
+
     static void transition() {
         initTrainTree();
         initBuildTree();
@@ -118,6 +129,30 @@ public class Ecgberht implements BWEventListener {
             if (gs.frameCount == 24 * 60 * 14 && gs.enemyRace == Race.Terran && gs.getStrat().techToResearch.contains(TechType.Stim_Packs) && !gs.getStrat().trainUnits.contains(UnitType.Terran_Siege_Tank_Tank_Mode)) {
                 gs.setStrat(new FullMech());
                 transition();
+            }
+            if (gs.getStrat() != null && "ProxyEightRax".equals(gs.getStrat().name)
+                    && gs.enemyRace == Race.Protoss && gs.frameCount <= 24 * 60 * 5) {
+                boolean enemyHasForge = false;
+                int enemyCannons = 0;
+                for (UnitInfo e : gs.unitStorage.getEnemyUnits().values()) {
+                    if (e == null || e.unitType == null) continue;
+                    if (e.unitType == UnitType.Protoss_Forge) enemyHasForge = true;
+                    else if (e.unitType == UnitType.Protoss_Photon_Cannon) enemyCannons++;
+                }
+                if (shouldTransitionProxyEightRaxToFullMechVsForgeCannons(
+                        gs.getStrat().name, gs.enemyRace, gs.frameCount, enemyHasForge, enemyCannons)) {
+                    Util.sendText("Transitioning from ProxyEightRax to FullMech vs Forge/Cannons");
+                    gs.setStrat(new FullMech());
+                    gs.openingFinished = true;
+                    List<UnitInfo> workersToDelete = new ArrayList<>();
+                    for (UnitInfo u : gs.mil.myArmy) {
+                        if (!(u.unit instanceof Worker)) continue;
+                        workersToDelete.add(u);
+                    }
+                    gs.mil.myArmy.removeAll(workersToDelete);
+                    workersToDelete.forEach(u -> gs.workerIdle.add((Worker) u.unit));
+                    transition();
+                }
             }
             if (gs.getStrat().proxy) {
                 int enemyStaticDef = 0;

@@ -515,4 +515,30 @@ public class ScoutBunkerTurretRaidTest {
         TilePosition pulled = ChoosePosition.pullAnchorTowardBase(new TilePosition(114, 41), new TilePosition(117, 56), 3.0);
         assertTrue(pulled.getY() > 41, "Pulled choke anchor should shift back toward main base");
     }
+
+    @Test
+    void proxyEightRaxSupplyAndFourPlayerScoutingVisibility_preventBlockAndMissedEnemy() {
+        // ProxyEightRax delays supply only until the proxy Barracks is queued/placed or supply hits 9/10 (18)
+        assertTrue(ChooseSupply.shouldDelaySupplyForProxyEightRax(0, 0, 16));
+        assertFalse(ChooseSupply.shouldDelaySupplyForProxyEightRax(0, 1, 16));
+        assertFalse(ChooseSupply.shouldDelaySupplyForProxyEightRax(1, 0, 16));
+        assertFalse(ChooseSupply.shouldDelaySupplyForProxyEightRax(0, 0, 18));
+
+        // CheckMineralWalk command cooldown enforces 12-frame spacing against both unit and tracked frame
+        assertFalse(ecgberht.BehaviourTrees.Scouting.CheckMineralWalk.canIssueMineralWalkCommand(100, 92, 80));
+        assertFalse(ecgberht.BehaviourTrees.Scouting.CheckMineralWalk.canIssueMineralWalkCommand(100, 80, 92));
+        assertTrue(ecgberht.BehaviourTrees.Scouting.CheckMineralWalk.canIssueMineralWalkCommand(100, 88, 88));
+
+        // CheckVisibleBase effective scouting and last-base retention
+        assertTrue(ecgberht.BehaviourTrees.Scouting.CheckVisibleBase.isStartBaseEffectivelyScouted(true, 320.0, 0));
+        assertTrue(ecgberht.BehaviourTrees.Scouting.CheckVisibleBase.isStartBaseEffectivelyScouted(false, 200.0, 1));
+        assertFalse(ecgberht.BehaviourTrees.Scouting.CheckVisibleBase.isStartBaseEffectivelyScouted(false, 240.0, 1));
+        assertFalse(ecgberht.BehaviourTrees.Scouting.CheckVisibleBase.isStartBaseEffectivelyScouted(false, 200.0, 0));
+
+        // Do not remove the last remaining start base if no enemy buildings were spotted yet and scout is >280px away
+        assertFalse(ecgberht.BehaviourTrees.Scouting.CheckVisibleBase.shouldRemoveScoutStartLocation(true, 320.0, 0, 1));
+        assertTrue(ecgberht.BehaviourTrees.Scouting.CheckVisibleBase.shouldRemoveScoutStartLocation(true, 280.0, 0, 1));
+        assertTrue(ecgberht.BehaviourTrees.Scouting.CheckVisibleBase.shouldRemoveScoutStartLocation(true, 320.0, 0, 2));
+        assertTrue(ecgberht.BehaviourTrees.Scouting.CheckVisibleBase.shouldRemoveScoutStartLocation(false, 200.0, 1, 1));
+    }
 }

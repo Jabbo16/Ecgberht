@@ -23,6 +23,8 @@ public class Build extends BrainAction {
     public static final int PLACEMENT_BLACKLIST_FRAMES = 24 * 90; // 90 seconds
     private static final int MAX_BUILD_ATTEMPTS = 4;
     private static final int MAX_UNBUILDABLE_ATTEMPTS = 3;
+    private static final int MAX_STANDARD_BUILD_ATTEMPTS = 3;
+    private static final int MAX_STANDARD_UNBUILDABLE_ATTEMPTS = 2;
     private static final int MAX_NEAR_SITE_FRAMES = 24 * 25;
     private static final int MAX_LOCAL_ASSIGNMENT_FRAMES = 24 * 28;
     private static final int MAX_TOTAL_ASSIGNMENT_FRAMES = 24 * 60;
@@ -36,6 +38,7 @@ public class Build extends BrainAction {
     public static final double MINE_CLEAR_APPROACH_DIST_PX = 256.0;
     public static final int MINE_ATTACK_REISSUE_COOLDOWN_FRAMES = 8;
     public static final int BUILD_RETRY_COOLDOWN_FRAMES = 24;
+    public static final int STANDARD_BUILD_RETRY_COOLDOWN_FRAMES = 48;
     public static final int NATURAL_CC_BLACKLIST_FRAMES = 24 * 12;
     public static final int EXPAND_OR_REFINERY_BLACKLIST_FRAMES = 24 * 20;
 
@@ -96,7 +99,17 @@ public class Build extends BrainAction {
             int lastCommandFrame,
             int lastAttemptFrame,
             int previousAttempts) {
-        int cooldown = previousAttempts <= 0 ? 6 : BUILD_RETRY_COOLDOWN_FRAMES;
+        return canAttemptBuildNow(currentFrame, lastCommandFrame, lastAttemptFrame, previousAttempts, false);
+    }
+
+    public static boolean canAttemptBuildNow(
+            int currentFrame,
+            int lastCommandFrame,
+            int lastAttemptFrame,
+            int previousAttempts,
+            boolean isStandardBuilding) {
+        int baseCooldown = isStandardBuilding ? STANDARD_BUILD_RETRY_COOLDOWN_FRAMES : BUILD_RETRY_COOLDOWN_FRAMES;
+        int cooldown = previousAttempts <= 0 ? 6 : baseCooldown;
         if (currentFrame - lastCommandFrame < cooldown) return false;
         return currentFrame - lastAttemptFrame >= cooldown;
     }
@@ -157,8 +170,19 @@ public class Build extends BrainAction {
             int elapsedFrames,
             double distancePx,
             boolean visibleAndUnbuildable) {
-        if (visibleAndUnbuildable && attempts >= MAX_UNBUILDABLE_ATTEMPTS) return true;
-        if (attempts >= MAX_BUILD_ATTEMPTS) return true;
+        return shouldAbortBuild(attempts, elapsedFrames, distancePx, visibleAndUnbuildable, false);
+    }
+
+    public static boolean shouldAbortBuild(
+            int attempts,
+            int elapsedFrames,
+            double distancePx,
+            boolean visibleAndUnbuildable,
+            boolean isStandardBuilding) {
+        int maxUnbuildable = isStandardBuilding ? MAX_STANDARD_UNBUILDABLE_ATTEMPTS : MAX_UNBUILDABLE_ATTEMPTS;
+        int maxAttempts = isStandardBuilding ? MAX_STANDARD_BUILD_ATTEMPTS : MAX_BUILD_ATTEMPTS;
+        if (visibleAndUnbuildable && attempts >= maxUnbuildable) return true;
+        if (attempts >= maxAttempts) return true;
         if (elapsedFrames >= MAX_NEAR_SITE_FRAMES && distancePx <= 160.0) return true;
         return elapsedFrames >= MAX_TOTAL_ASSIGNMENT_FRAMES;
     }
@@ -266,7 +290,8 @@ public class Build extends BrainAction {
 
                     int prevAttempts = buildAttemptCount.getOrDefault(scvId, 0);
                     int lastAttempt = buildLastAttemptFrame.getOrDefault(scvId, -1000);
-                    if (!canAttemptBuildNow(gameState.frameCount, chosen.getLastCommandFrame(), lastAttempt, prevAttempts)) {
+                    boolean isStandardBuilding = type != UnitType.Terran_Command_Center && type != UnitType.Terran_Refinery;
+                    if (!canAttemptBuildNow(gameState.frameCount, chosen.getLastCommandFrame(), lastAttempt, prevAttempts, isStandardBuilding)) {
                         continue;
                     }
 
@@ -282,7 +307,7 @@ public class Build extends BrainAction {
                     buildLastAttemptFrame.put(scvId, gameState.frameCount);
                     int attempts = buildAttemptCount.merge(scvId, 1, Integer::sum);
 
-                    if (shouldAbortBuild(attempts, elapsed, distToSite, visibleAndUnbuildable)) {
+                    if (shouldAbortBuild(attempts, elapsed, distToSite, visibleAndUnbuildable, isStandardBuilding)) {
                         abortAndBlacklist(chosen, tp, type, toRemove);
                         continue;
                     }

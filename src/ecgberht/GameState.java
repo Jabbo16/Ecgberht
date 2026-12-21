@@ -827,7 +827,8 @@ public class GameState {
             int sinceCmd = w != null ? frameCount - w.getLastCommandFrame() : 0;
             if (w == null || !w.exists() || sinceCmd < 8) continue;
             if (w.equals(chosenScout) || eco.workerBuild.containsKey(w) || eco.workerTask.containsKey(w)
-                    || eco.repairerTask.containsKey(w) || eco.workerDefenders.containsKey(w)) {
+                    || eco.repairerTask.containsKey(w) || eco.workerDefenders.containsKey(w)
+                    || mil.agents.get(w) instanceof ecgberht.Agents.WorkerScoutAgent) {
                 continue;
             }
             if (shouldDelayMineralLockForMove(w.getOrder(), sinceCmd)) {

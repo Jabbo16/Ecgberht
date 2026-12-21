@@ -3,9 +3,11 @@ package ecgberht;
 import ecgberht.Agents.FloatingBarracksTactics;
 import ecgberht.Agents.VultureTactics;
 import ecgberht.Agents.WraithTactics;
+import ecgberht.BehaviourTrees.Build.Build;
 import ecgberht.Util.RangedMicro;
 import ecgberht.Util.ThreatMap;
 import org.junit.jupiter.api.Test;
+import org.openbw.bwapi4j.type.Race;
 import org.openbw.bwapi4j.type.UnitType;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -125,5 +127,44 @@ public class CoreAuditFixesTest {
         ThreatMap.SafePathResult path = tm.findSafePath(2, 2, 12, 12, false, false, 5.0);
         assertTrue(path.reachable, "findSafePath must snap an unwalkable start tile to nearest walkable tile");
         assertFalse(path.tiles.isEmpty());
+    }
+
+    @Test
+    void buildRetryCooldownAndStandardBuildingAbort_rotateBlockedTilesFaster() {
+        assertEquals(24, Build.BUILD_RETRY_COOLDOWN_FRAMES);
+        assertEquals(48, Build.STANDARD_BUILD_RETRY_COOLDOWN_FRAMES);
+        assertTrue(Build.canAttemptBuildNow(6334, 6296, 6310, 1, false));
+        assertFalse(Build.canAttemptBuildNow(6334, 6296, 6310, 1, true));
+        assertTrue(Build.canAttemptBuildNow(6358, 6296, 6310, 1, true));
+
+        // 4-arg legacy overload preserves CC/Refinery thresholds (4 attempts / 3 unbuildable)
+        assertFalse(Build.shouldAbortBuild(2, 100, 64.0, true));
+        assertTrue(Build.shouldAbortBuild(3, 100, 64.0, true));
+        assertFalse(Build.shouldAbortBuild(3, 100, 64.0, false));
+        assertTrue(Build.shouldAbortBuild(4, 100, 64.0, false));
+
+        // 5-arg overload for standard buildings (non-CC, non-Refinery) aborts earlier (3 attempts / 2 unbuildable)
+        assertFalse(Build.shouldAbortBuild(1, 100, 64.0, true, true));
+        assertTrue(Build.shouldAbortBuild(2, 100, 64.0, true, true));
+        assertFalse(Build.shouldAbortBuild(2, 100, 64.0, false, true));
+        assertTrue(Build.shouldAbortBuild(3, 100, 64.0, false, true));
+
+        // Non-standard buildings (CC / Refinery) keep higher retry tolerance
+        assertFalse(Build.shouldAbortBuild(2, 100, 64.0, true, false));
+        assertFalse(Build.shouldAbortBuild(3, 100, 64.0, false, false));
+
+        // ProxyEightRax vs Protoss Forge+Cannons pivots to FullMech before 05:00
+        assertTrue(Ecgberht.shouldTransitionProxyEightRaxToFullMechVsForgeCannons(
+                "ProxyEightRax", Race.Protoss, 24 * 180, true, 1));
+        assertTrue(Ecgberht.shouldTransitionProxyEightRaxToFullMechVsForgeCannons(
+                "ProxyEightRax", Race.Protoss, 24 * 180, false, 2));
+        assertFalse(Ecgberht.shouldTransitionProxyEightRaxToFullMechVsForgeCannons(
+                "ProxyEightRax", Race.Protoss, 24 * 180, true, 0));
+        assertFalse(Ecgberht.shouldTransitionProxyEightRaxToFullMechVsForgeCannons(
+                "ProxyEightRax", Race.Protoss, 24 * 60 * 5 + 1, true, 2));
+        assertFalse(Ecgberht.shouldTransitionProxyEightRaxToFullMechVsForgeCannons(
+                "ProxyBBS", Race.Protoss, 24 * 180, true, 2));
+        assertFalse(Ecgberht.shouldTransitionProxyEightRaxToFullMechVsForgeCannons(
+                "ProxyEightRax", Race.Zerg, 24 * 180, true, 2));
     }
 }

@@ -81,14 +81,27 @@ public class ChooseSupply extends BrainAction {
         return effectiveFree <= reserveThreshold;
     }
 
+    public static boolean shouldDelaySupplyForProxyEightRax(
+            int totalBarracks,
+            int pendingBarracks,
+            int supplyUsed) {
+        return totalBarracks < 1 && pendingBarracks < 1 && supplyUsed < 18;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
             if (gameState.getPlayer().supplyTotal() >= 400) return BrainStatus.FAILURE;
             String strat = gameState.getStrat().name;
             if (strat.equals("ProxyBBS") && Util.countBuildingAll(UnitType.Terran_Barracks) < 2) return BrainStatus.FAILURE;
-            if (strat.equals("ProxyEightRax") && Util.countBuildingAll(UnitType.Terran_Barracks) < 1)
-                return BrainStatus.FAILURE;
+            if (strat.equals("ProxyEightRax")) {
+                int totalBarracks = Util.countUnitTypeSelf(UnitType.Terran_Barracks);
+                int pendingBarracks = (int) gameState.eco.workerBuild.values().stream()
+                        .filter(u -> u.first == UnitType.Terran_Barracks).count();
+                if (shouldDelaySupplyForProxyEightRax(totalBarracks, pendingBarracks, gameState.getPlayer().supplyUsed())) {
+                    return BrainStatus.FAILURE;
+                }
+            }
             if (gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg
                     && Util.countBuildingAll(UnitType.Terran_Barracks) < 1) {
                 return BrainStatus.FAILURE;

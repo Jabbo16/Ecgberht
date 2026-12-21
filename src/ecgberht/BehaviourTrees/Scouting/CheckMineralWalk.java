@@ -13,9 +13,20 @@ public class CheckMineralWalk extends BrainAction {
         super(name, gh);
     }
 
+    public static final int MINERAL_WALK_COMMAND_COOLDOWN_FRAMES = 12;
+
     private MineralPatch movingMineral = null;
     private int movingScoutId = -1;
     private int lastFailedMineralId = -1;
+    private int lastCommandFrame = -1000;
+
+    public static boolean canIssueMineralWalkCommand(
+            int currentFrame,
+            int unitLastCommandFrame,
+            int trackedLastCommandFrame) {
+        return currentFrame - unitLastCommandFrame >= MINERAL_WALK_COMMAND_COOLDOWN_FRAMES
+                && currentFrame - trackedLastCommandFrame >= MINERAL_WALK_COMMAND_COOLDOWN_FRAMES;
+    }
 
     public enum MineralWalkStep {
         WALKING,
@@ -65,6 +76,7 @@ public class CheckMineralWalk extends BrainAction {
                 movingMineral = null;
                 movingScoutId = -1;
                 lastFailedMineralId = -1;
+                lastCommandFrame = -1000;
                 return BrainStatus.FAILURE;
             }
             int scoutId = gameState.chosenScout.getId();
@@ -72,6 +84,7 @@ public class CheckMineralWalk extends BrainAction {
                 movingMineral = null;
                 movingScoutId = scoutId;
                 lastFailedMineralId = -1;
+                lastCommandFrame = -1000;
             }
             if (gameState.scoutSLs.isEmpty() || gameState.walkingMinerals.isEmpty()) {
                 movingMineral = null;
@@ -82,15 +95,25 @@ public class CheckMineralWalk extends BrainAction {
                 if (target == null) {
                     return BrainStatus.SUCCESS;
                 }
+                if (!canIssueMineralWalkCommand(
+                        gameState.frameCount,
+                        gameState.chosenScout.getLastCommandFrame(),
+                        lastCommandFrame)) {
+                    return BrainStatus.SUCCESS;
+                }
                 movingMineral = target;
+                lastCommandFrame = gameState.frameCount;
                 gameState.chosenScout.rightClick(target, false);
                 return BrainStatus.FAILURE;
             }
+            int framesSinceLastCommand = Math.min(
+                    gameState.frameCount - gameState.chosenScout.getLastCommandFrame(),
+                    gameState.frameCount - lastCommandFrame);
             MineralWalkStep step = evaluateMineralWalkStep(
                     movingMineral.exists(),
                     gameState.chosenScout.getDistance(movingMineral),
                     gameState.chosenScout.isIdle(),
-                    gameState.frameCount - gameState.chosenScout.getLastCommandFrame());
+                    framesSinceLastCommand);
             if (step == MineralWalkStep.WALKING) {
                 return BrainStatus.FAILURE;
             }

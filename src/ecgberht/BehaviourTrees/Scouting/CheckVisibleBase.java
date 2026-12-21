@@ -2,6 +2,7 @@ package ecgberht.BehaviourTrees.Scouting;
 
 import bwem.Base;
 import ecgberht.GameState;
+import ecgberht.UnitInfo;
 import ecgberht.Util.BaseLocationComparator;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
@@ -10,6 +11,24 @@ public class CheckVisibleBase extends BrainAction {
 
     public CheckVisibleBase(String name, GameState gh) {
         super(name, gh);
+    }
+
+    public static boolean isStartBaseEffectivelyScouted(
+            boolean centerTileVisible,
+            double scoutDistPx,
+            int enemyBuildingsNearBase) {
+        return centerTileVisible || (scoutDistPx <= 220.0 && enemyBuildingsNearBase > 0);
+    }
+
+    public static boolean shouldRemoveScoutStartLocation(
+            boolean centerTileVisible,
+            double scoutDistPx,
+            int enemyBuildingsNearBase,
+            int remainingStartLocations) {
+        if (!isStartBaseEffectivelyScouted(centerTileVisible, scoutDistPx, enemyBuildingsNearBase)) {
+            return false;
+        }
+        return remainingStartLocations > 1 || enemyBuildingsNearBase > 0 || scoutDistPx <= 280.0;
     }
 
     @Override
@@ -31,8 +50,19 @@ public class CheckVisibleBase extends BrainAction {
                 }
             }
             if (!gameState.scoutSLs.isEmpty()) {
+                int remainingStartLocations = gameState.scoutSLs.size();
                 for (Base b : gameState.scoutSLs) {
-                    if ((gameState.getGame().getBWMap().isVisible(b.getLocation()))) {
+                    boolean centerTileVisible = gameState.getGame().getBWMap().isVisible(b.getLocation());
+                    double scoutDistPx = gameState.chosenScout.getDistance(b.getCenter());
+                    int enemyBuildingsNearBase = 0;
+                    for (UnitInfo u : gameState.unitStorage.getEnemyUnitsWithValidPosition()) {
+                        if (u.unitType == null || !u.unitType.isBuilding()) continue;
+                        if (u.lastPosition.getDistance(b.getCenter()) <= 500.0) {
+                            enemyBuildingsNearBase++;
+                        }
+                    }
+                    if (shouldRemoveScoutStartLocation(
+                            centerTileVisible, scoutDistPx, enemyBuildingsNearBase, remainingStartLocations)) {
                         gameState.scoutSLs.remove(b);
                         return BrainStatus.SUCCESS;
                     }
