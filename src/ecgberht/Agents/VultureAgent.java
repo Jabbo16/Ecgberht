@@ -41,7 +41,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
 
     private int mines = 3;
     private UnitType type = UnitType.Terran_Vulture;
-    private int lastPatrolFrame = 0;
+    private int lastPatrolFrame = -1000;
     private int lastMineCancelFrame = -100;
     private int lastMineOrderFrame = -1000;
     private Position lastMineTargetPos = null;
@@ -973,7 +973,14 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     retreatingForRepair = false;
                     status = Status.PATROL;
                     attackUnit = null;
+                    if (unit.getOrder() == Order.Patrol && shouldHoldActivePatrolShot(
+                            true, actualFrame - lastPatrolFrame, unit.getGroundWeaponCooldown())) {
+                        return false;
+                    }
                     if (bestTarget != null && unit.getOrder() != Order.Patrol) {
+                        if (actualFrame - lastPatrolFrame < 6) {
+                            return false;
+                        }
                         Position patrolPos = Util.choosePatrolPositionVulture(unit, bestTarget);
                         if (patrolPos != null && getGs().getGame().getBWMap().isValidPosition(patrolPos)
                                 && (threatMap == null || threatMap.getStaticGroundThreatAtPos(patrolPos) < 14.0)) {
@@ -1630,6 +1637,16 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         }
 
         moveWithSafeScoutPath(threatMap, targetPos);
+    }
+
+    /**
+     * Pure helper: holds an active Order.Patrol burst long enough (up to 8 frames while weapon
+     * is ready/nearly ready) for the Vulture to turn and fire its patrol-shot instead of cancelling
+     * into kiteSafe on frame+1.
+     */
+    public static boolean shouldHoldActivePatrolShot(
+            boolean isPatrolOrder, int framesSincePatrol, int groundWeaponCooldown) {
+        return isPatrolOrder && framesSincePatrol >= 0 && framesSincePatrol < 8 && groundWeaponCooldown <= 4;
     }
 
     @Override

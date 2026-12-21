@@ -216,6 +216,10 @@ public class SendDefenders extends BrainAction {
                     }
                 } else {
                     for (Squad sq : gameState.sqManager.squads.values()) {
+                        if (sq.status == Status.DEFENSE
+                                && gameState.frameCount - sq.getLastStatusChangeFrame() < ecgberht.Util.SquadMovement.DEFENSE_MIN_HOLD_FRAMES) {
+                            continue;
+                        }
                         sq.setStatus(Status.IDLE, gameState.frameCount);
                         sq.attack = null;
                     }

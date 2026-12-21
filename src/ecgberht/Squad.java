@@ -332,6 +332,12 @@ public class Squad implements Comparable<Squad> {
         return 0.5 + (Math.abs(unitId) % 5) * 0.1;
     }
 
+    private void stopWithCooldown(MobileUnit unit) {
+        if (unit != null && SquadMovement.shouldIssueStopCommand(getGs().frameCount, unit.getLastCommandFrame())) {
+            UtilMicro.stop(unit);
+        }
+    }
+
     public void giveAttackOrder(Position pos) {
         if (pos != null && !pos.equals(attack))
             attack = pos;
@@ -375,8 +381,13 @@ public class Squad implements Comparable<Squad> {
             }
         }
         int frame = getGs().frameCount;
+        boolean urgentRetreat = SquadMovement.isUrgentRetreat(
+                medicOnly,
+                squadSim != null && squadSim.lose,
+                members.size(),
+                squadSim != null && squadSim.enemies != null ? squadSim.enemies.size() : 0);
         Status resolved = SquadMovement.resolveStatusWithHysteresis(
-                previousStatus, desired, frame - lastStatusChangeFrame, getGs().mil.defense);
+                previousStatus, desired, frame - lastStatusChangeFrame, getGs().mil.defense, urgentRetreat);
         if (resolved != previousStatus) {
             lastStatusChangeFrame = frame;
             previousStatus = resolved;
@@ -749,7 +760,7 @@ public class Squad implements Comparable<Squad> {
                     if (u.currentOrder == Order.AttackMove) {
                         if (u.getDistance(move) <= range2 * getDeterministicIdleStopFactor(u.unit.getId())
                                 && Util.shouldIStop(u.position)) {
-                            UtilMicro.stop((MobileUnit) u.unit);
+                            stopWithCooldown((MobileUnit) u.unit);
                             return;
                         }
                     } else if (u.getDistance(move) > range2) {
@@ -939,7 +950,7 @@ public class Squad implements Comparable<Squad> {
                             || u.currentOrder == Order.PlayerGuard)
                             && u.getDistance(move) <= range2 * getDeterministicIdleStopFactor(u.unit.getId())
                             && Util.shouldIStop(u.position)) {
-                        UtilMicro.stop((MobileUnit) u.unit);
+                        stopWithCooldown((MobileUnit) u.unit);
                         return;
                     }
                 }
@@ -1352,7 +1363,7 @@ public class Squad implements Comparable<Squad> {
                 executeRangedAttackLogic(u);
                 break;
             case STOP:
-                UtilMicro.stop(st);
+                stopWithCooldown(st);
                 break;
             case MOVE_TO_POSITION:
                 if (status == Status.IDLE) {
@@ -1453,7 +1464,7 @@ public class Squad implements Comparable<Squad> {
                 if (standOff != null && u.getPosition().getDistance(standOff) > 48.0) {
                     UtilMicro.move(u, resolveUnitGroundGoal(uInfo, standOff));
                 } else if (Util.shouldIStop(u.getPosition())) {
-                    UtilMicro.stop(u);
+                    stopWithCooldown(u);
                 }
                 return;
             }
@@ -1464,13 +1475,13 @@ public class Squad implements Comparable<Squad> {
                 if (rearIdle != null && u.getPosition().getDistance(rearIdle) > 48.0) {
                     UtilMicro.move(u, rearIdle);
                 } else if (Util.shouldIStop(u.getPosition())) {
-                    UtilMicro.stop(u);
+                    stopWithCooldown(u);
                 }
             } else if (getGs().mil.defendPosition != null) {
                 int range = UnitType.Terran_Marine.groundWeapon().maxRange();
                 if (getGs().mil.defendPosition.getDistance(u.getPosition()) <= range * getDeterministicIdleStopFactor(u.getId())
                         && Util.shouldIStop(u.getPosition())) {
-                    UtilMicro.stop(u);
+                    stopWithCooldown(u);
                 } else if (u.getDistance(getGs().mil.defendPosition) > range)
                     UtilMicro.move(u, getGs().mil.defendPosition);
             } else if (center != null && center.getDistance(u.getPosition()) > 32 * 6
@@ -1532,7 +1543,7 @@ public class Squad implements Comparable<Squad> {
                 if (standOff != null && u.getPosition().getDistance(standOff) > 48.0) {
                     UtilMicro.move(u, resolveUnitGroundGoal(uInfo, standOff));
                 } else if (Util.shouldIStop(u.getPosition())) {
-                    UtilMicro.stop(u);
+                    stopWithCooldown(u);
                 }
                 return;
             }
@@ -1871,7 +1882,7 @@ public class Squad implements Comparable<Squad> {
             if (RangedMicro.shouldHoldLurkerStaging(ux, uy, squadUndetectedLurkerCoords, hasCloseNonLurker)) {
                 if (u.currentOrder != Order.Stop && u.currentOrder != Order.PlayerGuard
                         && u.currentOrder != Order.MedicHeal) {
-                    UtilMicro.stop((MobileUnit) u.unit);
+                    stopWithCooldown((MobileUnit) u.unit);
                 }
                 return true;
             }
@@ -2412,7 +2423,7 @@ public class Squad implements Comparable<Squad> {
                     UtilMicro.move((MobileUnit) u.unit, defenseAnchor);
                 } else if (u.currentOrder != Order.Stop && u.currentOrder != Order.PlayerGuard
                         && Util.shouldIStop(u.position)) {
-                    UtilMicro.stop((MobileUnit) u.unit);
+                    stopWithCooldown((MobileUnit) u.unit);
                 }
                 return;
             case SHOOT_TARGET:

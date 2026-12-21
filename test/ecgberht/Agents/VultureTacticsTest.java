@@ -533,4 +533,19 @@ public class VultureTacticsTest {
         assertEquals(VultureAction.CHASE_TARGET, VultureTactics.decideAction(packCtx),
                 "Winning Vulture pack must close in on Dragoon during cooldown instead of kiting out of range");
     }
+
+    @Test
+    void activePatrolShotHold_preventsOneFrameKiteCancellation() {
+        // Active Order.Patrol within 8 frames and weapon ready/nearly ready (cd <= 4) holds the patrol-shot
+        assertTrue(VultureAgent.shouldHoldActivePatrolShot(true, 0, 0));
+        assertTrue(VultureAgent.shouldHoldActivePatrolShot(true, 1, 2));
+        assertTrue(VultureAgent.shouldHoldActivePatrolShot(true, 7, 4));
+
+        // Not holding if order is no longer Patrol, burst expired (>= 8 frames), negative delta, or shot fired (cd > 4)
+        assertFalse(VultureAgent.shouldHoldActivePatrolShot(false, 2, 0));
+        assertFalse(VultureAgent.shouldHoldActivePatrolShot(true, 8, 0));
+        assertFalse(VultureAgent.shouldHoldActivePatrolShot(true, -1, 0));
+        assertFalse(VultureAgent.shouldHoldActivePatrolShot(true, 2, 5));
+        assertFalse(VultureAgent.shouldHoldActivePatrolShot(true, 2, 30));
+    }
 }

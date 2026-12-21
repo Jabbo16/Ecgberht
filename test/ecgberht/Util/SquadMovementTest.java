@@ -18,9 +18,37 @@ public class SquadMovementTest {
         // Global defense overrides REGROUP hold immediately
         assertEquals(Squad.Status.DEFENSE,
                 SquadMovement.resolveStatusWithHysteresis(Squad.Status.REGROUP, Squad.Status.DEFENSE, 5, true));
-        // Entering REGROUP from ATTACK is immediate
+        // Entering REGROUP from ATTACK is immediate via 4-arg default (urgentRetreat=true)
         assertEquals(Squad.Status.REGROUP,
                 SquadMovement.resolveStatusWithHysteresis(Squad.Status.ATTACK, Squad.Status.REGROUP, 2, false));
+
+        // Non-urgent ATTACK -> REGROUP waits for ATTACK_TO_REGROUP_MIN_HOLD_FRAMES (12) to stop 4-8 frame thrashing
+        assertEquals(Squad.Status.ATTACK,
+                SquadMovement.resolveStatusWithHysteresis(Squad.Status.ATTACK, Squad.Status.REGROUP, 6, false, false));
+        assertEquals(Squad.Status.REGROUP,
+                SquadMovement.resolveStatusWithHysteresis(
+                        Squad.Status.ATTACK, Squad.Status.REGROUP, SquadMovement.ATTACK_TO_REGROUP_MIN_HOLD_FRAMES, false, false));
+        // Urgent retreat (medic-only or overwhelming numerical loss) enters REGROUP immediately
+        assertEquals(Squad.Status.REGROUP,
+                SquadMovement.resolveStatusWithHysteresis(Squad.Status.ATTACK, Squad.Status.REGROUP, 2, false, true));
+
+        // Under globalDefense=true, DEFENSE must still hold for DEFENSE_MIN_HOLD_FRAMES before exiting to ATTACK/ADVANCE/IDLE
+        assertEquals(Squad.Status.DEFENSE,
+                SquadMovement.resolveStatusWithHysteresis(Squad.Status.DEFENSE, Squad.Status.ATTACK, 10, true));
+        assertEquals(Squad.Status.DEFENSE,
+                SquadMovement.resolveStatusWithHysteresis(Squad.Status.DEFENSE, Squad.Status.ADVANCE, 10, true));
+        assertEquals(Squad.Status.DEFENSE,
+                SquadMovement.resolveStatusWithHysteresis(Squad.Status.DEFENSE, Squad.Status.IDLE, 10, true));
+        assertEquals(Squad.Status.ATTACK,
+                SquadMovement.resolveStatusWithHysteresis(
+                        Squad.Status.DEFENSE, Squad.Status.ATTACK, SquadMovement.DEFENSE_MIN_HOLD_FRAMES, true));
+
+        // Helper checks for urgent retreat and stop cooldown
+        assertTrue(SquadMovement.isUrgentRetreat(true, false, 3, 0));
+        assertFalse(SquadMovement.isUrgentRetreat(false, true, 10, 10));
+        assertTrue(SquadMovement.isUrgentRetreat(false, true, 4, 8));
+        assertFalse(SquadMovement.shouldIssueStopCommand(105, 100));
+        assertTrue(SquadMovement.shouldIssueStopCommand(106, 100));
     }
 
     @Test

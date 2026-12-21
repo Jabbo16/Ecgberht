@@ -10,25 +10,72 @@ public class SquadMovement {
 
     public static final int REGROUP_MIN_HOLD_FRAMES = 32;
     public static final int ATTACK_MIN_HOLD_FRAMES = 24;
+    public static final int ATTACK_TO_REGROUP_MIN_HOLD_FRAMES = 12;
     public static final int ADVANCE_MIN_HOLD_FRAMES = 12;
     public static final int DEFENSE_MIN_HOLD_FRAMES = 36;
+    public static final int STOP_COMMAND_COOLDOWN_FRAMES = 6;
     public static final int SMALL_SQUAD_MERGE_THRESHOLD = 8;
     public static final int MAX_STRAGGLER_LEAD_PX = 220;
 
     /**
+     * Returns true if a squad should skip the ATTACK -> REGROUP hold window and retreat immediately
+     * (medic-only squad or overwhelming numerical disadvantage).
+     */
+    public static boolean isUrgentRetreat(boolean medicOnly, boolean simLose, int allyCount, int enemyCount) {
+        if (medicOnly) return true;
+        return simLose && enemyCount >= Math.max(4, allyCount * 2);
+    }
+
+    /**
+     * Returns true if enough frames have elapsed since a unit's last BWAPI command before issuing Stop.
+     */
+    public static boolean shouldIssueStopCommand(int frameCount, int lastCommandFrame) {
+        return frameCount - lastCommandFrame >= STOP_COMMAND_COOLDOWN_FRAMES;
+    }
+
+    /**
      * Applies temporal hysteresis to squad status transitions to eliminate 3-12 frame thrashing
      * (REGROUP <-> ATTACK, IDLE <-> ATTACK, DEFENSE <-> IDLE).
-     * Entering DEFENSE or REGROUP is immediate; leaving REGROUP/ATTACK/DEFENSE back to IDLE/ATTACK
-     * waits for its minimum hold window unless globalDefense requires immediate defense.
+     * Preserves 4-argument compatibility where REGROUP entry is immediate.
      */
     public static Squad.Status resolveStatusWithHysteresis(
             Squad.Status previousStatus,
             Squad.Status desiredStatus,
             int framesSinceLastChange,
             boolean globalDefense) {
+        return resolveStatusWithHysteresis(
+                previousStatus, desiredStatus, framesSinceLastChange, globalDefense, true);
+    }
+
+    /**
+     * Applies temporal hysteresis to squad status transitions. When urgentRetreat is false,
+     * ATTACK -> REGROUP waits for ATTACK_TO_REGROUP_MIN_HOLD_FRAMES to damp borderline sim thrashing.
+     * Leaving DEFENSE toward ATTACK/ADVANCE/IDLE always respects DEFENSE_MIN_HOLD_FRAMES, even under globalDefense.
+     */
+    public static Squad.Status resolveStatusWithHysteresis(
+            Squad.Status previousStatus,
+            Squad.Status desiredStatus,
+            int framesSinceLastChange,
+            boolean globalDefense,
+            boolean urgentRetreat) {
         if (desiredStatus == null) return previousStatus != null ? previousStatus : Squad.Status.IDLE;
         if (previousStatus == null || previousStatus == desiredStatus) return desiredStatus;
-        if (desiredStatus == Squad.Status.DEFENSE || desiredStatus == Squad.Status.REGROUP) {
+        if (previousStatus == Squad.Status.DEFENSE
+                && (desiredStatus == Squad.Status.ATTACK
+                        || desiredStatus == Squad.Status.ADVANCE
+                        || desiredStatus == Squad.Status.IDLE)
+                && framesSinceLastChange < DEFENSE_MIN_HOLD_FRAMES) {
+            return Squad.Status.DEFENSE;
+        }
+        if (desiredStatus == Squad.Status.DEFENSE) {
+            return desiredStatus;
+        }
+        if (desiredStatus == Squad.Status.REGROUP) {
+            if (previousStatus == Squad.Status.ATTACK
+                    && !urgentRetreat
+                    && framesSinceLastChange < ATTACK_TO_REGROUP_MIN_HOLD_FRAMES) {
+                return Squad.Status.ATTACK;
+            }
             return desiredStatus;
         }
         if (globalDefense) {
@@ -45,10 +92,6 @@ public class SquadMovement {
         if (previousStatus == Squad.Status.ADVANCE && desiredStatus == Squad.Status.IDLE
                 && framesSinceLastChange < ADVANCE_MIN_HOLD_FRAMES) {
             return Squad.Status.ADVANCE;
-        }
-        if (previousStatus == Squad.Status.DEFENSE && desiredStatus == Squad.Status.IDLE
-                && framesSinceLastChange < DEFENSE_MIN_HOLD_FRAMES) {
-            return Squad.Status.DEFENSE;
         }
         return desiredStatus;
     }
