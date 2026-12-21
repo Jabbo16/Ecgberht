@@ -1,5 +1,9 @@
 package ecgberht.Agents;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 /**
  * Pure, unit-testable tactical decision engine for offensive Vulture Dropship harassment.
  * Controls Dropship production eligibility, safe behind-mineral target scoring,
@@ -11,6 +15,9 @@ public class VultureDropTactics {
     public static final int MIN_HEALTHY_LAUNCH_HP = 115;         // ~77% of 150 HP
     public static final int PICKUP_PARTIAL_LAUNCH_FRAMES = 24 * 10;
     public static final int UNLOAD_RETRY_COOLDOWN_FRAMES = 24;
+    public static final int EDGE_MARGIN_PX = 128;
+    public static final double DIRECT_FLIGHT_MAX_DIST_PX = 768.0;
+    public static final double PERIMETER_WP_REACHED_PX = 224.0;
 
     /**
      * Returns true only when an enemy base is actually confirmed occupied (known depot in BaseManager
@@ -134,5 +141,140 @@ public class VultureDropTactics {
         if (loadedVultures >= 3 && remainingWantedVultures == 0) return true;
         if (loadedVultures >= 3 && pickupElapsedFrames >= 24 * 6) return true;
         return loadedVultures >= 2 && (remainingWantedVultures == 0 || pickupElapsedFrames >= PICKUP_PARTIAL_LAUNCH_FRAMES);
+    }
+
+    /**
+     * Computes a perimeter-hugging waypoint route around the map border (either clockwise or
+     * counter-clockwise) so Dropships avoid flying straight across defended map interiors.
+     */
+    public static List<int[]> computePerimeterRoute(
+            int startX,
+            int startY,
+            int goalX,
+            int goalY,
+            int mapWidthPx,
+            int mapHeightPx,
+            boolean clockwise) {
+        if (Math.hypot(goalX - startX, goalY - startY) <= DIRECT_FLIGHT_MAX_DIST_PX) {
+            return Collections.singletonList(new int[]{goalX, goalY});
+        }
+        int margin = Math.min(EDGE_MARGIN_PX, Math.min(mapWidthPx, mapHeightPx) / 4);
+        int startEdge = nearestEdge(startX, startY, mapWidthPx, mapHeightPx);
+        int goalEdge = nearestEdge(goalX, goalY, mapWidthPx, mapHeightPx);
+        int[] entryEdge = projectToEdge(startX, startY, startEdge, margin, mapWidthPx, mapHeightPx);
+        int[] exitEdge = projectToEdge(goalX, goalY, goalEdge, margin, mapWidthPx, mapHeightPx);
+        int[][] corners = new int[][]{
+                {mapWidthPx - margin, margin},
+                {mapWidthPx - margin, mapHeightPx - margin},
+                {margin, mapHeightPx - margin},
+                {margin, margin}
+        };
+
+        List<int[]> raw = new ArrayList<>();
+        if (Math.hypot(entryEdge[0] - startX, entryEdge[1] - startY) > 200.0) {
+            raw.add(entryEdge);
+        }
+        int cur = startEdge;
+        while (cur != goalEdge) {
+            if (clockwise) {
+                raw.add(corners[cur]);
+                cur = (cur + 1) % 4;
+            } else {
+                int prev = (cur + 3) % 4;
+                raw.add(corners[prev]);
+                cur = prev;
+            }
+        }
+        raw.add(exitEdge);
+        raw.add(new int[]{goalX, goalY});
+
+        List<int[]> dedup = new ArrayList<>();
+        for (int i = 0; i < raw.size(); i++) {
+            int[] wp = raw.get(i);
+            boolean isGoal = (i == raw.size() - 1);
+            if (isGoal || dedup.isEmpty()) {
+                dedup.add(wp);
+            } else {
+                int[] prev = dedup.get(dedup.size() - 1);
+                if (Math.hypot(wp[0] - prev[0], wp[1] - prev[1]) > 200.0) {
+                    dedup.add(wp);
+                }
+            }
+        }
+        return dedup;
+    }
+
+    /**
+     * Sums Euclidean segment lengths from (startX, startY) through all waypoints.
+     */
+    public static double computeRouteLength(int startX, int startY, List<int[]> waypoints) {
+        if (waypoints == null || waypoints.isEmpty()) return 0.0;
+        double total = 0.0;
+        int prevX = startX;
+        int prevY = startY;
+        for (int[] wp : waypoints) {
+            if (wp == null || wp.length < 2) continue;
+            total += Math.hypot(wp[0] - prevX, wp[1] - prevY);
+            prevX = wp[0];
+            prevY = wp[1];
+        }
+        return total;
+    }
+
+    /**
+     * Lower-is-better perimeter route score balancing cumulative air threat and flight distance.
+     */
+    public static double scorePerimeterRoute(double totalAirThreat, double totalDistancePx) {
+        return totalAirThreat * 120.0 + totalDistancePx;
+    }
+
+    /**
+     * Chooses between clockwise and counter-clockwise perimeter routes by minimizing scorePerimeterRoute.
+     */
+    public static List<int[]> chooseSaferPerimeterRoute(
+            int startX,
+            int startY,
+            List<int[]> cwRoute,
+            double cwThreat,
+            List<int[]> ccwRoute,
+            double ccwThreat) {
+        boolean cwEmpty = cwRoute == null || cwRoute.isEmpty();
+        boolean ccwEmpty = ccwRoute == null || ccwRoute.isEmpty();
+        if (cwEmpty && ccwEmpty) return Collections.emptyList();
+        if (cwEmpty) return ccwRoute;
+        if (ccwEmpty) return cwRoute;
+        double cwScore = scorePerimeterRoute(cwThreat, computeRouteLength(startX, startY, cwRoute));
+        double ccwScore = scorePerimeterRoute(ccwThreat, computeRouteLength(startX, startY, ccwRoute));
+        return cwScore <= ccwScore ? cwRoute : ccwRoute;
+    }
+
+    private static int nearestEdge(int x, int y, int mapWidthPx, int mapHeightPx) {
+        int[] dists = new int[]{y, mapWidthPx - x, mapHeightPx - y, x};
+        int bestEdge = 0;
+        for (int e = 1; e < 4; e++) {
+            if (dists[e] < dists[bestEdge]) {
+                bestEdge = e;
+            }
+        }
+        return bestEdge;
+    }
+
+    private static int[] projectToEdge(int x, int y, int edge, int margin, int mapWidthPx, int mapHeightPx) {
+        int maxX = Math.max(margin, mapWidthPx - margin);
+        int maxY = Math.max(margin, mapHeightPx - margin);
+        switch (edge) {
+            case 0:
+                return new int[]{clampInt(x, margin, maxX), margin};
+            case 1:
+                return new int[]{maxX, clampInt(y, margin, maxY)};
+            case 2:
+                return new int[]{clampInt(x, margin, maxX), maxY};
+            default:
+                return new int[]{margin, clampInt(y, margin, maxY)};
+        }
+    }
+
+    private static int clampInt(int v, int lo, int hi) {
+        return Math.max(lo, Math.min(hi, v));
     }
 }

@@ -1160,6 +1160,48 @@ public class ThreatMap {
         return 64;
     }
 
+    /**
+     * Samples effective air threat + inferred air danger every 96px along the segment from -> to.
+     */
+    public double sampleSegmentAirThreat(Position from, Position to, boolean safelyCloaked) {
+        if (from == null || to == null) return 0.0;
+        double dist = Math.hypot(to.getX() - from.getX(), to.getY() - from.getY());
+        if (dist < 1e-6) {
+            int tx = clamp(from.getX() / 32, 0, width - 1);
+            int ty = clamp(from.getY() / 32, 0, height - 1);
+            return getEffectiveThreat(tx, ty, true, safelyCloaked)
+                    + (safelyCloaked ? 0.0 : inferredAirDanger[tx][ty] * 4.0);
+        }
+        int steps = Math.max(1, (int) Math.ceil(dist / 96.0));
+        double total = 0.0;
+        for (int i = 0; i <= steps; i++) {
+            double t = (double) i / steps;
+            int px = (int) Math.round(from.getX() + (to.getX() - from.getX()) * t);
+            int py = (int) Math.round(from.getY() + (to.getY() - from.getY()) * t);
+            int tx = clamp(px / 32, 0, width - 1);
+            int ty = clamp(py / 32, 0, height - 1);
+            total += getEffectiveThreat(tx, ty, true, safelyCloaked)
+                    + (safelyCloaked ? 0.0 : inferredAirDanger[tx][ty] * 4.0);
+        }
+        return total;
+    }
+
+    /**
+     * Samples cumulative air threat along a polyline starting at {@code start} through {@code waypoints}.
+     */
+    public double sampleRouteAirThreat(Position start, List<int[]> waypoints, boolean safelyCloaked) {
+        if (start == null || waypoints == null || waypoints.isEmpty()) return 0.0;
+        double total = 0.0;
+        Position prev = start;
+        for (int[] wp : waypoints) {
+            if (wp == null || wp.length < 2) continue;
+            Position next = new Position(wp[0], wp[1]);
+            total += sampleSegmentAirThreat(prev, next, safelyCloaked);
+            prev = next;
+        }
+        return total;
+    }
+
     public TilePosition toTile(Position pos) {
         return new TilePosition(clamp(pos.getX() / 32, 0, width - 1), clamp(pos.getY() / 32, 0, height - 1));
     }

@@ -1,7 +1,12 @@
 package ecgberht.Agents;
 
 import ecgberht.Agents.VultureDropTactics.TrainDropContext;
+import ecgberht.Util.ThreatMap;
 import org.junit.jupiter.api.Test;
+import org.openbw.bwapi4j.Position;
+
+import java.util.Collections;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -83,5 +88,64 @@ public class VultureDropTacticsTest {
         assertFalse(VultureDropTactics.shouldIssueUnloadCommand(true, false, 510, 500, 490),
                 "Must wait UNLOAD_RETRY_COOLDOWN_FRAMES (24f) before retrying unloadAll");
         assertTrue(VultureDropTactics.shouldIssueUnloadCommand(true, false, 530, 500, 500));
+    }
+
+    @Test
+    void perimeterRoute_crossMapFlightsHugMapEdgesNeverCenter() {
+        int w = 4096;
+        int h = 4096;
+        for (boolean cw : new boolean[]{true, false}) {
+            List<int[]> route = VultureDropTactics.computePerimeterRoute(400, 400, 3700, 3700, w, h, cw);
+            assertTrue(route.size() >= 3, "Cross-map route should include edge/corner waypoints before goal");
+            int[] last = route.get(route.size() - 1);
+            assertArrayEquals(new int[]{3700, 3700}, last);
+            for (int i = 0; i < route.size() - 1; i++) {
+                int x = route.get(i)[0];
+                int y = route.get(i)[1];
+                int minEdgeDist = Math.min(Math.min(x, w - x), Math.min(y, h - y));
+                assertTrue(minEdgeDist <= 160,
+                        "Intermediate waypoint (" + x + "," + y + ") must hug perimeter, edgeDist=" + minEdgeDist);
+                boolean inCenterBox = x > 1024 && x < 3072 && y > 1024 && y < 3072;
+                assertFalse(inCenterBox, "Intermediate waypoint must never cut through map center");
+            }
+        }
+    }
+
+    @Test
+    void perimeterRoute_shortHopsReturnSingletonGoalDirectly() {
+        List<int[]> shortHop = VultureDropTactics.computePerimeterRoute(400, 400, 900, 700, 4096, 4096, true);
+        assertEquals(1, shortHop.size());
+        assertArrayEquals(new int[]{900, 700}, shortHop.get(0));
+
+        List<int[]> boundaryHop = VultureDropTactics.computePerimeterRoute(0, 0, 768, 0, 4096, 4096, false);
+        assertEquals(1, boundaryHop.size());
+        assertArrayEquals(new int[]{768, 0}, boundaryHop.get(0));
+    }
+
+    @Test
+    void chooseSaferPerimeterRoute_prefersCleanerPerimeterOverShorterHighThreatPerimeter() {
+        int startX = 400;
+        int startY = 400;
+        List<int[]> cwRoute = VultureDropTactics.computePerimeterRoute(startX, startY, 3700, 3700, 4096, 4096, true);
+        List<int[]> ccwRoute = VultureDropTactics.computePerimeterRoute(startX, startY, 3700, 3700, 4096, 4096, false);
+
+        // Make CW (normally shorter or equal) heavily defended along its edge via ThreatMap
+        ThreatMap map = new ThreatMap(128, 128);
+        map.stampAirThreat(64, 4, 288, 22.0); // Top-edge turret cluster blocking CW route
+        double cwThreat = map.sampleRouteAirThreat(new Position(startX, startY), cwRoute, false);
+        double ccwThreat = map.sampleRouteAirThreat(new Position(startX, startY), ccwRoute, false);
+
+        assertTrue(cwThreat > 20.0);
+        assertEquals(0.0, ccwThreat, 1e-6);
+
+        List<int[]> chosen = VultureDropTactics.chooseSaferPerimeterRoute(
+                startX, startY, cwRoute, cwThreat, ccwRoute, ccwThreat);
+        assertEquals(ccwRoute, chosen, "Must pick cleaner CCW perimeter over high-threat CW perimeter");
+
+        // Null/empty safety
+        assertEquals(ccwRoute, VultureDropTactics.chooseSaferPerimeterRoute(
+                startX, startY, Collections.emptyList(), 0.0, ccwRoute, 10.0));
+        assertTrue(VultureDropTactics.chooseSaferPerimeterRoute(
+                startX, startY, null, 0.0, Collections.emptyList(), 0.0).isEmpty());
     }
 }

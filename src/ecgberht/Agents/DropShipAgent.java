@@ -11,7 +11,9 @@ import org.openbw.bwapi4j.unit.MobileUnit;
 import org.openbw.bwapi4j.unit.Unit;
 import org.openbw.bwapi4j.unit.Worker;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
@@ -42,6 +44,9 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private ThreatMap.SafePathResult cachedPath = null;
     private Position cachedGoal = null;
     private int lastPathFrame = -100;
+    private List<Position> edgeWaypoints = new ArrayList<>();
+    private int edgeWaypointIdx = 0;
+    private Position edgeRouteGoal = null;
 
     public DropShipAgent(Unit unit) {
         super(unit);
@@ -88,6 +93,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         this.pickupStartFrame = getGs().frameCount;
         this.cachedPath = null;
         this.cachedGoal = null;
+        clearEdgeRoute();
         for (VultureAgent va : vultures) {
             if (va == null || va.unit == null || !va.unit.exists()) continue;
             va.assignedDropShip = this;
@@ -103,6 +109,13 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         this.target = target;
         this.cachedPath = null;
         this.cachedGoal = null;
+        clearEdgeRoute();
+    }
+
+    private void clearEdgeRoute() {
+        edgeWaypoints.clear();
+        edgeWaypointIdx = 0;
+        edgeRouteGoal = null;
     }
 
     public boolean isBusyWithVultureDrop() {
@@ -247,6 +260,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                     target = findWalkableUnloadPosition(homeAnchor, 0);
                     cachedPath = null;
                     cachedGoal = null;
+                    clearEdgeRoute();
                     dropStartFrame = -1;
                     unloadAttempts = 0;
                     status = Status.RETREAT;
@@ -375,7 +389,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
 
     private void moving(ThreatMap threatMap) {
         if (target == null) return;
-        if (role == Role.VULTURE_HARASS && threatMap != null) {
+        if (threatMap != null) {
             navigateSafelyWithThreatMap(threatMap, target);
             return;
         }
@@ -392,12 +406,45 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             UtilMicro.moveExact(unit, goal);
             return;
         }
-        boolean goalChanged = cachedGoal == null || cachedGoal.getDistance(goal) > 160;
-        if (cachedPath == null || goalChanged || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
+        if (edgeRouteGoal == null || edgeRouteGoal.getDistance(goal) > 160 || edgeWaypoints.isEmpty()) {
+            org.openbw.bwapi4j.BWMap bwMap = getGs().getGame() != null ? getGs().getGame().getBWMap() : null;
+            int mapWidthPx = bwMap != null ? bwMap.mapWidth() * 32 : threatMap.width * 32;
+            int mapHeightPx = bwMap != null ? bwMap.mapHeight() * 32 : threatMap.height * 32;
+            List<int[]> cwRoute = VultureDropTactics.computePerimeterRoute(
+                    myPos.getX(), myPos.getY(), goal.getX(), goal.getY(), mapWidthPx, mapHeightPx, true);
+            List<int[]> ccwRoute = VultureDropTactics.computePerimeterRoute(
+                    myPos.getX(), myPos.getY(), goal.getX(), goal.getY(), mapWidthPx, mapHeightPx, false);
+            double cwThreat = threatMap.sampleRouteAirThreat(myPos, cwRoute, false);
+            double ccwThreat = threatMap.sampleRouteAirThreat(myPos, ccwRoute, false);
+            List<int[]> chosen = VultureDropTactics.chooseSaferPerimeterRoute(
+                    myPos.getX(), myPos.getY(), cwRoute, cwThreat, ccwRoute, ccwThreat);
+            edgeWaypoints.clear();
+            for (int[] wp : chosen) {
+                if (wp == null || wp.length < 2) continue;
+                Position pos = new Position(wp[0], wp[1]);
+                edgeWaypoints.add(bwMap != null ? Util.cropPosition(pos) : pos);
+            }
+            if (edgeWaypoints.isEmpty()) {
+                edgeWaypoints.add(goal);
+            }
+            edgeWaypointIdx = 0;
+            edgeRouteGoal = goal;
+            cachedPath = null;
+            cachedGoal = null;
+        }
+        while (edgeWaypointIdx < edgeWaypoints.size() - 1
+                && myPos.getDistance(edgeWaypoints.get(edgeWaypointIdx)) <= VultureDropTactics.PERIMETER_WP_REACHED_PX) {
+            edgeWaypointIdx++;
+        }
+        Position legGoal = edgeWaypoints.get(edgeWaypointIdx);
+        if (cachedPath == null
+                || cachedGoal == null
+                || cachedGoal.getDistance(legGoal) > 120
+                || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
             TilePosition s = threatMap.toTile(myPos);
-            TilePosition g = threatMap.toTile(goal);
-            cachedPath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), true, false, 5.5, true);
-            cachedGoal = goal;
+            TilePosition g = threatMap.toTile(legGoal);
+            cachedPath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), true, false, 8.0, true);
+            cachedGoal = legGoal;
             lastPathFrame = actualFrame;
         }
         if (cachedPath != null && cachedPath.reachable) {
@@ -407,7 +454,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 return;
             }
         }
-        UtilMicro.move(unit, goal);
+        Position steer = threatMap.computeSafeSteering(myPos, legGoal, true, false, 0.35, 160);
+        UtilMicro.move(unit, steer != null ? steer : legGoal);
     }
 
     private void picking() {
@@ -479,6 +527,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         Position homeAnchor = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
         if (target == null || target.getDistance(homeAnchor) > 320) {
             target = hasAnyLoadedCargo() ? findWalkableUnloadPosition(homeAnchor, 0) : homeAnchor;
+            clearEdgeRoute();
         }
         // Once close to home with cargo, unload cleanly instead of overwriting MoveUnload with Move!
         if (hasAnyLoadedCargo() && Util.broodWarDistance(unit.getPosition(), target) <= 160) {
@@ -488,7 +537,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             }
             return;
         }
-        if (role == Role.VULTURE_HARASS && threatMap != null) {
+        if (threatMap != null) {
             navigateSafelyWithThreatMap(threatMap, target);
         } else if (unit.getPosition().getDistance(target) <= 180) {
             UtilMicro.moveExact(unit, target);
@@ -523,6 +572,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 cargoWanted.clear();
                 pickingUp = null;
                 target = null;
+                clearEdgeRoute();
                 return Status.IDLE;
             }
             if (!cargoWanted.isEmpty() && unit.getSpaceRemaining() > 0) return Status.PICKING;
@@ -544,6 +594,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 unloadAttempts = 0;
                 Position home = getGs().getNearestCC(myUnit.getPosition(), false);
                 target = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
+                clearEdgeRoute();
                 return Status.RETREAT;
             }
             int maxDropFrames = role == Role.ISLAND_EXPANSION ? 24 * 12 : 24 * 6;
@@ -556,6 +607,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 target = findWalkableUnloadPosition(homeAnchor, 0);
                 cachedPath = null;
                 cachedGoal = null;
+                clearEdgeRoute();
                 return Status.RETREAT;
             }
             return Status.DROP;
@@ -569,6 +621,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 target = null;
                 cachedPath = null;
                 cachedGoal = null;
+                clearEdgeRoute();
                 unloadAttempts = 0;
                 return Status.IDLE;
             }
