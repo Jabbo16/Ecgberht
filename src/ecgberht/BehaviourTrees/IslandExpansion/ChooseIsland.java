@@ -22,7 +22,10 @@ public class ChooseIsland extends BrainAction {
             double distMax = Double.MAX_VALUE;
             Position drop = gameState.mil.chosenDropShip.unit.getPosition();
             for (Base b : gameState.islandBases) {
-                if (!gameState.isIslandBaseEligible(b)) continue;
+                if (!gameState.isIslandBaseEligible(b)
+                        || !GameState.shouldSendNewDropshipWorkerToIsland(gameState.countWorkersOnIsland(b))) {
+                    continue;
+                }
                 double dist = Util.broodWarDistance(b.getLocation().toPosition(), drop);
                 if (dist < distMax) {
                     distMax = dist;

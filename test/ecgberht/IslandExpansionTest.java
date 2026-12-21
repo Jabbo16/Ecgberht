@@ -7,6 +7,7 @@ import ecgberht.BehaviourTrees.Training.ChooseSituationalUnit;
 import ecgberht.Modules.MacroManager;
 import ecgberht.Modules.MacroManager.MacroContext;
 import org.junit.jupiter.api.Test;
+import org.openbw.bwapi4j.type.Order;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -118,5 +119,32 @@ public class IslandExpansionTest {
         ctx.myBases = 2;
         ctx.islandExpand = false;
         assertFalse(macro.shouldPauseTrainingForExpand(ctx));
+    }
+
+    @Test
+    void shouldSendNewDropshipWorkerToIsland_onlyWhenNoWorkersOnIsland() {
+        assertTrue(GameState.shouldSendNewDropshipWorkerToIsland(0));
+        assertFalse(GameState.shouldSendNewDropshipWorkerToIsland(1));
+        assertFalse(GameState.shouldSendNewDropshipWorkerToIsland(2));
+        assertFalse(GameState.shouldSendNewDropshipWorkerToIsland(3));
+    }
+
+    @Test
+    void shouldStopWorkerAfterClearingMinerals_checksMiningOrdersAndCooldown() {
+        // Active mineral orders with frame delta >= 8 -> true
+        assertTrue(CheckBlockingMinerals.shouldStopWorkerAfterClearingMinerals(Order.ReturnMinerals, 108, 100));
+        assertTrue(CheckBlockingMinerals.shouldStopWorkerAfterClearingMinerals(Order.MoveToMinerals, 120, 100));
+        assertTrue(CheckBlockingMinerals.shouldStopWorkerAfterClearingMinerals(Order.MiningMinerals, 108, 100));
+        assertTrue(CheckBlockingMinerals.shouldStopWorkerAfterClearingMinerals(Order.WaitForMinerals, 150, 100));
+
+        // Cooldown delta < 8 -> false
+        assertFalse(CheckBlockingMinerals.shouldStopWorkerAfterClearingMinerals(Order.ReturnMinerals, 107, 100));
+        assertFalse(CheckBlockingMinerals.shouldStopWorkerAfterClearingMinerals(Order.MiningMinerals, 100, 100));
+
+        // Non-mineral orders or null -> false
+        assertFalse(CheckBlockingMinerals.shouldStopWorkerAfterClearingMinerals(Order.PlayerGuard, 120, 100));
+        assertFalse(CheckBlockingMinerals.shouldStopWorkerAfterClearingMinerals(Order.Move, 120, 100));
+        assertFalse(CheckBlockingMinerals.shouldStopWorkerAfterClearingMinerals(Order.PlaceBuilding, 120, 100));
+        assertFalse(CheckBlockingMinerals.shouldStopWorkerAfterClearingMinerals(null, 120, 100));
     }
 }

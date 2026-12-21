@@ -54,13 +54,18 @@ tasks {
     task fatJar(type: Jar) {
         archiveBaseName = 'Ecgberht'
         from('src/') {
-            include  '*.mp3'
+            include '*.mp3'
         }
+        from(file('BWAPI4JBridge.dll'))
         manifest {
             attributes 'Main-Class': 'ecgberht.Ecgberht'
         }
-        from { configurations.compile.collect { it.isDirectory() ? it : zipTree(it) } }
-        from { configurations.compileClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+        from({ configurations.compile.collect { it.isDirectory() ? it : zipTree(it) } }) {
+            exclude 'BWAPI4JBridge.dll'
+        }
+        from({ configurations.compileClasspath.collect { it.isDirectory() ? it : zipTree(it) } }) {
+            exclude 'BWAPI4JBridge.dll'
+        }
         with jar
     }
     fatJar.dependsOn copyConfig

@@ -34,15 +34,22 @@ public class CheckIslands extends BrainAction {
             }
             for (Base b : gameState.islandBases) {
                 if (!gameState.isIslandBaseEligible(b)) continue;
-                // Reuse an SCV already stranded/idle on this island instead of sending a second Dropship/SCV
+                // Pass 1: reuse an SCV already stranded/idle on this island instead of sending a second Dropship/SCV
                 Worker stranded = gameState.findAvailableWorkerOnIsland(b);
                 if (stranded != null) {
                     gameState.workerIdle.remove(stranded);
                     gameState.chosenIsland = b;
                     gameState.chosenWorkerDrop = stranded;
                     gameState.mil.chosenDropShip = null;
+                    return BrainStatus.SUCCESS;
                 }
-                return BrainStatus.SUCCESS;
+            }
+            for (Base b : gameState.islandBases) {
+                if (!gameState.isIslandBaseEligible(b)) continue;
+                // Pass 2: only send a new Dropship worker if the eligible island has no live SCVs already on it
+                if (GameState.shouldSendNewDropshipWorkerToIsland(gameState.countWorkersOnIsland(b))) {
+                    return BrainStatus.SUCCESS;
+                }
             }
             gameState.mil.chosenDropShip = null;
             gameState.chosenWorker = null;

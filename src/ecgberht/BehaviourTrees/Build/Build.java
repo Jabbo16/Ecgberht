@@ -389,7 +389,29 @@ public class Build extends BrainAction {
         }
     }
 
+    private bwem.Area getAreaWithFallback(TilePosition tp) {
+        if (tp == null || gameState.bwem == null || gameState.bwem.getMap() == null
+                || !gameState.getGame().getBWMap().isValidPosition(tp)) {
+            return null;
+        }
+        bwem.Area area = gameState.bwem.getMap().getArea(tp);
+        return area != null ? area : gameState.bwem.getMap().getNearestArea(tp);
+    }
+
     private void nudgeBuilderWalkable(SCV chosen, Position realEnd, UnitType type) {
+        bwem.Area requiredIslandArea = null;
+        if (type == UnitType.Terran_Command_Center && gameState.bwem != null && gameState.bwem.getMap() != null
+                && gameState.islandBases != null && !gameState.islandBases.isEmpty()) {
+            bwem.Area scvArea = chosen != null ? getAreaWithFallback(chosen.getTilePosition()) : null;
+            bwem.Area endArea = realEnd != null ? getAreaWithFallback(realEnd.toTilePosition()) : null;
+            for (bwem.Base b : gameState.islandBases) {
+                if (b == null || b.getArea() == null) continue;
+                if (b.getArea().equals(scvArea) || b.getArea().equals(endArea)) {
+                    requiredIslandArea = b.getArea();
+                    break;
+                }
+            }
+        }
         int[] dirsX = {1, -1, 0, 0, 1, -1, 1, -1};
         int[] dirsY = {0, 0, 1, -1, 1, 1, -1, -1};
         for (int d = 0; d < dirsX.length; d++) {
@@ -398,6 +420,10 @@ public class Build extends BrainAction {
                     realEnd.getY() + dirsY[d] * (type.tileHeight() * 16 + 32)));
             if (gameState.getGame().getBWMap().isValidPosition(nudge)
                     && gameState.getGame().getBWMap().isWalkable(nudge.toWalkPosition())) {
+                if (requiredIslandArea != null) {
+                    bwem.Area nudgeArea = getAreaWithFallback(nudge.toTilePosition());
+                    if (!requiredIslandArea.equals(nudgeArea)) continue;
+                }
                 chosen.move(nudge);
                 return;
             }

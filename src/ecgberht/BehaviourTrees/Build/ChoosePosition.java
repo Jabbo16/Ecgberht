@@ -370,15 +370,25 @@ public class ChoosePosition extends BrainAction {
                         return BrainStatus.FAILURE;
                     }
                 } else if (!gameState.islandBases.isEmpty() && gameState.islandCCs.size() < gameState.islandBases.size()) {
-                    Base unbuiltIsland = null;
+                    boolean hasStrandedIslandWorker = false;
                     for (Base b : gameState.islandBases) {
-                        if (gameState.isIslandBaseEligible(b)) {
-                            unbuiltIsland = b;
+                        if (!gameState.isIslandBaseEligible(b)) continue;
+                        if (gameState.findAvailableWorkerOnIsland(b) != null) {
+                            hasStrandedIslandWorker = true;
                             break;
                         }
                     }
-                    if (unbuiltIsland != null) {
-                        boolean hasStrandedIslandWorker = gameState.findAvailableWorkerOnIsland(unbuiltIsland) != null;
+                    boolean hasUnstaffedIsland = false;
+                    if (!hasStrandedIslandWorker) {
+                        for (Base b : gameState.islandBases) {
+                            if (!gameState.isIslandBaseEligible(b)) continue;
+                            if (GameState.shouldSendNewDropshipWorkerToIsland(gameState.countWorkersOnIsland(b))) {
+                                hasUnstaffedIsland = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (hasStrandedIslandWorker || hasUnstaffedIsland) {
                         boolean hasIdleDropship = false;
                         for (Agent u : gameState.mil.agents.values()) {
                             if (u instanceof DropShipAgent && u.statusToString().equals("IDLE")
@@ -391,7 +401,7 @@ public class ChoosePosition extends BrainAction {
                                 hasSafeUntakenLandBase,
                                 gameState.CCs.size(),
                                 hasStrandedIslandWorker,
-                                hasIdleDropship)) {
+                                hasIdleDropship && hasUnstaffedIsland)) {
                             gameState.islandExpand = true;
                             gameState.chosenToBuild = UnitType.None;
                             return BrainStatus.FAILURE;

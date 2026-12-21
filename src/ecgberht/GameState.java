@@ -2041,26 +2041,51 @@ public class GameState {
         return false;
     }
 
-    public Worker findAvailableWorkerOnIsland(Base island) {
-        if (island == null || island.getArea() == null) return null;
-        Area islandArea = island.getArea();
-        for (Worker w : workerIdle) {
-            if (w == null || !w.exists() || w.getTransport() != null) continue;
-            Area wArea = bwem.getMap().getArea(w.getTilePosition());
-            if (wArea != null && wArea.equals(islandArea)) return w;
+    boolean isWorkerOnIsland(Worker w, Base island) {
+        if (w == null || !w.exists() || w.getTransport() != null || island == null) return false;
+        if (island.getArea() != null && bwem != null && bwem.getMap() != null
+                && bw != null && bw.getBWMap() != null) {
+            TilePosition wTile = w.getTilePosition();
+            if (wTile != null && bw.getBWMap().isValidPosition(wTile)) {
+                Area wArea = bwem.getMap().getArea(wTile);
+                if (wArea == null) wArea = bwem.getMap().getNearestArea(wTile);
+                if (island.getArea().equals(wArea)) return true;
+            }
         }
+        return island.getCenter() != null && w.getPosition() != null
+                && w.getPosition().getDistance(island.getCenter()) <= 384.0;
+    }
+
+    public Worker findAvailableWorkerOnIsland(Base island) {
+        if (island == null) return null;
+        for (Worker w : workerIdle) {
+            if (isWorkerOnIsland(w, island)) return w;
+        }
+        if (bw == null || self == null) return null;
         for (Unit u : bw.getUnits(self)) {
             if (!(u instanceof SCV) || !u.exists()) continue;
             SCV scv = (SCV) u;
-            if (scv.getTransport() != null) continue;
             if (eco.workerBuild.containsKey(scv) || eco.workerTask.containsKey(scv)
                     || eco.workerMining.containsKey(scv) || eco.workerGas.containsKey(scv)
                     || eco.repairerTask.containsKey(scv) || eco.workerDefenders.containsKey(scv)) continue;
             if (scv.equals(chosenScout) || scv.equals(chosenWorkerDrop)) continue;
-            Area wArea = bwem.getMap().getArea(scv.getTilePosition());
-            if (wArea != null && wArea.equals(islandArea)) return scv;
+            if (isWorkerOnIsland(scv, island)) return scv;
         }
         return null;
+    }
+
+    public int countWorkersOnIsland(Base island) {
+        if (island == null || bw == null || self == null) return 0;
+        int count = 0;
+        for (Unit u : bw.getUnits(self)) {
+            if (!(u instanceof SCV)) continue;
+            if (isWorkerOnIsland((SCV) u, island)) count++;
+        }
+        return count;
+    }
+
+    public static boolean shouldSendNewDropshipWorkerToIsland(int existingWorkersOnIsland) {
+        return existingWorkersOnIsland == 0;
     }
 
     public void initMineralWalkPatches() {

@@ -5,6 +5,7 @@ import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
 import org.openbw.bwapi4j.TilePosition;
+import org.openbw.bwapi4j.type.Order;
 import org.openbw.bwapi4j.type.UnitType;
 import org.openbw.bwapi4j.unit.MineralPatch;
 import org.openbw.bwapi4j.unit.Worker;
@@ -21,6 +22,17 @@ public class CheckBlockingMinerals extends BrainAction {
             int lastCommandFrame,
             boolean alreadyTargetingSamePatch) {
         return !alreadyTargetingSamePatch && (frameCount - lastCommandFrame >= 8);
+    }
+
+    public static boolean shouldStopWorkerAfterClearingMinerals(
+            Order currentOrder,
+            int frameCount,
+            int lastCommandFrame) {
+        if (currentOrder == null || frameCount - lastCommandFrame < 8) return false;
+        return currentOrder == Order.ReturnMinerals
+                || currentOrder == Order.MoveToMinerals
+                || currentOrder == Order.MiningMinerals
+                || currentOrder == Order.WaitForMinerals;
     }
 
     @Override
@@ -56,9 +68,8 @@ public class CheckBlockingMinerals extends BrainAction {
                 }
                 return BrainStatus.FAILURE;
             }
-            // If SCV just finished mining a blocking mineral, stop ReturnMinerals order before building CC
-            if ((scv.isGatheringMinerals() || scv.isCarryingMinerals())
-                    && scv.getLastCommandFrame() != gameState.frameCount) {
+            // If SCV just finished mining a blocking mineral, stop ReturnMinerals/mining order before building CC
+            if (shouldStopWorkerAfterClearingMinerals(scv.getOrder(), gameState.frameCount, scv.getLastCommandFrame())) {
                 scv.stop(false);
             }
             return BrainStatus.SUCCESS;
