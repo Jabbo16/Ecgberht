@@ -70,7 +70,7 @@ public class ChooseWraith extends BrainAction {
             if (!gameState.tech.Ps.isEmpty()
                     && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Wraith)
                     && !gameState.macro.shouldSaveGasForCriticalTech(gameState)) {
-                boolean isIsland = !gameState.islandBases.isEmpty();
+                boolean isIsland = gameState.isPureIslandMap();
                 String stratName = gameState.getStrat() != null ? gameState.getStrat().name : "";
                 boolean urgentVesselThreat = IntelligenceAgency.enemyHasType(
                         UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives,

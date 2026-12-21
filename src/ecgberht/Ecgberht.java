@@ -1235,7 +1235,7 @@ public class Ecgberht implements BWEventListener {
                                     else if (gs.mainChoke != null) gs.mil.defendPosition = gs.mainChoke.getCenter().toPosition();
                                 }
                                 if (!gs.islandBases.isEmpty()) {
-                                    Base ccBase = Util.getClosestBaseLocation(arg0.getPosition());
+                                    Base ccBase = Util.getClosestBaseLocation(gs.eco.workerBuild.get(arg0).second.toPosition());
                                     if (ccBase != null && gs.islandBases.contains(ccBase)) gs.islandExpand = false;
                                 }
                             }
@@ -1334,7 +1334,11 @@ public class Ecgberht implements BWEventListener {
                             if (u.equals(arg0)) {
                                 gs.removeResources(arg0);
                                 if (u.getAddon() != null) gs.tech.CSs.remove(u.getAddon());
-                                gs.islandCCs.remove(Util.getClosestBaseLocation(arg0.getPosition()));
+                                Base destroyedIsland = Util.getClosestBaseLocation(arg0.getPosition());
+                                if (destroyedIsland != null) {
+                                    BuildingMap.markDestroyedCCBase(destroyedIsland.getLocation(), gs.frameCount, 24 * 60 * 3);
+                                    gs.islandCCs.remove(destroyedIsland);
+                                }
                                 break;
                             }
                         }

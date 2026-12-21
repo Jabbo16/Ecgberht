@@ -16,6 +16,13 @@ public class CheckBlockingMinerals extends BrainAction {
         super(name, gh);
     }
 
+    public static boolean canIssueBlockingMineralGather(
+            int frameCount,
+            int lastCommandFrame,
+            boolean alreadyTargetingSamePatch) {
+        return !alreadyTargetingSamePatch && (frameCount - lastCommandFrame >= 8);
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -43,12 +50,15 @@ public class CheckBlockingMinerals extends BrainAction {
                 }
             }
             if (chosen != null) {
-                if (scv.getOrderTarget() != null && scv.getOrderTarget().equals(chosen)) return BrainStatus.FAILURE;
-                scv.gather(chosen);
+                boolean alreadyTargetingSamePatch = scv.getOrderTarget() != null && scv.getOrderTarget().equals(chosen);
+                if (canIssueBlockingMineralGather(gameState.frameCount, scv.getLastCommandFrame(), alreadyTargetingSamePatch)) {
+                    scv.gather(chosen);
+                }
                 return BrainStatus.FAILURE;
             }
             // If SCV just finished mining a blocking mineral, stop ReturnMinerals order before building CC
-            if (scv.isGatheringMinerals() && scv.getLastCommandFrame() != gameState.frameCount) {
+            if ((scv.isGatheringMinerals() || scv.isCarryingMinerals())
+                    && scv.getLastCommandFrame() != gameState.frameCount) {
                 scv.stop(false);
             }
             return BrainStatus.SUCCESS;

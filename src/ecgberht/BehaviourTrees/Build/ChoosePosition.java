@@ -49,13 +49,13 @@ public class ChoosePosition extends BrainAction {
         return true;
     }
 
-    private boolean hasEnemyBuildingOnBaseFootprint(TilePosition baseTile) {
-        if (baseTile == null || gameState.unitStorage == null) return false;
+    public static boolean hasEnemyBuildingOnBaseFootprint(GameState gs, TilePosition baseTile) {
+        if (baseTile == null || gs == null || gs.unitStorage == null) return false;
         int bx = baseTile.getX();
         int by = baseTile.getY();
         int bw = UnitType.Terran_Command_Center.tileWidth();
         int bh = UnitType.Terran_Command_Center.tileHeight();
-        for (UnitInfo ui : gameState.unitStorage.getEnemyUnits().values()) {
+        for (UnitInfo ui : gs.unitStorage.getEnemyUnits().values()) {
             if (ui == null || ui.unitType == null || !ui.unitType.isBuilding() || !ui.lastPositionValid) continue;
             TilePosition ut = ui.visible && ui.tileposition != null ? ui.tileposition : ui.lastTileposition;
             if (ut == null) continue;
@@ -67,6 +67,70 @@ public class ChoosePosition extends BrainAction {
             if (overlaps) return true;
         }
         return false;
+    }
+
+    private boolean hasEnemyBuildingOnBaseFootprint(TilePosition baseTile) {
+        return hasEnemyBuildingOnBaseFootprint(gameState, baseTile);
+    }
+
+    /**
+     * Decides whether to expand to an island instead of a land base.
+     * Prefers land bases on hybrid maps until 3 land CCs are owned (or no safe land base remains).
+     */
+    public static boolean shouldPreferIslandExpansionOverLand(
+            boolean hasSafeUntakenLandBase,
+            int ownedLandCCs,
+            boolean hasStrandedIslandWorker,
+            boolean hasIdleDropship) {
+        if (!hasIdleDropship && !hasStrandedIslandWorker) return false;
+        if (!hasSafeUntakenLandBase) return true;
+        return ownedLandCCs >= 3;
+    }
+
+    private List<Base> findValidLandExpansionBases(TilePosition main) {
+        List<Base> valid = new ArrayList<>();
+        for (Base b : gameState.BLs) {
+            if (!gameState.CCs.containsKey(b)
+                    && !ecgberht.BuildingMap.isPlacementBlacklisted(
+                            b.getLocation(), UnitType.Terran_Command_Center, gameState.frameCount)
+                    && Util.isConnected(b.getLocation(), main)) {
+                valid.add(b);
+            }
+        }
+        List<Base> remove = new ArrayList<>();
+        for (Base b : valid) {
+            boolean isNatBase = gameState.naturalArea != null && gameState.naturalArea.equals(b.getArea());
+            boolean isVisible = gameState.getGame().getBWMap().isVisible(b.getLocation());
+            boolean isBuildable = !isVisible || gameState.getGame().getBWMap().isBuildable(b.getLocation(), true);
+            boolean hasEnemyBuildingOnSite = isNatBase && !isBuildable
+                    && hasEnemyBuildingOnBaseFootprint(b.getLocation());
+            boolean recentlyDestroyed = isNatBase
+                    && ecgberht.BuildingMap.isBaseRecentlyDestroyed(b.getLocation(), gameState.frameCount);
+            if (shouldSkipExpansionForUnbuildableTile(
+                    isNatBase, gameState.CCs.size(), isVisible, isBuildable,
+                    hasEnemyBuildingOnSite, recentlyDestroyed)) {
+                remove.add(b);
+                continue;
+            }
+            if (b.getArea() != gameState.naturalArea) {
+                for (UnitInfo ui : gameState.unitStorage.getEnemyUnits().values()) {
+                    if (ui == null || ui.unitType == null || !ui.lastPositionValid) continue;
+                    TilePosition uTile = ui.visible && ui.tileposition != null ? ui.tileposition : ui.lastTileposition;
+                    if (uTile == null || !gameState.getGame().getBWMap().isValidPosition(uTile)) continue;
+                    bwem.Area uArea = gameState.bwem.getMap().getArea(uTile);
+                    if (uArea == null || !uArea.equals(b.getArea())) continue;
+                    boolean isEnemyBuilding = ui.unitType.isBuilding();
+                    boolean isVisibleCombat = ui.visible && !ui.unitType.isWorker()
+                            && (ui.unitType.canAttack() || ui.unitType.isSpellcaster());
+                    if (isEnemyBuilding || isVisibleCombat) {
+                        remove.add(b);
+                        break;
+                    }
+                }
+            }
+        }
+        valid.removeAll(remove);
+        return valid;
     }
 
     /**
@@ -294,38 +358,46 @@ public class ChoosePosition extends BrainAction {
                     }
                 }
             } else if (gameState.chosenToBuild == UnitType.Terran_Command_Center) {
-                if (!gameState.islandBases.isEmpty() && gameState.islandCCs.size() < gameState.islandBases.size()) {
-                    if (gameState.islandExpand) {
+                TilePosition main;
+                if (gameState.mainCC != null) main = gameState.mainCC.second.getTilePosition();
+                else main = gameState.getPlayer().getStartLocation();
+                List<Base> valid = findValidLandExpansionBases(main);
+                boolean hasSafeUntakenLandBase = !valid.isEmpty();
+                int availMinerals = gameState.macro.getAvailableMinerals(gameState);
+                if (gameState.islandExpand) {
+                    if (!(hasSafeUntakenLandBase && availMinerals >= 800)) {
                         gameState.chosenToBuild = UnitType.None;
                         return BrainStatus.FAILURE;
                     }
+                } else if (!gameState.islandBases.isEmpty() && gameState.islandCCs.size() < gameState.islandBases.size()) {
                     Base unbuiltIsland = null;
                     for (Base b : gameState.islandBases) {
-                        if (!gameState.hasPendingIslandCC(b)) {
+                        if (gameState.isIslandBaseEligible(b)) {
                             unbuiltIsland = b;
                             break;
                         }
                     }
                     if (unbuiltIsland != null) {
-                        if (gameState.findAvailableWorkerOnIsland(unbuiltIsland) != null) {
+                        boolean hasStrandedIslandWorker = gameState.findAvailableWorkerOnIsland(unbuiltIsland) != null;
+                        boolean hasIdleDropship = false;
+                        for (Agent u : gameState.mil.agents.values()) {
+                            if (u instanceof DropShipAgent && u.statusToString().equals("IDLE")
+                                    && ((DropShipAgent) u).unit.getLoadedUnits().isEmpty()) {
+                                hasIdleDropship = true;
+                                break;
+                            }
+                        }
+                        if (shouldPreferIslandExpansionOverLand(
+                                hasSafeUntakenLandBase,
+                                gameState.CCs.size(),
+                                hasStrandedIslandWorker,
+                                hasIdleDropship)) {
                             gameState.islandExpand = true;
                             gameState.chosenToBuild = UnitType.None;
                             return BrainStatus.FAILURE;
                         }
-                        for (Agent u : gameState.mil.agents.values()) {
-                            if (u instanceof DropShipAgent && u.statusToString().equals("IDLE")
-                                    && ((DropShipAgent) u).unit.getLoadedUnits().isEmpty()) {
-                                gameState.islandExpand = true;
-                                gameState.chosenToBuild = UnitType.None;
-                                return BrainStatus.FAILURE;
-                            }
-                        }
                     }
                 }
-                TilePosition main;
-                if (gameState.mainCC != null) main = gameState.mainCC.second.getTilePosition();
-                else main = gameState.getPlayer().getStartLocation();
-                List<Base> valid = new ArrayList<>();
                 if (gameState.getStrat().name.equals("PlasmaWraithHell")) {
                     for (Base b : gameState.specialBLs) {
                         if (!gameState.CCs.containsKey(b)) {
@@ -334,47 +406,6 @@ public class ChoosePosition extends BrainAction {
                         }
                     }
                 }
-                for (Base b : gameState.BLs) {
-                    if (!gameState.CCs.containsKey(b)
-                            && !ecgberht.BuildingMap.isPlacementBlacklisted(
-                                    b.getLocation(), UnitType.Terran_Command_Center, gameState.frameCount)
-                            && Util.isConnected(b.getLocation(), main)) {
-                        valid.add(b);
-                    }
-                }
-                List<Base> remove = new ArrayList<>();
-                for (Base b : valid) {
-                    boolean isNatBase = gameState.naturalArea != null && gameState.naturalArea.equals(b.getArea());
-                    boolean isVisible = gameState.getGame().getBWMap().isVisible(b.getLocation());
-                    boolean isBuildable = !isVisible || gameState.getGame().getBWMap().isBuildable(b.getLocation(), true);
-                    boolean hasEnemyBuildingOnSite = isNatBase && !isBuildable
-                            && hasEnemyBuildingOnBaseFootprint(b.getLocation());
-                    boolean recentlyDestroyed = isNatBase
-                            && ecgberht.BuildingMap.isBaseRecentlyDestroyed(b.getLocation(), gameState.frameCount);
-                    if (shouldSkipExpansionForUnbuildableTile(
-                            isNatBase, gameState.CCs.size(), isVisible, isBuildable,
-                            hasEnemyBuildingOnSite, recentlyDestroyed)) {
-                        remove.add(b);
-                        continue;
-                    }
-                    if (b.getArea() != gameState.naturalArea) {
-                        for (UnitInfo ui : gameState.unitStorage.getEnemyUnits().values()) {
-                            if (ui == null || ui.unitType == null || !ui.lastPositionValid) continue;
-                            TilePosition uTile = ui.visible && ui.tileposition != null ? ui.tileposition : ui.lastTileposition;
-                            if (uTile == null || !gameState.getGame().getBWMap().isValidPosition(uTile)) continue;
-                            bwem.Area uArea = gameState.bwem.getMap().getArea(uTile);
-                            if (uArea == null || !uArea.equals(b.getArea())) continue;
-                            boolean isEnemyBuilding = ui.unitType.isBuilding();
-                            boolean isVisibleCombat = ui.visible && !ui.unitType.isWorker()
-                                    && (ui.unitType.canAttack() || ui.unitType.isSpellcaster());
-                            if (isEnemyBuilding || isVisibleCombat) {
-                                remove.add(b);
-                                break;
-                            }
-                        }
-                    }
-                }
-                valid.removeAll(remove);
                 if (valid.isEmpty()) {
                     gameState.chosenToBuild = UnitType.None;
                     return BrainStatus.FAILURE;

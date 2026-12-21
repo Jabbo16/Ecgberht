@@ -85,6 +85,7 @@ public class MacroManager {
         public int armyForAttack = 30;
         public int armyForExpand = 15;
         public boolean iReallyWantToExpand = false;
+        public boolean islandExpand = false;
 
         public int availMinerals = 0;
         public int availGas = 0;
@@ -265,6 +266,7 @@ public class MacroManager {
             cachedContext.idleFactories = countIdleFactories(gs);
             cachedContext.busyFactories = cachedContext.completedFactories - cachedContext.idleFactories;
             cachedContext.idleStarports = countIdleStarports(gs);
+            cachedContext.islandExpand = gs.islandExpand && gs.chosenWorkerDrop != null && gs.mil.chosenDropShip == null;
             cachedContext.posture = evaluatePosture(cachedContext);
             return cachedContext;
         }
@@ -280,6 +282,7 @@ public class MacroManager {
         ctx.armyForAttack = strat.armyForAttack;
         ctx.armyForExpand = strat.armyForExpand;
         ctx.iReallyWantToExpand = gs.iReallyWantToExpand;
+        ctx.islandExpand = gs.islandExpand && gs.chosenWorkerDrop != null && gs.mil.chosenDropShip == null;
 
         ctx.availMinerals = getAvailableMinerals(gs);
         ctx.availGas = getAvailableGas(gs);
@@ -662,6 +665,9 @@ public class MacroManager {
      * cannot trap us on 1 base forever.
      */
     public boolean shouldPauseTrainingForExpand(MacroContext ctx) {
+        if (ctx.islandExpand && !ctx.underAttack && ctx.availMinerals >= 200) {
+            return true;
+        }
         if (ctx.myBases != 1) return false;
         if (ctx.underAttack || ctx.enemyIsRushing) return false;
         if ("14CC".equals(ctx.stratName)

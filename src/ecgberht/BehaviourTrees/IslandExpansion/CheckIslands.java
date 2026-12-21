@@ -33,7 +33,7 @@ public class CheckIslands extends BrainAction {
                 return BrainStatus.SUCCESS;
             }
             for (Base b : gameState.islandBases) {
-                if (gameState.hasPendingIslandCC(b)) continue;
+                if (!gameState.isIslandBaseEligible(b)) continue;
                 // Reuse an SCV already stranded/idle on this island instead of sending a second Dropship/SCV
                 Worker stranded = gameState.findAvailableWorkerOnIsland(b);
                 if (stranded != null) {

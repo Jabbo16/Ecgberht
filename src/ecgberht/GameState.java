@@ -1930,6 +1930,101 @@ public class GameState {
         return eco.workerBuild.values().stream().anyMatch(u -> u.first == UnitType.Terran_Command_Center);
     }
 
+    public static boolean isPureIslandMap(int landBasesCount, int islandBasesCount, boolean startAreaHasNeighbors) {
+        return islandBasesCount > 0 && (!startAreaHasNeighbors || landBasesCount <= 1);
+    }
+
+    public boolean isPureIslandMap() {
+        boolean startAreaHasNeighbors = false;
+        if (bwem != null && bwem.getMap() != null && self != null) {
+            TilePosition startLoc = self.getStartLocation();
+            if (startLoc != null && (bw == null || bw.getBWMap() == null || bw.getBWMap().isValidPosition(startLoc))) {
+                Area startArea = bwem.getMap().getArea(startLoc);
+                if (startArea != null && startArea.getAccessibleNeighbors() != null) {
+                    startAreaHasNeighbors = !startArea.getAccessibleNeighbors().isEmpty();
+                }
+            }
+        }
+        return isPureIslandMap(
+                BLs != null ? BLs.size() : 0,
+                islandBases != null ? islandBases.size() : 0,
+                startAreaHasNeighbors);
+    }
+
+    public boolean isIslandBaseEligible(Base b) {
+        if (b == null) return false;
+        if (hasPendingIslandCC(b)) return false;
+        if (BuildingMap.isPlacementBlacklisted(b.getLocation(), UnitType.Terran_Command_Center, frameCount)) {
+            return false;
+        }
+        if (unitStorage != null) {
+            Position center = b.getCenter();
+            Area islandArea = b.getArea();
+            for (UnitInfo e : unitStorage.getEnemyUnits().values()) {
+                if (e == null || !e.lastPositionValid || e.lastPosition == null || e.unitType == null) continue;
+                if (e.unitType.isWorker()) continue;
+                if (!e.unitType.isBuilding() && !e.unitType.canAttack()) continue;
+                if (center != null && e.lastPosition.getDistance(center) <= 384.0) return false;
+                if (islandArea != null && bwem != null && bwem.getMap() != null) {
+                    TilePosition eTile = e.visible && e.tileposition != null
+                            ? e.tileposition
+                            : (e.lastTileposition != null ? e.lastTileposition : e.lastPosition.toTilePosition());
+                    if (eTile != null && bw != null && bw.getBWMap() != null && bw.getBWMap().isValidPosition(eTile)) {
+                        Area eArea = bwem.getMap().getArea(eTile);
+                        if (islandArea.equals(eArea)) return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    public boolean hasSafeUntakenLandBase() {
+        if (BLs == null || BLs.isEmpty() || self == null || bw == null || bw.getBWMap() == null) {
+            return false;
+        }
+        TilePosition main = mainCC != null ? mainCC.second.getTilePosition() : self.getStartLocation();
+        for (Base b : BLs) {
+            if (b == null || CCs.containsKey(b)) continue;
+            if (BuildingMap.isPlacementBlacklisted(b.getLocation(), UnitType.Terran_Command_Center, frameCount)) {
+                continue;
+            }
+            if (!Util.isConnected(b.getLocation(), main)) continue;
+            boolean isNatBase = naturalArea != null && naturalArea.equals(b.getArea());
+            boolean isVisible = bw.getBWMap().isVisible(b.getLocation());
+            boolean isBuildable = !isVisible || bw.getBWMap().isBuildable(b.getLocation(), true);
+            boolean hasEnemyBuildingOnSite = isNatBase && !isBuildable
+                    && ecgberht.BehaviourTrees.Build.ChoosePosition.hasEnemyBuildingOnBaseFootprint(this, b.getLocation());
+            boolean recentlyDestroyed = isNatBase
+                    && BuildingMap.isBaseRecentlyDestroyed(b.getLocation(), frameCount);
+            if (ecgberht.BehaviourTrees.Build.ChoosePosition.shouldSkipExpansionForUnbuildableTile(
+                    isNatBase, CCs.size(), isVisible, isBuildable,
+                    hasEnemyBuildingOnSite, recentlyDestroyed)) {
+                continue;
+            }
+            if (b.getArea() != naturalArea && unitStorage != null && bwem != null && bwem.getMap() != null) {
+                boolean enemyPresent = false;
+                for (UnitInfo ui : unitStorage.getEnemyUnits().values()) {
+                    if (ui == null || ui.unitType == null || !ui.lastPositionValid) continue;
+                    TilePosition uTile = ui.visible && ui.tileposition != null ? ui.tileposition : ui.lastTileposition;
+                    if (uTile == null || !bw.getBWMap().isValidPosition(uTile)) continue;
+                    Area uArea = bwem.getMap().getArea(uTile);
+                    if (uArea == null || !uArea.equals(b.getArea())) continue;
+                    boolean isEnemyBuilding = ui.unitType.isBuilding();
+                    boolean isVisibleCombat = ui.visible && !ui.unitType.isWorker()
+                            && (ui.unitType.canAttack() || ui.unitType.isSpellcaster());
+                    if (isEnemyBuilding || isVisibleCombat) {
+                        enemyPresent = true;
+                        break;
+                    }
+                }
+                if (enemyPresent) continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
     public boolean hasPendingIslandCC(Base island) {
         if (island == null) return false;
         if (islandCCs.containsKey(island)) return true;

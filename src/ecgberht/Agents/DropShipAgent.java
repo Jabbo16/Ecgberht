@@ -12,6 +12,7 @@ import org.openbw.bwapi4j.unit.Unit;
 import org.openbw.bwapi4j.unit.Worker;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -311,7 +312,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 hasAnyLoadedCargo(), unloading, actualFrame, lastUnloadOrderFrame, unit.getLastCommandFrame())) {
             return;
         }
-        Position unloadPos = findWalkableUnloadPosition(anchor, unloadAttempts);
+        bwem.Area requiredArea = (role == Role.ISLAND_EXPANSION && status == Status.DROP && getGs().chosenIsland != null)
+                ? getGs().chosenIsland.getArea()
+                : null;
+        Position unloadPos = findWalkableUnloadPosition(anchor, unloadAttempts, requiredArea);
         unloadAttempts++;
         lastUnloadOrderFrame = actualFrame;
         if (unloadPos != null) {
@@ -327,10 +331,16 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
      * MoveUnload on top of a Command Center or crowded mineral patch.
      */
     public Position findWalkableUnloadPosition(Position anchor, int attempt) {
+        return findWalkableUnloadPosition(anchor, attempt, null);
+    }
+
+    public Position findWalkableUnloadPosition(Position anchor, int attempt, bwem.Area requiredArea) {
         if (anchor == null) return null;
         org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
+        bwem.BWEM bwem = getGs().bwem;
         TilePosition baseTile = anchor.toTilePosition();
-        if (attempt == 0 && isClearUnloadPosition(bwMap, anchor)) {
+        if (attempt == 0 && isClearUnloadPosition(bwMap, anchor)
+                && matchesRequiredArea(bwMap, bwem, baseTile, requiredArea)) {
             return anchor;
         }
         int[] radii = {2, 3, 4, 5, 6};
@@ -344,6 +354,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 int[] d = dirs[(startDir + dStep) % dirs.length];
                 TilePosition tp = new TilePosition(baseTile.getX() + d[0] * r, baseTile.getY() + d[1] * r);
                 Position center = new Position(tp.getX() * 32 + 16, tp.getY() * 32 + 16);
+                if (!matchesRequiredArea(bwMap, bwem, tp, requiredArea)) continue;
                 if (!isClearUnloadPosition(bwMap, center)) continue;
                 if (bwMap.isBuildable(tp, true)) {
                     return center;
@@ -354,6 +365,18 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             }
         }
         return walkableFallback != null ? walkableFallback : anchor;
+    }
+
+    private static boolean matchesRequiredArea(
+            org.openbw.bwapi4j.BWMap bwMap,
+            bwem.BWEM bwem,
+            TilePosition tp,
+            bwem.Area requiredArea) {
+        if (requiredArea == null) return true;
+        if (bwMap == null || bwem == null || bwem.getMap() == null || tp == null || !bwMap.isValidPosition(tp)) {
+            return false;
+        }
+        return requiredArea.equals(bwem.getMap().getArea(tp));
     }
 
     private boolean isClearUnloadPosition(org.openbw.bwapi4j.BWMap bwMap, Position pos) {
@@ -400,43 +423,56 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         }
     }
 
+    public static boolean shouldUsePerimeterRouteForDropship(Role role, double directAirThreat) {
+        if (role == Role.VULTURE_HARASS) return true;
+        return directAirThreat > 0.0;
+    }
+
     private void navigateSafelyWithThreatMap(ThreatMap threatMap, Position goal) {
         Position myPos = unit.getPosition();
         if (myPos.getDistance(goal) <= 180) {
             UtilMicro.moveExact(unit, goal);
             return;
         }
-        if (edgeRouteGoal == null || edgeRouteGoal.getDistance(goal) > 160 || edgeWaypoints.isEmpty()) {
-            org.openbw.bwapi4j.BWMap bwMap = getGs().getGame() != null ? getGs().getGame().getBWMap() : null;
-            int mapWidthPx = bwMap != null ? bwMap.mapWidth() * 32 : threatMap.width * 32;
-            int mapHeightPx = bwMap != null ? bwMap.mapHeight() * 32 : threatMap.height * 32;
-            List<int[]> cwRoute = VultureDropTactics.computePerimeterRoute(
-                    myPos.getX(), myPos.getY(), goal.getX(), goal.getY(), mapWidthPx, mapHeightPx, true);
-            List<int[]> ccwRoute = VultureDropTactics.computePerimeterRoute(
-                    myPos.getX(), myPos.getY(), goal.getX(), goal.getY(), mapWidthPx, mapHeightPx, false);
-            double cwThreat = threatMap.sampleRouteAirThreat(myPos, cwRoute, false);
-            double ccwThreat = threatMap.sampleRouteAirThreat(myPos, ccwRoute, false);
-            List<int[]> chosen = VultureDropTactics.chooseSaferPerimeterRoute(
-                    myPos.getX(), myPos.getY(), cwRoute, cwThreat, ccwRoute, ccwThreat);
-            edgeWaypoints.clear();
-            for (int[] wp : chosen) {
-                if (wp == null || wp.length < 2) continue;
-                Position pos = new Position(wp[0], wp[1]);
-                edgeWaypoints.add(bwMap != null ? Util.cropPosition(pos) : pos);
+        double directAirThreat = threatMap.sampleRouteAirThreat(
+                myPos, Collections.singletonList(new int[]{goal.getX(), goal.getY()}), false);
+        Position legGoal;
+        if (shouldUsePerimeterRouteForDropship(role, directAirThreat)) {
+            if (edgeRouteGoal == null || edgeRouteGoal.getDistance(goal) > 160 || edgeWaypoints.isEmpty()) {
+                org.openbw.bwapi4j.BWMap bwMap = getGs().getGame() != null ? getGs().getGame().getBWMap() : null;
+                int mapWidthPx = bwMap != null ? bwMap.mapWidth() * 32 : threatMap.width * 32;
+                int mapHeightPx = bwMap != null ? bwMap.mapHeight() * 32 : threatMap.height * 32;
+                List<int[]> cwRoute = VultureDropTactics.computePerimeterRoute(
+                        myPos.getX(), myPos.getY(), goal.getX(), goal.getY(), mapWidthPx, mapHeightPx, true);
+                List<int[]> ccwRoute = VultureDropTactics.computePerimeterRoute(
+                        myPos.getX(), myPos.getY(), goal.getX(), goal.getY(), mapWidthPx, mapHeightPx, false);
+                double cwThreat = threatMap.sampleRouteAirThreat(myPos, cwRoute, false);
+                double ccwThreat = threatMap.sampleRouteAirThreat(myPos, ccwRoute, false);
+                List<int[]> chosen = VultureDropTactics.chooseSaferPerimeterRoute(
+                        myPos.getX(), myPos.getY(), cwRoute, cwThreat, ccwRoute, ccwThreat);
+                edgeWaypoints.clear();
+                for (int[] wp : chosen) {
+                    if (wp == null || wp.length < 2) continue;
+                    Position pos = new Position(wp[0], wp[1]);
+                    edgeWaypoints.add(bwMap != null ? Util.cropPosition(pos) : pos);
+                }
+                if (edgeWaypoints.isEmpty()) {
+                    edgeWaypoints.add(goal);
+                }
+                edgeWaypointIdx = 0;
+                edgeRouteGoal = goal;
+                cachedPath = null;
+                cachedGoal = null;
             }
-            if (edgeWaypoints.isEmpty()) {
-                edgeWaypoints.add(goal);
+            while (edgeWaypointIdx < edgeWaypoints.size() - 1
+                    && myPos.getDistance(edgeWaypoints.get(edgeWaypointIdx)) <= VultureDropTactics.PERIMETER_WP_REACHED_PX) {
+                edgeWaypointIdx++;
             }
-            edgeWaypointIdx = 0;
-            edgeRouteGoal = goal;
-            cachedPath = null;
-            cachedGoal = null;
+            legGoal = edgeWaypoints.get(edgeWaypointIdx);
+        } else {
+            clearEdgeRoute();
+            legGoal = goal;
         }
-        while (edgeWaypointIdx < edgeWaypoints.size() - 1
-                && myPos.getDistance(edgeWaypoints.get(edgeWaypointIdx)) <= VultureDropTactics.PERIMETER_WP_REACHED_PX) {
-            edgeWaypointIdx++;
-        }
-        Position legGoal = edgeWaypoints.get(edgeWaypointIdx);
         if (cachedPath == null
                 || cachedGoal == null
                 || cachedGoal.getDistance(legGoal) > 120

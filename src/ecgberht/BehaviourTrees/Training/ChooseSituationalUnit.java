@@ -19,6 +19,24 @@ public class ChooseSituationalUnit extends BrainAction {
         super(name, gh);
     }
 
+    public static boolean shouldTrainIslandDropship(
+            boolean isPureIslandMap,
+            int islandBasesCount,
+            int existingDropships,
+            boolean urgentFirstVesselNeeded,
+            int ownedLandCCs,
+            boolean hasSafeUntakenLandBase,
+            boolean underDefense,
+            boolean enemyIsRushing) {
+        if (islandBasesCount <= 0 || existingDropships > 0 || urgentFirstVesselNeeded) {
+            return false;
+        }
+        if (isPureIslandMap) {
+            return true;
+        }
+        return !underDefense && !enemyIsRushing && (ownedLandCCs >= 2 || !hasSafeUntakenLandBase);
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -35,7 +53,15 @@ public class ChooseSituationalUnit extends BrainAction {
                     UnitType.Zerg_Hive, UnitType.Zerg_Defiler_Mound, UnitType.Zerg_Defiler);
             int vesselCountEarly = Util.countUnitTypeSelf(UnitType.Terran_Science_Vessel);
             boolean urgentFirstVesselNeeded = cloakOrSpellThreatEarly && vesselCountEarly == 0;
-            boolean wantIslandDropship = !gameState.islandBases.isEmpty() && existingDropships == 0 && !urgentFirstVesselNeeded;
+            boolean wantIslandDropship = shouldTrainIslandDropship(
+                    gameState.isPureIslandMap(),
+                    gameState.islandBases.size(),
+                    existingDropships,
+                    urgentFirstVesselNeeded,
+                    gameState.CCs.size(),
+                    gameState.hasSafeUntakenLandBase(),
+                    gameState.mil.defense,
+                    IntelligenceAgency.enemyIsRushing());
 
             VultureDropTactics.TrainDropContext dropCtx = new VultureDropTactics.TrainDropContext();
             dropCtx.stratName = gameState.getStrat().name;

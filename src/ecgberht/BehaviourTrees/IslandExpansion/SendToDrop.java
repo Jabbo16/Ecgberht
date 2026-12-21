@@ -36,7 +36,8 @@ public class SendToDrop extends BrainAction {
                 org.openbw.bwapi4j.Position ccCenter = ecgberht.Util.Util.getUnitCenterPosition(
                         gameState.chosenIsland.getLocation().toPosition(),
                         org.openbw.bwapi4j.type.UnitType.Terran_Command_Center);
-                org.openbw.bwapi4j.Position safeDrop = gameState.mil.chosenDropShip.findWalkableUnloadPosition(ccCenter, 0);
+                org.openbw.bwapi4j.Position safeDrop = gameState.mil.chosenDropShip.findWalkableUnloadPosition(
+                        ccCenter, 0, gameState.chosenIsland.getArea());
                 gameState.mil.chosenDropShip.setTarget(safeDrop != null ? safeDrop : ccCenter);
                 gameState.chosenWorkerDrop = gameState.chosenWorker;
                 gameState.chosenWorker = null;
