@@ -1,7 +1,9 @@
 package ecgberht;
 
+import ecgberht.BehaviourTrees.Build.ChooseAcademy;
 import ecgberht.BehaviourTrees.Build.ChooseBarracks;
 import ecgberht.BehaviourTrees.Build.ChooseExpand;
+import ecgberht.Modules.MacroManager;
 import org.junit.jupiter.api.Test;
 import org.openbw.bwapi4j.type.Race;
 
@@ -80,5 +82,78 @@ public class EarlyRushAndOpeningGuardTest {
         assertFalse(StrategyManager.shouldBlockGreedyVsZerg(Arrays.asList("EarlyPool", "EarlyPool")));
         assertTrue(StrategyManager.shouldBlockGreedyVsZerg(Arrays.asList("EarlyPool", "NinePool", "FastHatch")));
         assertFalse(StrategyManager.shouldBlockGreedyVsZerg(Arrays.asList("EarlyPool", "FastHatch", "Unknown", "MutaliskRush")));
+    }
+
+    @Test
+    void shouldCancelNaturalCCOnRushAbort_respectsCompletionProgressAndThreat() {
+        int total = 1800; // Terran Command Center build time
+        int thirtyFivePct = (total * 35) / 100; // 630
+
+        assertFalse(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(false, false, 1500, total, true));
+        assertFalse(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(true, true, 0, total, true));
+        assertTrue(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(true, false, 100, total, true));
+        assertTrue(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(true, false, thirtyFivePct + 1, total, false));
+        assertFalse(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(true, false, thirtyFivePct, total, false));
+        assertFalse(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(true, false, 0, 0, false));
+    }
+
+    @Test
+    void emergencyDefenseDuplicateBarracks_lowersThresholdForBioMechRecovery() {
+        MacroManager macro = new MacroManager();
+        MacroManager.MacroContext ctx = new MacroManager.MacroContext();
+        ctx.stratName = "BioMech";
+        ctx.isBioMech = true;
+        ctx.isMech = false;
+        ctx.raxPerCC = 2;
+        ctx.posture = MacroManager.MacroPosture.EMERGENCY_DEFENSE;
+        ctx.idleBarracks = 0;
+        ctx.pendingBarracks = 0;
+
+        ctx.availMinerals = 175;
+        ctx.miningWorkers = 8;
+        assertTrue(macro.shouldBuildDuplicateBarracks(ctx, 1, 2));
+
+        ctx.availMinerals = 174;
+        assertFalse(macro.shouldBuildDuplicateBarracks(ctx, 1, 2));
+
+        ctx.availMinerals = 175;
+        ctx.miningWorkers = 7;
+        assertFalse(macro.shouldBuildDuplicateBarracks(ctx, 1, 2));
+
+        ctx.miningWorkers = 8;
+        ctx.idleBarracks = 1;
+        assertFalse(macro.shouldBuildDuplicateBarracks(ctx, 1, 2));
+
+        // Pure mech keeps higher 250m / 10 SCV gate under emergency defense
+        MacroManager.MacroContext mechCtx = new MacroManager.MacroContext();
+        mechCtx.stratName = "FullMech";
+        mechCtx.isMech = true;
+        mechCtx.raxPerCC = 1;
+        mechCtx.posture = MacroManager.MacroPosture.EMERGENCY_DEFENSE;
+        mechCtx.availMinerals = 175;
+        mechCtx.miningWorkers = 8;
+        assertFalse(macro.shouldBuildDuplicateBarracks(mechCtx, 1, 2));
+        mechCtx.availMinerals = 250;
+        mechCtx.miningWorkers = 10;
+        assertTrue(macro.shouldBuildDuplicateBarracks(mechCtx, 1, 2));
+    }
+
+    @Test
+    void chooseAcademyAndFullMechExpandGuards_supportPostAbortRecovery() {
+        assertFalse(ChooseAcademy.hasBarracksForAcademy("BioMech", 0, 2, 1, 150));
+        assertFalse(ChooseAcademy.hasBarracksForAcademy("BioMech", 1, 2, 0, 50));
+        assertTrue(ChooseAcademy.hasBarracksForAcademy("BioMech", 1, 2, 1, 0));
+        assertTrue(ChooseAcademy.hasBarracksForAcademy("BioMech", 1, 2, 0, 100));
+        assertTrue(ChooseAcademy.hasBarracksForAcademy("BioMech", 2, 2, 0, 0));
+        assertFalse(ChooseAcademy.hasBarracksForAcademy("FullBio", 1, 2, 1, 150));
+        assertTrue(ChooseAcademy.hasBarracksForAcademy("FullBio", 2, 2, 0, 0));
+
+        assertTrue(ChooseExpand.shouldDelayFullMechExpandForSiege("FullMech", false, true, false, true, -10000, 24 * 60 * 4));
+        assertFalse(ChooseExpand.shouldDelayFullMechExpandForSiege("FullMech", false, true, true, true, -10000, 24 * 60 * 4));
+        assertFalse(ChooseExpand.shouldDelayFullMechExpandForSiege("FullMech", true, false, false, true, -10000, 24 * 60 * 4));
+        assertFalse(ChooseExpand.shouldDelayFullMechExpandForSiege("FullMech", false, false, false, false, -10000, 24 * 60 * 4));
+        assertFalse(ChooseExpand.shouldDelayFullMechExpandForSiege("FullMech", false, false, false, true, 24 * 150, 24 * 60 * 4));
+        assertFalse(ChooseExpand.shouldDelayFullMechExpandForSiege("FullMech", false, false, false, true, -10000, 24 * 60 * 6));
+        assertFalse(ChooseExpand.shouldDelayFullMechExpandForSiege("BioMech", false, false, false, true, -10000, 24 * 60 * 4));
     }
 }

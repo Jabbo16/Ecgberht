@@ -220,6 +220,8 @@ public class Ecgberht implements BWEventListener {
                 ecgberht.Openings.OpeningSnapshot snap = gs.buildOpeningSnapshot();
                 if (ecgberht.Openings.OpeningExecutor.shouldAbortOpening(plan, snap)) {
                     gs.openingFinished = true;
+                    boolean underImmediateThreat = snap.underRealAttack || snap.naturalThreatened || !gs.enemyInBase.isEmpty();
+                    IntelligenceAgency.cleanupAbortedNaturalCommandCenter(underImmediateThreat);
                     Strategy pivot = gs.enemyRace == Race.Zerg ? new FullBio() : new BioMech();
                     pivot.bunker = true;
                     Util.sendText("Aborting opening " + gs.getStrat().name + " to " + pivot.name + " due to pressure");
@@ -1215,7 +1217,10 @@ public class Ecgberht implements BWEventListener {
                             if (w.getValue().equals(arg0)) {
                                 if (w.getValue() instanceof CommandCenter) {
                                     bwem.Area taskArea = bwem != null && bwem.getMap() != null ? bwem.getMap().getArea(w.getValue().getTilePosition()) : null;
-                                    if (taskArea != null && taskArea.equals(gs.naturalArea)) {
+                                    boolean isNat = (taskArea != null && taskArea.equals(gs.naturalArea))
+                                            || (gs.BLs.size() > 1 && gs.BLs.get(1) != null && w.getValue().getTilePosition().equals(gs.BLs.get(1).getLocation()));
+                                    if (isNat) {
+                                        if (gs.CCs.size() < 2) gs.lastCancelledCCFrame = gs.frameCount;
                                         Bunker b = !gs.tech.DBs.isEmpty() ? gs.tech.DBs.keySet().iterator().next() : null;
                                         if (b != null) gs.mil.defendPosition = b.getPosition();
                                         else if (gs.mainChoke != null) gs.mil.defendPosition = gs.mainChoke.getCenter().toPosition();
@@ -1233,7 +1238,10 @@ public class Ecgberht implements BWEventListener {
                         for (Unit w : gs.tech.buildingLot) {
                             if (w.equals(arg0)) {
                                 bwem.Area lotArea = bwem != null && bwem.getMap() != null ? bwem.getMap().getArea(w.getTilePosition()) : null;
-                                if (w instanceof CommandCenter && lotArea != null && lotArea.equals(gs.naturalArea)) {
+                                boolean isNat = w instanceof CommandCenter && ((lotArea != null && lotArea.equals(gs.naturalArea))
+                                        || (gs.BLs.size() > 1 && gs.BLs.get(1) != null && w.getTilePosition().equals(gs.BLs.get(1).getLocation())));
+                                if (isNat) {
+                                    if (gs.CCs.size() < 2) gs.lastCancelledCCFrame = gs.frameCount;
                                     Bunker b = !gs.tech.DBs.isEmpty() ? gs.tech.DBs.keySet().iterator().next() : null;
                                     if (b != null) gs.mil.defendPosition = b.getPosition();
                                     else if (gs.mainChoke != null) gs.mil.defendPosition = gs.mainChoke.getCenter().toPosition();
@@ -1251,10 +1259,15 @@ public class Ecgberht implements BWEventListener {
                                     BuildingMap.markDestroyedCCBase(destroyedBase.getLocation(), gs.frameCount, 24 * 60 * 3);
                                 }
                                 bwem.Area ccArea = bwem != null && bwem.getMap() != null ? bwem.getMap().getArea(arg0.getTilePosition()) : null;
-                                if (ccArea != null && ccArea.equals(gs.naturalArea) && gs.mainChoke != null) {
+                                boolean isNat = (ccArea != null && ccArea.equals(gs.naturalArea))
+                                        || (gs.BLs.size() > 1 && gs.BLs.get(1) != null && arg0.getTilePosition().equals(gs.BLs.get(1).getLocation()));
+                                if (isNat && gs.mainChoke != null) {
                                     gs.mil.defendPosition = gs.mainChoke.getCenter().toPosition();
                                 }
                                 gs.CCs.values().removeIf(c -> c.equals(arg0));
+                                if (isNat && gs.CCs.size() <= 1) {
+                                    gs.lastCancelledCCFrame = gs.frameCount;
+                                }
                                 if (gs.mainCC != null && arg0.equals(gs.mainCC.second)) {
                                     if (!gs.CCs.isEmpty()) {
                                         for (Entry<Base, CommandCenter> c : gs.CCs.entrySet()) {

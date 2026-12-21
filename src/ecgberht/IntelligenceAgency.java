@@ -3,9 +3,11 @@ package ecgberht;
 import bwem.Base;
 import bwem.Mineral;
 import ecgberht.Strategies.*;
+import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import org.openbw.bwapi4j.Bullet;
 import org.openbw.bwapi4j.Player;
+import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.type.Race;
 import org.openbw.bwapi4j.type.UnitType;
 import org.openbw.bwapi4j.unit.*;
@@ -388,6 +390,131 @@ public class IntelligenceAgency {
         return count;
     }
 
+    /**
+     * Pure guard deciding whether an in-progress Command Center should be cancelled when
+     * aborting a fast-expand opening due to an early rush or pressure.
+     */
+    public static boolean shouldCancelNaturalCCOnRushAbort(
+            boolean isNaturalCC,
+            boolean isCompleted,
+            int remainingBuildTime,
+            int totalBuildTime,
+            boolean underImmediateThreat) {
+        if (!isNaturalCC || isCompleted) {
+            return false;
+        }
+        return underImmediateThreat || (totalBuildTime > 0 && remainingBuildTime > (totalBuildTime * 35L) / 100L);
+    }
+
+    private static boolean isNaturalTile(GameState gs, TilePosition tile) {
+        if (gs == null || tile == null) return false;
+        if (gs.BLs != null && gs.BLs.size() > 1 && gs.BLs.get(1) != null
+                && tile.equals(gs.BLs.get(1).getLocation())) {
+            return true;
+        }
+        if (gs.naturalArea != null && gs.bwem != null && gs.bwem.getMap() != null
+                && gs.getGame() != null && gs.getGame().getBWMap() != null
+                && gs.getGame().getBWMap().isValidPosition(tile)) {
+            bwem.Area area = gs.bwem.getMap().getArea(tile);
+            return gs.naturalArea.equals(area);
+        }
+        return false;
+    }
+
+    /**
+     * Cleans up any unplaced natural Command Center build assignment in {@code eco.workerBuild}
+     * and cancels an in-progress natural Command Center when {@link #shouldCancelNaturalCCOnRushAbort}
+     * returns true.
+     */
+    public static void cleanupAbortedNaturalCommandCenter(boolean underImmediateThreat) {
+        GameState gs = getGs();
+        if (gs == null) return;
+
+        boolean removedBuild = false;
+        if (gs.eco != null && gs.eco.workerBuild != null) {
+            Iterator<Entry<SCV, MutablePair<UnitType, TilePosition>>> buildIt = gs.eco.workerBuild.entrySet().iterator();
+            while (buildIt.hasNext()) {
+                Entry<SCV, MutablePair<UnitType, TilePosition>> entry = buildIt.next();
+                MutablePair<UnitType, TilePosition> pair = entry.getValue();
+                if (pair != null && pair.first == UnitType.Terran_Command_Center && isNaturalTile(gs, pair.second)) {
+                    SCV scv = entry.getKey();
+                    buildIt.remove();
+                    removedBuild = true;
+                    if (scv != null && scv.exists()) {
+                        scv.stop(false);
+                        gs.workerIdle.add(scv);
+                    }
+                }
+            }
+            if (removedBuild) {
+                gs.eco.recomputeDeltaCash();
+            }
+        }
+
+        int totalCCBuildTime = UnitType.Terran_Command_Center.buildTime();
+        boolean cancelledCC = false;
+        if (gs.eco != null && gs.eco.workerTask != null) {
+            Iterator<Entry<SCV, Building>> taskIt = gs.eco.workerTask.entrySet().iterator();
+            while (taskIt.hasNext()) {
+                Entry<SCV, Building> entry = taskIt.next();
+                Building b = entry.getValue();
+                if (!(b instanceof CommandCenter) || !b.exists()) continue;
+                boolean isNat = isNaturalTile(gs, b.getTilePosition());
+                if (shouldCancelNaturalCCOnRushAbort(
+                        isNat,
+                        b.isCompleted(),
+                        b.getRemainingBuildTime(),
+                        totalCCBuildTime,
+                        underImmediateThreat)) {
+                    b.cancelConstruction();
+                    gs.lastCancelledCCFrame = gs.frameCount;
+                    cancelledCC = true;
+                    SCV scv = entry.getKey();
+                    taskIt.remove();
+                    if (scv != null && scv.exists()) {
+                        scv.stop(false);
+                        gs.workerIdle.add(scv);
+                    }
+                    if (gs.tech != null) {
+                        gs.tech.buildingLot.remove(b);
+                        if (b.equals(gs.tech.chosenBuildingLot)) {
+                            gs.tech.chosenBuildingLot = null;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (gs.tech != null && gs.tech.buildingLot != null) {
+            Iterator<Building> lotIt = gs.tech.buildingLot.iterator();
+            while (lotIt.hasNext()) {
+                Building b = lotIt.next();
+                if (!(b instanceof CommandCenter) || !b.exists()) continue;
+                boolean isNat = isNaturalTile(gs, b.getTilePosition());
+                if (shouldCancelNaturalCCOnRushAbort(
+                        isNat,
+                        b.isCompleted(),
+                        b.getRemainingBuildTime(),
+                        totalCCBuildTime,
+                        underImmediateThreat)) {
+                    b.cancelConstruction();
+                    gs.lastCancelledCCFrame = gs.frameCount;
+                    cancelledCC = true;
+                    lotIt.remove();
+                    if (b.equals(gs.tech.chosenBuildingLot)) {
+                        gs.tech.chosenBuildingLot = null;
+                    }
+                }
+            }
+        }
+
+        if (cancelledCC && gs.CCs.size() < 2) {
+            Bunker b = !gs.tech.DBs.isEmpty() ? gs.tech.DBs.keySet().iterator().next() : null;
+            if (b != null) gs.mil.defendPosition = b.getPosition();
+            else if (gs.mainChoke != null) gs.mil.defendPosition = gs.mainChoke.getCenter().toPosition();
+        }
+    }
+
     private static boolean detectEarlyPool() {
         int frame = getGs().frameCount;
         int lings = getNumberEnemyType(UnitType.Zerg_Zergling);
@@ -412,8 +539,11 @@ public class IntelligenceAgency {
             Util.sendText("Bad zerg!, bad!");
             getGs().playSound("rushed.mp3");
             String strat = getGs().getStrat().name;
-            if (strat.contains("GreedyFE") || strat.equals("14CC") || strat.equals("OneRaxFE")) { // TODO cancel 14CC??
+            if (strat.contains("GreedyFE") || strat.equals("14CC") || strat.equals("OneRaxFE")) {
                 getGs().openingFinished = true;
+                boolean underImmediateThreat = getGs().mil.defense || countEnemyZerglingsNearOurBase() > 0;
+                cleanupAbortedNaturalCommandCenter(underImmediateThreat);
+                Util.sendText("Aborting opening " + strat + " to FullBio due to early pool");
                 getGs().setStrat(new FullBio());
                 getGs().mil.defendPosition = getRushDefenseAnchor();
                 Ecgberht.transition();
@@ -458,6 +588,10 @@ public class IntelligenceAgency {
                 String strat = getGs().getStrat().name;
                 String pivot = chooseAntiZealotRushStrategyName(strat);
                 if ("BioMech".equals(pivot)) {
+                    getGs().openingFinished = true;
+                    boolean underImmediateThreat = getGs().mil.defense || !getGs().enemyInBase.isEmpty();
+                    cleanupAbortedNaturalCommandCenter(underImmediateThreat);
+                    Util.sendText("Aborting opening " + strat + " to BioMech due to zealot rush");
                     getGs().setStrat(new BioMech());
                     getGs().mil.defendPosition = getRushDefenseAnchor();
                     Ecgberht.transition();

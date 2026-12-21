@@ -41,6 +41,25 @@ public class ChooseAcademy extends BrainAction {
         return frameCount >= 24 * 60 * 8 && completedFactories >= 2;
     }
 
+    /**
+     * Determines whether non-pure-mech strategies have enough production/tech prerequisites
+     * to start an Academy. Normally waits for {@code numRaxForAca} Barracks, but in BioMech
+     * allows building the Academy off 1 Barracks once a Factory is up or gas >= 100 is banked
+     * (e.g. after pivoting from SiegeExpand / OneFacFE).
+     */
+    public static boolean hasBarracksForAcademy(
+            String stratName,
+            int totalBarracks,
+            int numRaxForAca,
+            int totalFactories,
+            int availableGas) {
+        if (totalBarracks >= numRaxForAca) return true;
+        return stratName != null
+                && stratName.contains("BioMech")
+                && totalBarracks >= 1
+                && (totalFactories >= 1 || availableGas >= 100);
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -69,7 +88,12 @@ public class ChooseAcademy extends BrainAction {
                     return BrainStatus.SUCCESS;
                 } else return BrainStatus.FAILURE;
             }
-            if (Util.countBuildingAll(UnitType.Terran_Barracks) >= gameState.getStrat().numRaxForAca) {
+            int totalRax = Util.countBuildingAll(UnitType.Terran_Barracks);
+            int totalFac = Util.countBuildingAll(UnitType.Terran_Factory);
+            int availGas = gameState.macro != null
+                    ? gameState.macro.getAvailableGas(gameState)
+                    : Math.max(0, gameState.getPlayer().gas() - gameState.eco.deltaCash.second);
+            if (hasBarracksForAcademy(strat.name, totalRax, strat.numRaxForAca, totalFac, availGas)) {
                 for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
                     if (w.first == UnitType.Terran_Academy) return BrainStatus.FAILURE;
                 }

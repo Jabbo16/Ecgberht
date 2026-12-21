@@ -107,6 +107,27 @@ public class ChooseExpand extends BrainAction {
         return completedCCs == 1 && !underAttack && !enemyIsRushing && !natThreatened && !ccCancelCooldown;
     }
 
+    /**
+     * Delays FullMech's natural expansion until Siege Tank + Siege Mode are ready,
+     * unless safeEarlyNat holds, a natural CC was already cancelled/lost, or 06:00 has passed.
+     */
+    public static boolean shouldDelayFullMechExpandForSiege(
+            String stratName,
+            boolean safeEarlyNat,
+            boolean hasSiegeTank,
+            boolean hasResearchedSiege,
+            boolean firstExpand,
+            int lastCancelledCCFrame,
+            int frameCount) {
+        if (!"FullMech".equals(stratName) || safeEarlyNat || !firstExpand) {
+            return false;
+        }
+        if (lastCancelledCCFrame > 0 || frameCount >= 24 * 60 * 6) {
+            return false;
+        }
+        return !hasSiegeTank || !hasResearchedSiege;
+    }
+
     private boolean isNaturalThreatened() {
         if (gameState.naturalArea == null || gameState.bwem == null || gameState.bwem.getMap() == null) {
             return false;
@@ -162,10 +183,16 @@ public class ChooseExpand extends BrainAction {
                     simLosing,
                     hasTankOrBunker);
 
-            if (strat.equals("FullMech") && !safeEarlyNat
-                    && (gameState.mil.myArmy.stream().noneMatch(u -> u.unit instanceof SiegeTank)
-                    || !gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode))
-                    && gameState.firstExpand) {
+            boolean hasSiegeTank = gameState.mil.myArmy.stream().anyMatch(u -> u.unit instanceof SiegeTank);
+            boolean hasResearchedSiege = gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode);
+            if (shouldDelayFullMechExpandForSiege(
+                    strat,
+                    safeEarlyNat,
+                    hasSiegeTank,
+                    hasResearchedSiege,
+                    gameState.firstExpand,
+                    gameState.lastCancelledCCFrame,
+                    gameState.frameCount)) {
                 return BrainStatus.FAILURE;
             }
 

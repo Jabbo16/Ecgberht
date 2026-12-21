@@ -442,10 +442,16 @@ public class MacroManager {
             return true;
         }
 
-        // Under emergency defense, spend on units/bunkers first
+        // Under emergency defense, spend on units/bunkers first; allow faster 2nd Rax recovery for Bio/BioMech
         if (ctx.posture == MacroPosture.EMERGENCY_DEFENSE) {
             if (currentTotal == 1) {
-                return ctx.availMinerals >= 250 && ctx.idleBarracks == 0 && ctx.pendingBarracks == 0 && ctx.miningWorkers >= 10;
+                boolean fastBioRecovery = !ctx.isMech && (ctx.isBioMech || ctx.raxPerCC >= 2);
+                int minMinerals = fastBioRecovery ? 175 : 250;
+                int minWorkers = fastBioRecovery ? 8 : 10;
+                return ctx.availMinerals >= minMinerals
+                        && ctx.idleBarracks == 0
+                        && ctx.pendingBarracks == 0
+                        && ctx.miningWorkers >= minWorkers;
             }
             return ctx.availMinerals >= 350 && ctx.idleBarracks == 0 && ctx.pendingBarracks == 0;
         }
