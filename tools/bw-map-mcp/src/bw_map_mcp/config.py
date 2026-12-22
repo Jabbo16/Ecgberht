@@ -119,7 +119,6 @@ class MapEnvConfig:
     bw_test_mcp_scenarios: Path = BW_TEST_MCP_SCENARIOS
     map_editor_exe: Path | None = None
     openbw_dir: Path | None = None
-    openbw_launcher: Path | None = None
     openbw_bridge_lib: Path | None = None
 
     @property
@@ -141,17 +140,6 @@ class MapEnvConfig:
         if not candidate.is_relative_to(self.openbw_dir.resolve()):
             raise ValueError(f"generated_maps_subdir escapes openbw_dir: {self.generated_maps_subdir!r}")
         return candidate
-
-    @property
-    def resolved_openbw_launcher(self) -> Path | None:
-        if self.openbw_launcher:
-            return self.openbw_launcher
-        if self.openbw_dir:
-            for name in ("BWAPILauncher", "bwapilauncher", "BWAPILauncher.exe"):
-                cand = self.openbw_dir / name
-                if cand.is_file():
-                    return cand
-        return None
 
     @property
     def resolved_openbw_bridge_lib(self) -> Path | None:
@@ -234,7 +222,6 @@ def resolve_map_config(
     bw_test_mcp_scenarios: str | None = None,
     map_editor_exe: str | None = None,
     openbw_dir: str | None = None,
-    openbw_launcher: str | None = None,
     openbw_bridge_lib: str | None = None,
     specs_dir: str | None = None,
     dist_dir: str | None = None,
@@ -278,11 +265,6 @@ def resolve_map_config(
         os.environ.get("OPENBW_DIR"),
         local.get("openbw_dir"),
     )
-    resolved_openbw_launcher = _pick_path(
-        openbw_launcher,
-        os.environ.get("OPENBW_LAUNCHER"),
-        local.get("openbw_launcher"),
-    )
     resolved_openbw_bridge = _pick_path(
         openbw_bridge_lib,
         os.environ.get("OPENBW_BRIDGE_LIB"),
@@ -299,6 +281,5 @@ def resolve_map_config(
         bw_test_mcp_scenarios=resolved_scenarios,
         map_editor_exe=resolved_editor,
         openbw_dir=resolved_openbw_dir,
-        openbw_launcher=resolved_openbw_launcher,
         openbw_bridge_lib=resolved_openbw_bridge,
     )

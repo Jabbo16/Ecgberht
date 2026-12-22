@@ -29,7 +29,6 @@ from .openbw import (
     check_openbw_environment,
     run_openbw_scenario,
     validate_openbw_bridge_lib,
-    validate_openbw_launcher,
 )
 from .presets import apply_location_specs, apply_upgrades_and_tech, configure_players
 from .regression import evaluate_regression_assertions
@@ -217,7 +216,6 @@ def configure_map_environment(
     bw_test_mcp_scenarios: str | None = None,
     map_editor_exe: str | None = None,
     openbw_dir: str | None = None,
-    openbw_launcher: str | None = None,
     openbw_bridge_lib: str | None = None,
 ) -> dict[str, Any]:
     """Persist validated canonical bw-map-mcp paths (including optional OpenBW runtime) into tools/bw-map-mcp/local_config.json."""
@@ -234,12 +232,6 @@ def configure_map_environment(
         canonical_updates["openbw_dir"] = str(effective_openbw_dir)
     if map_editor_exe is not None:
         canonical_updates["map_editor_exe"] = str(validate_editor_executable(Path(map_editor_exe)))
-    if openbw_launcher is not None:
-        if effective_openbw_dir is None:
-            raise ValueError("openbw_dir must be configured before setting openbw_launcher")
-        canonical_updates["openbw_launcher"] = str(
-            validate_openbw_launcher(Path(openbw_launcher), openbw_dir=effective_openbw_dir)
-        )
     if openbw_bridge_lib is not None:
         if effective_openbw_dir is None:
             raise ValueError("openbw_dir must be configured before setting openbw_bridge_lib")
@@ -622,7 +614,7 @@ def run_openbw_regression(
     Compile `specs/<scenario_name>.json`, execute it headlessly on the configured OpenBW runtime
     (alternative backend to bwheadless), and evaluate the spec's regression assertions.
 
-    OpenBW runs have no trace or replay yet, so win, duration, supply and anomaly checks always fail here.
+    `run.meta.run_id` also works with the `query_cherryvis` and `list_runs` tools of bw-test-mcp.
     `run.ignored_settings` lists the scenario settings that this backend does not apply.
     """
     safe_name = validate_scenario_name(scenario_name)

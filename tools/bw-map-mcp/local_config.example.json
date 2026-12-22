@@ -4,6 +4,5 @@
   "bw_test_mcp_scenarios": "../bw-test-mcp/scenarios.json",
   "map_editor_exe": "",
   "openbw_dir": "",
-  "openbw_launcher": "",
   "openbw_bridge_lib": ""
 }

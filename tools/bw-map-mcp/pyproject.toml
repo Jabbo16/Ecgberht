@@ -5,8 +5,12 @@ description = "Standalone MCP server and pure-Python StarCraft: Brood War 1.16.1
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "bw-test-mcp",
     "mcp>=1.2.0,<3.0.0",
 ]
+
+[tool.uv.sources]
+bw-test-mcp = { path = "../bw-test-mcp", editable = true }
 
 [project.optional-dependencies]
 dev = [

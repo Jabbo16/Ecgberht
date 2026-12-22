@@ -103,6 +103,6 @@ def test_e2e_bot_regression_scenario(spec_path: Path) -> None:
             pytest.skip(f"OpenBW environment is not ready: {obw_env}")
 
     pytest.skip(
-        "Neither StarCraft 1.16.1 + bwheadless (STARCRAFT_DIR) nor OpenBW (OPENBW_DIR + BWAPILauncher + MPQs + bridge) "
+        "Neither StarCraft 1.16.1 + bwheadless (STARCRAFT_DIR) nor OpenBW (OPENBW_DIR + MPQs + bridge) "
         "is configured locally; skipping live E2E regression test."
     )

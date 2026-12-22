@@ -47,6 +47,7 @@ name = "bw-map-mcp"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "bw-test-mcp" },
     { name = "mcp" },
 ]
 
@@ -64,6 +65,7 @@ e2e = [
 
 [package.metadata]
 requires-dist = [
+    { name = "bw-test-mcp", editable = "../bw-test-mcp" },
     { name = "mcp", specifier = ">=1.2.0,<3.0.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8.0" },
@@ -71,6 +73,25 @@ requires-dist = [
     { name = "zstandard", marker = "extra == 'e2e'", specifier = ">=0.22.0" },
 ]
 provides-extras = ["dev", "e2e"]
+
+[[package]]
+name = "bw-test-mcp"
+version = "0.1.0"
+source = { editable = "../bw-test-mcp" }
+dependencies = [
+    { name = "mcp" },
+    { name = "zstandard", version = "0.25.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "zstandard", version = "0.26.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "mcp", specifier = ">=1.2.0" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8.0" },
+    { name = "zstandard", specifier = ">=0.22.0" },
+]
+provides-extras = ["dev"]
 
 [[package]]
 name = "cffi"

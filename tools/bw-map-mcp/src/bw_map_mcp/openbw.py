@@ -1,19 +1,30 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import signal
 import subprocess
-import tempfile
 import time
+import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .config import MapEnvConfig, atomic_write_bytes, validate_relative_subdir, validate_scenario_name
+from bw_test_mcp.cherryvis import summarize_trace
+from bw_test_mcp.config import RUNS_DIR, discover_mise_java_home
+from bw_test_mcp.runner import build_bot_overrides, extract_bot_log_errors
+
+from .config import (
+    DEFAULT_REPO_ROOT,
+    MapEnvConfig,
+    atomic_write_bytes,
+    validate_relative_subdir,
+    validate_scenario_name,
+)
 
 REQUIRED_OPENBW_MPQS: tuple[str, ...] = ("StarDat.mpq", "BrooDat.mpq", "Patch_rt.mpq")
-ALLOWED_OPENBW_LAUNCHERS: frozenset[str] = frozenset({"bwapilauncher", "bwapilauncher.exe"})
 ALLOWED_OPENBW_BRIDGE_LIBS: frozenset[str] = frozenset(
     {
         "libopenbwapi4jbridge.so",
@@ -33,9 +44,8 @@ ALLOWED_RACES: frozenset[str] = frozenset({"Terran", "Zerg", "Protoss", "Random"
 
 MAX_OPENBW_TIMEOUT_SECONDS = 600
 MIN_OPENBW_TIMEOUT_SECONDS = 5
-MAX_LOG_READ_BYTES = 512 * 1024
+MAX_BOT_LOG_BYTES = 100 * 1024 * 1024
 
-_EXCEPTION_RE = re.compile(r"(Exception|Error)(:|\s|$)")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _SAFE_ENV_KEYS: tuple[str, ...] = (
     "PATH",
@@ -57,20 +67,6 @@ def _reject_control_chars(val: str, field_name: str) -> str:
     return val.strip()
 
 
-def validate_openbw_launcher(launcher_path: Path, openbw_dir: Path | None = None) -> Path:
-    """Validate that `launcher_path` resolves to an allowlisted `BWAPILauncher` confined inside `openbw_dir`."""
-    resolved = launcher_path.resolve()
-    if not resolved.is_file():
-        raise FileNotFoundError(f"OpenBW launcher not found or not a file: {launcher_path}")
-    if resolved.name.lower() not in ALLOWED_OPENBW_LAUNCHERS:
-        raise ValueError(
-            f"Unsupported OpenBW launcher binary '{resolved.name}'. Allowed: {sorted(ALLOWED_OPENBW_LAUNCHERS)}"
-        )
-    if openbw_dir is not None and not resolved.is_relative_to(openbw_dir.resolve()):
-        raise ValueError(f"OpenBW launcher must reside inside openbw_dir ({openbw_dir}): {launcher_path}")
-    return resolved
-
-
 def validate_openbw_bridge_lib(bridge_path: Path, openbw_dir: Path | None = None) -> Path:
     """Validate that `bridge_path` resolves to an allowlisted BWAPI4J native bridge confined inside `openbw_dir`."""
     resolved = bridge_path.resolve()
@@ -86,12 +82,15 @@ def validate_openbw_bridge_lib(bridge_path: Path, openbw_dir: Path | None = None
 
 
 def _resolve_java_executable() -> str | None:
-    """Resolve `java` preferring explicit ECGBERHT_JAVA_HOME / JAVA_HOME before PATH."""
+    """Resolve `java` preferring explicit ECGBERHT_JAVA_HOME / JAVA_HOME, then mise, before PATH."""
     exe_name = "java.exe" if os.name == "nt" else "java"
-    for env_key in ("ECGBERHT_JAVA_HOME", "JAVA_HOME"):
-        raw = os.environ.get(env_key, "").strip()
-        if raw:
-            cand = Path(raw) / "bin" / exe_name
+    for home in (
+        os.environ.get("ECGBERHT_JAVA_HOME", "").strip(),
+        os.environ.get("JAVA_HOME", "").strip(),
+        discover_mise_java_home(DEFAULT_REPO_ROOT),
+    ):
+        if home:
+            cand = Path(home) / "bin" / exe_name
             if cand.is_file():
                 return str(cand.resolve())
     found = shutil.which(exe_name)
@@ -117,20 +116,11 @@ def _find_mpqs(openbw_dir: Path) -> tuple[list[str], list[str]]:
 
 def check_openbw_environment(cfg: MapEnvConfig) -> dict[str, Any]:
     """Verify local OpenBW headless runtime using strict allowlist & confinement checks."""
-    launcher = cfg.resolved_openbw_launcher
     bridge = cfg.resolved_openbw_bridge_lib
     java_exe = _resolve_java_executable()
 
     dir_exists = bool(cfg.openbw_dir and cfg.openbw_dir.is_dir())
     found_mpqs, missing_mpqs = _find_mpqs(cfg.openbw_dir) if cfg.openbw_dir else ([], list(REQUIRED_OPENBW_MPQS))
-
-    launcher_ok = False
-    if launcher is not None and cfg.openbw_dir is not None:
-        try:
-            validate_openbw_launcher(launcher, openbw_dir=cfg.openbw_dir)
-            launcher_ok = True
-        except (FileNotFoundError, ValueError):
-            launcher_ok = False
 
     bridge_ok = False
     if bridge is not None and cfg.openbw_dir is not None:
@@ -141,15 +131,13 @@ def check_openbw_environment(cfg: MapEnvConfig) -> dict[str, Any]:
             bridge_ok = False
 
     jar_ok = cfg.bot_jar.is_file()
-    ready = dir_exists and not missing_mpqs and launcher_ok and bridge_ok and bool(java_exe) and jar_ok
+    ready = dir_exists and not missing_mpqs and bridge_ok and bool(java_exe) and jar_ok
     return {
         "ready": ready,
         "openbw_dir": str(cfg.openbw_dir) if cfg.openbw_dir else None,
         "openbw_dir_exists": dir_exists,
         "mpqs_found": found_mpqs,
         "mpqs_missing": missing_mpqs,
-        "launcher": str(launcher) if launcher else None,
-        "launcher_ok": launcher_ok,
         "bridge_lib": str(bridge) if bridge else None,
         "bridge_lib_exists": bridge_ok,
         "java_exe": java_exe,
@@ -208,9 +196,6 @@ def build_openbw_env(
     env["BWAPI_CONFIG_AUTO_MENU__ENEMY_RACE"] = raw_race
     env["BWAPI_CONFIG_AUTO_MENU__ENEMY_COUNT"] = str(enemy_count)
     env["BWAPI_CONFIG_AUTO_MENU__AUTO_RESTART"] = "OFF"
-    # External JVM client (Ecgberht via BWAPI4J) connects over IPC; BWAPILauncher must NOT dlopen an AI module
-    env["BWAPI_CONFIG_AI__AI"] = "NULL"
-    env["BWAPI_CONFIG_AI__AI_DBG"] = "NULL"
 
     max_frames = scenario_cfg.get("max_frames")
     if max_frames is not None:
@@ -222,6 +207,9 @@ def build_openbw_env(
     if bridge is not None and cfg.openbw_dir is not None:
         validated_bridge = validate_openbw_bridge_lib(bridge, openbw_dir=cfg.openbw_dir)
         env["LD_LIBRARY_PATH"] = str(validated_bridge.parent)
+        # The bridge is also the AI module that passes the game events to Java
+        env["BWAPI_CONFIG_AI__AI"] = str(validated_bridge)
+        env["OPENBW_MPQ_PATH"] = str(cfg.openbw_dir.resolve())
 
     return env
 
@@ -239,20 +227,6 @@ def sync_map_to_openbw(cfg: MapEnvConfig, source_scx: Path, scenario_name: str) 
         raise ValueError(f"OpenBW map destination escapes openbw_dir: {dest}")
     atomic_write_bytes(dest, source_scx.read_bytes())
     return dest, f"{safe_subdir}/{safe_name}.scx"
-
-
-def parse_bot_log_exceptions(log_text: str) -> dict[str, Any]:
-    lines = log_text.splitlines()
-    samples: list[str] = []
-    for idx, line in enumerate(lines):
-        if _EXCEPTION_RE.search(line) and "at " not in line[:6]:
-            samples.append("\n".join(lines[idx : idx + 4]))
-    return {
-        "exists": True,
-        "total_lines": len(lines),
-        "exception_count": len(samples),
-        "samples": samples[:10],
-    }
 
 
 def _terminate_proc_group(proc: subprocess.Popen[Any] | None) -> None:
@@ -283,13 +257,23 @@ def _terminate_proc_group(proc: subprocess.Popen[Any] | None) -> None:
         pass
 
 
-def _read_capped_log(path: Path) -> str:
-    if not path.is_file():
-        return ""
-    data = path.read_bytes()
-    if len(data) > MAX_LOG_READ_BYTES:
-        data = data[-MAX_LOG_READ_BYTES:]
-    return data.decode("utf-8", errors="replace")
+def _log_tail(path: Path) -> list[str]:
+    with path.open("rb") as log:
+        log.seek(max(0, path.stat().st_size - 4096))
+        return log.read().decode("utf-8", errors="replace").splitlines()[-15:]
+
+
+def _write_bot_config(cfg: MapEnvConfig, scenario_cfg: dict[str, Any], dest: Path) -> None:
+    # The copy next to the jar, because bw-test-mcp changes the one in the repo while it plays
+    config = json.loads((cfg.bot_jar.parent / "config.json").read_text(encoding="utf-8"))
+    overrides = build_bot_overrides(
+        scenario_cfg,
+        str(scenario_cfg.get("game_type") or "USE_MAP_SETTINGS").upper().replace(" ", "_"),
+        scenario_cfg.get("force_strat"),
+        scenario_cfg.get("test_scenario_mode"),
+    )
+    merged = {**config, **{section: {**config.get(section, {}), **vals} for section, vals in overrides.items()}}
+    dest.write_text(json.dumps(merged, indent=4), encoding="utf-8")
 
 
 def run_openbw_scenario(
@@ -308,21 +292,24 @@ def run_openbw_scenario(
     if not env_check["ready"]:
         raise RuntimeError(f"OpenBW environment is not ready: {env_check}")
     assert cfg.openbw_dir is not None
-    assert cfg.resolved_openbw_launcher is not None
     assert cfg.resolved_openbw_bridge_lib is not None
 
-    launcher = validate_openbw_launcher(cfg.resolved_openbw_launcher, openbw_dir=cfg.openbw_dir)
     bridge = validate_openbw_bridge_lib(cfg.resolved_openbw_bridge_lib, openbw_dir=cfg.openbw_dir)
-    java_exe = str(env_check["java_exe"])
-
     raw_timeout = timeout_seconds if timeout_seconds is not None else scenario_cfg.get("timeout_seconds", 120)
     eff_timeout = max(MIN_OPENBW_TIMEOUT_SECONDS, min(MAX_OPENBW_TIMEOUT_SECONDS, int(raw_timeout)))
 
-    _synced_map, rel_map = sync_map_to_openbw(cfg, map_scx_path, scenario_name)
-    proc_env = build_openbw_env(cfg, rel_map, scenario_cfg, enable_ui=enable_ui)
+    synced_map, rel_map = sync_map_to_openbw(cfg, map_scx_path, scenario_name)
+    proc_env = build_openbw_env(cfg, str(synced_map), scenario_cfg, enable_ui=enable_ui)
+
+    # Same folder as the other test runs, so `query_cherryvis` and `list_runs` of bw-test-mcp find it
+    run_id = f"{datetime.now():%Y%m%d_%H%M%S}_openbw_{scenario_name}_{uuid.uuid4().hex[:4]}"
+    run_dir = RUNS_DIR / run_id
+    run_dir.mkdir(parents=True)
+    proc_env["ECGBERHT_CHERRYVIS_DIR"] = str(run_dir)
+    _write_bot_config(cfg, scenario_cfg, run_dir / "config.json")
 
     java_cmd = [
-        java_exe,
+        str(env_check["java_exe"]),
         f"-Djava.library.path={bridge.parent}",
         "-Dbwapi4j.bridgeType=OPENBW",
         "-Dbwapi4j.extractDependencies=false",
@@ -330,87 +317,62 @@ def run_openbw_scenario(
         str(cfg.bot_jar.resolve()),
     ]
 
+    # The game runs inside the Java process of the bot, so there is no other program to start
     start = time.monotonic()
-    timed_out = False
-    launcher_crashed_early = False
-    launcher_proc: subprocess.Popen[Any] | None = None
-    bot_proc: subprocess.Popen[Any] | None = None
+    stop_reason: str | None = None
+    bot_log_path = run_dir / "bot.log"
+    with bot_log_path.open("wb") as log:
+        proc = subprocess.Popen(
+            java_cmd,
+            cwd=str(run_dir),
+            env=proc_env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        try:
+            while proc.poll() is None and stop_reason is None:
+                if time.monotonic() - start >= eff_timeout:
+                    stop_reason = f"The game did not finish in {eff_timeout} s"
+                elif bot_log_path.stat().st_size > MAX_BOT_LOG_BYTES:
+                    stop_reason = "The bot log grew too much, so the bot is probably in an endless loop"
+                time.sleep(0.1)
+        finally:
+            _terminate_proc_group(proc)
 
-    with tempfile.TemporaryDirectory(prefix="bw_openbw_") as tmp_dir:
-        tmp_root = Path(tmp_dir)
-        launcher_log_path = tmp_root / "launcher.log"
-        bot_log_path = tmp_root / "bot.log"
-
-        with launcher_log_path.open("wb") as l_fh, bot_log_path.open("wb") as b_fh:
-            try:
-                launcher_proc = subprocess.Popen(
-                    [str(launcher)],
-                    cwd=str(cfg.openbw_dir),
-                    env=proc_env,
-                    stdout=l_fh,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
-                bot_proc = subprocess.Popen(
-                    java_cmd,
-                    cwd=str(cfg.repo_dir),
-                    env=proc_env,
-                    stdout=b_fh,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
-
-                deadline = time.monotonic() + eff_timeout
-                while True:
-                    bot_rc = bot_proc.poll()
-                    launcher_rc = launcher_proc.poll()
-                    if bot_rc is not None:
-                        break
-                    if launcher_rc is not None and launcher_rc != 0:
-                        launcher_crashed_early = True
-                        break
-                    if time.monotonic() >= deadline:
-                        timed_out = True
-                        break
-                    time.sleep(0.1)
-
-                if timed_out or launcher_crashed_early:
-                    _terminate_proc_group(bot_proc)
-                if launcher_proc.poll() is None:
-                    try:
-                        launcher_proc.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        _terminate_proc_group(launcher_proc)
-            finally:
-                _terminate_proc_group(bot_proc)
-                _terminate_proc_group(launcher_proc)
-
-        bot_log_text = _read_capped_log(bot_log_path)
-        launcher_log_text = _read_capped_log(launcher_log_path)
-
-    elapsed = round(time.monotonic() - start, 2)
-    bot_log_errors = parse_bot_log_exceptions(bot_log_text)
-    bot_rc_final = bot_proc.returncode if bot_proc is not None else -1
-    launcher_rc_final = launcher_proc.returncode if launcher_proc is not None else -1
-
-    ok = (
-        (not timed_out)
-        and (not launcher_crashed_early)
-        and bot_rc_final == 0
-        and launcher_rc_final == 0
-        and bot_log_errors["exception_count"] == 0
-    )
-    return {
-        "ok": ok,
-        "backend": "openbw",
-        "scenario_name": scenario_name,
+    if bot_log_path.stat().st_size > MAX_BOT_LOG_BYTES:
+        os.truncate(bot_log_path, 1024 * 1024)
+    trace_path = run_dir / "trace.json"
+    try:
+        summary = summarize_trace(trace_path) if trace_path.is_file() else None
+    except ValueError:  # The bot was stopped while it wrote the trace
+        summary = None
+    has_trace = summary is not None
+    bot_log_errors = extract_bot_log_errors(bot_log_path)
+    error = stop_reason or (None if has_trace else "The game left no trace. Check `bot_log_tail`.")
+    meta = {
+        "run_id": run_id,
+        "execution_mode": "OPENBW",
+        "scenario": scenario_name,
         "map": rel_map,
-        "timed_out": timed_out,
-        "launcher_crashed_early": launcher_crashed_early,
-        "duration_seconds": elapsed,
-        "bot_returncode": bot_rc_final,
-        "launcher_returncode": launcher_rc_final,
-        "ignored_settings": [k for k in ("bot_config_overrides", "opponent_bot") if scenario_cfg.get(k)],
+        "timed_out": stop_reason is not None,
+        "elapsed_wall_seconds": round(time.monotonic() - start, 2),
+        "bot_exit_code": proc.returncode,
+        "has_trace": has_trace,
+        "has_replay": False,
+    }
+    (run_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return {
+        "ok": error is None and proc.returncode == 0 and bot_log_errors["exception_count"] == 0,
+        "error": error,
+        "backend": "openbw",
+        "meta": meta,
+        "ignored_settings": [
+            k
+            for k in ("opponent", "opponent_bot", "opponent_dll")
+            if scenario_cfg.get(k) and scenario_cfg[k] != "blizzard"
+        ],
         "bot_log_errors": bot_log_errors,
-        "launcher_log_tail": launcher_log_text.splitlines()[-15:] if launcher_log_text else [],
+        "bot_log_tail": _log_tail(bot_log_path),
+        "cherryvis_summary": summary,
     }

@@ -326,6 +326,43 @@ def _terminate_proc(proc: subprocess.Popen[Any] | None) -> None:
             pass
 
 
+def build_bot_overrides(
+    scenario_cfg: dict[str, Any],
+    game_type: str,
+    force_strat: str | None = None,
+    test_scenario_mode: bool | None = None,
+    local_speed: int = 0,
+) -> dict[str, dict[str, Any]]:
+    """Changes to the bot's `config.json` for a scenario."""
+    bot_overrides: dict[str, dict[str, Any]] = {
+        "bwapiConfig": {
+            "localSpeed": int(local_speed),
+            "frameSkip": 16 if int(local_speed) == 0 else 0,
+            "userInput": False,
+            "completeMapInformation": False,
+        },
+        "ecgConfig": {
+            "debugConsole": False,
+            "debugScreen": False,
+            "debugText": False,
+            "sounds": False,
+            "enableCherryVisDump": True,
+            "enableSkyCladObserver": False,
+        },
+    }
+    if isinstance(scenario_cfg.get("bot_config_overrides"), dict):
+        for sec, vals in scenario_cfg["bot_config_overrides"].items():
+            if isinstance(vals, dict) and sec in bot_overrides:
+                bot_overrides[sec].update(vals)
+    if force_strat is not None:
+        bot_overrides["ecgConfig"]["forceStrat"] = force_strat
+    if test_scenario_mode is not None:
+        bot_overrides["ecgConfig"]["testScenarioMode"] = bool(test_scenario_mode)
+    elif game_type == "USE_MAP_SETTINGS":
+        bot_overrides["ecgConfig"].setdefault("testScenarioMode", True)
+    return bot_overrides
+
+
 def run_headless_scenario(
     cfg: EnvConfig,
     scenario_name: str | None = None,
@@ -529,32 +566,9 @@ def run_headless_scenario(
             },
         }
 
-    bot_overrides: dict[str, Any] = {
-        "bwapiConfig": {
-            "localSpeed": int(local_speed),
-            "frameSkip": 16 if int(local_speed) == 0 else 0,
-            "userInput": False,
-            "completeMapInformation": False,
-        },
-        "ecgConfig": {
-            "debugConsole": False,
-            "debugScreen": False,
-            "debugText": False,
-            "sounds": False,
-            "enableCherryVisDump": True,
-            "enableSkyCladObserver": False,
-        },
-    }
-    if isinstance(scenario_cfg.get("bot_config_overrides"), dict):
-        for sec, vals in scenario_cfg["bot_config_overrides"].items():
-            if isinstance(vals, dict) and sec in bot_overrides:
-                bot_overrides[sec].update(vals)
-    if force_strat is not None:
-        bot_overrides["ecgConfig"]["forceStrat"] = force_strat
-    if test_scenario_mode is not None:
-        bot_overrides["ecgConfig"]["testScenarioMode"] = bool(test_scenario_mode)
-    elif effective_game_type == "USE_MAP_SETTINGS":
-        bot_overrides["ecgConfig"].setdefault("testScenarioMode", True)
+    bot_overrides = build_bot_overrides(
+        scenario_cfg, effective_game_type, force_strat, test_scenario_mode, local_speed
+    )
 
     bot_log_path = run_dir / "bot.log"
     opp_bot_log_path = run_dir / "opponent_bot.log"

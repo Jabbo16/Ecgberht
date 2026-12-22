@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from bw_test_mcp.config import MCP_ROOT
-from bw_test_mcp.runner import _detect_bwheadless_capabilities, _prepare_opponent_installpath
+from bw_test_mcp.runner import _detect_bwheadless_capabilities, _prepare_opponent_installpath, build_bot_overrides
 
 BASE_INI = """\
 [ai]
@@ -77,6 +77,16 @@ def test_prepare_opponent_installpath_uses_null_for_client_bots(tmp_path: Path):
     assert "ai_dbg = NULL" in opp_ini
     assert "shared_memory = ON" in opp_ini
     assert "speed_override = 0" in opp_ini
+
+
+def test_build_bot_overrides_precedence():
+    scenario = {"bot_config_overrides": {"ecgConfig": {"forceStrat": "FullBio", "testScenarioMode": False}}}
+    ecg = build_bot_overrides(scenario, "USE_MAP_SETTINGS")["ecgConfig"]
+    assert (ecg["forceStrat"], ecg["testScenarioMode"], ecg["enableCherryVisDump"]) == ("FullBio", False, True)
+    ecg = build_bot_overrides(scenario, "MELEE", force_strat="BioMech", test_scenario_mode=True)["ecgConfig"]
+    assert (ecg["forceStrat"], ecg["testScenarioMode"]) == ("BioMech", True)
+    assert build_bot_overrides({}, "USE_MAP_SETTINGS")["ecgConfig"]["testScenarioMode"] is True
+    assert "testScenarioMode" not in build_bot_overrides({}, "MELEE")["ecgConfig"]
 
 
 def test_detect_bwheadless_capabilities_distinguishes_bytekeeper_and_tscmoo():
