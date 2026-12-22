@@ -861,7 +861,8 @@ public class IntelligenceAgency {
                         getGs().getStrat().isMechStrategy(), getGs().frameCount, hasCompletedArmory, goliaths);
                 break;
         }
-        return Math.min(20, goliaths);
+        boolean carrierFleet = mainEnemyUnitTypeAmount.getOrDefault(UnitType.Protoss_Carrier, 0) >= 4;
+        return Math.min(carrierFleet ? 36 : 20, goliaths);
     }
 
     private static int updateVessels() {
