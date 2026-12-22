@@ -5,7 +5,9 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -33,7 +35,8 @@ def _resolve_tournament_module(bwapi_dll: Path | None) -> Path | None:
     tm_path = MCP_ROOT / "bin" / "tm" / ver_map[ver]
     return tm_path if tm_path.exists() else None
 
-_EXCEPTION_RE = re.compile(r"(Exception|Error)(:|\s|$)")
+_RUN_LOCK = threading.Lock()
+_EXCEPTION_RE =re.compile(r"(Exception|Error)(:|\s|$)")
 
 
 def load_scenarios(
@@ -447,7 +450,7 @@ def run_headless_scenario(
         effective_enemy_race = "Terran"
 
     run_label = re.sub(r"[^a-zA-Z0-9._-]", "_", scenario_name or map_file.stem)
-    run_id = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{run_label}"
+    run_id = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{run_label}_{uuid.uuid4().hex[:4]}"
     run_dir = RUNS_DIR / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -563,11 +566,16 @@ def run_headless_scenario(
     bwh_host_proc: subprocess.Popen[Any] | None = None
     bwh_join_proc: subprocess.Popen[Any] | None = None
     timed_out = False
-    started_at = time.time()
-    game_name = f"mcp_{run_id[-10:]}"
+    game_name =f"mcp_{run_id[-10:]}"
     net_flag = "--lan" if effective_opponent == "idle" else "--localpc"
 
-    with temporary_bwapi_ini(bwapi_ini, ini_updates), temporary_bot_config(cfg.bot_config_json, bot_overrides):
+    # Both files are shared, so a second run at the same time would back up the patched versions
+    with (
+        _RUN_LOCK,
+        temporary_bwapi_ini(bwapi_ini, ini_updates),
+        temporary_bot_config(cfg.bot_config_json, bot_overrides),
+    ):
+        started_at = time.time()
         bot_env = os.environ.copy()
         bot_env["ECGBERHT_CHERRYVIS_DIR"] = str(run_dir)
         if effective_max_frames is not None and int(effective_max_frames) > 0:
@@ -797,8 +805,10 @@ def run_headless_scenario(
     }
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
+    played = meta["has_trace"] or meta["has_replay"]
     summary = {
-        "ok": not timed_out and bot_errors["exception_count"] == 0,
+        "ok": played and not timed_out and bot_errors["exception_count"] == 0,
+        "error": None if played else "The game left no trace and no replay. Check the exit codes in `meta`.",
         "meta": meta,
         "bot_log_errors": bot_errors,
         "cherryvis_summary": cherryvis_summary,
@@ -816,7 +826,10 @@ def list_recorded_runs(limit: int = 20) -> list[dict[str, Any]]:
         if not entry.is_dir():
             continue
         meta_path = entry / "meta.json"
-        meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {"run_id": entry.name}
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {"run_id": entry.name}
+        except ValueError as exc:
+            meta = {"run_id": entry.name, "error": f"Unreadable meta.json: {exc}"}
         runs.append(meta)
         if len(runs) >= limit:
             break
