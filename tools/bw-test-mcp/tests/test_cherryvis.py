@@ -72,3 +72,9 @@ def test_cherryvis_zstd_summary_detects_anomalies_and_queries_delta_frames(tmp_p
     assert len(q["snapshots"]) >= 1
     assert q["snapshots"][0]["values"]["supply"] == "4/10"
     assert q["snapshots"][0]["values"]["minerals"] == "420"
+
+    # Sampling keeps both ends of the range and the full state
+    sampled = query_trace(trace_file, max_entries=2)
+    assert [s["frame"] for s in sampled["snapshots"]] == [0, 1200]
+    assert sampled["snapshots"][-1]["values"]["supply"] == "4/10"
+    assert sampled["snapshots_total"] == 4

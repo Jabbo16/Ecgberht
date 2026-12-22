@@ -71,7 +71,7 @@ def summarize_trace(trace_path: Path) -> dict[str, Any]:
     logs = _normalize_logs(data.get("logs", []))
     units_first_seen = data.get("units_first_seen", {}) or {}
 
-    max_frame = int(game_values.get("durationFrames", 0))
+    max_frame = int(game_values.get("durationFrames") or 0)
     if board_frames:
         max_frame = max(max_frame, board_frames[-1][0])
 
@@ -189,7 +189,7 @@ def summarize_trace(trace_path: Path) -> dict[str, Any]:
                 "sample": oscillations[:5],
             }
         )
-    prod_idle_frames = int(game_values.get("productionIdleFrames", 0))
+    prod_idle_frames = int(game_values.get("productionIdleFrames") or 0)
     if prod_idle_frames >= 24 * 10:
         anomalies.append(
             {
@@ -200,7 +200,7 @@ def summarize_trace(trace_path: Path) -> dict[str, Any]:
                 "sample_windows": idle_prod_windows[:5],
             }
         )
-    supply_blocked_frames = int(game_values.get("supplyBlockedFrames", 0))
+    supply_blocked_frames = int(game_values.get("supplyBlockedFrames") or 0)
     if supply_blocked_frames >= 24 * 12:
         anomalies.append(
             {
@@ -253,12 +253,15 @@ def query_trace(
                 continue
             filtered = {k: state.get(k) for k in keys if k in state}
         else:
-            filtered = dict(delta)
+            # Full state, because sampling below would lose the changes of the skipped frames
+            filtered = dict(state)
         snapshots.append({"frame": frame, "time": _format_frames(frame), "values": filtered})
 
-    if len(snapshots) > max_entries:
-        step = max(1, len(snapshots) // max_entries)
-        snapshots = snapshots[::step][:max_entries]
+    snapshots_total = len(snapshots)
+    if snapshots_total > max_entries:
+        # Spread the samples over the whole range, with the first and the last frame included
+        gaps = max(1, max_entries - 1)
+        snapshots = [snapshots[i * (snapshots_total - 1) // gaps] for i in range(max(1, max_entries))]
 
     filtered_logs: list[dict[str, Any]] = []
     needle = log_filter.lower() if log_filter else None
@@ -276,6 +279,7 @@ def query_trace(
         "range": {"start_frame": start_frame, "end_frame": end_frame},
         "game_values": data.get("game_values", {}),
         "snapshots_count": len(snapshots),
+        "snapshots_total": snapshots_total,
         "snapshots": snapshots,
         "logs_count": len(filtered_logs),
         "logs": filtered_logs[:max_entries],
