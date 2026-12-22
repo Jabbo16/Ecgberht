@@ -135,8 +135,8 @@ def apply_upgrades_and_tech(
     for t in techs or []:
         player = int(t.get("player", 0))
         tid = resolve_tech_id(t["tech"])
-        researched = bool(t.get("researched", True))
         available = bool(t.get("available", True))
+        researched = bool(t.get("researched", available))
         chk_map.ptex.set_player_tech(player=player, tech_id=tid, researched=researched, available=available)
         t_count += 1
 
@@ -320,7 +320,10 @@ def _preset_island_drop(chk_map: ChkMap, params: dict[str, Any]) -> None:
     if params.get("reveal_map", False):
         place_map_revealers(chk_map, players=[0], spacing_tiles=20)
     if params.get("end_on_elimination", True):
-        chk_map.triggers.extend(make_end_on_elimination_triggers(player=0, enemy_player=1, grace_seconds=5))
+        check_unit = "Men" if params.get("reveal_map", False) else "Any Unit"
+        chk_map.triggers.extend(
+            make_end_on_elimination_triggers(player=0, enemy_player=1, grace_seconds=5, check_unit=check_unit)
+        )
 
 
 _PRESET_HANDLERS = {

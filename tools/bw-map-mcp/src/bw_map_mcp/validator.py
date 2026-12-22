@@ -78,6 +78,7 @@ def assess_openbw_compatibility(chk_map: ChkMap, has_1161_errors: bool = False) 
 
 VALID_DIMENSIONS = {64, 96, 128, 192, 256}
 MAX_UNITS_1161 = 1700
+NEUTRAL_OWNER = 11
 MAX_STRINGS_BYTES = 65535
 WORKER_UNIT_IDS = {7, 41, 64}
 COMMAND_CENTER_IDS = {106, 131, 132, 133, 154}
@@ -179,6 +180,10 @@ def validate_chk_map(chk_map: ChkMap, scx_path: Path | None = None) -> dict[str,
     for p in active_players:
         if p not in start_loc_owners:
             errors.append(f"Active player {p} is missing a Start Location (unit ID 214).")
+
+    inactive_owners = sorted({u.owner for u in chk_map.units} - set(active_players) - {NEUTRAL_OWNER})
+    if inactive_owners:
+        warnings.append(f"Units belong to inactive player slots {inactive_owners}, so the game may not create them.")
 
     if len(chk_map.units) > MAX_UNITS_1161:
         errors.append(f"Unit count {len(chk_map.units)} exceeds StarCraft 1.16.1 engine limit ({MAX_UNITS_1161}).")
