@@ -82,6 +82,14 @@ public class Wall {
             return best;
         }
 
+        public static String describe() {
+            return "Main wall: " + describe(mainWall) + ", natural wall: " + describe(naturalWall);
+        }
+
+        private static String describe(Wall w) {
+            return w == null ? "none" : w.large.keySet() + " " + w.medium.keySet() + " door " + w.door;
+        }
+
         public static boolean blocksOpening(TilePosition pos, UnitType type) {
             int width = type.tileWidth() + (type.canBuildAddon() ? 2 : 0);
             for (Wall w : allWalls) {

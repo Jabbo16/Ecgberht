@@ -841,6 +841,7 @@ public class Ecgberht implements BWEventListener {
             if (ConfigManager.getConfig().ecgConfig.enableSkyCladObserver) skycladObserver.toggle();
             cherryVisDumper = new CherryVisDumper(gs);
             cherryVisDumper.onStart();
+            cherryVisDumper.logEvent(0, ecgberht.bweb.Wall.Walls.describe());
             maxFramesLimit = -1;
             String maxFramesEnv = System.getenv("ECGBERHT_MAX_FRAMES");
             if (maxFramesEnv != null && !maxFramesEnv.trim().isEmpty()) {
