@@ -23,6 +23,7 @@ from bw_map_mcp.terrain import (
     place_base_resources,
 )
 from bw_map_mcp.triggers import (
+    CMP_AT_MOST,
     apply_trigger_specs,
     make_order_units_trigger,
     make_set_alliance_trigger,
@@ -80,8 +81,15 @@ def test_terrain_ramps_chokes_and_32px_aligned_resources() -> None:
         [{"op": "islands", "islands": [{"x": 4, "y": 4, "width": 20, "height": 20}]}],
     )
     assert ops_res[0]["count"] == 1
-    assert chk2.mtxm[0] == 0x0010
-    assert chk2.mtxm[10 * 64 + 10] == 0x0020
+    assert chk2.mtxm[0] == 0x0020
+    assert chk2.mtxm[10 * 64 + 10] == 0x00E0
+
+
+def test_elimination_and_order_triggers_run_on_both_engines() -> None:
+    chk = build_map_from_spec({"preset": "micro_arena"})
+    order, win, lose = chk.triggers
+    assert order.owners[:2] == [1, 1]
+    assert [t.conditions[-1].comparison for t in (win, lose)] == [CMP_AT_MOST, CMP_AT_MOST]
 
 
 def test_formations_caps_and_unit_removal() -> None:

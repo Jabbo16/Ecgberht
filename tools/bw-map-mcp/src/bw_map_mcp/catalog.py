@@ -48,35 +48,35 @@ TILESETS: dict[int, TilesetPalette] = {
         low_ground=0x0020,  # Dirt
         high_ground=0x0040,  # High Dirt
         ramp=0x0020,  # Walkable low/mid connector
-        unwalkable=0x0010,  # Water
-        unbuildable=0x0030,  # Mud
+        unwalkable=0x0060,  # Water
+        unbuildable=0x00C0,
     ),
     1: TilesetPalette(
         tileset_id=1,
         name="Space Platform",
-        low_ground=0x0020,  # Low Platform
+        low_ground=0x00E0,  # Low Platform
         high_ground=0x0080,  # High Platform
         ramp=0x0040,  # Platform
-        unwalkable=0x0010,  # Space (void)
-        unbuildable=0x0030,  # Rusty Pit
+        unwalkable=0x0020,  # Space (void)
+        unbuildable=0x0120,
     ),
     2: TilesetPalette(
         tileset_id=2,
         name="Installation",
-        low_ground=0x0020,
-        high_ground=0x0040,
+        low_ground=0x0020,  # The game allows no buildings on this tileset
+        high_ground=0x0060,
         ramp=0x0020,
-        unwalkable=0x0010,
+        unwalkable=0x00C0,
         unbuildable=0x0030,
     ),
     3: TilesetPalette(
         tileset_id=3,
         name="Ashworld",
         low_ground=0x0020,
-        high_ground=0x0040,
+        high_ground=0x0060,
         ramp=0x0020,
-        unwalkable=0x0010,
-        unbuildable=0x0030,
+        unwalkable=0x00E0,
+        unbuildable=0x0040,
     ),
     4: TilesetPalette(
         tileset_id=4,
@@ -84,8 +84,8 @@ TILESETS: dict[int, TilesetPalette] = {
         low_ground=0x0020,
         high_ground=0x0040,
         ramp=0x0020,
-        unwalkable=0x0010,
-        unbuildable=0x0030,
+        unwalkable=0x0060,
+        unbuildable=0x00A0,
     ),
     5: TilesetPalette(
         tileset_id=5,
@@ -93,8 +93,8 @@ TILESETS: dict[int, TilesetPalette] = {
         low_ground=0x0020,
         high_ground=0x0040,
         ramp=0x0020,
-        unwalkable=0x0010,
-        unbuildable=0x0030,
+        unwalkable=0x0060,
+        unbuildable=0x00A0,
     ),
     6: TilesetPalette(
         tileset_id=6,
@@ -102,8 +102,8 @@ TILESETS: dict[int, TilesetPalette] = {
         low_ground=0x0020,
         high_ground=0x0040,
         ramp=0x0020,
-        unwalkable=0x0010,
-        unbuildable=0x0030,
+        unwalkable=0x00C0,
+        unbuildable=0x0060,
     ),
     7: TilesetPalette(
         tileset_id=7,
@@ -111,8 +111,8 @@ TILESETS: dict[int, TilesetPalette] = {
         low_ground=0x0020,
         high_ground=0x0040,
         ramp=0x0020,
-        unwalkable=0x0010,
-        unbuildable=0x0030,
+        unwalkable=0x0060,
+        unbuildable=0x00A0,
     ),
 }
 
