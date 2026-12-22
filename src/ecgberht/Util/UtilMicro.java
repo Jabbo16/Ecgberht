@@ -386,6 +386,7 @@ public class UtilMicro {
 
     private static boolean isWallActive(Wall w) {
         if (w == null || !w.isValid() || w.getCentroid() == null || w.getArea() == null) return false;
+        if (!w.getOpening().isEmpty()) return false; // SCVs can walk through it
         for (TilePosition t : w.getLargeDisplays().keySet()) {
             if (BWEB.isUsed(t, 1, 1) != null) return true;
         }

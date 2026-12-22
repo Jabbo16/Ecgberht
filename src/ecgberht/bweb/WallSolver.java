@@ -9,6 +9,7 @@ import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.type.UnitType;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 public class WallSolver {
 
@@ -16,7 +17,8 @@ public class WallSolver {
     private static final int BFS_RADIUS = 15;
     private static final int MAX_CANDIDATES_PER_SIZE = 48;
     private static final int MAX_DFS_CHECKS = 4000;
-    private static final long MAX_SOLVE_TIME_MS = 65L;
+    private static final long MAX_SOLVE_TIME_MS = 300L; // Runs before the first frame, where bots get seconds
+    private static final int OPENING_RESERVE_TILES = 3;
 
     public static boolean solveWall(Wall wall) {
         if (wall == null || wall.getChoke() == null || wall.getArea() == null) return false;
@@ -31,12 +33,15 @@ public class WallSolver {
         TilePosition outsideTile = findAreaAnchorTile(chokeCenter, outsideArea);
         if (insideTile == null || outsideTile == null) return false;
 
-        // Verify inside and outside are currently connected before trying to wall them off
-        if (isTightWall(Collections.emptyList(), Collections.emptyList(), chokeCenter, insideTile, outsideTile)) {
+        // Skip chokes that are closed or already as narrow as a wall opening
+        boolean[][] terrain = readTerrain(chokeCenter);
+        if (WallOpening.findPath(terrain, WallOpening.MAX_SIZE + 1,
+                toGrid(insideTile, chokeCenter), toGrid(outsideTile, chokeCenter)).isEmpty()) {
             return false;
         }
 
         List<List<UnitType>> combinations = Arrays.asList(
+                Collections.singletonList(UnitType.Terran_Barracks),
                 Arrays.asList(UnitType.Terran_Barracks, UnitType.Terran_Supply_Depot),
                 Arrays.asList(UnitType.Terran_Barracks, UnitType.Terran_Supply_Depot, UnitType.Terran_Supply_Depot),
                 Arrays.asList(UnitType.Terran_Supply_Depot, UnitType.Terran_Supply_Depot),
@@ -49,13 +54,13 @@ public class WallSolver {
 
         for (List<UnitType> pieces : combinations) {
             if (System.currentTimeMillis() > deadline) break;
-            BestWall candidate = findBestWall(choke, insideArea, pieces, chokeCenter, insideTile, outsideTile, deadline);
+            BestWall candidate = findBestWall(choke, insideArea, pieces, chokeCenter, terrain, insideTile, outsideTile, deadline);
             if (candidate != null) {
                 if (best == null || candidate.score < best.score) {
                     best = candidate;
                     bestPieces = pieces;
                 }
-                // Stop early if we found a Zealot-tight 2- or 3-piece Barracks wall
+                // Stop early if we found a Barracks wall without gaps between its pieces
                 if (best.maxGap < 23 && bestPieces.contains(UnitType.Terran_Barracks)) {
                     break;
                 }
@@ -84,10 +89,16 @@ public class WallSolver {
         wall.setCentroid(centroid);
 
         // Find a defensive Bunker tile just behind the wall inside insideArea
-        TilePosition bunkerTile = findWallBunkerTile(best.placements, bestPieces, insideArea, insideTile, centroid);
+        WallOpening opening = best.opening;
+        boolean[][] free = withPieces(terrain, best.placements, bestPieces, chokeCenter);
+        int[] from = toGrid(insideTile, chokeCenter), to = toGrid(outsideTile, chokeCenter);
+        TilePosition bunkerTile = findWallBunkerTile(best.placements, bestPieces, insideArea, insideTile, centroid,
+                t -> !WallOpening.findPath(withBunker(free, t, chokeCenter), opening.size, from, to).isEmpty());
         if (bunkerTile != null) {
             wall.getDefenses().add(bunkerTile);
         }
+        boolean[][] freeWithBunker = bunkerTile == null ? free : withBunker(free, bunkerTile, chokeCenter);
+        reserveOpening(wall, opening, WallOpening.findPath(freeWithBunker, opening.size, from, to), chokeCenter);
 
         return true;
     }
@@ -119,7 +130,7 @@ public class WallSolver {
                 if (a == null || !a.equals(targetArea)) continue;
 
                 double distHint = t.toPosition().getDistance(targetHint);
-                double score = distHint + Math.abs(distChoke - 6.5) * 20.0;
+                double score = distHint + Math.abs(distChoke - 6.5) * 20.0 + (hasRoomAround(t) ? 0.0 : 1000.0);
                 if (score < bestScore) {
                     bestScore = score;
                     best = t;
@@ -133,17 +144,19 @@ public class WallSolver {
         List<TilePosition> placements;
         int maxGap;
         double score;
+        WallOpening opening;
 
-        BestWall(List<TilePosition> placements, int maxGap, double score) {
+        BestWall(List<TilePosition> placements, int maxGap, double score, WallOpening opening) {
             this.placements = placements;
             this.maxGap = maxGap;
             this.score = score;
+            this.opening = opening;
         }
     }
 
     private static BestWall findBestWall(ChokePoint choke, Area insideArea, List<UnitType> pieces,
-                                         TilePosition center, TilePosition insideTile, TilePosition outsideTile,
-                                         long deadline) {
+                                         TilePosition center, boolean[][] terrain,
+                                         TilePosition insideTile, TilePosition outsideTile, long deadline) {
         Set<TilePosition> chokeGeo = BWEB.getChokeTiles(choke);
         List<TilePosition> largeCandidates = buildCandidateList(UnitType.Terran_Barracks, center, chokeGeo, insideTile, outsideTile);
         List<TilePosition> mediumCandidates = buildCandidateList(UnitType.Terran_Supply_Depot, center, chokeGeo, insideTile, outsideTile);
@@ -159,7 +172,7 @@ public class WallSolver {
         BestWall[] bestHolder = new BestWall[1];
         int[] checks = new int[1];
 
-        dfs(pieces, 0, -1, current, candidatesPerPiece, insideArea, center, chokeGeo, insideTile, outsideTile, bestHolder, checks, deadline);
+        dfs(pieces, 0, -1, current, candidatesPerPiece, insideArea, center, terrain, chokeGeo, insideTile, outsideTile, bestHolder, checks, deadline);
         return bestHolder[0];
     }
 
@@ -199,14 +212,16 @@ public class WallSolver {
 
     private static void dfs(List<UnitType> pieces, int index, int prevCandidateIdx,
                             List<TilePosition> current, List<List<TilePosition>> candidatesPerPiece,
-                            Area insideArea, TilePosition center, Set<TilePosition> chokeGeo,
+                            Area insideArea, TilePosition center, boolean[][] terrain, Set<TilePosition> chokeGeo,
                             TilePosition insideTile, TilePosition outsideTile,
                             BestWall[] bestHolder, int[] checks, long deadline) {
         if (checks[0] >= MAX_DFS_CHECKS || System.currentTimeMillis() > deadline) return;
 
         if (index == pieces.size()) {
             checks[0]++;
-            if (!isTightWall(current, pieces, center, insideTile, outsideTile)) return;
+            WallOpening opening = WallOpening.find(withPieces(terrain, current, pieces, center),
+                    toGrid(insideTile, center), toGrid(outsideTile, center));
+            if (opening == null) return;
 
             int maxGap = computeMaxAdjacentGap(current, pieces);
             double distSum = 0.0;
@@ -221,9 +236,9 @@ public class WallSolver {
 
             // Lower score is better: prioritize smallest maxGap (tightness), then fewer pieces, then proximity to choke
             double gapPenalty = maxGap >= 23 ? 1000.0 + maxGap * 10.0 : maxGap * 10.0;
-            double score = gapPenalty + pieces.size() * 15.0 + distSum;
+            double score = gapPenalty + pieces.size() * 15.0 + distSum + opening.size * 10.0;
             if (bestHolder[0] == null || score < bestHolder[0].score) {
-                bestHolder[0] = new BestWall(new ArrayList<>(current), maxGap, score);
+                bestHolder[0] = new BestWall(new ArrayList<>(current), maxGap, score, opening);
             }
             return;
         }
@@ -255,7 +270,7 @@ public class WallSolver {
             }
 
             current.add(t);
-            dfs(pieces, index + 1, i, current, candidatesPerPiece, insideArea, center, chokeGeo, insideTile, outsideTile, bestHolder, checks, deadline);
+            dfs(pieces, index + 1, i, current, candidatesPerPiece, insideArea, center, terrain, chokeGeo, insideTile, outsideTile, bestHolder, checks, deadline);
             current.remove(current.size() - 1);
         }
     }
@@ -348,7 +363,8 @@ public class WallSolver {
     }
 
     private static TilePosition findWallBunkerTile(List<TilePosition> wallPlacements, List<UnitType> wallPieces,
-                                                   Area insideArea, TilePosition insideTile, Position wallCentroid) {
+                                                   Area insideArea, TilePosition insideTile, Position wallCentroid,
+                                                   Predicate<TilePosition> keepsOpening) {
         BWMap bwMap = Ecgberht.getGs().getGame().getBWMap();
         TilePosition centroidTile = wallCentroid.toTilePosition();
         TilePosition best = null;
@@ -369,7 +385,7 @@ public class WallSolver {
                 double distToInside = bCenter.getDistance(insideTile.toPosition());
                 if (distToWall < 64 || distToWall > 224) continue;
                 double score = distToWall + distToInside * 0.6;
-                if (score < bestScore) {
+                if (score < bestScore && keepsOpening.test(t)) {
                     bestScore = score;
                     best = t;
                 }
@@ -378,53 +394,59 @@ public class WallSolver {
         return best;
     }
 
-    private static boolean isTightWall(List<TilePosition> current, List<UnitType> pieces,
-                                       TilePosition center, TilePosition inside, TilePosition outside) {
-        int[][] dirs = {{0, 1}, {1, 0}, {0, -1}, {-1, 0}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
-        BWMap bwMap = Ecgberht.getGs().getGame().getBWMap();
-        int mapW = bwMap.mapWidth();
-        int mapH = bwMap.mapHeight();
+    /** Walkable tiles around the choke, indexed from its top-left corner. */
+    private static boolean[][] readTerrain(TilePosition center) {
+        int size = 2 * BFS_RADIUS + 1;
+        boolean[][] free = new boolean[size][size];
+        for (int x = 0; x < size; x++) {
+            for (int y = 0; y < size; y++) {
+                TilePosition t = new TilePosition(center.getX() - BFS_RADIUS + x, center.getY() - BFS_RADIUS + y);
+                free[x][y] = isWalkable(t, Collections.emptyList(), Collections.emptyList());
+            }
+        }
+        return free;
+    }
 
-        int minX = Math.max(0, center.getX() - BFS_RADIUS);
-        int maxX = Math.min(mapW - 1, center.getX() + BFS_RADIUS);
-        int minY = Math.max(0, center.getY() - BFS_RADIUS);
-        int maxY = Math.min(mapH - 1, center.getY() + BFS_RADIUS);
+    private static int[] toGrid(TilePosition t, TilePosition center) {
+        return new int[]{t.getX() - center.getX() + BFS_RADIUS, t.getY() - center.getY() + BFS_RADIUS};
+    }
 
-        int w = maxX - minX + 1;
-        int h = maxY - minY + 1;
-        if (inside.getX() < minX || inside.getX() > maxX || inside.getY() < minY || inside.getY() > maxY) return false;
-        if (outside.getX() < minX || outside.getX() > maxX || outside.getY() < minY || outside.getY() > maxY) return false;
+    private static boolean[][] withPieces(boolean[][] free, List<TilePosition> placements, List<UnitType> pieces,
+                                          TilePosition center) {
+        boolean[][] result = free;
+        for (int i = 0; i < placements.size(); i++) {
+            int[] at = toGrid(placements.get(i), center);
+            result = WallOpening.without(result, at[0], at[1], pieces.get(i).tileWidth(), pieces.get(i).tileHeight());
+        }
+        return result;
+    }
 
-        boolean[] visited = new boolean[w * h];
-        ArrayDeque<TilePosition> q = new ArrayDeque<>();
-        q.add(inside);
-        visited[(inside.getY() - minY) * w + (inside.getX() - minX)] = true;
+    private static boolean[][] withBunker(boolean[][] free, TilePosition t, TilePosition center) {
+        return withPieces(free, Collections.singletonList(t), Collections.singletonList(UnitType.Terran_Bunker), center);
+    }
 
-        while (!q.isEmpty()) {
-            TilePosition curr = q.poll();
-            if (curr.equals(outside)) return false;
-
-            for (int[] d : dirs) {
-                int nx = curr.getX() + d[0];
-                int ny = curr.getY() + d[1];
-                if (nx < minX || nx > maxX || ny < minY || ny > maxY) continue;
-                int vIdx = (ny - minY) * w + (nx - minX);
-                if (visited[vIdx]) continue;
-
-                TilePosition next = new TilePosition(nx, ny);
-                if (!isWalkable(next, current, pieces)) continue;
-
-                if (d[0] != 0 && d[1] != 0) {
-                    TilePosition adj1 = new TilePosition(curr.getX() + d[0], curr.getY());
-                    TilePosition adj2 = new TilePosition(curr.getX(), curr.getY() + d[1]);
-                    if (!isWalkable(adj1, current, pieces) || !isWalkable(adj2, current, pieces)) continue;
-                }
-
-                visited[vIdx] = true;
-                q.add(next);
+    private static boolean hasRoomAround(TilePosition t) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                TilePosition near = new TilePosition(t.getX() + dx, t.getY() + dy);
+                if (!isWalkable(near, Collections.emptyList(), Collections.emptyList())) return false;
             }
         }
         return true;
+    }
+
+    /** Keeps the opening and the first tiles of the way to it free of our own buildings. */
+    private static void reserveOpening(Wall wall, WallOpening opening, List<int[]> path, TilePosition center) {
+        int left = center.getX() - BFS_RADIUS, top = center.getY() - BFS_RADIUS;
+        wall.setDoor(new TilePosition(left + opening.x, top + opening.y));
+        for (int[] square : path) {
+            if (Math.max(Math.abs(square[0] - opening.x), Math.abs(square[1] - opening.y)) > OPENING_RESERVE_TILES) continue;
+            for (int x = 0; x < opening.size; x++) {
+                for (int y = 0; y < opening.size; y++) {
+                    wall.getOpening().add(new TilePosition(left + square[0] + x, top + square[1] + y));
+                }
+            }
+        }
     }
 
     private static boolean isWalkable(TilePosition t, List<TilePosition> current, List<UnitType> pieces) {

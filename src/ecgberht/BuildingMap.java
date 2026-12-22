@@ -106,7 +106,9 @@ public class BuildingMap implements Cloneable {
     }
 
     public static boolean isPlacementBlacklisted(TilePosition tp, UnitType type, int currentFrame) {
-        if (tp == null || type == null || failedPlacements.isEmpty()) return false;
+        if (tp == null || type == null) return false;
+        if (type != UnitType.Terran_Command_Center && ecgberht.bweb.Wall.Walls.blocksOpening(tp, type)) return true;
+        if (failedPlacements.isEmpty()) return false;
         String key = placementKey(tp, type);
         Integer until = failedPlacements.get(key);
         if (until == null) return false;

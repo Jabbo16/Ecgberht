@@ -15,6 +15,7 @@ public class Wall {
     private Map<TilePosition, UnitType> large = new LinkedHashMap<>();
     private Map<TilePosition, UnitType> medium = new LinkedHashMap<>();
     private Map<TilePosition, UnitType> small = new LinkedHashMap<>();
+    private Set<TilePosition> opening = new LinkedHashSet<>();
     private TilePosition door;
     private Position centroid;
 
@@ -31,6 +32,9 @@ public class Wall {
     public Map<TilePosition, UnitType> getSmallDisplays() { return small; }
     public TilePosition getDoor() { return door; }
     public Position getCentroid() { return centroid; }
+
+    /** Tiles that must stay free so our own units can walk through the wall. */
+    public Set<TilePosition> getOpening() { return opening; }
 
     public boolean isValid() {
         return !large.isEmpty() || !medium.isEmpty() || !small.isEmpty();
@@ -49,6 +53,7 @@ public class Wall {
         for (Map.Entry<TilePosition, UnitType> e : small.entrySet()) {
             BWEB.addReserve(e.getKey(), e.getValue().tileWidth(), e.getValue().tileHeight());
         }
+        for (TilePosition tile : opening) BWEB.addReserve(tile, 1, 1);
         for (TilePosition def : defenses) {
             BWEB.addReserve(def, UnitType.Terran_Bunker.tileWidth(), UnitType.Terran_Bunker.tileHeight());
         }
@@ -75,6 +80,17 @@ public class Wall {
                 }
             }
             return best;
+        }
+
+        public static boolean blocksOpening(TilePosition pos, UnitType type) {
+            int width = type.tileWidth() + (type.canBuildAddon() ? 2 : 0);
+            for (Wall w : allWalls) {
+                for (TilePosition t : w.opening) {
+                    if (t.getX() >= pos.getX() && t.getX() < pos.getX() + width
+                            && t.getY() >= pos.getY() && t.getY() < pos.getY() + type.tileHeight()) return true;
+                }
+            }
+            return false;
         }
 
         public static void findWalls() {
