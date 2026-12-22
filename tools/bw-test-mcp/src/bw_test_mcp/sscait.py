@@ -39,7 +39,10 @@ def detect_bwapi_version(dll_path: Path | None) -> str | None:
 
 
 def _safe_bot_dirname(name: str) -> str:
-    return re.sub(r"[^a-zA-Z0-9._-]", "_", name.strip()) or "unknown_bot"
+    safe = re.sub(r"[^a-zA-Z0-9._-]", "_", name.strip()) or "unknown_bot"
+    if safe in (".", ".."):
+        raise ValueError(f"Invalid bot name: {name!r}")
+    return safe
 
 
 def _http_get_bytes(url: str, timeout: int = 25) -> bytes:

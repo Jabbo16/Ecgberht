@@ -17,6 +17,7 @@ from typing import Any
 from .cherryvis import summarize_trace
 from .config import MCP_ROOT
 from .replay import analyze_replay_file
+from .sscait import _safe_bot_dirname
 
 BASIL_DATA_BASE = "https://data.basil-ladder.net"
 BASIL_REPLAYS_DIR = MCP_ROOT / "basil_replays"
@@ -270,8 +271,7 @@ def download_basil_replays(
     output_dir: Path = BASIL_REPLAYS_DIR,
 ) -> dict[str, Any]:
     """Download BASIL replays (and optionally bot logs) for `bot_name` into local cache."""
-    safe_bot = re.sub(r"[^a-zA-Z0-9._-]", "_", bot_name)
-    dest_dir = output_dir / safe_bot
+    dest_dir = output_dir / _safe_bot_dirname(bot_name)
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     replay_index = list_basil_bot_replays(bot_name=bot_name)
@@ -825,7 +825,7 @@ def fetch_basil_read_archive(
     returning CherryVis slot summaries, trace paths (queryable via `query_cherryvis`),
     disk-budget usage, and best-effort matching to recent BASIL game hashes.
     """
-    bot_dir = output_dir / bot_name / "read_archive"
+    bot_dir = output_dir / _safe_bot_dirname(bot_name) / "read_archive"
     bot_dir.mkdir(parents=True, exist_ok=True)
     archive_path = bot_dir / "read.7z"
     extracted_dir = bot_dir / "extracted"

@@ -158,6 +158,13 @@ echo "MAPS=$(find "$SCBW_DIR/maps" -type f \\( -iname '*.scx' -o -iname '*.scm' 
     }
 
 
+def _validate_game_id(raw: str) -> str:
+    """Game ids go into shell scripts and paths, so only plain file names are allowed."""
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", raw):
+        raise ValueError(f"Invalid game id {raw!r}: use only letters, digits, '.', '_' and '-'")
+    return raw
+
+
 def _sanitize_name(raw: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_-]", "_", raw)
 
@@ -281,9 +288,9 @@ def sync_opponent_and_map_to_scdocker(
 
     # Sync map file if found on host
     if win_map_file is not None:
-        map_dst = f"$SCBW_DIR/maps/{scbw_map_rel}"
-        lines.append(f'mkdir -p "$(dirname "{map_dst}")"')
-        lines.append(f'cp -f {shlex.quote(_to_wsl_path(win_map_file))} "{map_dst}"')
+        map_dst = f'"$SCBW_DIR"/maps/{shlex.quote(scbw_map_rel)}'
+        lines.append(f'mkdir -p "$(dirname {map_dst})"')
+        lines.append(f"cp -f {shlex.quote(_to_wsl_path(win_map_file))} {map_dst}")
 
     # Sync opponent bot from local bw-test-mcp/bots/ if present
     if installed:
@@ -296,10 +303,12 @@ def sync_opponent_and_map_to_scdocker(
         opp_race = str(installed.get("race", "Random"))
         meta_json = json.dumps({"name": opp_name, "race": opp_race, "botType": scbw_type}, indent=2)
 
-        opp_dst = f"$SCBW_DIR/bots/{opp_name}"
-        lines.append(f'mkdir -p "{opp_dst}/AI" "{opp_dst}/supplementalAI" "{opp_dst}/read" "{opp_dst}/write"')
+        if "/" in opp_name or opp_name in ("", ".", ".."):
+            raise ValueError(f"Invalid opponent bot name: {opp_name!r}")
+        opp_dst = f'"$SCBW_DIR"/bots/{shlex.quote(opp_name)}'
+        lines.append(f"mkdir -p {opp_dst}/AI {opp_dst}/supplementalAI {opp_dst}/read {opp_dst}/write")
         if bwapi_dll and bwapi_dll.exists():
-            lines.append(f'cp -f {shlex.quote(_to_wsl_path(bwapi_dll))} "{opp_dst}/BWAPI.dll"')
+            lines.append(f"cp -f {shlex.quote(_to_wsl_path(bwapi_dll))} {opp_dst}/BWAPI.dll")
 
         # Put primary binary + non-DLL/EXE/JAR configs in AI/, extra DLL dependencies in supplementalAI/
         # so scbw's single-candidate glob in AI/ never fails (e.g. libgmp-10.dll, libmpfr-4.dll).
@@ -309,15 +318,15 @@ def sync_opponent_and_map_to_scdocker(
                 continue
             item_wsl = _to_wsl_path(item)
             if item.resolve() == main_bin.resolve() or item.suffix.lower() != main_ext:
-                lines.append(f'cp -f {shlex.quote(item_wsl)} "{opp_dst}/AI/{item.name}"')
+                lines.append(f"cp -f {shlex.quote(item_wsl)} {opp_dst}/AI/{shlex.quote(item.name)}")
             else:
-                lines.append(f'cp -f {shlex.quote(item_wsl)} "{opp_dst}/supplementalAI/{item.name}"')
+                lines.append(f"cp -f {shlex.quote(item_wsl)} {opp_dst}/supplementalAI/{shlex.quote(item.name)}")
 
         read_src = bot_src_dir / "read"
         if read_src.exists():
-            lines.append(f'cp -rf {shlex.quote(_to_wsl_path(read_src))}/. "{opp_dst}/read/" 2>/dev/null || true')
+            lines.append(f"cp -rf {shlex.quote(_to_wsl_path(read_src))}/. {opp_dst}/read/ 2>/dev/null || true")
 
-        lines.append(f"cat > \"{opp_dst}/bot.json\" << 'EOF_OPP'\n{meta_json}\nEOF_OPP")
+        lines.append(f"cat > {opp_dst}/bot.json << 'EOF_OPP'\n{meta_json}\nEOF_OPP")
 
     proc = _run_linux("\n".join(lines), wsl_distro=cfg.wsl_distro, timeout=60)
     if proc.returncode != 0:
@@ -577,6 +586,7 @@ def _import_scdocker_game(
     run_dir: Path,
 ) -> dict[str, bool]:
     """Copy replay, scores, frames.csv, unit_events.csv, and logs from ~/.scbw/games/<game_name> to run_dir."""
+    _validate_game_id(game_name)
     scbw_dir = cfg.scbw_dir
     game_base = f"{scbw_dir}/games/{game_name}"
     mapping = {
@@ -1170,7 +1180,7 @@ def analyze_scdocker_game(cfg: EnvConfig, game_id_or_run_id: str) -> dict[str, A
     Analyze either an imported sc-docker run in tools/bw-test-mcp/runs/<run_id>
     or a raw sc-docker game directory in ~/.scbw/games/<GAME_...>.
     """
-    local_dir = RUNS_DIR / game_id_or_run_id
+    local_dir = RUNS_DIR / _validate_game_id(game_id_or_run_id)
     if local_dir.exists() and (
         (local_dir / "scores_0.json").exists()
         or (local_dir / "frames_0.csv").exists()
