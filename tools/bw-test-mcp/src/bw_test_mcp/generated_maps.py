@@ -200,8 +200,8 @@ def is_generated_map_ref(cfg: EnvConfig, map_ref: str, resolved_path: Path | Non
         if cfg.bw_map_dist_dir.is_dir() and res.is_relative_to(cfg.bw_map_dist_dir.resolve()):
             return True
         sc_gen = cfg.starcraft_generated_maps_dir
-        if sc_gen is not None and res.is_relative_to(sc_gen.resolve()):
-            return True
+        # The user's own map can share its name with a generated one
+        return sc_gen is not None and res.is_relative_to(sc_gen.resolve())
     return _find_dist_file(cfg.bw_map_dist_dir, map_ref) is not None
 
 
