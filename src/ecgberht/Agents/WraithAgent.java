@@ -36,6 +36,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
     public String name;
 
     private int lastCloakFrame = -1000;
+    private int lastDecloakFrame = -1000;
     private int lastSteerMoveFrame = -1000;
     private boolean retreatingForRepair = false;
     private int atHomeRepairWaitStartFrame = -1;
@@ -245,7 +246,8 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     break;
 
                 case DECLOAK:
-                    unit.decloak();
+                    // The unit still shows as cloaked until the order arrives
+                    if (actualFrame - lastDecloakFrame >= 8 && unit.decloak()) lastDecloakFrame = actualFrame;
                     break;
 
                 case DODGE_AA:
