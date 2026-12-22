@@ -73,6 +73,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private Position cachedProactiveMinePos = null;
     private int cachedProactiveMineFrame = -1000;
     private int nextMineSearchFrame = 0;
+    private int mineSearchOffset = 0;
     private static final double EXPANSION_MINE_SPACING_PX = 240;
     private static final double CHOKE_MINE_SPACING_PX = 112;
     private static final double MAX_MINE_SPOT_GROUND_THREAT = 28.0; // about 2 Dragoons in range
@@ -306,14 +307,19 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         candidates.sort(java.util.Comparator.comparingDouble(p -> p.getDistance(sortFrom)));
         // Spread Vultures across top candidates and commit to the selected target
         int spread = Math.min(candidates.size(), 4);
-        for (int i = 0; i < spread; i++) {
-            Position spot = candidates.get((Math.abs(unit.getId()) + i) % spread);
+        // Path searches per frame are limited for the whole bot, so the rest of the list waits for the next search
+        int first = Math.abs(unit.getId()) % spread + mineSearchOffset;
+        int checks = Math.min(candidates.size(), 3);
+        for (int i = 0; i < checks; i++) {
+            Position spot = candidates.get((first + i) % candidates.size());
             if (!hasSafeSoloPath(threatMap, spot)) continue;
+            mineSearchOffset = 0;
             cachedProactiveMinePos = spot;
             cachedProactiveMineFrame = actualFrame;
             return spot;
         }
-        nextMineSearchFrame = actualFrame + 48;
+        mineSearchOffset = (mineSearchOffset + checks) % candidates.size();
+        nextMineSearchFrame = actualFrame + 12;
         return null;
     }
 
