@@ -108,14 +108,16 @@ def build_ecgberht_jar(cfg: EnvConfig, log_path: Path | None = None) -> dict[str
     env = os.environ.copy()
     if cfg.java_home:
         env["JAVA_HOME"] = str(cfg.java_home)
-    proc = subprocess.run(
-        [str(gradlew), "fatJar", "--no-daemon"],
-        cwd=str(cfg.repo_dir),
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
+    # Not during a headless game, because the bot loads its classes from this jar
+    with _RUN_LOCK:
+        proc = subprocess.run(
+            [str(gradlew), "fatJar", "--no-daemon"],
+            cwd=str(cfg.repo_dir),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
     if log_path:
         log_path.write_text(proc.stdout + "\n" + proc.stderr, encoding="utf-8", errors="replace")
     return {
