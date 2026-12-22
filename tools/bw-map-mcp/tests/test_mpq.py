@@ -26,10 +26,21 @@ from bw_map_mcp.mpq import (
     mpq_encrypt,
     mpq_hash,
     pkware_explode,
+    read_extra_files,
     read_scx_chk,
     write_mpq_v1,
     write_scx,
 )
+
+
+def test_read_extra_files_returns_sounds_and_counts_unnamed_files(tmp_path: Path) -> None:
+    sounds = {"staredit\\wav\\a.wav": b"RIFF"}
+    named = write_scx(tmp_path / "named.scx", b"chk", sounds)
+    assert read_extra_files(named) == (sounds, 0)
+
+    unnamed = tmp_path / "unnamed.scx"
+    unnamed.write_bytes(write_mpq_v1({SCENARIO_CHK_NAME: b"chk", "secret.wav": b"RIFF", "(listfile)": b""}))
+    assert read_extra_files(unnamed) == ({}, 1)
 
 
 def test_pkware_huffman_tables_have_exact_unique_symbol_counts() -> None:

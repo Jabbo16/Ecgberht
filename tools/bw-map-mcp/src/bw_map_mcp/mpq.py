@@ -631,6 +631,11 @@ class MpqReader:
 
         return self._read_multi_sector_compressed(blob, file_size, flags, file_key, is_encrypted)
 
+    def count_files(self) -> int:
+        return sum(
+            1 for _, _, _, flags in self._block_table if flags & MPQ_FILE_EXISTS and not flags & MPQ_FILE_DELETE_MARKER
+        )
+
     def list_files(self) -> list[str]:
         if not self.has_file(LISTFILE_NAME):
             return []
@@ -650,6 +655,20 @@ def read_scx_chk(map_path: Path) -> bytes:
     """Extract `staredit\\scenario.chk` bytes from an `.scx` or `.scm` map file."""
     reader = MpqReader(read_bounded_bytes(map_path))
     return reader.read_file(SCENARIO_CHK_NAME)
+
+
+def read_extra_files(map_path: Path) -> tuple[dict[str, bytes], int]:
+    """Files besides `scenario.chk`, such as sounds, and how many more have no known name."""
+    reader = MpqReader(read_bounded_bytes(map_path))
+    files: dict[str, bytes] = {}
+    for name in reader.list_files():
+        if name.startswith("(") or name.replace("/", "\\").lower() == SCENARIO_CHK_NAME.lower():
+            continue
+        if reader.has_file(name):
+            files[name] = reader.read_file(name)
+    internal = (SCENARIO_CHK_NAME, LISTFILE_NAME, "(attributes)", "(signature)")
+    known = len({n.replace("/", "\\").lower() for n in files}) + sum(reader.has_file(n) for n in internal)
+    return files, max(0, reader.count_files() - known)
 
 
 def write_scx(map_path: Path, chk_bytes: bytes, extra_files: dict[str, bytes] | None = None) -> Path:

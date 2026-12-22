@@ -24,7 +24,7 @@ from .config import (
 )
 from .editor_bridge import detect_visual_editor, open_map_in_visual_editor, validate_editor_executable
 from .formations import place_units_from_spec, remove_units_matching
-from .mpq import read_scx_chk, write_scx
+from .mpq import read_extra_files, read_scx_chk, write_scx
 from .openbw import (
     check_openbw_environment,
     run_openbw_scenario,
@@ -135,6 +135,11 @@ def _resolve_confined_output_path(
 def _apply_remove_specs(chk_map: ChkMap, remove_specs: list[dict[str, Any]] | None) -> int:
     removed_total = 0
     for rem in remove_specs or []:
+        unknown = set(rem) - {"owner", "unit", "class_ids", "region_px"}
+        if unknown:
+            raise ValueError(
+                f"Unknown unit removal filters {sorted(unknown)}. Valid: owner, unit, class_ids, region_px"
+            )
         raw_region = rem.get("region_px")
         region: tuple[int, int, int, int] | None = None
         if raw_region is not None:
@@ -143,7 +148,7 @@ def _apply_remove_specs(chk_map: ChkMap, remove_specs: list[dict[str, Any]] | No
             region = (int(raw_region[0]), int(raw_region[1]), int(raw_region[2]), int(raw_region[3]))
         removed_total += remove_units_matching(
             chk_map,
-            owner=rem.get("owner"),
+            owner=int(rem["owner"]) if rem.get("owner") is not None else None,
             unit=rem.get("unit"),
             class_ids=rem.get("class_ids"),
             region_px=region,
@@ -151,12 +156,18 @@ def _apply_remove_specs(chk_map: ChkMap, remove_specs: list[dict[str, Any]] | No
     return removed_total
 
 
-def _validate_and_write_scx(chk_map: ChkMap, dest: Path) -> dict[str, Any]:
+def _validate_and_write_scx(chk_map: ChkMap, dest: Path, src: Path) -> dict[str, Any]:
     pre_val = validate_chk_map(chk_map)
     if not pre_val["valid"]:
         raise ValueError(f"Edited map failed StarCraft 1.16.1 validation (not written): {pre_val['errors']}")
-    write_scx(dest, serialize_chk(chk_map))
-    return validate_chk_map(chk_map, scx_path=dest)
+    extra_files, unnamed_count = read_extra_files(src)
+    write_scx(dest, serialize_chk(chk_map), extra_files)
+    validation = validate_chk_map(chk_map, scx_path=dest)
+    if unnamed_count:
+        validation["warnings"].append(
+            f"{unnamed_count} file(s) of the source map have no known name and were not copied."
+        )
+    return validation
 
 
 def _find_spec_file_for_scenario(cfg: MapEnvConfig, safe_name: str) -> Path:
@@ -410,8 +421,9 @@ def clone_and_edit_map(
         apply_trigger_specs(chk_map, add_triggers)
 
     ensure_start_locations(chk_map)
-    _validate_and_write_scx(chk_map, dest)
+    validation = _validate_and_write_scx(chk_map, dest, src)
     return {
+        "warnings": validation["warnings"],
         "source_map": str(src),
         "output_map": str(dest),
         "inspection": inspect_chk_map(chk_map, scx_path=dest),
@@ -424,7 +436,10 @@ def edit_map_terrain(
     operations: list[dict[str, Any]],
     output_path: str | None = None,
 ) -> dict[str, Any]:
-    """Apply terrain primitives (`fill`, `rect`, `plateau_with_ramp`, `choke_wall`, `islands`, `base_resources`) to a map."""
+    """Apply terrain primitives (`fill`, `rect`, `plateau_with_ramp`, `choke_wall`, `islands`, `base_resources`) to a map.
+
+    Overwrites the map unless `output_path` is given.
+    """
     cfg = resolve_map_config()
     src = _resolve_existing_map_path(cfg, map_path)
     dest = _resolve_confined_output_path(
@@ -437,7 +452,7 @@ def edit_map_terrain(
     chk_map = parse_chk(read_scx_chk(src))
     applied = apply_terrain_operations(chk_map, operations)
     ensure_start_locations(chk_map)
-    validation = _validate_and_write_scx(chk_map, dest)
+    validation = _validate_and_write_scx(chk_map, dest, src)
     return {
         "output_map": str(dest),
         "operations_applied": applied,
@@ -453,7 +468,11 @@ def edit_map_units(
     remove: list[dict[str, Any]] | None = None,
     output_path: str | None = None,
 ) -> dict[str, Any]:
-    """Add (single or formation: line/grid/arc/concave/cluster) or remove units/buildings in a map."""
+    """Add (single or formation: line/grid/arc/concave/cluster) or remove units/buildings in a map.
+
+    For buildings and resources, `tile_x`/`tile_y` is the top-left tile.
+    Overwrites the map unless `output_path` is given.
+    """
     cfg = resolve_map_config()
     src = _resolve_existing_map_path(cfg, map_path)
     dest = _resolve_confined_output_path(
@@ -467,7 +486,7 @@ def edit_map_units(
     removed_total = _apply_remove_specs(chk_map, remove)
     added_total = sum(len(place_units_from_spec(chk_map, uspec)) for uspec in (add or []))
     ensure_start_locations(chk_map)
-    validation = _validate_and_write_scx(chk_map, dest)
+    validation = _validate_and_write_scx(chk_map, dest, src)
     return {
         "output_map": str(dest),
         "units_removed": removed_total,
@@ -484,7 +503,10 @@ def edit_map_upgrades_tech(
     techs: list[dict[str, Any]] | None = None,
     output_path: str | None = None,
 ) -> dict[str, Any]:
-    """Configure pre-researched or restricted Brood War upgrades (`PUPx`) and technologies (`PTEx`) per player."""
+    """Configure pre-researched or restricted Brood War upgrades (`PUPx`) and technologies (`PTEx`) per player.
+
+    Overwrites the map unless `output_path` is given.
+    """
     cfg = resolve_map_config()
     src = _resolve_existing_map_path(cfg, map_path)
     dest = _resolve_confined_output_path(
@@ -496,7 +518,7 @@ def edit_map_upgrades_tech(
     )
     chk_map = parse_chk(read_scx_chk(src))
     counts = apply_upgrades_and_tech(chk_map, upgrades=upgrades, techs=techs)
-    validation = _validate_and_write_scx(chk_map, dest)
+    validation = _validate_and_write_scx(chk_map, dest, src)
     return {
         "output_map": str(dest),
         **counts,
@@ -512,7 +534,10 @@ def edit_map_triggers(
     replace_existing: bool = False,
     output_path: str | None = None,
 ) -> dict[str, Any]:
-    """Add or replace declarative UMS triggers (`set_resources`, `order_units`, `ai_script`, `end_on_elimination`, `spawn_wave`, `reveal_map`)."""
+    """Add or replace declarative UMS triggers (`set_resources`, `order_units`, `ai_script`, `end_on_elimination`, `spawn_wave`, `reveal_map`).
+
+    Overwrites the map unless `output_path` is given.
+    """
     cfg = resolve_map_config()
     src = _resolve_existing_map_path(cfg, map_path)
     dest = _resolve_confined_output_path(
@@ -528,7 +553,7 @@ def edit_map_triggers(
     if replace_existing:
         chk_map.triggers.clear()
     added = apply_trigger_specs(chk_map, triggers)
-    validation = _validate_and_write_scx(chk_map, dest)
+    validation = _validate_and_write_scx(chk_map, dest, src)
     return {
         "output_map": str(dest),
         "triggers_added": added,
@@ -595,6 +620,9 @@ def run_openbw_regression(
     """
     Compile `specs/<scenario_name>.json`, execute it headlessly on the configured OpenBW runtime
     (alternative backend to bwheadless), and evaluate the spec's regression assertions.
+
+    OpenBW runs have no trace or replay yet, so win, duration, supply and anomaly checks always fail here.
+    `run.ignored_settings` lists the scenario settings that this backend does not apply.
     """
     safe_name = validate_scenario_name(scenario_name)
     cfg = resolve_map_config()
@@ -673,6 +701,8 @@ def main(argv: list[str] | None = None) -> None:
             sync_scenarios_json=not parsed.no_sync_scenarios,
         )
         print(json.dumps(res, indent=2))
+        if res["errors"]:
+            sys.exit(1)
         return
     mcp.run(transport="stdio")
 

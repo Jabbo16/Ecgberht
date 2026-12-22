@@ -189,7 +189,9 @@ def remove_units_matching(
 ) -> int:
     """Remove units matching all supplied filters; returns count removed."""
     target_uid = resolve_unit_id(unit) if unit is not None else None
-    id_set = set(class_ids) if class_ids else None
+    id_set = set(class_ids) if class_ids is not None else None
+    if owner is None and target_uid is None and id_set is None and region_px is None:
+        raise ValueError("Unit removal needs at least one filter: owner, unit, class_ids or region_px")
 
     kept: list[PlacedUnit] = []
     removed = 0
