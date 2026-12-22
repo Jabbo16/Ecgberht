@@ -28,6 +28,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
 
     private static final int PATH_RECALC_FRAMES = 18;
     private static final int LANDING_SEARCH_TILES = 14;
+    private static final double SAFE_LANDING_RADIUS_PX = 640.0;
+    private static final int MAX_APPROACH_FRAMES = 24 * 20;
 
     public enum Role {
         ISLAND_EXPANSION,
@@ -54,6 +56,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private Position edgeRouteGoal = null;
     private final Deque<int[]> recentHp = new ArrayDeque<>(); // {frame, hp}
     private boolean emergencyUnload = false;
+    private Position raidPoint = null; // enemy mineral line of the current Vulture drop
+    private Position raidGoal = null; // closest ground to raidPoint outside static defense range
+    private int approachStartFrame = -1;
+    private int lastLandingSearchFrame = -100;
 
     public DropShipAgent(Unit unit) {
         super(unit);
@@ -97,6 +103,9 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         this.cargoLoaded.clear();
         this.pickingUp = null;
         this.target = dropTarget;
+        this.raidPoint = dropTarget;
+        this.raidGoal = null;
+        this.approachStartFrame = -1;
         this.pickupStartFrame = getGs().frameCount;
         this.cachedPath = null;
         this.cachedGoal = null;
@@ -152,7 +161,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             VultureAgent va = (VultureAgent) ag;
             if (va.assignedDropShip == this) {
                 if (droppedAtEnemy && target != null) {
-                    va.onDroppedAtEnemyBase(target, getGs().frameCount);
+                    va.onDroppedAtEnemyBase(raidGoal != null ? raidGoal : target, getGs().frameCount);
                 } else {
                     va.assignedDropShip = null;
                 }
@@ -265,7 +274,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 double airThreat = threatMap != null
                         ? threatMap.getPredictiveAirThreat(myPos, unit.getVelocityX(), unit.getVelocityY(), false)
                         : 0.0;
-                if (VultureDropTactics.shouldAbortDrop(unit.getHitPoints(), airThreat, !cargoLoaded.isEmpty())) {
+                boolean hovering = status == Status.MOVING && approachStartFrame >= 0
+                        && actualFrame - approachStartFrame > MAX_APPROACH_FRAMES;
+                if (hovering || VultureDropTactics.shouldAbortDrop(
+                        unit.getHitPoints(), airThreat, !cargoLoaded.isEmpty())) {
                     // Release any unboarded cargo and immediately redirect home so we never unload into AA fire
                     for (Unit u : new HashSet<>(cargoWanted)) releaseVultureControl(u);
                     cargoWanted.clear();
@@ -427,18 +439,43 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         return true;
     }
 
-    /** Nearest clear ground to {@code anchor}, or null. */
+    /** Picks ground in the enemy base outside static defense range, so the ship never hovers around Cannons. */
+    private void updateSafeLanding(ThreatMap threatMap) {
+        if (raidPoint == null || threatMap == null) return;
+        Position myPos = unit.getPosition();
+        if (myPos.getDistance(raidPoint) > SAFE_LANDING_RADIUS_PX) return;
+        if (approachStartFrame < 0) approachStartFrame = actualFrame;
+        if (actualFrame - lastLandingSearchFrame < 24) return;
+        lastLandingSearchFrame = actualFrame;
+        bwem.Area raidArea = getGs().bwem.getMap().getArea(raidPoint.toTilePosition());
+        Position landing = findLandingZone(raidPoint, myPos, raidArea, threatMap);
+        if (landing == null) return;
+        setTarget(landing);
+        raidGoal = findLandingZone(raidPoint, raidPoint, raidArea, threatMap);
+    }
+
     private Position findLandingZone(Position anchor) {
+        return findLandingZone(anchor, anchor, null, null);
+    }
+
+    /**
+     * Clear ground around {@code center} that is closest to {@code from}, or null. With a {@code threatMap} it must be
+     * outside static defense range, and ground under anti-air fire counts as farther away.
+     */
+    private Position findLandingZone(Position center, Position from, bwem.Area area, ThreatMap threatMap) {
         org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
-        TilePosition anchorTile = anchor.toTilePosition();
+        TilePosition anchorTile = center.toTilePosition();
         List<Position> spots = new ArrayList<>();
         for (int dx = -LANDING_SEARCH_TILES; dx <= LANDING_SEARCH_TILES; dx++) {
             for (int dy = -LANDING_SEARCH_TILES; dy <= LANDING_SEARCH_TILES; dy++) {
                 Position spot = new Position((anchorTile.getX() + dx) * 32 + 16, (anchorTile.getY() + dy) * 32 + 16);
-                if (bwMap.isValidPosition(spot)) spots.add(spot);
+                if (!bwMap.isValidPosition(spot)) continue;
+                if (threatMap != null && threatMap.getStaticGroundThreatAtPos(spot) > 0.0) continue;
+                if (matchesRequiredArea(bwMap, getGs().bwem, spot.toTilePosition(), area)) spots.add(spot);
             }
         }
-        spots.sort(Comparator.comparingDouble(spot -> anchor.getDistance(spot)));
+        spots.sort(Comparator.comparingDouble(spot -> from.getDistance(spot)
+                + (threatMap != null ? threatMap.getAirThreatAtPos(spot) * 16.0 : 0.0)));
         for (Position spot : spots) {
             if (isClearUnloadPosition(bwMap, spot)) return spot;
         }
@@ -478,6 +515,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
 
     private void moving(ThreatMap threatMap) {
         if (target == null) return;
+        if (role == Role.VULTURE_HARASS) updateSafeLanding(threatMap);
         if (threatMap != null) {
             navigateSafelyWithThreatMap(threatMap, target);
             return;
