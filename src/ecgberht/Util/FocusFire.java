@@ -21,6 +21,8 @@ public class FocusFire {
     public static final int OVERKILL_SOFT_PENALTY = 420;
     public static final int LETHAL_FINISH_BONUS = 140;
     public static final int FOCUS_CONCENTRATION_BONUS = 65;
+    // Above FOCUS_CONCENTRATION_BONUS, below LETHAL_FINISH_BONUS and one priority level (160)
+    public static final int CURRENT_TARGET_BONUS = 96;
 
     private static int trackedFrame = -1;
     private static final Map<Integer, Integer> reservedDamageByEnemyId = new HashMap<>();

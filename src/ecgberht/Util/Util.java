@@ -703,12 +703,19 @@ public class Util {
                     score = FocusFire.adjustRangedScoreForFocusFire(score, enemy.health, enemy.shields, reserved, shotDmg);
                 }
             }
+            score += currentTargetBonus(rangedUnit, enemy, distance);
             if (score > bestScore) {
                 bestScore = score;
                 bestTarget = enemy;
             }
         }
         return bestTarget;
+    }
+
+    /** Keeps a unit on the enemy it is already shooting instead of switching on per-frame score noise. */
+    private static int currentTargetBonus(UnitInfo rangedUnit, UnitInfo enemy, int distance) {
+        double range = enemy.flying ? rangedUnit.airRange : rangedUnit.groundRange;
+        return enemy.unit.equals(rangedUnit.target) && distance <= range ? FocusFire.CURRENT_TARGET_BONUS : 0;
     }
 
     /**
@@ -775,6 +782,7 @@ public class Util {
                     score = FocusFire.adjustRangedScoreForFocusFire(score, enemy.health, enemy.shields, reserved, shotDmg);
                 }
             }
+            score += currentTargetBonus(rangedUnit, enemy, distance);
             if (score > bestScore) {
                 bestScore = score;
                 bestTarget = enemy;
