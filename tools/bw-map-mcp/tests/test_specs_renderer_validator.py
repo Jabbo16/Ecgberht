@@ -108,6 +108,11 @@ def test_svg_renderer_strips_starcraft_color_control_codes() -> None:
     ET.fromstring(svg)
 
 
+def test_regression_evaluator_fails_recorded_runs_with_exceptions() -> None:
+    run = {"meta": {"timed_out": False, "has_trace": True}, "bot_log_errors": {"exists": True, "exception_count": 3}}
+    assert [f["check"] for f in evaluate_regression_assertions({}, run)["failures"]] == ["run_ok"]
+
+
 def test_regression_evaluator_fails_runs_without_proof_of_success() -> None:
     timed_out = {
         "meta": {"timed_out": True, "has_trace": False},

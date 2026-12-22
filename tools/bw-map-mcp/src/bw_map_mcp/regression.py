@@ -64,7 +64,9 @@ def evaluate_regression_assertions(
         ok_val = run_result.get("ok")
         if ok_val is None:  # Recorded runs only have `meta`
             meta = run_result.get("meta") or {}
-            ok_val = meta.get("timed_out") is False and bool(meta.get("has_trace") or meta.get("has_replay"))
+            exceptions = (run_result.get("bot_log_errors") or {}).get("exception_count")
+            played = bool(meta.get("has_trace") or meta.get("has_replay"))
+            ok_val = meta.get("timed_out") is False and played and not exceptions
         _record("run_ok", bool(ok_val), True, ok_val)
 
     for key in sorted(set(assertions) - KNOWN_ASSERTIONS):

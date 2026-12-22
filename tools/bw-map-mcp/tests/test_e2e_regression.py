@@ -55,7 +55,7 @@ def test_e2e_bot_regression_scenario(spec_path: Path) -> None:
         test_cfg = resolve_config(starcraft_dir=str(map_cfg.starcraft_dir))
         bwh = test_cfg.resolved_bwheadless_exe
         if bwh and bwh.exists():
-            build_scenario_suite(
+            suite = build_scenario_suite(
                 map_cfg,
                 names=[scenario_name],
                 sync_to_starcraft=True,
@@ -63,6 +63,7 @@ def test_e2e_bot_regression_scenario(spec_path: Path) -> None:
                 sync_scenarios_json=True,
                 render_preview=False,
             )
+            assert not suite["errors"], suite["errors"]
             run_result = run_headless_scenario(
                 cfg=test_cfg,
                 scenario_name=scenario_name,
@@ -87,6 +88,7 @@ def test_e2e_bot_regression_scenario(spec_path: Path) -> None:
                 sync_scenarios_json=False,
                 render_preview=False,
             )
+            assert not suite["errors"], suite["errors"]
             scx_path = Path(suite["compiled"][0]["dist_scx_path"])
             run_result = run_openbw_scenario(
                 cfg=map_cfg,
