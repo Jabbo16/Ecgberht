@@ -156,6 +156,20 @@ def list_specs(cfg: MapEnvConfig) -> list[dict[str, Any]]:
     return entries
 
 
+def _load_scenarios(scenarios_json_path: Path, safe_name: str) -> dict[str, Any]:
+    """Read `scenarios.json`, and fail if `safe_name` is an entry that the user maintains."""
+    raw: dict[str, Any] = {"scenarios": {}}
+    if scenarios_json_path.exists():
+        raw = json.loads(scenarios_json_path.read_text(encoding="utf-8"))
+    existing = raw.setdefault("scenarios", {}).get(safe_name)
+    if existing is not None and existing.get("managed_by") != MANAGED_TAG:
+        raise ValueError(
+            f"Scenario '{safe_name}' already exists in {scenarios_json_path} and is manually maintained "
+            f"(not managed_by='{MANAGED_TAG}'). Choose a different scenario_name to avoid overwriting it."
+        )
+    return raw
+
+
 def sync_scenario_entry(
     scenarios_json_path: Path,
     scenario_name: str,
@@ -168,18 +182,8 @@ def sync_scenario_entry(
     Never modifies scenarios that are not owned by `bw-map-mcp` unless updating the exact same managed key.
     """
     safe_name = validate_scenario_name(scenario_name)
-    if scenarios_json_path.exists():
-        raw = json.loads(scenarios_json_path.read_text(encoding="utf-8"))
-    else:
-        raw = {"scenarios": {}}
-
-    scenarios = raw.setdefault("scenarios", {})
-    existing = scenarios.get(safe_name)
-    if existing is not None and existing.get("managed_by") != MANAGED_TAG:
-        raise ValueError(
-            f"Scenario '{safe_name}' already exists in {scenarios_json_path} and is manually maintained "
-            f"(not managed_by='{MANAGED_TAG}'). Choose a different scenario_name to avoid overwriting it."
-        )
+    raw = _load_scenarios(scenarios_json_path, safe_name)
+    scenarios = raw["scenarios"]
 
     # Allowlist scenario fields propagated to bw-test-mcp/scenarios.json (never forward arbitrary DLL paths)
     entry: dict[str, Any] = {}
@@ -236,6 +240,10 @@ def compile_spec(
     if not pre_validation["valid"]:
         raise ValueError(f"Generated map '{name}' failed StarCraft 1.16.1 validation: {pre_validation['errors']}")
 
+    scenario_block = spec.get("scenario")
+    if sync_scenarios_json and isinstance(scenario_block, dict):
+        _load_scenarios(cfg.bw_test_mcp_scenarios, name)  # Fail before any map is replaced
+
     chk_bytes = serialize_chk(chk_map)
     dist_scx = cfg.dist_dir / f"{name}.scx"
     write_scx(dist_scx, chk_bytes)
@@ -270,7 +278,6 @@ def compile_spec(
     safe_subdir = validate_relative_subdir(cfg.generated_maps_subdir)
     rel_map = f"{safe_subdir}/{name}.scx"
     synced_entry: dict[str, Any] | None = None
-    scenario_block = spec.get("scenario")
     if sync_scenarios_json and isinstance(scenario_block, dict):
         spec_rel: str | None = None
         if spec_path is not None:
@@ -315,30 +322,38 @@ def build_scenario_suite(
     sync_scenarios_json: bool = True,
     render_preview: bool = True,
 ) -> dict[str, Any]:
-    """Deterministically compile all (or selected) specs in `cfg.specs_dir`."""
-    if not cfg.specs_dir.exists():
-        return {"compiled": [], "count": 0, "specs_dir": str(cfg.specs_dir)}
-
+    """Deterministically compile all (or selected) specs in `cfg.specs_dir`. Failed specs are listed in `errors`."""
     selected = {validate_scenario_name(n) for n in names} if names else None
     compiled: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    found: set[str] = set()
     for path in sorted(cfg.specs_dir.glob("*.json")):
-        spec = load_spec_file(path)
-        sname = validate_scenario_name(str(spec.get("scenario_name") or path.stem))
-        if selected is not None and sname not in selected and path.stem not in selected:
-            continue
-        compiled.append(
-            compile_spec(
-                cfg=cfg,
-                spec=spec,
-                scenario_name=sname,
-                spec_path=path,
-                sync_to_starcraft=sync_to_starcraft,
-                sync_to_openbw=sync_to_openbw,
-                sync_scenarios_json=sync_scenarios_json,
-                render_preview=render_preview,
+        try:
+            spec = load_spec_file(path)
+            sname = validate_scenario_name(str(spec.get("scenario_name") or path.stem))
+            found |= {sname, path.stem}
+            if selected is not None and sname not in selected and path.stem not in selected:
+                continue
+            compiled.append(
+                compile_spec(
+                    cfg=cfg,
+                    spec=spec,
+                    scenario_name=sname,
+                    spec_path=path,
+                    sync_to_starcraft=sync_to_starcraft,
+                    sync_to_openbw=sync_to_openbw,
+                    sync_scenarios_json=sync_scenarios_json,
+                    render_preview=render_preview,
+                )
             )
-        )
+        except Exception as exc:
+            found.add(path.stem)
+            errors.append({"spec_path": str(path), "error": str(exc)})
+    errors.extend(
+        {"spec_path": "", "error": f"Scenario spec not found: {n}"} for n in sorted((selected or set()) - found)
+    )
     return {
+        "errors": errors,
         "count": len(compiled),
         "starcraft_dir_synced": bool(sync_to_starcraft and cfg.starcraft_dir and cfg.starcraft_dir.exists()),
         "openbw_dir_synced": bool(sync_to_openbw and cfg.openbw_dir and cfg.openbw_dir.is_dir()),
