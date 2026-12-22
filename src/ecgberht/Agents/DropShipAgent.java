@@ -119,6 +119,12 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         edgeRouteGoal = null;
     }
 
+    /** Damaged Dropships stay home for repairs before any island or Vulture mission. */
+    public boolean isReadyForMission() {
+        return unit.exists() && status == Status.IDLE && unit.getLoadedUnits().isEmpty()
+                && unit.getHitPoints() >= VultureDropTactics.MIN_HEALTHY_LAUNCH_HP;
+    }
+
     public boolean isBusyWithVultureDrop() {
         return role == Role.VULTURE_HARASS
                 && (status != Status.IDLE || !cargoWanted.isEmpty() || !cargoLoaded.isEmpty());
@@ -562,7 +568,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         Position home = getGs().getNearestCC(myUnit.getPosition(), false);
         Position homeAnchor = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
         if (target == null || target.getDistance(homeAnchor) > 320) {
-            target = hasAnyLoadedCargo() ? findWalkableUnloadPosition(homeAnchor, 0) : homeAnchor;
+            // Beside the CC, not on top of it: SCVs cannot reach a Dropship hovering over a building
+            target = findWalkableUnloadPosition(homeAnchor, 0);
             clearEdgeRoute();
         }
         // Once close to home with cargo, unload cleanly instead of overwriting MoveUnload with Move!
@@ -628,9 +635,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             if (!hasAnyLoadedCargo()) {
                 dropStartFrame = -1;
                 unloadAttempts = 0;
-                Position home = getGs().getNearestCC(myUnit.getPosition(), false);
-                target = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
-                clearEdgeRoute();
+                setTarget(null);
                 return Status.RETREAT;
             }
             int maxDropFrames = role == Role.ISLAND_EXPANSION ? 24 * 12 : 24 * 6;

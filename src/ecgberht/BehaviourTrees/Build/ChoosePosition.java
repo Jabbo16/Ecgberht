@@ -391,8 +391,7 @@ public class ChoosePosition extends BrainAction {
                     if (hasStrandedIslandWorker || hasUnstaffedIsland) {
                         boolean hasIdleDropship = false;
                         for (Agent u : gameState.mil.agents.values()) {
-                            if (u instanceof DropShipAgent && u.statusToString().equals("IDLE")
-                                    && ((DropShipAgent) u).unit.getLoadedUnits().isEmpty()) {
+                            if (u instanceof DropShipAgent && ((DropShipAgent) u).isReadyForMission()) {
                                 hasIdleDropship = true;
                                 break;
                             }

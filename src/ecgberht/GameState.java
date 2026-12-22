@@ -1156,7 +1156,9 @@ public class GameState {
 
     private void manageVultureDrops() {
         if (getStrat() == null || !VultureDropTactics.supportsVultureDrops(getStrat().name)) return;
-        if (islandExpand || mil.defense || IntelligenceAgency.enemyIsRushing()) return;
+        // Once the SCV is assigned, the island plan no longer needs an idle Dropship
+        boolean islandNeedsShip = islandExpand && chosenWorkerDrop == null;
+        if (islandNeedsShip || mil.defense || IntelligenceAgency.enemyIsRushing()) return;
         if (frameCount - lastVultureDropSearchFrame < 36) return;
         lastVultureDropSearchFrame = frameCount;
 
@@ -1165,10 +1167,7 @@ public class GameState {
         for (Agent ag : mil.agents.values()) {
             if (ag instanceof DropShipAgent) {
                 DropShipAgent ds = (DropShipAgent) ag;
-                if (ds == mil.chosenDropShip || !ds.unit.exists()) continue;
-                if (ds.statusToString().equals("IDLE")
-                        && ds.unit.getHitPoints() >= VultureDropTactics.MIN_HEALTHY_LAUNCH_HP
-                        && ds.unit.getLoadedUnits().isEmpty()) {
+                if (ds != mil.chosenDropShip && ds.isReadyForMission()) {
                     readyShip = ds;
                     break;
                 }
