@@ -119,7 +119,7 @@ def make_set_resources_trigger(
     return Trigger(
         conditions=[TriggerCondition(condition_type=COND_ALWAYS)],
         actions=actions,
-        owners=_owners_array([pid]),
+        owners=_owners_array([0]),  # OpenBW skips the triggers of computer players
     )
 
 
@@ -186,7 +186,8 @@ def make_order_units_trigger(
     ]
     if preserve:
         actions.append(TriggerAction(action_type=ACT_PRESERVE_TRIGGER))
-    return Trigger(conditions=conds, actions=actions, owners=_owners_array([pid]))
+    # OpenBW skips the triggers of computer players, so P1 runs the order too. Repeating it changes nothing.
+    return Trigger(conditions=conds, actions=actions, owners=_owners_array([0, pid]))
 
 
 def make_end_on_elimination_triggers(
@@ -209,7 +210,7 @@ def make_end_on_elimination_triggers(
             player=e_id,
             amount=0,
             unit_type=uid,
-            comparison=CMP_EXACTLY,
+            comparison=CMP_AT_MOST,  # OpenBW does not know CMP_EXACTLY
             condition_type=COND_COMMAND,
             flags=COND_FLAG_UNIT_TYPE_USED,
         )
@@ -219,7 +220,7 @@ def make_end_on_elimination_triggers(
             player=p_id,
             amount=0,
             unit_type=uid,
-            comparison=CMP_EXACTLY,
+            comparison=CMP_AT_MOST,
             condition_type=COND_COMMAND,
             flags=COND_FLAG_UNIT_TYPE_USED,
         )
@@ -278,7 +279,8 @@ def make_spawn_wave_trigger(
                 type2=ORDER_ATTACK,
             )
         )
-    return Trigger(conditions=conds, actions=actions, owners=_owners_array([pid]))
+    # OpenBW skips the triggers of computer players, so P1 owns this one. With 2 owners it would spawn twice.
+    return Trigger(conditions=conds, actions=actions, owners=_owners_array([0]))
 
 
 def make_set_alliance_trigger(

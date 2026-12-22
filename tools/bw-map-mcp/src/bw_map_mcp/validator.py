@@ -23,16 +23,13 @@ from .mpq import (
     MpqReader,
     read_bounded_bytes,
 )
-from .triggers import ACT_CREATE_UNIT, ACT_DEFEAT, ACT_ORDER, ACT_RUN_AI_SCRIPT, ACT_RUN_AI_SCRIPT_AT, ACT_VICTORY
+from .triggers import ACT_RUN_AI_SCRIPT, ACT_RUN_AI_SCRIPT_AT, ACT_SET_ALLIANCE
 
 VALID_1161_VERSIONS = {59, 63, 205}
 _OPENBW_CAVEAT_ACTIONS: dict[int, str] = {
-    ACT_RUN_AI_SCRIPT: "RunAiScript (Blizzard AI scripts may diverge in OpenBW)",
-    ACT_RUN_AI_SCRIPT_AT: "RunAiScriptAt (Blizzard AI scripts may diverge in OpenBW)",
-    ACT_ORDER: "Order (UMS trigger orders have limited parity in classic OpenBW)",
-    ACT_CREATE_UNIT: "CreateUnit (dynamic UMS trigger spawns may require OpenBW trigger support)",
-    ACT_VICTORY: "Victory (UMS victory trigger may not fire in classic OpenBW builds)",
-    ACT_DEFEAT: "Defeat (UMS defeat trigger may not fire in classic OpenBW builds)",
+    ACT_RUN_AI_SCRIPT: "RunAiScript (OpenBW has no Blizzard AI)",
+    ACT_RUN_AI_SCRIPT_AT: "RunAiScriptAt (OpenBW has no Blizzard AI)",
+    ACT_SET_ALLIANCE: "SetAlliance (OpenBW does not support it and stops the game)",
 }
 
 

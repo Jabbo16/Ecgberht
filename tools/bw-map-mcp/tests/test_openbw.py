@@ -98,13 +98,18 @@ def test_openbw_compatibility_assessment_native_vs_with_caveats() -> None:
     assert eco_val["openbw_compatibility"]["caveats"] == []
 
     arena = build_map_from_spec(
-        {"preset": "micro_arena", "units": [{"unit": "marine", "owner": 0, "tile_x": 20, "tile_y": 32}]}
+        {
+            "preset": "micro_arena",
+            "triggers": [
+                {"type": "ai_script", "player": 1, "script": "suicide_random"},
+                {"type": "set_alliance", "player": 0, "target_player": 1, "status": "enemy"},
+            ],
+        }
     )
     obw_compat = assess_openbw_compatibility(arena)
     assert obw_compat["compatible"] is True
     assert obw_compat["rating"] == "with_caveats"
-    assert any("Victory" in c for c in obw_compat["caveats"])
-    assert any("Order" in c for c in obw_compat["caveats"])
+    assert [c.split()[0] for c in obw_compat["caveats"]] == ["RunAiScript", "SetAlliance"]
 
 
 def test_openbw_env_isolation_confinement_and_security_guards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
