@@ -1240,6 +1240,19 @@ def parse_chk(raw: bytes) -> ChkMap:
     )
 
 
+def _default_sections(total_tiles: int) -> dict[bytes, bytes]:
+    """Sections that OpenBW refuses to load a map without, set to the normal game values."""
+    return {
+        b"THG2": b"",
+        b"MASK": b"\xff" * total_tiles,  # Unexplored for every player
+        b"UNIx": b"\x01" * 228 + bytes(228 * 15 + 130 * 4),
+        b"UPGx": b"\x01" * 61 + bytes(1 + 61 * 12),
+        b"TECx": b"\x01" * 44 + bytes(44 * 8),
+        b"PUNI": b"\x01" * (228 * 25),
+        b"UPRP": bytes(64 * 20),
+    }
+
+
 def serialize_chk(chk_map: ChkMap) -> bytes:
     """Serialize a `ChkMap` into StarCraft 1.16.1 `scenario.chk` without mutating `chk_map`."""
     strings_copy = chk_map.strings.copy()
@@ -1287,8 +1300,12 @@ def serialize_chk(chk_map: ChkMap) -> bytes:
     out.extend(_pack_section(b"PUPx", chk_map.pupx.to_bytes()))
     out.extend(_pack_section(b"PTEx", chk_map.ptex.to_bytes()))
 
-    if chk_map.triggers:
-        out.extend(_pack_section(b"TRIG", b"".join(t.to_bytes() for t in chk_map.triggers)))
+    out.extend(_pack_section(b"TRIG", b"".join(t.to_bytes() for t in chk_map.triggers)))
+
+    present = {tag for tag, _ in chk_map.extra_sections}
+    for tag, payload in _default_sections(total_tiles).items():
+        if tag not in present:
+            out.extend(_pack_section(tag, payload))
 
     for tag, payload in chk_map.extra_sections:
         if tag != b"STRx":  # Never emit Remastered-only STRx in 1.16.1 output

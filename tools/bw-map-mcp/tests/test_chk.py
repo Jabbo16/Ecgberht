@@ -18,6 +18,7 @@ from bw_map_mcp.chk import (
     TriggerAction,
     TriggerCondition,
     UpgradeRestrictions,
+    _read_chk_sections,
     parse_chk,
     serialize_chk,
 )
@@ -103,6 +104,19 @@ def test_chk_lossless_roundtrip_non_mutating_and_strips_strx() -> None:
     assert b"THG2" in [tag for tag, _ in parsed.extra_sections]
     assert b"STRx" not in [tag for tag, _ in parsed.extra_sections]
     assert b"STR " in blob and b"STRx" not in blob
+
+
+def test_serialize_chk_adds_sections_required_by_openbw() -> None:
+    sections = _read_chk_sections(serialize_chk(ChkMap(width=64, height=64)))
+    sizes = {tag: len(payload) for tag, payload in sections}
+    expected = {b"THG2": 0, b"MASK": 64 * 64, b"UNIx": 4168, b"UPGx": 794, b"TECx": 396, b"PUNI": 5700, b"UPRP": 1280}
+    assert expected.items() <= sizes.items()
+    assert b"TRIG" in sizes
+
+
+def test_string_table_keeps_bytes_that_look_like_utf8() -> None:
+    raw = struct.pack("<HH", 1, 4) + b"\xc3\xa9\x00"
+    assert StringTable.from_bytes(raw).to_bytes() == raw
 
 
 def test_parse_chk_rejects_truncated_and_oversized_dim_bombs() -> None:
