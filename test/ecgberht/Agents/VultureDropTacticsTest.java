@@ -5,6 +5,7 @@ import ecgberht.Util.ThreatMap;
 import org.junit.jupiter.api.Test;
 import org.openbw.bwapi4j.Position;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -72,8 +73,13 @@ public class VultureDropTacticsTest {
     @Test
     void redirect_skipsOnlyTheBaseAlreadyTried() {
         List<Position> tried = Collections.singletonList(new Position(300, 300));
-        assertTrue(VultureDropTactics.isTriedBase(new Position(500, 400), tried));
-        assertFalse(VultureDropTactics.isTriedBase(new Position(1400, 600), tried));
+        Position main = new Position(500, 400);
+        Position closeNatural = new Position(300, 750);
+        Position third = new Position(1400, 600);
+        List<Position> centers = Arrays.asList(main, closeNatural, third);
+        assertTrue(VultureDropTactics.isTriedBase(main, centers, tried));
+        assertFalse(VultureDropTactics.isTriedBase(closeNatural, centers, tried));
+        assertFalse(VultureDropTactics.isTriedBase(third, centers, tried));
     }
 
     @Test

@@ -1262,13 +1262,14 @@ public class GameState {
         if (threatMap == null) return null;
         List<Base> enemyCandidates = getConfirmedEnemyBases(false);
         if (enemyCandidates.isEmpty()) return null;
+        List<Position> centers = enemyCandidates.stream().map(Base::getCenter).collect(Collectors.toList());
 
         TilePosition startTile = threatMap.toTile(shipPos);
         Position bestLanding = null;
         double bestScore = -50.0; // avoid suicidal turreted drops
 
         for (Base b : enemyCandidates) {
-            if (VultureDropTactics.isTriedBase(b.getCenter(), triedRaidPoints)) continue;
+            if (VultureDropTactics.isTriedBase(b.getCenter(), centers, triedRaidPoints)) continue;
             int workersNear = countKnownEnemyWorkersNear(b.getCenter(), 320);
             int buildingsNear = countKnownEnemyBuildingsNear(b.getCenter(), 380);
             boolean inBaseMgr = baseManager != null && baseManager.getEnemyBases().stream()

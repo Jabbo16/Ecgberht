@@ -140,8 +140,9 @@ public class VultureDropTactics {
     }
 
     /** True when one of the raid points this drop already gave up on belongs to that base. */
-    public static boolean isTriedBase(Position baseCenter, List<Position> triedRaidPoints) {
-        return triedRaidPoints.stream().anyMatch(p -> p.getDistance(baseCenter) <= BASE_RAID_POINT_RADIUS_PX);
+    public static boolean isTriedBase(Position baseCenter, List<Position> baseCenters, List<Position> triedRaidPoints) {
+        return triedRaidPoints.stream().anyMatch(p -> p.getDistance(baseCenter) <= BASE_RAID_POINT_RADIUS_PX
+                && baseCenters.stream().noneMatch(c -> p.getDistance(c) < p.getDistance(baseCenter)));
     }
 
     /**
