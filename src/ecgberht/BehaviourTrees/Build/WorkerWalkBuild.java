@@ -26,6 +26,7 @@ public class WorkerWalkBuild extends BrainAction {
         try {
             for (Entry<SCV, MutablePair<UnitType, TilePosition>> u : gameState.eco.workerBuild.entrySet()) {
                 SCV chosen = u.getKey();
+                if (gameState.frameCount - chosen.getLastCommandFrame() < 8) continue;
                 if (u.getValue().first != UnitType.Terran_Command_Center
                         || gameState.getGame().getBWMap().isVisible(u.getValue().second)
                         || !gameState.fortressSpecialBLsTiles.contains(u.getValue().second))

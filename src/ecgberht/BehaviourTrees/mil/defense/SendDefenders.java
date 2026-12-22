@@ -175,7 +175,7 @@ public class SendDefenders extends BrainAction {
                                 if (lastTargetPosition != null
                                         && lastTargetPosition.getDistance(gameState.mil.attackPosition) <= 48)
                                     continue;
-                                u.getKey().attack(gameState.mil.attackPosition);
+                                ecgberht.Util.UtilMicro.attack(u.getKey(), gameState.mil.attackPosition);
                             }
                         }
                     }

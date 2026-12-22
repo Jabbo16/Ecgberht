@@ -377,8 +377,10 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
         if (distHome <= 200) {
             if (distHome > 64) {
                 moveFlying(home);
-            } else if (Math.hypot(unit.getVelocityX(), unit.getVelocityY()) > 0.3) {
-                ecgberht.Util.UnitCommands.move(unit, home);
+            } else if (Math.hypot(unit.getVelocityX(), unit.getVelocityY()) > 0.3
+                    && actualFrame - lastMoveCommandFrame >= URGENT_EVADE_COOLDOWN_FRAMES
+                    && ecgberht.Util.UnitCommands.move(unit, home)) {
+                lastMoveCommandFrame = actualFrame;
             }
             int hp = unit.getHitPoints();
             if (hp >= FloatingBarracksTactics.REPAIRED_RESUME_THRESHOLD) {

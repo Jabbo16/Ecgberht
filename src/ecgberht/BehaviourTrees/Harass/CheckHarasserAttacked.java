@@ -70,7 +70,7 @@ public class CheckHarasserAttacked extends BrainAction {
                     if (IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.Unknown) {
                         gameState.explore = true;
                         gameState.chosenUnitToHarass = null;
-                        gameState.chosenHarasser.stop(false);
+                        UtilMicro.stop(gameState.chosenHarasser);
                         return BrainStatus.FAILURE;
                     } else if (gameState.chosenHarasser.getHitPoints() <= 15) {
                         gameState.workerIdle.add(gameState.chosenHarasser);
