@@ -39,10 +39,14 @@ public class UtilMicroTest {
                 CommandKind.MOVE, 110, 600, 500,
                 true, true, 500, 500, 6, 48));
 
-        // Dramatic direction/target override (> 160px) -> allowed even before cooldown expires
-        assertFalse(UtilMicro.shouldSkipPositionCommand(
+        // Dramatic direction/target override (> 160px) -> allowed before cooldown expires, but not within the latency
+        assertTrue(UtilMicro.shouldSkipPositionCommand(
                 CommandKind.MOVE, 100, 500, 500,
                 CommandKind.MOVE, 102, 700, 500,
+                true, true, 500, 500, 6, 48));
+        assertFalse(UtilMicro.shouldSkipPositionCommand(
+                CommandKind.MOVE, 100, 500, 500,
+                CommandKind.MOVE, 103, 700, 500,
                 true, true, 500, 500, 6, 48));
 
         // 1-frame MOVE <-> ATTACK_POS oscillation (Chris Coxe REGROUP spike) -> blocked for 4 frames
@@ -64,6 +68,14 @@ public class UtilMicroTest {
         assertTrue(UtilMicro.isAlreadyStoppedOrder(org.openbw.bwapi4j.type.Order.PlayerGuard));
         assertTrue(UtilMicro.isAlreadyStoppedOrder(org.openbw.bwapi4j.type.Order.Medic));
         assertFalse(UtilMicro.isAlreadyStoppedOrder(org.openbw.bwapi4j.type.Order.Move));
+    }
+
+    @Test
+    void repeatedMoves_waitLongerEachTimeUpToTwoSeconds() {
+        assertEquals(6, UtilMicro.getRepeatCooldown(6, 0));
+        assertEquals(12, UtilMicro.getRepeatCooldown(6, 1));
+        assertEquals(48, UtilMicro.getRepeatCooldown(6, 600));
+        assertEquals(48, UtilMicro.getRepeatCooldown(14, 2));
     }
 
     @Test

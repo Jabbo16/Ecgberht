@@ -52,7 +52,7 @@ public class UtilMicro {
     public static final int MOVE_COOLDOWN_FRAMES = 6;
     public static final int ATTACK_POS_COOLDOWN_FRAMES = 14;
     public static final int ATTACK_UNIT_SAME_COOLDOWN_FRAMES = 8;
-    public static final int ATTACK_UNIT_SWITCH_COOLDOWN_FRAMES = 4;
+    public static final int ATTACK_UNIT_SWITCH_COOLDOWN_FRAMES = 8;
     public static final int HEAL_POS_COOLDOWN_FRAMES = 8;
     public static final int HEAL_UNIT_COOLDOWN_FRAMES = 8;
     public static final int STOP_COOLDOWN_FRAMES = 8;
@@ -64,6 +64,8 @@ public class UtilMicro {
     public static final int OVERRIDE_DISTANCE_PX = 160;
     public static final int ATTACK_POS_OVERRIDE_DISTANCE_PX = 256;
     public static final int ATTACK_POS_MIN_HARD_COOLDOWN_FRAMES = 6;
+    public static final int MOVE_MIN_HARD_COOLDOWN_FRAMES = 3; // BASIL latency: a faster order only replaces the last one
+    public static final int MAX_REPEAT_COOLDOWN_FRAMES = 48;
     public static final int ATTACK_UNIT_TO_POS_HOLD_FRAMES = 10;
     public static final int HEAL_UNIT_TO_POS_HOLD_FRAMES = 10;
 
@@ -87,13 +89,15 @@ public class UtilMicro {
         final int targetX;
         final int targetY;
         final int targetUnitId;
+        final int repeats; // times in a row this order was sent to about the same place
 
-        CommandRecord(int frame, CommandKind kind, int targetX, int targetY, int targetUnitId) {
+        CommandRecord(int frame, CommandKind kind, int targetX, int targetY, int targetUnitId, int repeats) {
             this.frame = frame;
             this.kind = kind;
             this.targetX = targetX;
             this.targetY = targetY;
             this.targetUnitId = targetUnitId;
+            this.repeats = repeats;
         }
     }
 
@@ -164,6 +168,9 @@ public class UtilMicro {
             if (newKind == CommandKind.ATTACK_POS && elapsed < ATTACK_POS_MIN_HARD_COOLDOWN_FRAMES) {
                 return true;
             }
+            if (newKind == CommandKind.MOVE && elapsed < MOVE_MIN_HARD_COOLDOWN_FRAMES) {
+                return true;
+            }
             int overrideDist = (newKind == CommandKind.ATTACK_POS)
                     ? ATTACK_POS_OVERRIDE_DISTANCE_PX
                     : OVERRIDE_DISTANCE_PX;
@@ -217,8 +224,32 @@ public class UtilMicro {
     }
 
     private static void recordCommand(int unitId, int frame, CommandKind kind, int x, int y, int targetUnitId) {
-        lastCommands.put(unitId, new CommandRecord(frame, kind, x, y, targetUnitId));
+        CommandRecord prev = lastCommands.get(unitId);
+        int repeats = isSamePlace(prev, kind, x, y) ? prev.repeats + 1 : 0;
+        lastCommands.put(unitId, new CommandRecord(frame, kind, x, y, targetUnitId, repeats));
         totalCommandsIssued++;
+    }
+
+    private static boolean isSamePlace(CommandRecord prev, CommandKind kind, int x, int y) {
+        return prev != null && prev.kind == kind
+                && Math.hypot(x - prev.targetX, y - prev.targetY) <= MOVE_TOLERANCE_PX;
+    }
+
+    /** Waits longer after each useless repeat, because blocked or arrived units drop the order at once. */
+    public static int getRepeatCooldown(int baseCooldown, int repeats) {
+        return Math.min(baseCooldown << Math.min(repeats, 3), MAX_REPEAT_COOLDOWN_FRAMES);
+    }
+
+    private static boolean shouldBackOffRepeat(
+            CommandRecord prev, CommandKind kind, int frame, Position pos, int cooldown) {
+        return isSamePlace(prev, kind, pos.getX(), pos.getY())
+                && frame - prev.frame < getRepeatCooldown(cooldown, prev.repeats);
+    }
+
+    /** BWAPI clears the target of a unit that shoots standing still, but keeps its order target. */
+    private static Unit getCurrentTarget(PlayerUnit unit, Unit targetUnit) {
+        Unit orderTarget = unit.getOrderTarget();
+        return orderTarget != null ? orderTarget : targetUnit;
     }
 
     private static int getLatencyAdjustedCooldown(int baseCooldown) {
@@ -284,6 +315,7 @@ public class UtilMicro {
         navTarget = new Position(wp[0], wp[1]);
         Position targetPos = scv.getTargetPosition();
         CommandRecord prev = lastCommands.get(scv.getId());
+        if (shouldBackOffRepeat(prev, CommandKind.MOVE, frame, navTarget, MOVE_COOLDOWN_FRAMES)) return true;
         if (stuck && prev != null && prev.kind == CommandKind.MOVE
                 && frame - prev.frame < getLatencyAdjustedCooldown(MOVE_COOLDOWN_FRAMES)) {
             return true;
@@ -571,7 +603,7 @@ public class UtilMicro {
         if (attacker.isAttackFrame() || attacker.isStartingAttack()) return true;
         int frame = getGs().frameCount;
         if (frame == attacker.getLastCommandFrame()) return true;
-        Unit currentTarget = attacker.getTargetUnit();
+        Unit currentTarget = getCurrentTarget(attacker, attacker.getTargetUnit());
         boolean sameTarget = neutralTarget.equals(currentTarget);
         CommandRecord prev = lastCommands.get(attacker.getId());
         if (shouldSkipUnitCommand(
@@ -720,6 +752,10 @@ public class UtilMicro {
         if (frame == attacker.getLastCommandFrame()) return;
         Position targetPos = attacker.getTargetPosition();
         CommandRecord prev = lastCommands.get(attacker.getId());
+        if (shouldBackOffRepeat(prev, CommandKind.ATTACK_POS, frame, pos, ATTACK_POS_COOLDOWN_FRAMES)) return;
+        // An attack-move that found an enemy shows as AttackUnit, but it goes on by itself after the fight
+        boolean attackMoving = attacker.getOrder() == Order.AttackMove
+                || (attacker.getOrder() == Order.AttackUnit && prev != null && prev.kind == CommandKind.ATTACK_POS);
         if (shouldSkipPositionCommand(
                 prev != null ? prev.kind : null,
                 prev != null ? prev.frame : -1,
@@ -729,7 +765,7 @@ public class UtilMicro {
                 frame,
                 pos.getX(),
                 pos.getY(),
-                attacker.getOrder() == Order.AttackMove,
+                attackMoving,
                 targetPos != null,
                 targetPos != null ? targetPos.getX() : 0,
                 targetPos != null ? targetPos.getY() : 0,
@@ -759,7 +795,7 @@ public class UtilMicro {
                 return;
             int frame = getGs().frameCount;
             if (frame == attacker.getLastCommandFrame()) return;
-            Unit targetUnit = attacker.getTargetUnit();
+            Unit targetUnit = getCurrentTarget(attacker, attacker.getTargetUnit());
             boolean sameTarget = target.unit != null && target.unit.equals(targetUnit);
             boolean hasAliveCurrentTarget = targetUnit != null && targetUnit.exists();
             CommandRecord prev = lastCommands.get(attacker.getId());
@@ -980,7 +1016,8 @@ public class UtilMicro {
         }
         Position targetPos = u.getTargetPosition();
         CommandRecord prev = lastCommands.get(u.getId());
-        int baseCooldown = (type == UnitType.Terran_Wraith || type == UnitType.Terran_Dropship) ? 3 : MOVE_COOLDOWN_FRAMES;
+        int baseCooldown = type == UnitType.Terran_Wraith ? 3 : MOVE_COOLDOWN_FRAMES;
+        if (shouldBackOffRepeat(prev, CommandKind.MOVE, frame, movePos, baseCooldown)) return;
         if (shouldSkipPositionCommand(
                 prev != null ? prev.kind : null,
                 prev != null ? prev.frame : -1,
@@ -1048,7 +1085,7 @@ public class UtilMicro {
         if (u == null || heal == null || !u.exists() || !heal.exists()) return;
         int frame = getGs().frameCount;
         if (u.getLastCommandFrame() == frame) return;
-        Unit targetUnit = u.getTargetUnit();
+        Unit targetUnit = getCurrentTarget(u, u.getTargetUnit());
         CommandRecord prev = lastCommands.get(u.getId());
         if (shouldSkipUnitCommand(
                 prev != null ? prev.kind : null,
