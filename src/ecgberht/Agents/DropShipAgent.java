@@ -27,6 +27,7 @@ import static ecgberht.Ecgberht.getGs;
 public class DropShipAgent extends Agent implements Comparable<Unit> {
 
     private static final int PATH_RECALC_FRAMES = 18;
+    private static final double REPAIR_RADIUS_PX = 450.0; // SCVs repair Dropships only this close to a CC
     private static final int LANDING_SEARCH_TILES = 14;
     private static final double SAFE_LANDING_RADIUS_PX = 640.0;
     private static final int NEAR_WORKERS_LANDING_FRAMES = 24 * 6;
@@ -710,6 +711,13 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         if (status == Status.IDLE) {
             if (!cargoWanted.isEmpty() && unit.getSpaceRemaining() > 0) return Status.PICKING;
             if (!cargoLoaded.isEmpty() && target != null) return Status.MOVING;
+            Position home = getGs().getNearestCC(unit.getPosition(), false);
+            if (home != null && !hasAnyLoadedCargo()
+                    && unit.getHitPoints() < VultureDropTactics.MIN_HEALTHY_LAUNCH_HP
+                    && unit.getPosition().getDistance(home) > REPAIR_RADIUS_PX) {
+                setTarget(null);
+                return Status.RETREAT;
+            }
         }
         if (status == Status.PICKING) {
             int elapsed = pickupStartFrame >= 0 ? (actualFrame - pickupStartFrame) : 0;
