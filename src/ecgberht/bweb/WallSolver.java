@@ -125,7 +125,7 @@ public class WallSolver {
                 if (!bwMap.isValidPosition(t)) continue;
                 double distChoke = t.getDistance(chokeCenter);
                 if (distChoke < 3.5 || distChoke > 12.0) continue;
-                if (!BWEB.isWalkable(t, UnitType.Zerg_Zergling) || BWEB.isUsed(t, 1, 1) != null) continue;
+                if (!isWalkable(t, Collections.emptyList(), Collections.emptyList())) continue;
                 Area a = BWEB.mapBWEM.getMap().getArea(t);
                 if (a == null || !a.equals(targetArea)) continue;
 
@@ -246,9 +246,8 @@ public class WallSolver {
         UnitType type = pieces.get(index);
         List<TilePosition> candidates = candidatesPerPiece.get(index);
         boolean sameAsPrev = index > 0 && pieces.get(index) == pieces.get(index - 1);
-        int startIdx = sameAsPrev ? prevCandidateIdx + 1 : 0;
 
-        for (int i = startIdx; i < candidates.size(); i++) {
+        for (int i = 0; i < candidates.size(); i++) {
             if (checks[0] >= MAX_DFS_CHECKS || System.currentTimeMillis() > deadline) return;
             TilePosition t = candidates.get(i);
 
@@ -256,14 +255,14 @@ public class WallSolver {
 
             // Each subsequent piece must touch at least one already-placed piece (tile gap == 0)
             if (index > 0) {
-                boolean touches = false;
-                for (int j = 0; j < index; j++) {
-                    if (tileDistance(t, type, current.get(j), pieces.get(j)) == 0) {
-                        touches = true;
-                        break;
-                    }
+                boolean touchesPrev = tileDistance(t, type, current.get(index - 1), pieces.get(index - 1)) == 0;
+                boolean touchesOlder = false;
+                for (int j = 0; j < index - 1 && !touchesOlder; j++) {
+                    touchesOlder = tileDistance(t, type, current.get(j), pieces.get(j)) == 0;
                 }
-                if (!touches) continue;
+                if (!touchesPrev && !touchesOlder) continue;
+                // The same two pieces are also tried in the other order
+                if (sameAsPrev && i < prevCandidateIdx && (index == 1 || touchesOlder)) continue;
             } else {
                 // First piece should be reasonably close to the choke
                 if (distanceToChoke(t, type, center, chokeGeo) > 5.5) continue;
@@ -425,14 +424,39 @@ public class WallSolver {
         return withPieces(free, Collections.singletonList(t), Collections.singletonList(UnitType.Terran_Bunker), center);
     }
 
+    /** The search for wide gaps moves a square of this size, so it has to fit on the start and end tiles. */
     private static boolean hasRoomAround(TilePosition t) {
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dy = -1; dy <= 1; dy++) {
-                TilePosition near = new TilePosition(t.getX() + dx, t.getY() + dy);
-                if (!isWalkable(near, Collections.emptyList(), Collections.emptyList())) return false;
+        int size = WallOpening.MAX_SIZE + 1;
+        for (int x = t.getX() - size + 1; x <= t.getX(); x++) {
+            for (int y = t.getY() - size + 1; y <= t.getY(); y++) {
+                if (isSquareFree(x, y, size)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSquareFree(int left, int top, int size) {
+        for (int x = left; x < left + size; x++) {
+            for (int y = top; y < top + size; y++) {
+                if (!isWalkable(new TilePosition(x, y), Collections.emptyList(), Collections.emptyList())) return false;
             }
         }
         return true;
+    }
+
+    /** Command Center sites and pieces of walls solved before are empty now, but will be solid later. */
+    private static boolean isPlannedBuilding(TilePosition t) {
+        for (Station s : Station.Stations.getStations()) {
+            TilePosition cc = s.getBase().getLocation();
+            if (containsTile(cc, UnitType.Terran_Command_Center, t)) return true;
+            if (containsTile(new TilePosition(cc.getX() + 4, cc.getY() + 1), UnitType.Terran_Comsat_Station, t)) return true;
+        }
+        for (Wall w : Wall.Walls.getWalls()) {
+            for (TilePosition p : w.getLargeDisplays().keySet()) if (containsTile(p, UnitType.Terran_Barracks, t)) return true;
+            for (TilePosition p : w.getMediumDisplays().keySet()) if (containsTile(p, UnitType.Terran_Supply_Depot, t)) return true;
+            for (TilePosition p : w.getDefenses()) if (containsTile(p, UnitType.Terran_Bunker, t)) return true;
+        }
+        return false;
     }
 
     /** Keeps the opening and the first tiles of the way to it free of our own buildings. */
@@ -452,6 +476,7 @@ public class WallSolver {
     private static boolean isWalkable(TilePosition t, List<TilePosition> current, List<UnitType> pieces) {
         if (!BWEB.isWalkable(t, UnitType.Zerg_Zergling)) return false;
         if (BWEB.isUsed(t, 1, 1) != null) return false;
+        if (isPlannedBuilding(t)) return false;
 
         for (int i = 0; i < current.size(); i++) {
             TilePosition p = current.get(i);
