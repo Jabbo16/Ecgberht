@@ -245,6 +245,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 syncLoadedCargo();
             } else if (status == Status.DROP) {
                 checkUnloaded(role == Role.VULTURE_HARASS);
+            } else if (status == Status.MOVING && role == Role.VULTURE_HARASS) {
+                checkUnloaded(false); // the last unload can finish after a redirect to another base
             }
 
             // Mid-flight / drop survival abort for Vulture drops under heavy predictive AA or Psionic Storm (+16f)
@@ -384,6 +386,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 TilePosition tp = new TilePosition(baseTile.getX() + d[0] * r, baseTile.getY() + d[1] * r);
                 Position center = new Position(tp.getX() * 32 + 16, tp.getY() * 32 + 16);
                 if (!matchesRequiredArea(bwMap, bwem, tp, requiredArea)) continue;
+                if (role == Role.VULTURE_HARASS && getGs().threatMap != null
+                        && getGs().threatMap.getStaticGroundThreatAtPos(center) > 0.0) continue;
                 if (!isClearUnloadPosition(bwMap, center)) continue;
                 if (bwMap.isBuildable(tp, true)) {
                     return center;
@@ -413,7 +417,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         int hp = unit.getHitPoints();
         recentHp.addLast(new int[]{actualFrame, hp});
         while (recentHp.peekFirst()[0] < actualFrame - VultureDropTactics.DAMAGE_WINDOW_FRAMES) recentHp.removeFirst();
-        if (emergencyUnload) checkUnloaded(role == Role.VULTURE_HARASS);
+        if (emergencyUnload) {
+            checkUnloaded(role == Role.VULTURE_HARASS && raidPoint != null
+                    && myPos.getDistance(raidPoint) <= SAFE_LANDING_RADIUS_PX);
+        }
         if (!hasAnyLoadedCargo()) {
             if (emergencyUnload) {
                 emergencyUnload = false;
@@ -468,10 +475,15 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         lastLandingSearchFrame = actualFrame;
         bwem.Area raidArea = getGs().bwem.getMap().getArea(raidPoint.toTilePosition());
         raidGoal = findLandingZone(raidPoint, raidPoint, raidArea, threatMap);
-        if (raidGoal == null) return;
+        if (raidGoal == null) {
+            // No safe ground here: end the approach now, so the next frame picks another base or goes home
+            approachStartFrame = actualFrame - MAX_APPROACH_FRAMES - 1;
+            return;
+        }
         // The ground nearest to the workers may be behind the Cannons, so after a while any safe ground will do
         boolean stuck = actualFrame - approachStartFrame > NEAR_WORKERS_LANDING_FRAMES;
-        setTarget(stuck ? findLandingZone(raidPoint, myPos, raidArea, threatMap) : raidGoal);
+        Position landing = stuck ? findLandingZone(raidPoint, myPos, raidArea, threatMap) : raidGoal;
+        if (!landing.equals(target)) setTarget(landing);
     }
 
     private Position findLandingZone(Position anchor) {
@@ -728,12 +740,13 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                     pickingUp = null;
                     return Status.MOVING;
                 }
-                if (elapsed > 24 * 16 && !hasAnyLoadedCargo()) {
+                if (elapsed > 24 * 16) {
                     // Timeout if pickup stalled -> release all Vultures cleanly
                     releaseWantedVultures();
                     cargoWanted.clear();
                     pickingUp = null;
-                    return Status.IDLE;
+                    setTarget(null);
+                    return hasAnyLoadedCargo() ? Status.RETREAT : Status.IDLE;
                 }
             } else if (role == Role.ISLAND_EXPANSION && elapsed > 24 * 25 && !hasAnyLoadedCargo()) {
                 // Prevent permanent islandExpand deadlock if SCV cannot reach Dropship
@@ -748,6 +761,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         }
         if (status == Status.MOVING) {
             if (target == null) return Status.IDLE;
+            if (role == Role.VULTURE_HARASS && !hasAnyLoadedCargo()) {
+                setTarget(null);
+                return Status.RETREAT;
+            }
             int dropDist = role == Role.VULTURE_HARASS ? 144 : 200;
             if (Util.broodWarDistance(unit.getPosition(), target) < dropDist) {
                 dropStartFrame = actualFrame;
