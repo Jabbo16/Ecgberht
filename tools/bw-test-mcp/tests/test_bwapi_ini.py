@@ -65,3 +65,14 @@ def test_temporary_bot_config_merges_and_restores(tmp_path: Path):
         assert patched["ecgConfig"]["testScenarioMode"] is True
 
     assert json.loads(cfg.read_text(encoding="utf-8")) == orig
+
+
+def test_temporary_files_keep_windows_line_endings(tmp_path: Path):
+    ini, cfg = tmp_path / "bwapi.ini", tmp_path / "config.json"
+    ini.write_bytes(b"; caf\xe9\r\n[ai]\r\nai = NULL\r\n")
+    cfg.write_bytes(b'{\r\n  "a": {"b": 1}\r\n}\r\n')
+    before = ini.read_bytes(), cfg.read_bytes()
+
+    with temporary_bwapi_ini(ini, {"ai": {"ai": "x.dll"}}), temporary_bot_config(cfg, {"a": {"b": 2}}):
+        assert b"ai = x.dll\r\n" in ini.read_bytes()
+    assert (ini.read_bytes(), cfg.read_bytes()) == before

@@ -71,20 +71,21 @@ def patch_ini_text(content: str, updates: dict[str, dict[str, str]]) -> str:
 @contextmanager
 def temporary_bwapi_ini(ini_path: Path, updates: dict[str, dict[str, str]]) -> Iterator[None]:
     """Backup bwapi.ini, apply updates, and guarantee restoration on exit."""
-    original = ini_path.read_text(encoding="utf-8", errors="replace")
-    patched = patch_ini_text(original, updates)
-    ini_path.write_text(patched, encoding="utf-8")
+    # Bytes keep the line endings and the encoding of the user's file
+    original = ini_path.read_bytes()
+    patched = patch_ini_text(original.decode("utf-8", errors="replace"), updates)
+    ini_path.write_bytes(patched.encode("utf-8"))
     try:
         yield
     finally:
-        ini_path.write_text(original, encoding="utf-8")
+        ini_path.write_bytes(original)
 
 
 @contextmanager
 def temporary_bot_config(config_path: Path, overrides: dict[str, Any]) -> Iterator[None]:
     """Backup Ecgberht's config.json, merge nested overrides, and restore on exit."""
-    original_text = config_path.read_text(encoding="utf-8")
-    data = json.loads(original_text)
+    original = config_path.read_bytes()
+    data = json.loads(original)
     for section, vals in overrides.items():
         if isinstance(vals, dict) and isinstance(data.get(section), dict):
             data[section].update(vals)
@@ -94,4 +95,4 @@ def temporary_bot_config(config_path: Path, overrides: dict[str, Any]) -> Iterat
     try:
         yield
     finally:
-        config_path.write_text(original_text, encoding="utf-8")
+        config_path.write_bytes(original)
