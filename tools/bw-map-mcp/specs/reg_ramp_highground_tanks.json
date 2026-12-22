@@ -98,7 +98,8 @@
     "timeout_seconds": 120,
     "bot_config_overrides": {
       "ecgConfig": {
-        "testScenarioMode": true
+        "testScenarioMode": true,
+        "scenarioAttackTile": [42, 32]
       }
     }
   },

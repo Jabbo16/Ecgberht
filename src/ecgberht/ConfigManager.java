@@ -59,6 +59,7 @@ public class ConfigManager {
             boolean debugDisableAttack = false;
             public boolean humanMode = false;
             public boolean testScenarioMode = false;
+            int[] scenarioAttackTile = null;
         }
 
         static class BwapiConfig {

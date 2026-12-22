@@ -1468,9 +1468,16 @@ public class GameState {
         }
     }
 
+    /** Attack target of a test scenario whose enemies start out of sight. */
+    private Position scenarioAttackPosition() {
+        int[] tile = ConfigManager.getConfig().ecgConfig.scenarioAttackTile;
+        return testScenarioMode && tile != null ? new TilePosition(tile[0], tile[1]).toPosition() : null;
+    }
+
     public boolean needToAttack() {
         boolean hasEco = !CCs.isEmpty() || !eco.workerMining.isEmpty() || !workerIdle.isEmpty();
-        boolean hasKnownEnemy = !unitStorage.getEnemyUnits().isEmpty() || enemyMainBase != null;
+        boolean hasKnownEnemy = !unitStorage.getEnemyUnits().isEmpty() || enemyMainBase != null
+                || scenarioAttackPosition() != null;
         if (ecgberht.Util.ScenarioDetector.shouldAutoAttackInScenario(testScenarioMode, hasEco, getArmySize(), hasKnownEnemy)) {
             return true;
         }
@@ -1599,6 +1606,7 @@ public class GameState {
                             ? mainAttackPos
                             : Util.chooseAttackPosition(u.getSquadCenter(), false, false, null);
                 }
+                if (attackPos == null && enemyMainBase == null) attackPos = scenarioAttackPosition();
                 if (attackPos != null) {
                     if (!firstTerranCheese && (getStrat().name.equals("ProxyBBS") || getStrat().name.equals("ProxyEightRax"))) {
                         firstTerranCheese = true;
