@@ -1,5 +1,7 @@
 package ecgberht.Agents;
 
+import org.openbw.bwapi4j.Position;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -15,6 +17,7 @@ public class VultureDropTactics {
     public static final int MIN_HEALTHY_LAUNCH_HP = 115;         // ~77% of 150 HP
     public static final int PICKUP_PARTIAL_LAUNCH_FRAMES = 24 * 10;
     public static final int UNLOAD_RETRY_COOLDOWN_FRAMES = 24;
+    private static final double BASE_RAID_POINT_RADIUS_PX = 480.0;
     public static final int DAMAGE_WINDOW_FRAMES = 48;
     private static final int LANDING_FRAMES = 48;
     private static final int UNLOAD_FRAMES_PER_UNIT = 20;
@@ -134,6 +137,11 @@ public class VultureDropTactics {
         if (!hasLoadedCargo) return false;
         if (dropshipHp <= ABORT_LOW_HP_THRESHOLD) return true;
         return currentTileAirThreat >= 22.0 && dropshipHp < 110;
+    }
+
+    /** True when one of the raid points this drop already gave up on belongs to that base. */
+    public static boolean isTriedBase(Position baseCenter, List<Position> triedRaidPoints) {
+        return triedRaidPoints.stream().anyMatch(p -> p.getDistance(baseCenter) <= BASE_RAID_POINT_RADIUS_PX);
     }
 
     /**

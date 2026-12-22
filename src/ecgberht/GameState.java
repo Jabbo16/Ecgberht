@@ -1195,7 +1195,7 @@ public class GameState {
             selected.add(candidates.get(i));
         }
 
-        Position dropTarget = chooseBestVultureDropTarget(shipPos);
+        Position dropTarget = chooseBestVultureDropTarget(shipPos, Collections.emptyList());
         if (dropTarget != null) {
             readyShip.assignVultureDrop(selected, dropTarget);
         }
@@ -1256,7 +1256,7 @@ public class GameState {
         return count;
     }
 
-    private Position chooseBestVultureDropTarget(Position shipPos) {
+    public Position chooseBestVultureDropTarget(Position shipPos, List<Position> triedRaidPoints) {
         if (threatMap == null) return null;
         List<Base> enemyCandidates = getConfirmedEnemyBases(false);
         if (enemyCandidates.isEmpty()) return null;
@@ -1266,6 +1266,7 @@ public class GameState {
         double bestScore = -50.0; // avoid suicidal turreted drops
 
         for (Base b : enemyCandidates) {
+            if (VultureDropTactics.isTriedBase(b.getCenter(), triedRaidPoints)) continue;
             int workersNear = countKnownEnemyWorkersNear(b.getCenter(), 320);
             int buildingsNear = countKnownEnemyBuildingsNear(b.getCenter(), 380);
             boolean inBaseMgr = baseManager != null && baseManager.getEnemyBases().stream()

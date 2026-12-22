@@ -58,6 +58,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private boolean emergencyUnload = false;
     private Position raidPoint = null; // enemy mineral line of the current Vulture drop
     private Position raidGoal = null; // closest ground to raidPoint outside static defense range
+    private final List<Position> triedRaidPoints = new ArrayList<>();
     private int approachStartFrame = -1;
     private int lastLandingSearchFrame = -100;
 
@@ -104,6 +105,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         this.pickingUp = null;
         this.target = dropTarget;
         this.raidPoint = dropTarget;
+        this.triedRaidPoints.clear();
         this.raidGoal = null;
         this.approachStartFrame = -1;
         this.pickupStartFrame = getGs().frameCount;
@@ -276,8 +278,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                         : 0.0;
                 boolean hovering = status == Status.MOVING && approachStartFrame >= 0
                         && actualFrame - approachStartFrame > MAX_APPROACH_FRAMES;
-                if (hovering || VultureDropTactics.shouldAbortDrop(
-                        unit.getHitPoints(), airThreat, !cargoLoaded.isEmpty())) {
+                if (VultureDropTactics.shouldAbortDrop(unit.getHitPoints(), airThreat, !cargoLoaded.isEmpty())
+                        || (hovering && !redirectToNextEnemyBase())) {
                     // Release any unboarded cargo and immediately redirect home so we never unload into AA fire
                     for (Unit u : new HashSet<>(cargoWanted)) releaseVultureControl(u);
                     cargoWanted.clear();
@@ -436,6 +438,21 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         setTarget(spot);
         lastUnloadOrderFrame = actualFrame;
         unit.unloadAll(spot);
+        return true;
+    }
+
+    /** Tries another enemy base before going home, if the ship is healthy and a base with low threat is left. */
+    private boolean redirectToNextEnemyBase() {
+        if (raidPoint == null || unit.getHitPoints() < VultureDropTactics.MIN_HEALTHY_LAUNCH_HP) return false;
+        triedRaidPoints.add(raidPoint);
+        Position next = getGs().chooseBestVultureDropTarget(unit.getPosition(), triedRaidPoints);
+        if (next == null) return false;
+        raidPoint = next;
+        raidGoal = null;
+        approachStartFrame = -1;
+        dropStartFrame = -1;
+        unloadAttempts = 0;
+        setTarget(next);
         return true;
     }
 
@@ -738,6 +755,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             }
             int maxDropFrames = role == Role.ISLAND_EXPANSION ? 24 * 12 : 24 * 6;
             if (dropStartFrame >= 0 && actualFrame - dropStartFrame > maxDropFrames) {
+                if (role == Role.VULTURE_HARASS && redirectToNextEnemyBase()) return Status.MOVING;
                 // Drop timed out (e.g., over un-droppable terrain) -> abort safely home
                 dropStartFrame = -1;
                 unloadAttempts = 0;

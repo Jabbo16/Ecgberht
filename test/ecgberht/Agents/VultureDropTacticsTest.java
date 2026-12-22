@@ -70,6 +70,13 @@ public class VultureDropTacticsTest {
     }
 
     @Test
+    void redirect_skipsOnlyTheBaseAlreadyTried() {
+        List<Position> tried = Collections.singletonList(new Position(300, 300));
+        assertTrue(VultureDropTactics.isTriedBase(new Position(500, 400), tried));
+        assertFalse(VultureDropTactics.isTriedBase(new Position(1400, 600), tried));
+    }
+
+    @Test
     void emergencyUnload_onlyWhenDamageRateKillsTheShipBeforeItCanEmpty() {
         assertTrue(VultureDropTactics.shouldEmergencyUnload(80, 40, 4));
         assertFalse(VultureDropTactics.shouldEmergencyUnload(150, 20, 4));
