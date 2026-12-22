@@ -95,8 +95,8 @@ def parse_basil_games_block(
         opp_info = bots[opp_idx] if isinstance(opp_idx, int) and 0 <= opp_idx < len(bots) else {}
         map_idx = res.get("mapIndex")
         map_name = maps[map_idx] if isinstance(map_idx, int) and 0 <= map_idx < len(maps) else "Unknown"
-        ended_at = int(res.get("endedAt", 0))
-        frames = int(res.get("frameCount", 0))
+        ended_at = int(res.get("endedAt") or 0)
+        frames = int(res.get("frameCount") or 0)
         opp_race_code = str(opp.get("race") or opp_info.get("race") or "?")
 
         records.append(

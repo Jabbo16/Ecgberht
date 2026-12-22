@@ -79,6 +79,16 @@ def test_parse_basil_games_block_filters_and_normalizes():
     assert win["lost"] is False
 
 
+def test_parse_basil_games_block_keeps_other_games_when_fields_are_null():
+    block = _sample_block()
+    block["results"][0].update(endedAt=None, frameCount=None)
+
+    records = parse_basil_games_block(block, bot_name="Ecgberht")
+
+    assert [r["game_hash"] for r in records] == ["CTR_AAA111", "CTR_BBB222"]
+    assert records[0]["ended_at_iso"] is None
+
+
 def test_normalize_race_code():
     assert _normalize_race_code("Zerg") == "Z"
     assert _normalize_race_code("p") == "P"
