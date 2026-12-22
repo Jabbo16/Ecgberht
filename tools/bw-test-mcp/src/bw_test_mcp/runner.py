@@ -342,7 +342,7 @@ def build_bot_overrides(
             "completeMapInformation": False,
         },
         "ecgConfig": {
-            "debugConsole": False,
+            "debugConsole": True,  # Without it the bot hides its exceptions, so `max_exceptions` always passes
             "debugScreen": False,
             "debugText": False,
             "sounds": False,

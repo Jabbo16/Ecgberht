@@ -83,6 +83,7 @@ def test_build_bot_overrides_precedence():
     scenario = {"bot_config_overrides": {"ecgConfig": {"forceStrat": "FullBio", "testScenarioMode": False}}}
     ecg = build_bot_overrides(scenario, "USE_MAP_SETTINGS")["ecgConfig"]
     assert (ecg["forceStrat"], ecg["testScenarioMode"], ecg["enableCherryVisDump"]) == ("FullBio", False, True)
+    assert ecg["debugConsole"] is True  # Exceptions must reach the log
     ecg = build_bot_overrides(scenario, "MELEE", force_strat="BioMech", test_scenario_mode=True)["ecgConfig"]
     assert (ecg["forceStrat"], ecg["testScenarioMode"]) == ("BioMech", True)
     assert build_bot_overrides({}, "USE_MAP_SETTINGS")["ecgConfig"]["testScenarioMode"] is True

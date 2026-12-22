@@ -211,7 +211,7 @@ def sync_ecgberht_to_scdocker(
             "completeMapInformation": False,
         },
         "ecgConfig": {
-            "debugConsole": False,
+            "debugConsole": True,  # Without it the bot hides its exceptions
             "debugScreen": False,
             "debugText": False,
             "enableLatCom": True,
