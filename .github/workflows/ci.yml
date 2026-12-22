@@ -11,6 +11,24 @@ permissions:
   contents: read
 
 jobs:
+  mcp-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [ bw-map-mcp, bw-test-mcp ]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Run pytest
+        working-directory: tools/${{ matrix.project }}
+        run: uv run --locked --extra dev pytest -v
+
   build:
     runs-on: windows-latest
 
