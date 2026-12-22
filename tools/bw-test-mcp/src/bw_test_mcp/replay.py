@@ -627,6 +627,19 @@ def _extract_chat_info(
     return messages, highlights
 
 
+_SELECT_TYPES = ("Select", "Select Delta", "Select Add", "Select Remove")
+
+
+def _next_selection(ctype: str, cmd: dict[str, Any], selection: list[int]) -> list[int]:
+    raw_tags = cmd.get("UnitTags")
+    tags = [int(t) for t in raw_tags] if isinstance(raw_tags, list) else []
+    if ctype == "Select Add":
+        return list(dict.fromkeys([*selection, *tags]))
+    if ctype == "Select Remove":
+        return [t for t in selection if t not in tags]
+    return tags
+
+
 def _analyze_unit_and_build_forensics(
     raw_cmds: list[dict[str, Any]],
     target_player_id: int | None,
@@ -679,25 +692,8 @@ def _analyze_unit_and_build_forensics(
         frame = int(cmd.get("Frame", 0))
         ctype = _cmd_type_name(cmd)
 
-        if ctype in ("Select", "Select Delta"):
-            tags = cmd.get("UnitTags")
-            current_selection = [int(t) for t in tags] if isinstance(tags, list) else []
-            continue
-        if ctype == "Select Add":
-            tags = cmd.get("UnitTags")
-            if isinstance(tags, list):
-                existing = set(current_selection)
-                for t in tags:
-                    ti = int(t)
-                    if ti not in existing:
-                        current_selection.append(ti)
-                        existing.add(ti)
-            continue
-        if ctype == "Select Remove":
-            tags = cmd.get("UnitTags")
-            if isinstance(tags, list):
-                remove_set = {int(t) for t in tags}
-                current_selection = [t for t in current_selection if t not in remove_set]
+        if ctype in _SELECT_TYPES:
+            current_selection = _next_selection(ctype, cmd, current_selection)
             continue
 
         if ctype == "Stop":
@@ -930,7 +926,7 @@ def analyze_screp_data(
     header = data.get("Header", {}) or {}
     computed = data.get("Computed", {}) or {}
     commands_section = data.get("Commands", {}) or {}
-    raw_cmds = commands_section.get("Cmds", []) if isinstance(commands_section, dict) else []
+    raw_cmds = (commands_section.get("Cmds") or []) if isinstance(commands_section, dict) else []
 
     frames = int(header.get("Frames", 0))
     players_raw = header.get("Players", []) or []
@@ -978,6 +974,7 @@ def analyze_screp_data(
     spam_bursts: list[dict[str, Any]] = []
     window_cmds: list[dict[str, Any]] = []
 
+    selection: list[int] = []
     last_sig: tuple[str, Any] | None = None
     last_frame: int = -999
     repeat_streak = 0
@@ -1011,9 +1008,14 @@ def analyze_screp_data(
                 entry["pos"] = cmd.get("Pos")
             build_order.append(entry)
 
+        if ctype in _SELECT_TYPES:
+            selection = _next_selection(ctype, cmd, selection)
+
         # Consecutive duplicate micro command detector (e.g. Right Click / Targeted Order spam)
         if ctype in ("Right Click", "Targeted Order", "Stop", "Hold Position", "Siege", "Unsiege"):
-            sig = (ctype, json.dumps(cmd.get("Pos") or cmd.get("UnitTag") or cmd.get("Order"), sort_keys=True))
+            # The same order for other units is normal, so the selected units are part of the signature
+            details = [cmd.get("Pos"), cmd.get("UnitTag"), cmd.get("Order"), selection]
+            sig = (ctype, json.dumps(details, sort_keys=True))
             if sig == last_sig and (frame - last_frame) <= 4:
                 repeat_streak += 1
             else:
@@ -1034,7 +1036,7 @@ def analyze_screp_data(
 
         if commands_window is not None:
             ws, we = commands_window
-            if ws <= frame <= we and len(window_cmds) < max_window_commands:
+            if ws <= frame <= we:
                 compact = {
                     "frame": frame,
                     "time": _format_frames(frame),
@@ -1128,7 +1130,8 @@ def analyze_screp_data(
         "anomalies": anomalies,
     }
     if commands_window is not None:
-        result["commands_window"] = window_cmds
+        result["commands_window"] = window_cmds[:max_window_commands]
+        result["commands_window_total"] = len(window_cmds)
     return result
 
 

@@ -21,7 +21,8 @@ from .sscait import _safe_bot_dirname
 
 BASIL_DATA_BASE = "https://data.basil-ladder.net"
 BASIL_REPLAYS_DIR = MCP_ROOT / "basil_replays"
-CACHE_SCHEMA = 1
+# Raise this when the replay analysis changes, or old results are returned
+CACHE_SCHEMA = 2
 _USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) bw-test-mcp/0.1"
 _GAME_HASH_RE = re.compile(r"(CTR_[0-9A-Fa-f]+)")
 _EXCEPTION_RE = re.compile(r"(Exception|Error)(:|\s|$)")

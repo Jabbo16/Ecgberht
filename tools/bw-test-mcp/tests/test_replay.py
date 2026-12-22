@@ -66,6 +66,21 @@ def test_analyze_screp_extracts_build_order_and_spam_bursts():
     assert len(res["commands_window"]) == 8
 
 
+def test_same_order_for_different_units_is_not_spam():
+    cmds = []
+    for i in range(10):
+        base = {"Frame": 1000 + i, "PlayerID": 0}
+        cmds.append({**base, "Type": {"Name": "Select"}, "UnitTags": [i]})
+        cmds.append({**base, "Type": {"Name": "Right Click"}, "Pos": {"X": 500, "Y": 500}})
+    data = {"Header": {"Players": [{"ID": 0, "Name": "Ecgberht"}]}, "Commands": {"Cmds": cmds}}
+    assert not any(a["type"] == "duplicate_command_spam" for a in analyze_screp_data(data)["anomalies"])
+
+
+def test_analyze_screp_accepts_null_commands():
+    data = {"Header": {"Players": [{"ID": 0, "Name": "Ecgberht"}]}, "Commands": {"Cmds": None}}
+    assert analyze_screp_data(data)["build_order_count"] == 0
+
+
 def test_run_screp_uses_utf8_for_korean_map_names(monkeypatch, tmp_path: Path):
     captured_kwargs = {}
 
