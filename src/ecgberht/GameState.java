@@ -1859,17 +1859,23 @@ public class GameState {
         return false;
     }
 
+    private static final int GAS_EVICT_MIN = 300;
+
     /**
      * Pure gas-worker scaling with hysteresis & cooldown: prevents Venator's 91x Return Cargo
      * thrashing around 100-200 gas and avoids starving Mech/BioMech Tanks & Siege Mode at 200g.
      */
     public static int computeTargetGasWorkers(
             int availableGas,
+            int availableMinerals,
+            int refineries,
             int currentWorkerGas,
             boolean pureBioStimOnly,
             int framesSinceLastAdjust) {
         int safeCurrent = Math.max(1, Math.min(3, currentWorkerGas <= 0 ? 3 : currentWorkerGas));
         if (framesSinceLastAdjust < 24 * 8) return safeCurrent;
+        // Banked gas is useless while minerals are the bottleneck
+        if (availableMinerals < 100 && availableGas >= GAS_EVICT_MIN * refineries) return 1;
         int evictThreshold = pureBioStimOnly ? 300 : 450;
         int restoreThreshold = pureBioStimOnly ? 150 : 200;
         int evictTarget = pureBioStimOnly ? 1 : 2;
@@ -1891,7 +1897,8 @@ public class GameState {
                     && !getStrat().techToResearch.contains(TechType.Tank_Siege_Mode);
             int currentTarget = getStrat().workerGas <= 0 ? 3 : getStrat().workerGas;
             int newTarget = computeTargetGasWorkers(
-                    getCash().second, currentTarget, pureBioStimOnly, frameCount - lastVespeneAdjustFrame);
+                    getCash().second, getCash().first, refineries, currentTarget, pureBioStimOnly,
+                    frameCount - lastVespeneAdjustFrame);
             if (newTarget < currentTarget) {
                 getStrat().workerGas = newTarget;
                 lastVespeneAdjustFrame = frameCount;
@@ -1901,7 +1908,7 @@ public class GameState {
                 return;
             }
             int activeTarget = getStrat().workerGas <= 0 ? 3 : getStrat().workerGas;
-            if (getCash().second >= (pureBioStimOnly ? 300 : 450)) {
+            if (getCash().second >= GAS_EVICT_MIN) {
                 Iterator<Entry<Worker, GasMiningFacility>> iterGas = eco.workerGas.entrySet().iterator();
                 while (iterGas.hasNext()) {
                     Entry<Worker, GasMiningFacility> w = iterGas.next();

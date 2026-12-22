@@ -119,16 +119,21 @@ public class BasilFixesTest {
         assertTrue(ChooseArmory.needsUrgentAirArmory(true, 1, 0, false));
 
         // vespeneManager hysteresis & cooldown (stops Venator 91x Return Cargo loop and BioMech gas starvation)
-        assertEquals(3, GameState.computeTargetGasWorkers(250, 3, false, 24 * 10),
+        assertEquals(3, GameState.computeTargetGasWorkers(250, 50, 1, 3, false, 24 * 10),
                 "Mech/BioMech must NOT evict gas workers at 250 gas");
-        assertEquals(2, GameState.computeTargetGasWorkers(460, 3, false, 24 * 10));
-        assertEquals(2, GameState.computeTargetGasWorkers(350, 2, false, 24 * 10),
+        assertEquals(2, GameState.computeTargetGasWorkers(460, 300, 1, 3, false, 24 * 10));
+        assertEquals(2, GameState.computeTargetGasWorkers(350, 300, 1, 2, false, 24 * 10),
                 "Hysteresis band 200..450 keeps workerGas steady");
-        assertEquals(3, GameState.computeTargetGasWorkers(180, 2, false, 24 * 10));
-        assertEquals(2, GameState.computeTargetGasWorkers(100, 2, false, 24 * 3),
+        assertEquals(3, GameState.computeTargetGasWorkers(180, 300, 1, 2, false, 24 * 10));
+        assertEquals(2, GameState.computeTargetGasWorkers(100, 300, 1, 2, false, 24 * 3),
                 "Cooldown prevents rapid Return Cargo thrashing");
-        assertEquals(1, GameState.computeTargetGasWorkers(320, 3, true, 24 * 10));
-        assertEquals(2, GameState.computeTargetGasWorkers(120, 1, true, 24 * 10));
+        assertEquals(1, GameState.computeTargetGasWorkers(320, 300, 1, 3, true, 24 * 10));
+        assertEquals(2, GameState.computeTargetGasWorkers(120, 300, 1, 1, true, 24 * 10));
+
+        // Mineral-starved with banked gas: down to 1 worker per refinery
+        assertEquals(1, GameState.computeTargetGasWorkers(320, 50, 1, 3, false, 24 * 10));
+        assertEquals(3, GameState.computeTargetGasWorkers(320, 50, 2, 3, false, 24 * 10),
+                "320 gas is a normal bank with 2 refineries");
     }
 
     @Test
