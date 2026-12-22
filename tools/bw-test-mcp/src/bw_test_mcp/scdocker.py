@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import csv
 import json
 import os
@@ -7,7 +8,6 @@ import re
 import shlex
 import shutil
 import subprocess
-import tempfile
 import threading
 import time
 import uuid
@@ -242,6 +242,11 @@ if [ ! -f "$BOT_DIR/BWAPI.dll" ] || [ "$(md5sum "$BOT_DIR/BWAPI.dll" | awk '{{pr
         cp -f "$SCBW_DIR/bots/Ecgberht/BWAPI.dll" "$BOT_DIR/BWAPI.dll"
     else
         curl -fsSL {shlex.quote(BASIL_BWAPI_420_URL)} -o "$BOT_DIR/BWAPI.dll"
+    if ! echo "{BASIL_BWAPI_420_MD5}  $BOT_DIR/BWAPI.dll" | md5sum -c --status; then
+      rm -f "$BOT_DIR/BWAPI.dll"
+      echo "The downloaded BWAPI.dll has a wrong checksum" >&2
+      exit 1
+    fi
     fi
 fi
 cat > "$BOT_DIR/bot.json" << 'EOF_META'
@@ -331,7 +336,9 @@ def sync_opponent_and_map_to_scdocker(
     proc = _run_linux("\n".join(lines), wsl_distro=cfg.wsl_distro, timeout=60)
     if proc.returncode != 0:
         raise RuntimeError(f"Failed to sync opponent/map to sc-docker:\n{proc.stderr or proc.stdout}")
-    return {"opponent_bot": opponent_bot, "scbw_map_rel": scbw_map_rel, "synced_from_local": bool(installed)}
+    # `opponent_bot` can be part of the name, but sc-docker needs the full one
+    full_name = str(installed["name"]) if installed else opponent_bot
+    return {"opponent_bot": full_name, "scbw_map_rel": scbw_map_rel, "synced_from_local": bool(installed)}
 
 
 def _parse_frames_csv(csv_path: Path) -> dict[str, Any]:
@@ -892,6 +899,7 @@ def run_scdocker_match(
             map_path=eff_map,
         )
         scbw_map_rel = sync_info["scbw_map_rel"]
+        opponent_bot = sync_info.get("opponent_bot", opponent_bot)
     else:
         scbw_map_rel = scbw_map_rel_override or eff_map
 
@@ -1000,6 +1008,7 @@ def run_scdocker_batch(
         map_path=eff_map,
     )
     scbw_map_rel = sync_info["scbw_map_rel"]
+    opponent_bot = sync_info.get("opponent_bot", opponent_bot)
 
     t0 = time.time()
     results: list[dict[str, Any]] = [{} for _ in range(games)]
@@ -1167,12 +1176,9 @@ print(json.dumps(out))
 EOF_PY
 """
     proc = _run_linux(script, wsl_distro=cfg.wsl_distro, timeout=20)
-    if proc.returncode != 0 or not proc.stdout.strip():
-        return []
-    try:
-        return json.loads(proc.stdout)
-    except Exception:
-        return []
+    if proc.returncode != 0:
+        raise RuntimeError(f"Could not list sc-docker games: {(proc.stderr or proc.stdout)[-500:]}")
+    return json.loads(proc.stdout)
 
 
 def analyze_scdocker_game(cfg: EnvConfig, game_id_or_run_id: str) -> dict[str, Any]:
@@ -1195,16 +1201,12 @@ def analyze_scdocker_game(cfg: EnvConfig, game_id_or_run_id: str) -> dict[str, A
                 pass
         return _analyze_local_scdocker_dir(local_dir, cfg.resolved_screp_exe, meta=meta)
 
-    # Otherwise import from ~/.scbw/games/<game_id_or_run_id> into a temporary or runs directory
-    with tempfile.TemporaryDirectory(prefix="scdocker_analyze_") as tmp:
-        tmp_dir = Path(tmp)
-        imported = _import_scdocker_game(cfg, game_id_or_run_id, tmp_dir)
-        if not any(imported.values()):
-            raise FileNotFoundError(
-                f"sc-docker game not found in runs/ or {cfg.scbw_dir}/games/{game_id_or_run_id}"
-            )
-        return _analyze_local_scdocker_dir(
-            tmp_dir,
-            cfg.resolved_screp_exe,
-            meta={"scdocker_game_name": game_id_or_run_id, "execution_mode": "SC_DOCKER"},
-        )
+    # Otherwise import from ~/.scbw/games/<game_id_or_run_id>, and keep the files for `query_cherryvis`
+    imported = _import_scdocker_game(cfg, game_id_or_run_id, local_dir)
+    if not any(imported.values()):
+        with contextlib.suppress(OSError):
+            local_dir.rmdir()  # Only removes it when empty
+        raise FileNotFoundError(f"sc-docker game not found in runs/ or {cfg.scbw_dir}/games/{game_id_or_run_id}")
+    meta = {"run_id": game_id_or_run_id, "scdocker_game_name": game_id_or_run_id, "execution_mode": "SC_DOCKER"}
+    (local_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return _analyze_local_scdocker_dir(local_dir, cfg.resolved_screp_exe, meta=meta)
