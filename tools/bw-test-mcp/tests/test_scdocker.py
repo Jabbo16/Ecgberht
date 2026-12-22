@@ -97,6 +97,18 @@ def test_analyze_rejects_game_ids_with_shell_or_path_characters(tmp_path: Path, 
         scdocker.analyze_scdocker_game(EnvConfig(repo_dir=tmp_path), game_id)
 
 
+def test_analyze_keeps_the_meta_of_a_failed_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scdocker, "RUNS_DIR", tmp_path)
+    run_dir = tmp_path / "run_1"
+    run_dir.mkdir()
+    (run_dir / "bot.log").write_text("started", encoding="utf-8")
+    meta = '{"run_id": "run_1", "scenario": "x"}'
+    (run_dir / "meta.json").write_text(meta, encoding="utf-8")
+
+    scdocker.analyze_scdocker_game(EnvConfig(repo_dir=tmp_path), "run_1")
+    assert (run_dir / "meta.json").read_text(encoding="utf-8") == meta
+
+
 def test_sync_quotes_bot_names_and_returns_the_full_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ai_dir = tmp_path / "bot" / "AI"
     ai_dir.mkdir(parents=True)

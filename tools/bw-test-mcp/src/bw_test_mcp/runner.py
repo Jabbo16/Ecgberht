@@ -822,7 +822,8 @@ def list_recorded_runs(limit: int = 20) -> list[dict[str, Any]]:
     if not RUNS_DIR.exists():
         return []
     runs: list[dict[str, Any]] = []
-    for entry in sorted(RUNS_DIR.iterdir(), reverse=True):
+    # By date, because imported games have names without a date
+    for entry in sorted(RUNS_DIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
         if not entry.is_dir():
             continue
         meta_path = entry / "meta.json"

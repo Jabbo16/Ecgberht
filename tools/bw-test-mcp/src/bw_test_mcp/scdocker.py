@@ -1219,7 +1219,8 @@ def analyze_scdocker_game(cfg: EnvConfig, game_id_or_run_id: str) -> dict[str, A
     """
     local_dir = RUNS_DIR / _validate_game_id(game_id_or_run_id)
     if local_dir.exists() and (
-        (local_dir / "scores_0.json").exists()
+        (local_dir / "meta.json").exists()
+        or (local_dir / "scores_0.json").exists()
         or (local_dir / "frames_0.csv").exists()
         or (local_dir / "replay.rep").exists()
     ):
