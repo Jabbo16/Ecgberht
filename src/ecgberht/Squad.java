@@ -1537,8 +1537,9 @@ public class Squad implements Comparable<Squad> {
             boolean bioBehindBunker = nearBunker != null && bioFront != null && homeCC != null
                     && RangedMicro.isPositionBehindBunker(bioFront.getDistance(homeCC), nearBunker.getDistance(homeCC));
             if (nearBunker != null && !bioBehindBunker
-                    && (u.getPosition().getDistance(nearBunker) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX
-                    || (bioFront != null && bioFront.getDistance(nearBunker) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX))) {
+                    && (bioFront == null
+                    || u.getPosition().getDistance(nearBunker) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX
+                    || bioFront.getDistance(nearBunker) > RangedMicro.DEFENSIVE_LEASH_RADIUS_PX)) {
                 Position standOff = getBunkerMedicStandOffPos(nearBunker);
                 if (standOff != null && u.getPosition().getDistance(standOff) > 48.0) {
                     UtilMicro.move(u, resolveUnitGroundGoal(uInfo, standOff));
@@ -1581,7 +1582,9 @@ public class Squad implements Comparable<Squad> {
                 count++;
             }
         }
-        return count > 0 ? new Position((int) (sx / count), (int) (sy / count)) : center;
+        // Falling back to center made lone Medics use themselves as the front and back away into a map corner
+        if (count == 0) return medicOnly ? null : center;
+        return new Position((int) (sx / count), (int) (sy / count));
     }
 
     private Position getClosestVisibleCombatEnemyPos(Position ref) {
