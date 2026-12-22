@@ -89,6 +89,26 @@ def test_parse_basil_games_block_keeps_other_games_when_fields_are_null():
     assert records[0]["ended_at_iso"] is None
 
 
+def test_download_returns_every_requested_hash_and_reports_failures(tmp_path: Path, monkeypatch):
+    names = ["CTR_A1", "CTR_B2", "CTR_C3"]
+    index = {n: {"filename": f"{n}.rep", "url": f"https://example.invalid/{n}.rep"} for n in names}
+    monkeypatch.setattr(basil_mod, "list_basil_bot_replays", lambda **_k: index)
+    monkeypatch.setattr(basil_mod, "fetch_basil_games", lambda **_k: {"games": [], "fetch_errors": ["block 3: down"]})
+
+    def fake_get(url: str, accept: str = "*/*", timeout: int = 20) -> bytes:
+        if "CTR_B2" in url:
+            raise OSError("reset")
+        return b"rep"
+
+    monkeypatch.setattr(basil_mod, "_http_get_bytes", fake_get)
+    out = basil_mod.download_basil_replays(
+        game_hashes=[*names, "CTR_D4"], limit=1, include_logs=False, output_dir=tmp_path
+    )
+    assert [d["game_hash"] for d in out["downloaded"]] == ["CTR_A1", "CTR_C3"]
+    assert out["missing_hashes"] == ["CTR_D4"]
+    assert out["warnings"] == ["block 3: down", "CTR_B2: replay not downloaded: reset"]
+
+
 def test_normalize_race_code():
     assert _normalize_race_code("Zerg") == "Z"
     assert _normalize_race_code("p") == "P"

@@ -35,6 +35,13 @@ def _http_get_bytes(url: str, accept: str = "*/*", timeout: int = 20) -> bytes:
         return resp.read()
 
 
+def _write_whole(path: Path, data: bytes) -> None:
+    """Write through a temporary file, so an interrupted download is not reused later."""
+    part = path.with_name(path.name + ".part")
+    part.write_bytes(data)
+    part.replace(path)
+
+
 def _normalize_race_code(race: str | None) -> str | None:
     if not race:
         return None
@@ -94,7 +101,7 @@ def parse_basil_games_block(
         else:
             continue
 
-        opp_info = bots[opp_idx] if isinstance(opp_idx, int) and 0 <= opp_idx < len(bots) else {}
+        opp_info = (bots[opp_idx] or {}) if isinstance(opp_idx, int) and 0 <= opp_idx < len(bots) else {}
         map_idx = res.get("mapIndex")
         map_name = maps[map_idx] if isinstance(map_idx, int) and 0 <= map_idx < len(maps) else "Unknown"
         ended_at = int(res.get("endedAt") or 0)
@@ -103,7 +110,7 @@ def parse_basil_games_block(
 
         records.append(
             {
-                "game_hash": str(res.get("gameHash", "")),
+                "game_hash": str(res.get("gameHash") or ""),
                 "ended_at": ended_at,
                 "ended_at_iso": datetime.fromtimestamp(ended_at, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 if ended_at > 0
@@ -111,7 +118,7 @@ def parse_basil_games_block(
                 "map": str(map_name),
                 "bot": bot_name,
                 "bot_race": _race_full_name(str(me.get("race") or "T")),
-                "opponent": str(opp_info.get("name", "Unknown")),
+                "opponent": str(opp_info.get("name") or "Unknown"),
                 "opponent_race": _race_full_name(opp_race_code),
                 "opponent_race_code": opp_race_code.upper(),
                 "opponent_rank": opp_info.get("rank"),
@@ -205,6 +212,9 @@ def fetch_basil_games(
     return {
         "bot_name": bot_name,
         "days": days,
+        # The window ends at the last game of the bot, which can be some time ago
+        "window_start": datetime.fromtimestamp(cutoff_ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "window_end": datetime.fromtimestamp(latest_ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "total_games_in_window": len(window_records),
         "summary": {
             "wins": total_wins,
@@ -274,6 +284,8 @@ def download_basil_replays(
     """Download BASIL replays (and optionally bot logs) for `bot_name` into local cache."""
     dest_dir = output_dir / _safe_bot_dirname(bot_name)
     dest_dir.mkdir(parents=True, exist_ok=True)
+    warnings: list[str] = []
+    missing: list[str] = []
 
     replay_index = list_basil_bot_replays(bot_name=bot_name)
     games_meta: dict[str, dict[str, Any]] = {}
@@ -286,8 +298,9 @@ def download_basil_replays(
             for g in listing["games"]:
                 if g["game_hash"] in target_hashes:
                     games_meta[g["game_hash"]] = g
-        except Exception:
-            pass
+            warnings.extend(listing["fetch_errors"])
+        except Exception as exc:
+            warnings.append(f"Game list not available: {exc}")
     else:
         listing = fetch_basil_games(
             bot_name=bot_name,
@@ -298,19 +311,21 @@ def download_basil_replays(
             only_crashes=only_crashes,
             limit=max(limit * 3, 20),
         )
+        warnings.extend(listing["fetch_errors"])
         for g in listing["games"]:
             gh = g["game_hash"]
             games_meta[gh] = g
             if gh in replay_index:
                 target_hashes.append(gh)
+            else:
+                missing.append(gh)
             if len(target_hashes) >= limit:
                 break
 
     encoded_bot = urllib.parse.quote(bot_name)
     downloaded: list[dict[str, Any]] = []
-    missing: list[str] = []
 
-    for gh in target_hashes[:limit]:
+    for gh in target_hashes:
         rep_info = replay_index.get(gh)
         if not rep_info:
             missing.append(gh)
@@ -318,8 +333,11 @@ def download_basil_replays(
         safe_fname = re.sub(r"[^a-zA-Z0-9._ -]", "_", rep_info["filename"])
         local_rep = dest_dir / safe_fname
         if not local_rep.exists() or local_rep.stat().st_size == 0:
-            data = _http_get_bytes(rep_info["url"], timeout=30)
-            local_rep.write_bytes(data)
+            try:
+                _write_whole(local_rep, _http_get_bytes(rep_info["url"], timeout=30))
+            except Exception as exc:
+                warnings.append(f"{gh}: replay not downloaded: {exc}")
+                continue
 
         local_log: Path | None = None
         if include_logs:
@@ -327,13 +345,12 @@ def download_basil_replays(
             if not log_path.exists():
                 log_url = f"{BASIL_DATA_BASE}/bots/{encoded_bot}/logs/{gh}_bot.log"
                 try:
-                    log_bytes = _http_get_bytes(log_url, timeout=15)
-                    log_path.write_bytes(log_bytes)
+                    _write_whole(log_path, _http_get_bytes(log_url, timeout=15))
                     local_log = log_path
-                except urllib.error.HTTPError:
-                    local_log = None
-                except Exception:
-                    local_log = None
+                except Exception as exc:
+                    # Status 404 is normal, because games without output have no log
+                    if getattr(exc, "code", None) != 404:
+                        warnings.append(f"{gh}: bot log not downloaded: {exc}")
             else:
                 local_log = log_path
 
@@ -352,6 +369,7 @@ def download_basil_replays(
         "downloaded_count": len(downloaded),
         "downloaded": downloaded,
         "missing_hashes": missing,
+        "warnings": warnings,
     }
 
 
@@ -596,6 +614,9 @@ def analyze_basil_games(
         output_dir=output_dir,
     )
 
+    warnings = list(dl.get("warnings", []))
+    if not (screp_exe and screp_exe.exists()):
+        warnings.append("screp not found, so the replays were not analyzed. Set it with configure_environment.")
     cache_dir = Path(dl["output_dir"]) / ".analysis_cache"
     analyzed: list[dict[str, Any]] = []
     cache_hits = 0
@@ -648,6 +669,7 @@ def analyze_basil_games(
         "aggregate": aggregate,
         "matches": analyzed,
         "missing_hashes": dl["missing_hashes"],
+        "warnings": warnings,
     }
 
 
@@ -857,7 +879,7 @@ def fetch_basil_read_archive(
             raw = resp.read()
             etag = resp.headers.get("ETag") or etag
             last_modified = resp.headers.get("Last-Modified") or last_modified
-            archive_path.write_bytes(raw)
+            _write_whole(archive_path, raw)
             downloaded = True
     except urllib.error.HTTPError as exc:
         if exc.code == 304 and extracted_dir.exists():
@@ -866,9 +888,13 @@ def fetch_basil_read_archive(
             raise
 
     if downloaded or not extracted_dir.exists():
+        # Extract to a new folder first, so a failed extraction does not replace the last good one
+        new_dir = bot_dir / "extracted.new"
+        shutil.rmtree(new_dir, ignore_errors=True)
+        extractor_used = _extract_7z_archive(archive_path, new_dir)
         if extracted_dir.exists():
             shutil.rmtree(extracted_dir)
-        extractor_used = _extract_7z_archive(archive_path, extracted_dir)
+        new_dir.rename(extracted_dir)
         meta_path.write_text(
             json.dumps(
                 {
@@ -885,12 +911,14 @@ def fetch_basil_read_archive(
         )
 
     recent_games: list[dict[str, Any]] = []
+    warnings: list[str] = []
     if match_recent_days > 0:
         try:
             recent = fetch_basil_games(bot_name=bot_name, days=match_recent_days, limit=100)
             recent_games = recent.get("games", []) or []
-        except Exception:
-            recent_games = []
+            warnings.extend(recent.get("fetch_errors", []))
+        except Exception as exc:
+            warnings.append(f"Games not matched, because the game list is not available: {exc}")
 
     inspection = inspect_basil_read_dir(
         extracted_dir=extracted_dir,
@@ -906,5 +934,6 @@ def fetch_basil_read_archive(
         "archive_path": str(archive_path),
         "archive_bytes": archive_path.stat().st_size if archive_path.exists() else 0,
         "extractor": extractor_used,
+        "warnings": warnings,
         **inspection,
     }
