@@ -259,7 +259,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         if (getGs().baseManager != null) {
             for (BaseManager.Garrison g : getGs().baseManager.getScoutingBasesSorted()) {
                 if (g == null || g.island) continue;
-                Position expPos = g.tile.toPosition();
+                Position expPos = g.base.getCenter();
                 if (isNearOurOwnBase(expPos, 480)) continue;
                 int distToUs = ourMainPos != null ? Util.getGroundDistance(ourMainPos, expPos) : Integer.MAX_VALUE;
                 int distToEnemy = enemyMainPos != null ? Util.getGroundDistance(enemyMainPos, expPos) : Integer.MAX_VALUE;
@@ -1577,7 +1577,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                         && (threatMap == null || threatMap.getStaticGroundThreatAtPos(g.tile.toPosition()) < 16.0)
                         && VultureTactics.isExpansionStaleForScout(
                                 actualFrame - g.lastFrameVisible,
-                                hasFriendlyMineNear(g.tile.toPosition(), 250),
+                                hasFriendlyMineNear(g.base.getCenter(), 250),
                                 scoutHasMines))
                 .collect(Collectors.toList());
         if (bases.isEmpty()) {
@@ -1592,7 +1592,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         // Secondary scout takes the 2nd stalest expansion so 2 scouts don't pile onto the same base
         int idx = (this == secondaryScout && bases.size() > 1) ? 1 : 0;
         BaseManager.Garrison targetGarrison = bases.get(idx);
-        Position targetPos = targetGarrison.tile.toPosition();
+        // Mine the middle of the depot site, so the enemy can only build farther from the minerals
+        Position targetPos = targetGarrison.base.getCenter();
 
         boolean wantsMineHere = false;
         if (scoutHasMines) {
