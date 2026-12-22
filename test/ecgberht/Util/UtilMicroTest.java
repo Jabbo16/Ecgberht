@@ -39,15 +39,17 @@ public class UtilMicroTest {
                 CommandKind.MOVE, 110, 600, 500,
                 true, true, 500, 500, 6, 48));
 
-        // Dramatic direction/target override (> 160px) -> allowed before cooldown expires, but not within the latency
-        assertTrue(UtilMicro.shouldSkipPositionCommand(
+        // Dramatic direction/target override (> 160px) -> allowed even before cooldown expires
+        assertFalse(UtilMicro.shouldSkipPositionCommand(
                 CommandKind.MOVE, 100, 500, 500,
                 CommandKind.MOVE, 102, 700, 500,
                 true, true, 500, 500, 6, 48));
-        assertFalse(UtilMicro.shouldSkipPositionCommand(
-                CommandKind.MOVE, 100, 500, 500,
-                CommandKind.MOVE, 103, 700, 500,
-                true, true, 500, 500, 6, 48));
+
+        // Moves wait for the latency of the game, whatever it is, but never delay the move after a shot
+        assertTrue(UtilMicro.isMovePending(CommandKind.MOVE, 2, 3));
+        assertFalse(UtilMicro.isMovePending(CommandKind.MOVE, 3, 3));
+        assertTrue(UtilMicro.isMovePending(CommandKind.MOVE, 5, 6));
+        assertFalse(UtilMicro.isMovePending(CommandKind.ATTACK_UNIT, 1, 6));
 
         // 1-frame MOVE <-> ATTACK_POS oscillation (Chris Coxe REGROUP spike) -> blocked for 4 frames
         assertTrue(UtilMicro.shouldSkipPositionCommand(

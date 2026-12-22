@@ -64,7 +64,6 @@ public class UtilMicro {
     public static final int OVERRIDE_DISTANCE_PX = 160;
     public static final int ATTACK_POS_OVERRIDE_DISTANCE_PX = 256;
     public static final int ATTACK_POS_MIN_HARD_COOLDOWN_FRAMES = 6;
-    public static final int MOVE_MIN_HARD_COOLDOWN_FRAMES = 3; // BASIL latency: a faster order only replaces the last one
     public static final int MAX_REPEAT_COOLDOWN_FRAMES = 48;
     public static final int ATTACK_UNIT_TO_POS_HOLD_FRAMES = 10;
     public static final int HEAL_UNIT_TO_POS_HOLD_FRAMES = 10;
@@ -168,9 +167,6 @@ public class UtilMicro {
             if (newKind == CommandKind.ATTACK_POS && elapsed < ATTACK_POS_MIN_HARD_COOLDOWN_FRAMES) {
                 return true;
             }
-            if (newKind == CommandKind.MOVE && elapsed < MOVE_MIN_HARD_COOLDOWN_FRAMES) {
-                return true;
-            }
             int overrideDist = (newKind == CommandKind.ATTACK_POS)
                     ? ATTACK_POS_OVERRIDE_DISTANCE_PX
                     : OVERRIDE_DISTANCE_PX;
@@ -253,8 +249,16 @@ public class UtilMicro {
     }
 
     private static int getLatencyAdjustedCooldown(int baseCooldown) {
-        int rem = getGs() != null && getGs().getIH() != null ? getGs().getIH().getRemainingLatencyFrames() : 2;
-        return Math.max(baseCooldown, rem + 2);
+        return Math.max(baseCooldown, getLatencyFrames() + 2);
+    }
+
+    private static int getLatencyFrames() {
+        return getGs() != null && getGs().getIH() != null ? getGs().getIH().getLatencyFrames() : 3;
+    }
+
+    /** True while the last move has not reached the game yet, when a new one would only replace it. */
+    public static boolean isMovePending(CommandKind prevKind, int framesSincePrev, int latencyFrames) {
+        return prevKind == CommandKind.MOVE && framesSincePrev < latencyFrames;
     }
 
     public static boolean isMineralWalking(Worker w) {
@@ -315,6 +319,7 @@ public class UtilMicro {
         navTarget = new Position(wp[0], wp[1]);
         Position targetPos = scv.getTargetPosition();
         CommandRecord prev = lastCommands.get(scv.getId());
+        if (prev != null && isMovePending(prev.kind, frame - prev.frame, getLatencyFrames())) return true;
         if (shouldBackOffRepeat(prev, CommandKind.MOVE, frame, navTarget, MOVE_COOLDOWN_FRAMES)) return true;
         if (stuck && prev != null && prev.kind == CommandKind.MOVE
                 && frame - prev.frame < getLatencyAdjustedCooldown(MOVE_COOLDOWN_FRAMES)) {
@@ -1017,6 +1022,7 @@ public class UtilMicro {
         Position targetPos = u.getTargetPosition();
         CommandRecord prev = lastCommands.get(u.getId());
         int baseCooldown = type == UnitType.Terran_Wraith ? 3 : MOVE_COOLDOWN_FRAMES;
+        if (prev != null && isMovePending(prev.kind, frame - prev.frame, getLatencyFrames())) return;
         if (shouldBackOffRepeat(prev, CommandKind.MOVE, frame, movePos, baseCooldown)) return;
         if (shouldSkipPositionCommand(
                 prev != null ? prev.kind : null,
