@@ -305,6 +305,8 @@ public class VultureTactics {
 
         // 5. Group up into a 3+ Vulture raid pack before diving unprotected enemy bases together
         if (ctx.shouldGroupForRaid) {
+            // Waiting for the pack wastes mines that could block enemy expansions and exits
+            if (ctx.hasProactiveMineTarget) return VultureAction.LAY_MAP_MINE;
             return VultureAction.RALLY_RAID_PACK;
         }
 

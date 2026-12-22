@@ -184,6 +184,10 @@ public class VultureTacticsTest {
         packCtx.hasViableRaidPath = true;
         assertEquals(VultureAction.RALLY_RAID_PACK, VultureTactics.decideAction(packCtx));
 
+        packCtx.hasProactiveMineTarget = true;
+        assertEquals(VultureAction.LAY_MAP_MINE, VultureTactics.decideAction(packCtx),
+                "Use the mines instead of waiting for the pack");
+
         // Non-scout with unused mines when bases are walled -> LAY_MAP_MINE instead of wandering as scout
         VultureDecisionContext mineCtx = new VultureDecisionContext();
         mineCtx.totalActiveVultures = 5;

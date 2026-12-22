@@ -72,6 +72,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private Position unstickTarget = null;
     private Position cachedProactiveMinePos = null;
     private int cachedProactiveMineFrame = -1000;
+    private static final double EXPANSION_MINE_SPACING_PX = 240;
+    private static final double CHOKE_MINE_SPACING_PX = 112;
+    private static final double MAX_MINE_SPOT_GROUND_THREAT = 28.0; // about 2 Dragoons in range
+    private static final int[][] CHOKE_MINE_OFFSETS = {{0, 0}, {128, 0}, {-128, 0}, {0, 128}, {0, -128}};
     private boolean rallyingForRaidPack = true;
     private SimInfo mySim;
 
@@ -233,17 +237,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             return null;
         }
         if (actualFrame - lastMineCancelFrame < 24 * 5) return null;
-        org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
         Position myPos = unit.getPosition();
 
         // Keep our committed mine goal for up to 14s unless already mined, threatened, or invalidated
         // (prevents 10-frame Voronoi flip-flopping between two equidistant expansions/chokes!)
         if (cachedProactiveMinePos != null && actualFrame - cachedProactiveMineFrame < 24 * 14) {
-            boolean stillValid = bwMap.isValidPosition(cachedProactiveMinePos)
-                    && !hasFriendlyMineNear(cachedProactiveMinePos, 240)
-                    && (threatMap == null || threatMap.getStaticGroundThreatAtPos(cachedProactiveMinePos) < 12.0)
-                    && !isNearOurOwnBase(cachedProactiveMinePos, 420);
-            if (stillValid) {
+            if (isMineSpotOpen(cachedProactiveMinePos, threatMap, CHOKE_MINE_SPACING_PX)) {
                 return cachedProactiveMinePos;
             }
             cachedProactiveMinePos = null;
@@ -258,28 +257,34 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         // Priority 1: Unmined neutral expansion CC sites NOT on our own expansion side (never mine our own natural/3rd CC!)
         if (getGs().baseManager != null) {
             for (BaseManager.Garrison g : getGs().baseManager.getScoutingBasesSorted()) {
-                if (g == null || g.island) continue;
+                if (g == null || g.island || g.base.equals(getGs().enemyMainBase)) continue;
                 Position expPos = g.base.getCenter();
-                if (isNearOurOwnBase(expPos, 480)) continue;
                 int distToUs = ourMainPos != null ? Util.getGroundDistance(ourMainPos, expPos) : Integer.MAX_VALUE;
                 int distToEnemy = enemyMainPos != null ? Util.getGroundDistance(enemyMainPos, expPos) : Integer.MAX_VALUE;
                 double airDistToUs = ourMainPos != null ? ourMainPos.getDistance(expPos) : Double.MAX_VALUE;
                 double airDistToEnemy = enemyMainPos != null ? enemyMainPos.getDistance(expPos) : Double.MAX_VALUE;
                 if (VultureTactics.shouldSkipMiningOwnExpansion(
                         distToUs, distToEnemy, isOwnNaturalOrPendingExpansion(g), airDistToUs, airDistToEnemy)) continue;
-                if (Util.getGroundDistance(myPos, expPos) == Integer.MAX_VALUE) continue;
-                if (threatMap != null && threatMap.getStaticGroundThreatAtPos(expPos) >= 12.0) continue;
-                if (hasFriendlyMineNear(expPos, 240)) continue;
-                if (bwMap.isValidPosition(expPos) && bwMap.isBuildable(g.tile, true)) {
-                    candidates.add(expPos);
-                }
+                if (isMineSpotOpen(expPos, threatMap, EXPANSION_MINE_SPACING_PX)) candidates.add(expPos);
             }
         }
 
+        // Also priority 1: exits of the enemy main and natural, with several mines around each choke
+        if ((!scoutOnly || candidates.isEmpty()) && getGs().enemyChokes != null) {
+            for (bwem.ChokePoint cp : getGs().enemyChokes) {
+                if (cp == null || cp.getCenter() == null) continue;
+                Position center = cp.getCenter().toPosition();
+                for (int[] off : CHOKE_MINE_OFFSETS) {
+                    Position spot = new Position(center.getX() + off[0], center.getY() + off[1]);
+                    if (isMineSpotOpen(spot, threatMap, CHOKE_MINE_SPACING_PX)) candidates.add(spot);
+                }
+            }
+        }
+        boolean enemySideOpen = enemyMainPos != null && !candidates.isEmpty();
+
         // Priority 2 (for non-scouts or when expansions are mined): key chokes & mid-map attack lanes
-        if (!scoutOnly || candidates.isEmpty()) {
+        if (!enemySideOpen && (!scoutOnly || candidates.isEmpty())) {
             List<bwem.ChokePoint> chokes = new ArrayList<>();
-            if (getGs().enemyChokes != null) chokes.addAll(getGs().enemyChokes);
             if (getGs().bwem != null && getGs().bwem.getMap() != null) {
                 for (bwem.ChokePoint cp : getGs().bwem.getMap().getChokePoints()) {
                     if (cp == null || cp.isBlocked() || cp.equals(getGs().mainChoke) || cp.equals(getGs().naturalChoke)) continue;
@@ -291,22 +296,28 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 Position pos = cp.getCenter().toPosition();
                 int gd = Util.getGroundDistance(myPos, pos);
                 if (gd == Integer.MAX_VALUE || gd > 2200) continue;
-                if (isNearOurOwnBase(pos, 480)) continue;
-                if (threatMap != null && threatMap.getStaticGroundThreatAtPos(pos) >= 12.0) continue;
-                if (hasFriendlyMineNear(pos, 160)) continue;
-                if (bwMap.isValidPosition(pos) && bwMap.isWalkable(pos.toWalkPosition())
-                        && bwMap.isBuildable(pos.toTilePosition(), true)) {
-                    candidates.add(pos);
-                }
+                if (isMineSpotOpen(pos, threatMap, 160)) candidates.add(pos);
             }
         }
         if (candidates.isEmpty()) return null;
-        candidates.sort(java.util.Comparator.comparingDouble(p -> p.getDistance(myPos)));
+        Position sortFrom = enemySideOpen ? enemyMainPos : myPos;
+        candidates.sort(java.util.Comparator.comparingDouble(p -> p.getDistance(sortFrom)));
         // Spread Vultures across top candidates and commit to the selected target
         int spread = Math.min(candidates.size(), 4);
         cachedProactiveMinePos = candidates.get(Math.abs(unit.getId()) % spread);
         cachedProactiveMineFrame = actualFrame;
         return cachedProactiveMinePos;
+    }
+
+    private boolean isMineSpotOpen(Position pos, ThreatMap threatMap, double spacing) {
+        org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
+        return bwMap.isValidPosition(pos) && bwMap.isWalkable(pos.toWalkPosition())
+                && bwMap.isBuildable(pos.toTilePosition(), true)
+                && !isNearOurOwnBase(pos, 480)
+                && (threatMap == null || threatMap.getStaticGroundThreatAtPos(pos) < 12.0
+                && threatMap.getGroundThreatAtPos(pos) < MAX_MINE_SPOT_GROUND_THREAT)
+                && !hasFriendlyMineNear(pos, spacing)
+                && Util.getGroundDistance(unit.getPosition(), pos) != Integer.MAX_VALUE;
     }
 
     private Position findNearbyBuildableMineTile(Position center) {
