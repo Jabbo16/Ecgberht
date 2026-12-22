@@ -70,6 +70,14 @@ public class VultureDropTacticsTest {
     }
 
     @Test
+    void emergencyUnload_onlyWhenDamageRateKillsTheShipBeforeItCanEmpty() {
+        assertTrue(VultureDropTactics.shouldEmergencyUnload(80, 40, 4));
+        assertFalse(VultureDropTactics.shouldEmergencyUnload(150, 20, 4));
+        assertFalse(VultureDropTactics.shouldEmergencyUnload(40, 0, 4));
+        assertFalse(VultureDropTactics.shouldEmergencyUnload(20, 60, 0));
+    }
+
+    @Test
     void occupiedBaseFilterAndUnloadThrottle_rejectEmptyNaturalsAndPreventMoveUnloadSpam() {
         // Empty enemy natural (not in BaseManager, 0 workers, 0 buildings) must be rejected!
         assertFalse(VultureDropTactics.isOccupiedEnemyDropBase(false, 0, 0));

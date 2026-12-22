@@ -15,6 +15,9 @@ public class VultureDropTactics {
     public static final int MIN_HEALTHY_LAUNCH_HP = 115;         // ~77% of 150 HP
     public static final int PICKUP_PARTIAL_LAUNCH_FRAMES = 24 * 10;
     public static final int UNLOAD_RETRY_COOLDOWN_FRAMES = 24;
+    public static final int DAMAGE_WINDOW_FRAMES = 48;
+    private static final int LANDING_FRAMES = 48;
+    private static final int UNLOAD_FRAMES_PER_UNIT = 20;
     public static final int EDGE_MARGIN_PX = 128;
     public static final double DIRECT_FLIGHT_MAX_DIST_PX = 768.0;
     public static final double PERIMETER_WP_REACHED_PX = 224.0;
@@ -131,6 +134,16 @@ public class VultureDropTactics {
         if (!hasLoadedCargo) return false;
         if (dropshipHp <= ABORT_LOW_HP_THRESHOLD) return true;
         return currentTileAirThreat >= 22.0 && dropshipHp < 110;
+    }
+
+    /**
+     * True when, at the damage rate of the last {@link #DAMAGE_WINDOW_FRAMES}, the Dropship would die
+     * before it could land and let every unit out one by one.
+     */
+    public static boolean shouldEmergencyUnload(int hp, int recentDamage, int loadedUnits) {
+        if (loadedUnits <= 0 || recentDamage <= 0) return false;
+        int framesToUnload = LANDING_FRAMES + UNLOAD_FRAMES_PER_UNIT * loadedUnits;
+        return hp * DAMAGE_WINDOW_FRAMES <= recentDamage * framesToUnload;
     }
 
     /**

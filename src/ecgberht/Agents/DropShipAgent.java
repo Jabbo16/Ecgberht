@@ -11,8 +11,11 @@ import org.openbw.bwapi4j.unit.MobileUnit;
 import org.openbw.bwapi4j.unit.Unit;
 import org.openbw.bwapi4j.unit.Worker;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -24,6 +27,7 @@ import static ecgberht.Ecgberht.getGs;
 public class DropShipAgent extends Agent implements Comparable<Unit> {
 
     private static final int PATH_RECALC_FRAMES = 18;
+    private static final int LANDING_SEARCH_TILES = 14;
 
     public enum Role {
         ISLAND_EXPANSION,
@@ -48,6 +52,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private List<Position> edgeWaypoints = new ArrayList<>();
     private int edgeWaypointIdx = 0;
     private Position edgeRouteGoal = null;
+    private final Deque<int[]> recentHp = new ArrayDeque<>(); // {frame, hp}
+    private boolean emergencyUnload = false;
 
     public DropShipAgent(Unit unit) {
         super(unit);
@@ -231,6 +237,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             // Mid-flight / drop survival abort for Vulture drops under heavy predictive AA or Psionic Storm (+16f)
             ThreatMap threatMap = getGs().threatMap;
             Position myPos = unit.getPosition();
+            if (handleEmergencyUnload(myPos)) return false;
             if (getGs().getGame() != null && getGs().getGame().getBullets() != null && myPos != null) {
                 for (org.openbw.bwapi4j.Bullet b : getGs().getGame().getBullets()) {
                     if (b == null || !b.isExists()
@@ -383,6 +390,59 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             return false;
         }
         return requiredArea.equals(bwem.getMap().getArea(tp));
+    }
+
+    /** Lands the cargo on the nearest clear ground when the Dropship is about to die, whatever its mission. */
+    private boolean handleEmergencyUnload(Position myPos) {
+        int hp = unit.getHitPoints();
+        recentHp.addLast(new int[]{actualFrame, hp});
+        while (recentHp.peekFirst()[0] < actualFrame - VultureDropTactics.DAMAGE_WINDOW_FRAMES) recentHp.removeFirst();
+        if (emergencyUnload) checkUnloaded(role == Role.VULTURE_HARASS);
+        if (!hasAnyLoadedCargo()) {
+            if (emergencyUnload) {
+                emergencyUnload = false;
+                setTarget(null);
+                status = Status.RETREAT;
+            }
+            return false;
+        }
+        boolean unloading = unit.getOrder() == Order.MoveUnload || unit.getOrder() == Order.Unload;
+        if (emergencyUnload) {
+            if (!VultureDropTactics.shouldIssueUnloadCommand(
+                    true, unloading, actualFrame, lastUnloadOrderFrame, unit.getLastCommandFrame())) return true;
+        } else if (!VultureDropTactics.shouldEmergencyUnload(
+                hp, recentHp.peekFirst()[1] - hp, unit.getLoadedUnits().size())) {
+            return false;
+        }
+        Position spot = findLandingZone(myPos);
+        if (spot == null) return emergencyUnload = false;
+        for (Unit u : new HashSet<>(cargoWanted)) releaseVultureControl(u);
+        cargoWanted.clear();
+        pickingUp = null;
+        emergencyUnload = true;
+        status = Status.DROP;
+        setTarget(spot);
+        lastUnloadOrderFrame = actualFrame;
+        unit.unloadAll(spot);
+        return true;
+    }
+
+    /** Nearest clear ground to {@code anchor}, or null. */
+    private Position findLandingZone(Position anchor) {
+        org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
+        TilePosition anchorTile = anchor.toTilePosition();
+        List<Position> spots = new ArrayList<>();
+        for (int dx = -LANDING_SEARCH_TILES; dx <= LANDING_SEARCH_TILES; dx++) {
+            for (int dy = -LANDING_SEARCH_TILES; dy <= LANDING_SEARCH_TILES; dy++) {
+                Position spot = new Position((anchorTile.getX() + dx) * 32 + 16, (anchorTile.getY() + dy) * 32 + 16);
+                if (bwMap.isValidPosition(spot)) spots.add(spot);
+            }
+        }
+        spots.sort(Comparator.comparingDouble(spot -> anchor.getDistance(spot)));
+        for (Position spot : spots) {
+            if (isClearUnloadPosition(bwMap, spot)) return spot;
+        }
+        return null;
     }
 
     private boolean isClearUnloadPosition(org.openbw.bwapi4j.BWMap bwMap, Position pos) {
