@@ -36,6 +36,11 @@ public class SendDefenders extends BrainAction {
         return true;
     }
 
+    /** SCVs that defend an early rush. Six lose to a bigger group of zerglings. */
+    public static int defendersAgainst(int zerglings) {
+        return Math.max(6, (zerglings * 3 + 1) / 2);
+    }
+
     private boolean areAllInvadersCoveredByTurrets() {
         if (gameState.tech.Ts.isEmpty() || gameState.enemyInBase.isEmpty()) return false;
         for (UnitInfo inv : gameState.enemyInBase) {
@@ -78,7 +83,9 @@ public class SendDefenders extends BrainAction {
                 }
                 bunker = true;
             }
-            int defenders = 6;
+            int zerglings = (int) gameState.enemyInBase.stream()
+                    .filter(ui -> ui != null && ui.unitType == UnitType.Zerg_Zergling).count();
+            int defenders = defendersAgainst(zerglings);
             UnitInfo singleInvader = gameState.enemyInBase.size() == 1 ? gameState.enemyInBase.iterator().next() : null;
             boolean singleScoutWorker = singleInvader != null && singleInvader.unitType != null && singleInvader.unitType.isWorker();
             if (singleScoutWorker) {
@@ -152,8 +159,11 @@ public class SendDefenders extends BrainAction {
                                 continue;
                             u.getKey().attack(scouter);
                         } else {
+                            Unit toAttack = gameState.getUnitToAttack(u.getKey(), gameState.enemyInBase);
                             Position closestDefense = null;
-                            if (gameState.learningManager.isNaughty()) {
+                            // SCVs that turn their back on an enemy next to them die without hitting it
+                            if (gameState.learningManager.isNaughty()
+                                    && (toAttack == null || u.getKey().getDistance(toAttack) > 160)) {
                                 if (!gameState.tech.DBs.isEmpty())
                                     closestDefense = gameState.tech.DBs.keySet().iterator().next().getPosition();
                                 if (closestDefense == null)
@@ -164,7 +174,6 @@ public class SendDefenders extends BrainAction {
                                     continue;
                                 }
                             }
-                            Unit toAttack = gameState.getUnitToAttack(u.getKey(), gameState.enemyInBase);
                             if (toAttack != null) {
                                 Unit lastTarget = u.getKey().getOrderTarget();
                                 if (lastTarget != null && lastTarget.equals(toAttack))
@@ -203,7 +212,10 @@ public class SendDefenders extends BrainAction {
                             continue;
                         }
                         if (!smallIncursion || d <= 1400) {
-                            sq.giveAttackOrder(gameState.mil.attackPosition);
+                            // Next to the SCVs, because a few marines alone die before the SCVs reach them
+                            Position home = zerglings > 0 && !battleWin.first && gameState.learningManager.isNaughty()
+                                    && sc != null ? gameState.getNearestCC(sc, false) : null;
+                            sq.giveAttackOrder(home != null ? home : gameState.mil.attackPosition);
                             sq.setStatus(Status.DEFENSE, gameState.frameCount);
                             assignedDefenseSquads++;
                         }

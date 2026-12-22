@@ -187,6 +187,9 @@ public class ScoutBunkerTurretRaidTest {
         assertTrue(BuildingMap.isPlacementBlacklisted(badTurret, UnitType.Terran_Missile_Turret, 12000 + 24 * 800));
 
         // Do not abort a cross-map attack for <=4 Mutalisks already covered by Missile Turrets
+        assertEquals(6, SendDefenders.defendersAgainst(0));
+        assertEquals(6, SendDefenders.defendersAgainst(4));
+        assertEquals(12, SendDefenders.defendersAgainst(8));
         assertFalse(SendDefenders.shouldRecallFarSquadForAirHarass(true, 3, true, false, 2000.0));
         // Local squad still defends
         assertTrue(SendDefenders.shouldRecallFarSquadForAirHarass(true, 3, true, false, 900.0));

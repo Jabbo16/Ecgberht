@@ -443,6 +443,8 @@ public class SimulationTheory {
 
     // TODO improve and search for bunkers SimInfos
     public MutablePair<Boolean, Boolean> simulateDefenseBattle(Set<UnitInfo> friends, Set<UnitInfo> enemies, int frames, boolean bunker) {
+        // Without an army there is nothing to lose, and the scores below would count that as a win
+        if (friends.isEmpty()) return new MutablePair<>(false, false);
         simulator.reset();
         MutablePair<Boolean, Boolean> result = new MutablePair<>(true, false);
         for (UnitInfo u : friends) {
