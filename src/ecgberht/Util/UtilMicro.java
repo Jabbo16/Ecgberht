@@ -221,7 +221,8 @@ public class UtilMicro {
 
     private static void recordCommand(int unitId, int frame, CommandKind kind, int x, int y, int targetUnitId) {
         CommandRecord prev = lastCommands.get(unitId);
-        int repeats = isSamePlace(prev, kind, x, y) ? prev.repeats + 1 : 0;
+        boolean repeated = isSamePlace(prev, kind, x, y) && frame - prev.frame <= 2 * MAX_REPEAT_COOLDOWN_FRAMES;
+        int repeats = repeated ? prev.repeats + 1 : 0;
         lastCommands.put(unitId, new CommandRecord(frame, kind, x, y, targetUnitId, repeats));
         totalCommandsIssued++;
     }
@@ -237,7 +238,9 @@ public class UtilMicro {
     }
 
     private static boolean shouldBackOffRepeat(
-            CommandRecord prev, CommandKind kind, int frame, Position pos, int cooldown) {
+            CommandRecord prev, CommandKind kind, int frame, int lastCommandFrame, Position pos, int cooldown) {
+        // Orders sent outside this class, such as patrol, replace the recorded one
+        if (prev != null && lastCommandFrame > prev.frame + getLatencyFrames()) return false;
         return isSamePlace(prev, kind, pos.getX(), pos.getY())
                 && frame - prev.frame < getRepeatCooldown(cooldown, prev.repeats);
     }
@@ -320,7 +323,8 @@ public class UtilMicro {
         Position targetPos = scv.getTargetPosition();
         CommandRecord prev = lastCommands.get(scv.getId());
         if (prev != null && isMovePending(prev.kind, frame - prev.frame, getLatencyFrames())) return true;
-        if (shouldBackOffRepeat(prev, CommandKind.MOVE, frame, navTarget, MOVE_COOLDOWN_FRAMES)) return true;
+        if (!stuck && shouldBackOffRepeat(
+                prev, CommandKind.MOVE, frame, scv.getLastCommandFrame(), navTarget, MOVE_COOLDOWN_FRAMES)) return true;
         if (stuck && prev != null && prev.kind == CommandKind.MOVE
                 && frame - prev.frame < getLatencyAdjustedCooldown(MOVE_COOLDOWN_FRAMES)) {
             return true;
@@ -757,10 +761,12 @@ public class UtilMicro {
         if (frame == attacker.getLastCommandFrame()) return;
         Position targetPos = attacker.getTargetPosition();
         CommandRecord prev = lastCommands.get(attacker.getId());
-        if (shouldBackOffRepeat(prev, CommandKind.ATTACK_POS, frame, pos, ATTACK_POS_COOLDOWN_FRAMES)) return;
-        // An attack-move that found an enemy shows as AttackUnit, but it goes on by itself after the fight
+        if (shouldBackOffRepeat(prev, CommandKind.ATTACK_POS, frame, attacker.getLastCommandFrame(), pos,
+                ATTACK_POS_COOLDOWN_FRAMES)) return;
+        // An attack-move that found an enemy shows as AttackUnit. After 2 seconds it is sent again to stop long chases
         boolean attackMoving = attacker.getOrder() == Order.AttackMove
-                || (attacker.getOrder() == Order.AttackUnit && prev != null && prev.kind == CommandKind.ATTACK_POS);
+                || (attacker.getOrder() == Order.AttackUnit && prev != null && prev.kind == CommandKind.ATTACK_POS
+                && frame - prev.frame < MAX_REPEAT_COOLDOWN_FRAMES);
         if (shouldSkipPositionCommand(
                 prev != null ? prev.kind : null,
                 prev != null ? prev.frame : -1,
@@ -1023,7 +1029,7 @@ public class UtilMicro {
         CommandRecord prev = lastCommands.get(u.getId());
         int baseCooldown = type == UnitType.Terran_Wraith ? 3 : MOVE_COOLDOWN_FRAMES;
         if (prev != null && isMovePending(prev.kind, frame - prev.frame, getLatencyFrames())) return;
-        if (shouldBackOffRepeat(prev, CommandKind.MOVE, frame, movePos, baseCooldown)) return;
+        if (shouldBackOffRepeat(prev, CommandKind.MOVE, frame, u.getLastCommandFrame(), movePos, baseCooldown)) return;
         if (shouldSkipPositionCommand(
                 prev != null ? prev.kind : null,
                 prev != null ? prev.frame : -1,
