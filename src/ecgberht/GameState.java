@@ -843,6 +843,8 @@ public class GameState {
                 continue;
             }
             if (w.isCarryingMinerals()) continue;
+            // Mining or waiting at its own patch: the target is empty but the order target is right
+            if (u.getValue().equals(w.getOrderTarget())) continue;
             if (w.getTargetUnit() == null && !Order.MoveToMinerals.equals(w.getOrder())
                     || w.getTargetUnit() != null && !w.getTargetUnit().equals(u.getValue())
                     && w.getOrder() == Order.MoveToMinerals)
