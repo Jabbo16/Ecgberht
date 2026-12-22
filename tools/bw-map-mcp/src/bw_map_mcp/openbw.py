@@ -410,6 +410,7 @@ def run_openbw_scenario(
         "duration_seconds": elapsed,
         "bot_returncode": bot_rc_final,
         "launcher_returncode": launcher_rc_final,
+        "ignored_settings": [k for k in ("bot_config_overrides", "opponent_bot") if scenario_cfg.get(k)],
         "bot_log_errors": bot_log_errors,
         "launcher_log_tail": launcher_log_text.splitlines()[-15:] if launcher_log_text else [],
     }

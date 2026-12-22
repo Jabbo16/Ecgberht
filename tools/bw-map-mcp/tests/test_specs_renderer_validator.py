@@ -108,6 +108,44 @@ def test_svg_renderer_strips_starcraft_color_control_codes() -> None:
     ET.fromstring(svg)
 
 
+def test_regression_evaluator_fails_runs_without_proof_of_success() -> None:
+    timed_out = {
+        "meta": {"timed_out": True, "has_trace": False},
+        "bot_log_errors": {"exists": False, "exception_count": 0},
+        "combined_anomalies": [],
+        "cherryvis": None,
+        "replay": None,
+    }
+    verdict = evaluate_regression_assertions(
+        {"max_exceptions": 0, "forbidden_anomalies": ["command_spam_spike"], "expect_win": True}, timed_out
+    )
+    assert [f["check"] for f in verdict["failures"]] == [
+        "run_ok",
+        "unknown_assertion:expect_win",
+        "max_exceptions",
+        "forbidden_anomalies",
+    ]
+
+
+def test_suite_reports_unknown_names_and_keeps_maps_of_manual_scenarios(tmp_path: Path) -> None:
+    scenarios_json = tmp_path / "scenarios.json"
+    scenarios_json.write_text(
+        json.dumps({"scenarios": {"reg_eco_terran_benchmark": {"map": "mine.scx"}}}), encoding="utf-8"
+    )
+    cfg = MapEnvConfig(
+        repo_dir=tmp_path,
+        specs_dir=SPECS_DIR,
+        dist_dir=tmp_path / "dist",
+        previews_dir=tmp_path / "previews",
+        bw_test_mcp_scenarios=scenarios_json,
+    )
+    result = build_scenario_suite(cfg, names=["reg_eco_terran_benchmark", "typo"])
+    assert result["count"] == 0
+    assert "manually maintained" in result["errors"][0]["error"]
+    assert "typo" in result["errors"][1]["error"]
+    assert not (tmp_path / "dist").exists()
+
+
 def test_regression_evaluator_matches_real_bw_test_mcp_payload_schemas() -> None:
     # Real shape emitted by tools/bw-test-mcp/src/bw_test_mcp/runner.py:run_headless_scenario
     live_run_payload = {

@@ -2,6 +2,17 @@ from __future__ import annotations
 
 from typing import Any
 
+KNOWN_ASSERTIONS = {
+    "require_ok",
+    "max_exceptions",
+    "expected_win",
+    "min_duration_frames",
+    "max_duration_frames",
+    "max_supply_block_frames",
+    "forbidden_anomalies",
+    "min_units_produced",
+}
+
 
 def _extract_anomalies(
     run_result: dict[str, Any], cvis: dict[str, Any], replay: dict[str, Any]
@@ -16,7 +27,8 @@ def _extract_anomalies(
         replay.get("anomalies"),
     ):
         if isinstance(container, list):
-            has_source = True
+            # Recorded runs always have `combined_anomalies`, even without a trace or replay
+            has_source = has_source or container is not run_result.get("combined_anomalies")
             for anom in container:
                 if isinstance(anom, dict) and anom.get("type"):
                     observed.add(str(anom["type"]))
@@ -50,8 +62,13 @@ def evaluate_regression_assertions(
 
     if assertions.get("require_ok", True):
         ok_val = run_result.get("ok")
-        if ok_val is not None:
-            _record("run_ok", bool(ok_val), True, ok_val)
+        if ok_val is None:  # Recorded runs only have `meta`
+            meta = run_result.get("meta") or {}
+            ok_val = meta.get("timed_out") is False and bool(meta.get("has_trace") or meta.get("has_replay"))
+        _record("run_ok", bool(ok_val), True, ok_val)
+
+    for key in sorted(set(assertions) - KNOWN_ASSERTIONS):
+        _record(f"unknown_assertion:{key}", False, sorted(KNOWN_ASSERTIONS), key)
 
     bot_log = run_result.get("bot_log_errors") or run_result.get("bot_log") or {}
     cvis_raw = run_result.get("cherryvis_summary") or run_result.get("cherryvis")
@@ -61,8 +78,11 @@ def evaluate_regression_assertions(
 
     if "max_exceptions" in assertions:
         limit = int(assertions["max_exceptions"])
-        exc_count = int(bot_log.get("exception_count", 0)) if isinstance(bot_log, dict) else 0
-        _record("max_exceptions", exc_count <= limit, f"<= {limit}", exc_count)
+        if not isinstance(bot_log, dict) or bot_log.get("exists") is False or "exception_count" not in bot_log:
+            _record("max_exceptions", False, f"<= {limit}", "bot_log_missing")
+        else:
+            exc_count = int(bot_log["exception_count"])
+            _record("max_exceptions", exc_count <= limit, f"<= {limit}", exc_count)
 
     game_values = cvis.get("game_values") if isinstance(cvis.get("game_values"), dict) else {}
     duration = cvis.get("duration_frames")
