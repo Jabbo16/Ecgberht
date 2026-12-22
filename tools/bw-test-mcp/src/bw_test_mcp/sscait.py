@@ -178,19 +178,20 @@ def download_sscait_bot(
     if meta_file.exists() and not force:
         return {"already_installed": True, "bot": json.loads(meta_file.read_text(encoding="utf-8"))}
 
-    if dest_dir.exists():
-        shutil.rmtree(dest_dir)
-    ai_dir = dest_dir / "AI"
+    # Build the bot in a new folder, so a failed download keeps the installed one
+    new_dir = bots_dir / f"{dest_dir.name}.new"
+    shutil.rmtree(new_dir, ignore_errors=True)
+    ai_dir = new_dir / "AI"
     ai_dir.mkdir(parents=True, exist_ok=True)
-    (dest_dir / "read").mkdir(exist_ok=True)
-    (dest_dir / "write").mkdir(exist_ok=True)
+    (new_dir / "read").mkdir(exist_ok=True)
+    (new_dir / "write").mkdir(exist_ok=True)
 
     # Download bot binary (ZIP or direct DLL/JAR/EXE)
     if not binary_url:
         raise RuntimeError(f"SSCAIT entry for '{real_name}' has no botBinary URL.")
     bin_bytes = _http_get_bytes(binary_url, timeout=60)
     if not bin_bytes:
-        shutil.rmtree(dest_dir, ignore_errors=True)
+        shutil.rmtree(new_dir, ignore_errors=True)
         raise RuntimeError(
             f"SSCAIT returned an empty binary (0 bytes) for '{real_name}' — "
             "this bot's binary is private/closed-source on SSCAIT. Use install_local_bot if you have it locally."
@@ -207,12 +208,18 @@ def download_sscait_bot(
     if bwapi_url:
         dll_bytes = _http_get_bytes(bwapi_url, timeout=30)
         if dll_bytes:
+            (new_dir / "BWAPI.dll").write_bytes(dll_bytes)
             bwapi_dll_path = dest_dir / "BWAPI.dll"
-            bwapi_dll_path.write_bytes(dll_bytes)
 
     entry_binary = _detect_entry_binary(ai_dir, bot_type)
     if entry_binary is None:
         raise RuntimeError(f"Downloaded '{real_name}' but could not locate DLL/JAR/EXE inside {ai_dir}")
+
+    if dest_dir.exists():
+        shutil.rmtree(dest_dir)
+    new_dir.rename(dest_dir)
+    entry_binary = dest_dir / entry_binary.relative_to(new_dir)
+    ai_dir = dest_dir / "AI"
 
     meta = {
         "name": real_name,

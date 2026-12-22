@@ -3,6 +3,8 @@ import json
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from bw_test_mcp import sscait
 
 
@@ -98,6 +100,20 @@ def test_download_sscait_bot_extracts_zip_and_bwapi_dll(tmp_path: Path, monkeypa
     # Second lookup via list_installed_bots / get_installed_bot
     assert len(sscait.list_installed_bots(bots_dir=bots_dir)) == 1
     assert sscait.get_installed_bot("testzerg", bots_dir=bots_dir)["name"] == "TestZerg"
+
+    # A failed forced download keeps the installed bot
+    def offline(url: str, timeout: int = 25) -> bytes:
+        raise OSError("offline")
+
+    monkeypatch.setattr(sscait, "_http_get_bytes", offline)
+    with pytest.raises(OSError, match="offline"):
+        sscait.download_sscait_bot("TestZerg", force=True, bots_dir=bots_dir, cache_path=cache_file)
+    assert Path(bot["entry_file"]).read_bytes() == b"FAKE_DLL_BYTES"
+
+
+def test_safe_bot_dirname_rejects_parent_folder():
+    with pytest.raises(ValueError, match="Invalid bot name"):
+        sscait._safe_bot_dirname("..")
 
 
 def test_install_local_bot_infers_types(tmp_path: Path):
