@@ -70,7 +70,11 @@ public class ChooseFactory extends BrainAction {
                     ctx.availGas);
             boolean urgentSpecialFactory = urgentDtFactory || urgentLurkerOrAirFactory;
             if (urgentOnly) {
-                if (!urgentSpecialFactory && (totalFac > 0 || !gameState.macro.isFactoryOpeningStrategy(strat))) {
+                // While the Zealot rush is live, Marines come first and the macro tree builds this Factory
+                boolean holdForZealotRush = ctx.isBioMech && ctx.enemyIsRushing
+                        && ctx.enemyStrat == IntelligenceAgency.EnemyStrats.ZealotRush;
+                if (!urgentSpecialFactory && (totalFac > 0 || holdForZealotRush
+                        || !gameState.macro.isFactoryOpeningStrategy(strat))) {
                     return BrainStatus.FAILURE;
                 }
             }

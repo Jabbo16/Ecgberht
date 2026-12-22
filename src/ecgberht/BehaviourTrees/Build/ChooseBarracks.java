@@ -2,6 +2,7 @@ package ecgberht.BehaviourTrees.Build;
 import ecgberht.brain.*;
 
 import ecgberht.GameState;
+import ecgberht.IntelligenceAgency;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
@@ -86,6 +87,12 @@ public class ChooseBarracks extends BrainAction {
         return frameCount < 24 * 60 * 3;
     }
 
+    /** The completed 1st Barracks lets the Bunker go first; the 2nd Barracks then precedes Academy and Factory. */
+    public static boolean needsSecondBarracksVsZealotRush(
+            boolean zealotRush, int completedRax, int totalRax, int raxPerCC) {
+        return zealotRush && completedRax == 1 && totalRax == 1 && raxPerCC >= 2;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -93,6 +100,12 @@ public class ChooseBarracks extends BrainAction {
             int rawTotalRax = Util.countBuildingAll(UnitType.Terran_Barracks);
             int totalRax = countEffectiveBarracks(rawTotalRax, countStrandedProxyBarracks(), gameState.getStrat().proxy);
             if (urgentOnly) {
+                if (needsSecondBarracksVsZealotRush(
+                        IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush,
+                        gameState.tech.MBs.size(), rawTotalRax, gameState.getStrat().raxPerCC)) {
+                    gameState.chosenToBuild = UnitType.Terran_Barracks;
+                    return BrainStatus.SUCCESS;
+                }
                 boolean isUrgentCount = totalRax == 0 || ("ProxyBBS".equals(strat) && rawTotalRax < 2);
                 if (!isUrgentCount) return BrainStatus.FAILURE;
             }

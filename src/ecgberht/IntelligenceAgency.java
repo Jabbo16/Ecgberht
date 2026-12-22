@@ -598,7 +598,8 @@ public class IntelligenceAgency {
                 } else if (strat.equals("BioMech") || strat.equals("BioMechFE")) {
                     getGs().mil.defendPosition = getRushDefenseAnchor();
                 }
-                getGs().getStrat().armyForExpand += 13;
+                // += 13 left BioMech at 31 and blocked its 3rd base for the whole game
+                getGs().getStrat().armyForExpand = Math.max(getGs().getStrat().armyForExpand, 21);
                 return true;
             }
         }

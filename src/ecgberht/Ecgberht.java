@@ -419,6 +419,9 @@ public class Ecgberht implements BWEventListener {
         BrainSelector chooseUrgentBuilding = new BrainSelector("Choose Urgent Building", cSup, cBun, cTurUrg, cOpen);
         BrainCondition bayGate = new BrainCondition("Urgent Bay Gate", () -> !gs.isOpeningActive() || IntelligenceAgency.enemyHasAirOrCloakedThreats());
         chooseUrgentBuilding.addSubNode(new BrainSequence("Gated Urgent Bay", bayGate, cBayUrg));
+        chooseUrgentBuilding.addSubNode(new BrainSequence("Rush Second Barracks",
+                new BrainCondition("Zealot Rush", () -> !gs.isOpeningActive()
+                        && IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush), cBarUrg));
         BrainSelector standardUrgentSelector = new BrainSelector("Standard Urgent Selector", cEUrg, cRefUrg, cNB, cAcaUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Factory)) standardUrgentSelector.addSubNode(cFarUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Armory)) standardUrgentSelector.addSubNode(cArmUrg);

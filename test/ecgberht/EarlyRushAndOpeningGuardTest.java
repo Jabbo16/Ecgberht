@@ -139,6 +139,15 @@ public class EarlyRushAndOpeningGuardTest {
     }
 
     @Test
+    void secondBarracksIsUrgentVsZealotRushOnceFirstIsDone() {
+        assertTrue(ChooseBarracks.needsSecondBarracksVsZealotRush(true, 1, 1, 2));
+        assertFalse(ChooseBarracks.needsSecondBarracksVsZealotRush(true, 0, 1, 2));
+        assertFalse(ChooseBarracks.needsSecondBarracksVsZealotRush(true, 1, 2, 2));
+        assertFalse(ChooseBarracks.needsSecondBarracksVsZealotRush(true, 1, 1, 1));
+        assertFalse(ChooseBarracks.needsSecondBarracksVsZealotRush(false, 1, 1, 2));
+    }
+
+    @Test
     void chooseAcademyAndFullMechExpandGuards_supportPostAbortRecovery() {
         assertFalse(ChooseAcademy.hasBarracksForAcademy("BioMech", 0, 2, 1, 150));
         assertFalse(ChooseAcademy.hasBarracksForAcademy("BioMech", 1, 2, 0, 50));
