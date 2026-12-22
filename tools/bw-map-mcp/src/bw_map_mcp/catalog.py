@@ -425,6 +425,16 @@ MAP_REVEALER_UNIT_ID = 101
 
 BUILDING_UNIT_IDS: frozenset[int] = frozenset(range(106, 176))
 
+# Width and height in build tiles of units that sit on the build grid
+TILE_SIZES: dict[int, tuple[int, int]] = {
+    **dict.fromkeys((107, 108, 115, 117, 118, 120, 124, 134, 137, 141, 143, 144, 146, 156, 162), (2, 2)),
+    **dict.fromkeys((109, 112, 123, 125, 135, 138, 139, 140, 142), (3, 2)),
+    **dict.fromkeys((155, 159, 163, 164, 165, 166, 169, 170, 171, 172), (3, 2)),
+    **dict.fromkeys((106, 111, 113, 114, 116, 122, 130, 131, 132, 133, 154, 160, 167, 214), (4, 3)),
+    **dict.fromkeys((110, 136, 149, 157, 188), (4, 2)),
+    **dict.fromkeys((176, 177, 178), (2, 1)),
+}
+
 
 def resolve_unit_id(value: str | int) -> int:
     if _is_strict_int(value):

@@ -12,20 +12,21 @@ from .catalog import (
 )
 from .chk import SLOT_COMPUTER, SLOT_HUMAN, ChkMap, PlacedUnit
 
-# Standard Brood War base resource offsets relative to a base center (in build tiles).
+# Resource offsets from the top-left tile of the 4x3 Command Center.
+# The game needs 3 free tiles between a Command Center and its resources.
 # Mineral Field footprint is 2x1 tiles (center = tx*32 + 32, ty*32 + 16).
 # Vespene Geyser footprint is 4x2 tiles (center = gx*32 + 64, gy*32 + 32).
 _MINERAL_OFFSETS_BY_SIDE: dict[str, list[tuple[int, int]]] = {
-    "west": [(-7, -3), (-7, -2), (-7, -1), (-7, 0), (-7, 1), (-7, 2), (-6, -4), (-6, 3)],
-    "east": [(6, -3), (6, -2), (6, -1), (6, 0), (6, 1), (6, 2), (5, -4), (5, 3)],
-    "north": [(-3, -6), (-2, -6), (-1, -6), (0, -6), (1, -6), (2, -6), (-4, -5), (3, -5)],
-    "south": [(-3, 6), (-2, 6), (-1, 6), (0, 6), (1, 6), (2, 6), (-4, 5), (3, 5)],
+    "west": [(-5, -2), (-5, -1), (-5, 0), (-5, 1), (-5, 2), (-5, 3), (-6, -3), (-6, 4)],
+    "east": [(7, -2), (7, -1), (7, 0), (7, 1), (7, 2), (7, 3), (8, -3), (8, 4)],
+    "north": [(1, -4), (-1, -4), (3, -4), (-3, -4), (5, -4), (-5, -3), (7, -3), (-5, -2)],
+    "south": [(1, 6), (-1, 6), (3, 6), (-3, 6), (5, 6), (-5, 5), (7, 5), (-5, 4)],
 }
 _GEYSER_OFFSET_BY_SIDE: dict[str, tuple[int, int]] = {
-    "west": (-2, -6),
-    "east": (0, -6),
-    "north": (5, -1),
-    "south": (5, 1),
+    "west": (0, -5),
+    "east": (0, -5),
+    "north": (7, 0),
+    "south": (7, 1),
 }
 
 
@@ -269,7 +270,7 @@ def place_base_resources(
         added.append(geyser)
 
     if owner_start_location is not None:
-        # 4x3 Command Center / Start Location top-left (center_tile_x - 2, center_tile_y - 1)
+        # 4x3 Command Center / Start Location with its top-left at (center_tile_x, center_tile_y)
         sl = PlacedUnit(
             class_id=next_id,
             x=center_tile_x * 32 + 64,
@@ -363,10 +364,13 @@ def ensure_start_locations(chk_map: ChkMap) -> int:
             cx = sum(u.x for u in player_units) // len(player_units)
             cy = sum(u.y for u in player_units) // len(player_units)
         else:
-            cx = (8 * 32) if p % 2 == 0 else ((chk_map.width - 8) * 32)
-            cy = (8 * 32) if p < 2 else ((chk_map.height - 8) * 32)
-        cx = max(96, min(chk_map.width * 32 - 96, cx))
-        cy = max(96, min(chk_map.height * 32 - 96, cy))
+            # Corners first, then the middle of each edge
+            col, row = [(0, 0), (2, 0), (0, 2), (2, 2), (1, 0), (1, 2), (0, 1), (2, 1)][p]
+            cx = (8 + col * (chk_map.width - 16) // 2) * 32
+            cy = (8 + row * (chk_map.height - 16) // 2) * 32
+        # Center of a 4x3 building on the build grid
+        cx = max(96, min(chk_map.width * 32 - 96, cx)) // 32 * 32
+        cy = max(96, min(chk_map.height * 32 - 96, cy)) // 32 * 32 + 16
         chk_map.units.append(
             PlacedUnit(
                 class_id=next_id,

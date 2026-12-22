@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from bw_map_mcp.catalog import (
+    TILE_SIZES,
     query_catalog,
     resolve_ai_script_code,
     resolve_slot_type,
@@ -112,6 +113,41 @@ def test_formations_caps_and_unit_removal() -> None:
     assert all(u.state_flags & UNIT_STATE_BURROW for u in lurkers)
     assert ensure_start_locations(chk) == 2
     assert remove_units_matching(chk, owner=1, unit="lurker") == 2
+
+
+def test_unit_removal_needs_a_filter() -> None:
+    chk = ChkMap(width=64, height=64, tileset=0)
+    place_units_from_spec(chk, {"unit": "marine", "owner": 0, "tile_x": 20, "tile_y": 32})
+    with pytest.raises(ValueError, match="at least one filter"):
+        remove_units_matching(chk)
+    assert remove_units_matching(chk, class_ids=[]) == 0
+    assert len(chk.units) == 1
+
+
+def test_buildings_sit_on_the_build_grid() -> None:
+    chk = ChkMap(width=64, height=64, tileset=0)
+    cc = place_units_from_spec(chk, {"unit": "Terran Command Center", "tile_x": 16, "tile_y": 32})[0]
+    assert (cc.x, cc.y) == (16 * 32 + 64, 32 * 32 + 48)
+
+
+@pytest.mark.parametrize("side", ["west", "east", "north", "south"])
+def test_resources_leave_room_for_the_command_center(side: str) -> None:
+    added = place_base_resources(ChkMap(width=64, height=64), center_tile_x=30, center_tile_y=30, mineral_side=side)
+    boxes = []
+    for u in added:
+        w, h = TILE_SIZES[u.unit_type]
+        boxes.append(((u.x - w * 16) // 32, (u.y - h * 16) // 32, w, h))
+    for x, y, w, h in boxes:
+        assert x + w <= 27 or x >= 37 or y + h <= 27 or y >= 36
+    tiles = [(x + i, y + j) for x, y, w, h in boxes for i in range(w) for j in range(h)]
+    assert len(tiles) == len(set(tiles))
+
+
+def test_start_locations_are_distinct_for_8_players() -> None:
+    chk = ChkMap(width=64, height=64)
+    chk.ownr = [6] * 8 + [0] * 4
+    assert ensure_start_locations(chk) == 8
+    assert len({(u.x, u.y) for u in chk.units}) == 8
 
 
 def test_triggers_validation_and_micro_arena_men_elimination() -> None:

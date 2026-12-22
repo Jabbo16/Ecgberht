@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from .catalog import RESOURCE_UNIT_IDS, resolve_unit_id
+from .catalog import RESOURCE_UNIT_IDS, TILE_SIZES, resolve_unit_id
 from .chk import (
     UNIT_STATE_BURROW,
     UNIT_STATE_CLOAK,
@@ -15,11 +15,13 @@ from .chk import (
 )
 
 
-def _coords_to_pixels(spec: dict[str, Any]) -> tuple[int, int]:
+def _coords_to_pixels(spec: dict[str, Any], unit_id: int) -> tuple[int, int]:
+    """Center of the unit. For buildings and resources, (tile_x, tile_y) is the top-left tile."""
     if "x" in spec and "y" in spec:
         return int(spec["x"]), int(spec["y"])
     if "tile_x" in spec and "tile_y" in spec:
-        return int(float(spec["tile_x"]) * 32 + 16), int(float(spec["tile_y"]) * 32 + 16)
+        width, height = TILE_SIZES.get(unit_id, (1, 1))
+        return int(float(spec["tile_x"]) * 32 + width * 16), int(float(spec["tile_y"]) * 32 + height * 16)
     raise ValueError("Unit/formation spec must specify either (x, y) in pixels or (tile_x, tile_y) in build tiles")
 
 
@@ -124,7 +126,7 @@ def place_units_from_spec(chk_map: ChkMap, unit_spec: dict[str, Any]) -> list[Pl
     count = int(unit_spec.get("count", 1))
     if count < 1 or count > MAX_FORMATION_UNITS:
         raise ValueError(f"Unit count must be between 1 and {MAX_FORMATION_UNITS}, got {count}")
-    cx, cy = _coords_to_pixels(unit_spec)
+    cx, cy = _coords_to_pixels(unit_spec, uid)
     formation = str(unit_spec.get("formation", "grid"))
     spacing_px = int(unit_spec.get("spacing_px", 36))
 
