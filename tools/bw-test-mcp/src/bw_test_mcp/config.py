@@ -194,7 +194,8 @@ def discover_mise_java_home(repo_dir: Path) -> Path | None:
             continue
         installs = sorted(
             [p for p in base.iterdir() if p.is_dir()],
-            key=lambda p: (0 if "8." in p.name or "-8" in p.name else 1, p.name),
+            # Java 8 first, such as "8.0.442", "1.8.0" or "temurin-8.0.442", but not "18.0.2"
+            key=lambda p: (0 if re.match(r"(?:[a-z_]+-)*(?:1\.)?8(?!\d)", p.name) else 1, p.name),
         )
         for inst in installs:
             if (inst / "bin" / ("java.exe" if os.name == "nt" else "java")).exists():

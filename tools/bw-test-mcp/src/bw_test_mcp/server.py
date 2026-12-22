@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -287,11 +288,9 @@ def analyze_replay(
         raise FileNotFoundError(
             "screp.exe not found. Set SCREP_EXE env var, add screp to PATH, or call configure_environment."
         )
-    window = (
-        (int(window_start_frame), int(window_end_frame))
-        if window_start_frame is not None and window_end_frame is not None
-        else None
-    )
+    window = None
+    if window_start_frame is not None or window_end_frame is not None:
+        window = (window_start_frame or 0, sys.maxsize if window_end_frame is None else window_end_frame)
     return analyze_replay_file(
         screp_exe=screp,
         replay_path=Path(replay_path),
@@ -365,7 +364,7 @@ def list_basil_games(
     limit: int = 30,
 ) -> dict[str, Any]:
     """
-    List recent BASIL ladder games (last 1-7 days) for Ecgberht (or any bot) with winrates by race,
+    List recent BASIL ladder games (1-14 days before the bot's latest game) for Ecgberht (or any bot) with winrates by race,
     crash/timeout flags, opponent ratings, and gameHash IDs ready for replay download & analysis.
     """
     return _fetch_basil_games(
