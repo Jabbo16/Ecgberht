@@ -6,7 +6,7 @@ Designed to version Ecgberht test scenarios as human-readable JSON specs in Git 
 
 ## Key Capabilities
 
-- **Zero native dependencies:** Pure-Python MPQ v1 writer (uncompressed sectors accepted natively by StarCraft 1.16.1 `storm.dll`) and MPQ v1 reader (uncompressed, zlib, and PKWARE DCL explode for cloning existing `.scx`/`.scm` maps).
+- **Zero native dependencies:** Pure-Python MPQ v1 writer (sectors stored without compression) and MPQ v1 reader (uncompressed, zlib, and PKWARE DCL explode for cloning existing `.scx`/`.scm` maps).
 - **Strict 1.16.1 compatibility:** Emits `VER=205`, `TYPE=RAWB`, canonical `VCOD`, `STR ` (never Remastered-only `STRx`), `MTXM` + `TILE`, `PUPx`, `PTEx`, `MRGN`, `UNIT`, `FORC`, and `TRIG`.
 - **Git-versioned declarative specs (`specs/*.json`):** Each spec bundles `map` (terrain/presets/units/upgrades/triggers), `scenario` (execution config for `bw-test-mcp`), and `assertions` (automated E2E regression checks).
 - **Visual inspection without launching a GUI:** Built-in zero-dependency **SVG preview renderer** + inline **ASCII minimap**, plus an optional `open_map_in_editor` bridge for SCMDraft 2 / Chkdraft / scmJS.

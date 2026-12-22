@@ -364,15 +364,21 @@ def write_mpq_v1(files: dict[str, bytes]) -> bytes:
     """
     Build a StarCraft 1.16.1-compatible MPQ v1 archive containing `files`.
 
-    Uses uncompressed blocks (`MPQ_FILE_EXISTS` only — no `MPQ_FILE_SINGLE_UNIT`
-    and no modern multi-compression flags) so legacy `storm.dll` 1.16.1,
-    SCMDraft 2, Chkdraft, OpenBW, and StormLib all read it cleanly.
+    Files use the usual sector table (`MPQ_FILE_COMPRESS`), with each sector stored
+    as is, because OpenBW rejects files without that table.
     """
     ordered_items: list[tuple[str, bytes]] = list(files.items())
     if LISTFILE_NAME not in files:
         listfile_text = "\r\n".join(name.replace("/", "\\") for name in files) + "\r\n"
         ordered_items.append((LISTFILE_NAME, listfile_text.encode("latin-1", errors="replace")))
 
+    # OpenBW cannot read a file whose last sector is full, so use bigger sectors in that case
+    sector_shift = next(
+        shift
+        for shift in range(MPQ_SECTOR_SHIFT_DEFAULT, 32)
+        if all(not content or len(content) % (512 << shift) for _, content in ordered_items)
+    )
+    sector_size = 512 << sector_shift
     hash_count = _next_power_of_two(len(ordered_items) * 2, minimum=16)
     block_count = len(ordered_items)
 
@@ -386,9 +392,12 @@ def write_mpq_v1(files: dict[str, bytes]) -> bytes:
     for block_idx, (raw_name, content) in enumerate(ordered_items):
         norm_name = raw_name.replace("/", "\\")
         file_size = len(content)
-        block_entries.append((current_offset, file_size, file_size, MPQ_FILE_EXISTS))
-        payloads.extend(content)
-        current_offset += file_size
+        sector_starts = [*range(0, file_size, sector_size), file_size]
+        table_size = 4 * len(sector_starts)
+        blob = struct.pack(f"<{len(sector_starts)}I", *(table_size + s for s in sector_starts)) + content
+        block_entries.append((current_offset, len(blob), file_size, MPQ_FILE_EXISTS | MPQ_FILE_COMPRESS))
+        payloads.extend(blob)
+        current_offset += len(blob)
 
         start_slot = mpq_hash(norm_name, MPQ_HASH_TABLE_OFFSET) & (hash_count - 1)
         name_a = mpq_hash(norm_name, MPQ_HASH_NAME_A)
@@ -414,7 +423,7 @@ def write_mpq_v1(files: dict[str, bytes]) -> bytes:
         MPQ_HEADER_SIZE_V1,
         archive_size,
         MPQ_FORMAT_V1,
-        MPQ_SECTOR_SHIFT_DEFAULT,
+        sector_shift,
         hash_table_offset,
         block_table_offset,
         hash_count,

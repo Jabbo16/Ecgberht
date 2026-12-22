@@ -71,6 +71,13 @@ def test_mpq_encrypt_decrypt_roundtrip() -> None:
     assert mpq_decrypt(enc, key) == payload
 
 
+@pytest.mark.parametrize(("size", "sector_size"), [(0, 4096), (5000, 4096), (4096, 8192), (8192, 16384)])
+def test_writer_never_leaves_a_full_last_sector(size: int, sector_size: int) -> None:
+    reader = MpqReader(write_mpq_v1({SCENARIO_CHK_NAME: b"x" * size}))
+    assert reader.info.sector_size == sector_size
+    assert reader.read_file(SCENARIO_CHK_NAME) == b"x" * size
+
+
 def test_mpq_v1_writer_and_reader_roundtrip_legacy_flags(tmp_path: Path) -> None:
     chk_data = b"TYPE\x04\x00\x00\x00RAWB" + bytes(range(256)) * 40
     scx_path = tmp_path / "test_map.scx"
@@ -83,9 +90,7 @@ def test_mpq_v1_writer_and_reader_roundtrip_legacy_flags(tmp_path: Path) -> None
     assert reader.has_file("staredit/scenario.chk")
 
     flags = reader.get_file_flags(SCENARIO_CHK_NAME)
-    assert flags == MPQ_FILE_EXISTS
-    assert not (flags & MPQ_FILE_SINGLE_UNIT)
-    assert not (flags & MPQ_FILE_COMPRESS)
+    assert flags == MPQ_FILE_EXISTS | MPQ_FILE_COMPRESS
 
     assert read_scx_chk(scx_path) == chk_data
     assert reader.read_file("staredit\\wav\\ping.wav") == b"RIFF1234"

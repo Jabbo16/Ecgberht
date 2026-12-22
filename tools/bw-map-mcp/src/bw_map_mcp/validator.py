@@ -18,8 +18,6 @@ from .chk import (
     ChkMap,
 )
 from .mpq import (
-    MPQ_FILE_COMPRESS,
-    MPQ_FILE_IMPLODE,
     MPQ_FILE_SINGLE_UNIT,
     SCENARIO_CHK_NAME,
     MpqReader,
@@ -131,7 +129,6 @@ def _validate_mpq_container(scx_path: Path, errors: list[str]) -> dict[str, Any]
             "format_version": reader.info.format_version,
             "sector_size": reader.info.sector_size,
             "chk_flags": f"0x{flags:08X}",
-            "legacy_uncompressed": not bool(flags & (MPQ_FILE_COMPRESS | MPQ_FILE_IMPLODE | MPQ_FILE_SINGLE_UNIT)),
         }
         if reader.info.format_version != 0:
             errors.append(
