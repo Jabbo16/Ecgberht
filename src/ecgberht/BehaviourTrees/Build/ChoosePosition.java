@@ -463,15 +463,7 @@ public class ChoosePosition extends BrainAction {
                 }
 
                 // 1. BWEB Wall pieces (Barracks / Supply Depot) for non-proxy walling strategies
-                ecgberht.bweb.Wall activeWall = null;
-                if (!gameState.getStrat().proxy && (gameState.getStrat().wallNatural || gameState.getStrat().wallMain)) {
-                    if (gameState.getStrat().wallNatural) {
-                        activeWall = ecgberht.bweb.Wall.Walls.getNaturalWall();
-                    }
-                    if (activeWall == null && gameState.getStrat().wallMain) {
-                        activeWall = ecgberht.bweb.Wall.Walls.getMainWall();
-                    }
-                }
+                ecgberht.bweb.Wall activeWall = ecgberht.bweb.Wall.Walls.getActiveWall(gameState.getStrat());
 
                 if (activeWall != null && (gameState.chosenToBuild == UnitType.Terran_Barracks
                         || gameState.chosenToBuild == UnitType.Terran_Supply_Depot)) {

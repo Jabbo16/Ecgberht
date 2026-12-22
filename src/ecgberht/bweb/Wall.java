@@ -2,6 +2,7 @@ package ecgberht.bweb;
 
 import bwem.Area;
 import bwem.ChokePoint;
+import ecgberht.Strategy;
 import org.openbw.bwapi4j.Position;
 import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.type.UnitType;
@@ -40,6 +41,12 @@ public class Wall {
         return !large.isEmpty() || !medium.isEmpty() || !small.isEmpty();
     }
 
+    private boolean isStarted() {
+        for (TilePosition t : large.keySet()) if (BWEB.isUsed(t, 1, 1) != null) return true;
+        for (TilePosition t : medium.keySet()) if (BWEB.isUsed(t, 1, 1) != null) return true;
+        return false;
+    }
+
     public void setDoor(TilePosition door) { this.door = door; }
     public void setCentroid(Position centroid) { this.centroid = centroid; }
 
@@ -68,6 +75,13 @@ public class Wall {
         public static Wall getMainWall() { return mainWall; }
         public static Wall getNaturalWall() { return naturalWall; }
 
+        /** Wall that the strategy builds, or null. */
+        public static Wall getActiveWall(Strategy strat) {
+            if (strat == null || strat.proxy) return null;
+            if (strat.wallNatural && naturalWall != null) return naturalWall;
+            return strat.wallMain ? mainWall : null;
+        }
+
         public static Wall getClosestWall(TilePosition here) {
             Wall best = null;
             double distBest = Double.MAX_VALUE;
@@ -91,8 +105,11 @@ public class Wall {
         }
 
         public static boolean blocksOpening(TilePosition pos, UnitType type) {
+            if (allWalls.isEmpty()) return false;
             int width = type.tileWidth() + (type.canBuildAddon() ? 2 : 0);
+            Wall active = getActiveWall(ecgberht.Ecgberht.getGs().getStrat());
             for (Wall w : allWalls) {
+                if (w != active && !w.isStarted()) continue;
                 for (TilePosition t : w.opening) {
                     if (t.getX() >= pos.getX() && t.getX() < pos.getX() + width
                             && t.getY() >= pos.getY() && t.getY() < pos.getY() + type.tileHeight()) return true;
