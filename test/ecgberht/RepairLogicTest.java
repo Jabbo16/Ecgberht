@@ -35,4 +35,13 @@ public class RepairLogicTest {
         assertFalse(CheckBuildingFlames.shouldReleaseExcessBunkerRepairerAtZeroMinerals(5, true, 100, 0));
         assertTrue(CheckBuildingFlames.shouldReleaseExcessBunkerRepairerAtZeroMinerals(0, true, 40, 0));
     }
+
+    @Test
+    void bunkerRepairersStayForLateMassZealotAttack() {
+        // One recent attack came at 05:54
+        assertTrue(CheckBuildingFlames.shouldPrePositionBunkerRepair(true, false, 24 * 354));
+        assertFalse(CheckBuildingFlames.shouldPrePositionBunkerRepair(true, true, 24 * 354));
+        assertFalse(CheckBuildingFlames.shouldPrePositionBunkerRepair(true, false, 24 * 451));
+        assertFalse(CheckBuildingFlames.shouldPrePositionBunkerRepair(false, false, 24 * 200));
+    }
 }

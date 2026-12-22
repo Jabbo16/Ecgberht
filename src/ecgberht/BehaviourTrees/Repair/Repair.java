@@ -2,7 +2,6 @@ package ecgberht.BehaviourTrees.Repair;
 import ecgberht.brain.*;
 
 import ecgberht.GameState;
-import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
@@ -19,8 +18,7 @@ public class Repair extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            boolean cheesed = IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush
-                    && gameState.frameCount >= 24 * 60 * 2.2 && gameState.frameCount <= 24 * 60 * 5.5;
+            boolean cheesed = CheckBuildingFlames.isZealotRushRepairWindow(gameState.frameCount);
             boolean fastExpanding = gameState.getStrat().name.contains("GreedyFE") && Util.countBuildingAll(UnitType.Terran_Command_Center) == 2 && gameState.CCs.size() < 2 && gameState.firstExpand;
             boolean targetUndamaged = gameState.chosenUnitRepair.getHitPoints() >= gameState.chosenUnitRepair.maxHitPoints();
             boolean bunkerPrePosition = (cheesed || fastExpanding)

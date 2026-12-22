@@ -89,6 +89,17 @@ public class CheckBuildingFlames extends BrainAction {
         return isIdle || distToTargetPx > 96.0;
     }
 
+    static boolean isZealotRushRepairWindow(int frame) {
+        return shouldPrePositionBunkerRepair(
+                IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush,
+                IntelligenceAgency.enemyHasType(UnitType.Protoss_Cybernetics_Core), frame);
+    }
+
+    /** Pure mass-Zealot openings hit after 05:30, so repairers stay until 07:30 unless the enemy teched. */
+    public static boolean shouldPrePositionBunkerRepair(boolean zealotRush, boolean enemyHasCore, int frame) {
+        return zealotRush && frame >= 24 * 132 && frame <= 24 * (enemyHasCore ? 330 : 450);
+    }
+
     public CheckBuildingFlames(String name, GameState gh) {
         super(name, gh);
     }
@@ -354,8 +365,7 @@ public class CheckBuildingFlames extends BrainAction {
             repairAssignFrame.keySet().removeIf(id -> gameState.eco.repairerTask.keySet().stream().noneMatch(s -> s.getId() == id));
             failedRepairTargets.entrySet().removeIf(e -> frame >= e.getValue());
 
-            boolean cheesed = IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush
-                    && frame >= 24 * 60 * 2.2 && frame <= 24 * 60 * 5.5;
+            boolean cheesed = isZealotRushRepairWindow(frame);
             boolean fastExpanding = gameState.getStrat().name.contains("GreedyFE")
                     && Util.countBuildingAll(UnitType.Terran_Command_Center) == 2
                     && gameState.CCs.size() < 2 && gameState.firstExpand;
