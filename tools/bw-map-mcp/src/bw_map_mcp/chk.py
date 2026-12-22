@@ -746,6 +746,18 @@ class Trigger:
         return cls(conditions=conds, actions=acts, flags=flags, owners=owners)
 
 
+def _decode_map_string(raw: bytes) -> str:
+    """Reverse the encoding of `StringTable.to_bytes`, so cloned maps keep the same bytes."""
+    try:
+        text = raw.decode("utf-8")
+        text.encode("latin-1")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1")
+    except UnicodeEncodeError:
+        return text
+    return raw.decode("latin-1")
+
+
 class StringTable:
     """Classic StarCraft 1.16.1 `STR ` section (1-based string IDs, 16-bit offsets)."""
 
@@ -824,10 +836,7 @@ class StringTable:
             if total_decoded > MAX_DECODED_STRINGS_BYTES:
                 raise ValueError(f"STR section decoded content exceeds {MAX_DECODED_STRINGS_BYTES}-byte safety cap")
             raw_seg = data[off:end]
-            try:
-                strings.append(raw_seg.decode("utf-8"))
-            except UnicodeDecodeError:
-                strings.append(raw_seg.decode("latin-1"))
+            strings.append(_decode_map_string(raw_seg))
         return cls(strings)
 
 
