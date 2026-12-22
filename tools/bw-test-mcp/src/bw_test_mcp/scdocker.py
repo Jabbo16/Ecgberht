@@ -7,6 +7,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -79,17 +80,29 @@ def _run_linux(
     else:
         cmd = ["bash", "-l"]
     normalized = (script.replace("\r\n", "\n") + "\n").encode("utf-8")
-    proc = subprocess.run(
+    proc = subprocess.Popen(
         cmd,
-        input=normalized,
-        capture_output=True,
-        timeout=timeout,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=os.name != "nt",
     )
+    try:
+        stdout, stderr = proc.communicate(normalized, timeout=timeout)
+    except BaseException:
+        # Killing only bash would leave the programs it started running
+        if os.name != "nt":
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            proc.kill()
+        proc.communicate()
+        raise
     return subprocess.CompletedProcess(
-        args=proc.args,
+        args=cmd,
         returncode=proc.returncode,
-        stdout=(proc.stdout or b"").decode("utf-8", errors="replace"),
-        stderr=(proc.stderr or b"").decode("utf-8", errors="replace"),
+        stdout=stdout.decode("utf-8", errors="replace"),
+        stderr=stderr.decode("utf-8", errors="replace"),
     )
 
 
@@ -799,7 +812,16 @@ def _run_scdocker_attempt(
         + " ".join(shlex.quote(a) for a in args[1:])
     )
     t0 = time.time()
-    proc = _run_linux(cmd_str, wsl_distro=cfg.wsl_distro, timeout=int(timeout_seconds) + 120)
+    limit_seconds = int(timeout_seconds) + 120
+    try:
+        proc = _run_linux(cmd_str, wsl_distro=cfg.wsl_distro, timeout=limit_seconds)
+    except subprocess.TimeoutExpired:
+        _run_linux(
+            f"docker ps -aq --filter name={game_name} | xargs -r docker rm -f",
+            wsl_distro=cfg.wsl_distro,
+            timeout=60,
+        )
+        proc = subprocess.CompletedProcess(args, 124, "", f"scbw.play did not finish in {limit_seconds} s")
     wall_seconds = round(time.time() - t0, 2)
 
     (run_dir / "scbw.log").write_text(
@@ -1039,13 +1061,19 @@ def run_scdocker_batch(
         )
         return idx, res
 
+    def _run_one_safely(idx: int) -> tuple[int, dict[str, Any]]:
+        try:
+            return _run_one(idx)
+        except Exception as exc:  # One failed game must not lose the results of the others
+            return idx, {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
     if workers == 1:
         for i in range(games):
-            idx, res = _run_one(i)
+            idx, res = _run_one_safely(i)
             results[idx] = res
     else:
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            futs = [pool.submit(_run_one, i) for i in range(games)]
+            futs = [pool.submit(_run_one_safely, i) for i in range(games)]
             for fut in as_completed(futs):
                 idx, res = fut.result()
                 results[idx] = res
@@ -1085,6 +1113,7 @@ def run_scdocker_batch(
         compact_games.append(
             {
                 "game": i,
+                "error": r.get("error"),
                 "run_id": meta.get("run_id"),
                 "scdocker_game_name": meta.get("scdocker_game_name"),
                 "win": r.get("win"),
@@ -1115,8 +1144,10 @@ def run_scdocker_batch(
             }
         )
 
+    failed_games = sum(1 for r in results if r.get("ok") is False)
     return {
-        "ok": True,
+        "ok": failed_games == 0,
+        "failed_games": failed_games,
         "opponent_bot": opponent_bot,
         "scenario": scenario,
         "map": scbw_map_rel,

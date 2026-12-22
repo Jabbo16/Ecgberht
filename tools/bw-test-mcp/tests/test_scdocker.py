@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +89,63 @@ def test_analyze_local_scdocker_dir_with_trace(tmp_path: Path) -> None:
     assert out["start_strat"] == "ProxyEightRax"
     assert out["end_strat"] == "FullBio"
     assert out["cherryvis_summary"]["game_values"]["supplyBlockedFrames"] == 48
+
+
+@pytest.mark.parametrize("game_id", ['x"; touch pwned; "', "$(id)", "../runs", "a/b", ""])
+def test_analyze_rejects_game_ids_with_shell_or_path_characters(tmp_path: Path, game_id: str) -> None:
+    with pytest.raises(ValueError, match="Invalid game id"):
+        scdocker.analyze_scdocker_game(EnvConfig(repo_dir=tmp_path), game_id)
+
+
+def test_sync_quotes_bot_names_and_returns_the_full_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ai_dir = tmp_path / "bot" / "AI"
+    ai_dir.mkdir(parents=True)
+    entry = ai_dir / "$(id).dll"
+    entry.write_bytes(b"x")
+    bot = {"name": "Test $(id) Bot", "race": "Zerg", "ai_dir": str(ai_dir), "entry_file": str(entry)}
+    scripts: list[str] = []
+
+    def fake_run(script: str, **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        scripts.append(script)
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(scdocker, "_run_linux", fake_run)
+    monkeypatch.setattr(scdocker, "get_installed_bot", lambda _name: bot)
+    monkeypatch.setattr(scdocker, "resolve_map_for_scdocker", lambda *_a, **_k: (None, "sscait/(2)Benzene.scx"))
+
+    out = scdocker.sync_opponent_and_map_to_scdocker(
+        cfg=EnvConfig(repo_dir=tmp_path), opponent_bot="test", map_path="sscait/(2)Benzene.scx"
+    )
+    assert out["opponent_bot"] == "Test $(id) Bot"
+    assert "\"$SCBW_DIR\"/bots/'Test $(id) Bot'/AI/'$(id).dll'" in scripts[-1]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Process groups are POSIX only")
+def test_run_linux_timeout_kills_child_processes(tmp_path: Path) -> None:
+    marker = tmp_path / "marker"
+    with pytest.raises(subprocess.TimeoutExpired):
+        scdocker._run_linux(f"(sleep 1; touch '{marker}') & wait", timeout=0.2)
+    time.sleep(1.2)
+    assert not marker.exists()
+
+
+def test_batch_keeps_other_results_when_one_game_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scdocker, "sync_ecgberht_to_scdocker", lambda **_k: {})
+    monkeypatch.setattr(scdocker, "sync_opponent_and_map_to_scdocker", lambda **_k: {"scbw_map_rel": "a.scx"})
+    outcomes = iter([RuntimeError("no docker"), {"ok": True, "win": True, "meta": {}}])
+
+    def fake_match(**_kwargs: Any) -> dict[str, Any]:
+        outcome = next(outcomes)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(scdocker, "run_scdocker_match", fake_match)
+    out = run_scdocker_batch(cfg=EnvConfig(repo_dir=tmp_path), opponent_bot="test", games=2, parallel=1)
+    assert out["ok"] is False
+    assert out["failed_games"] == 1
+    assert out["wins"] == 1
+    assert "no docker" in out["games"][0]["error"]
 
 
 def test_to_wsl_path() -> None:
