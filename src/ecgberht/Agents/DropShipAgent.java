@@ -29,6 +29,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private static final int PATH_RECALC_FRAMES = 18;
     private static final int LANDING_SEARCH_TILES = 14;
     private static final double SAFE_LANDING_RADIUS_PX = 640.0;
+    private static final int NEAR_WORKERS_LANDING_FRAMES = 24 * 6;
     private static final int MAX_APPROACH_FRAMES = 24 * 20;
 
     public enum Role {
@@ -465,10 +466,11 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         if (actualFrame - lastLandingSearchFrame < 24) return;
         lastLandingSearchFrame = actualFrame;
         bwem.Area raidArea = getGs().bwem.getMap().getArea(raidPoint.toTilePosition());
-        Position landing = findLandingZone(raidPoint, myPos, raidArea, threatMap);
-        if (landing == null) return;
-        setTarget(landing);
         raidGoal = findLandingZone(raidPoint, raidPoint, raidArea, threatMap);
+        if (raidGoal == null) return;
+        // The ground nearest to the workers may be behind the Cannons, so after a while any safe ground will do
+        boolean stuck = actualFrame - approachStartFrame > NEAR_WORKERS_LANDING_FRAMES;
+        setTarget(stuck ? findLandingZone(raidPoint, myPos, raidArea, threatMap) : raidGoal);
     }
 
     private Position findLandingZone(Position anchor) {

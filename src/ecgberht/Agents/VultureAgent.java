@@ -661,7 +661,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
 
             boolean inDropRaidMode = actualFrame <= dropRaidUntilFrame
                     && dropRaidCenter != null
-                    && myPos.getDistance(dropRaidCenter) <= 520;
+                    && myPos.getDistance(dropRaidCenter) <= 640;
             if (actualFrame > dropRaidUntilFrame) {
                 dropRaidCenter = null;
             }
