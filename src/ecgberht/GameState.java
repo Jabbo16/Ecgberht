@@ -924,7 +924,7 @@ public class GameState {
             }
             startTile = CCs.values().iterator().next().getTilePosition();
             UnitType ccType = UnitType.Terran_Command_Center;
-            searchTile = mainChoke.getCenter().toTilePosition();
+            if (mainChoke != null) searchTile = mainChoke.getCenter().toTilePosition();
             dist = -1;
             while (dist <= -1) {
                 int ii = 0, jj = 0;
