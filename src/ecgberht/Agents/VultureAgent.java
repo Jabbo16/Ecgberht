@@ -72,6 +72,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private Position unstickTarget = null;
     private Position cachedProactiveMinePos = null;
     private int cachedProactiveMineFrame = -1000;
+    private int nextMineSearchFrame = 0;
     private static final double EXPANSION_MINE_SPACING_PX = 240;
     private static final double CHOKE_MINE_SPACING_PX = 112;
     private static final double MAX_MINE_SPOT_GROUND_THREAT = 28.0; // about 2 Dragoons in range
@@ -247,6 +248,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             }
             cachedProactiveMinePos = null;
         }
+        if (actualFrame < nextMineSearchFrame) return null;
 
         List<Position> candidates = new ArrayList<>();
         Position ourMainPos = (getGs().mainCC != null && getGs().mainCC.first != null)
@@ -304,9 +306,25 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         candidates.sort(java.util.Comparator.comparingDouble(p -> p.getDistance(sortFrom)));
         // Spread Vultures across top candidates and commit to the selected target
         int spread = Math.min(candidates.size(), 4);
-        cachedProactiveMinePos = candidates.get(Math.abs(unit.getId()) % spread);
-        cachedProactiveMineFrame = actualFrame;
-        return cachedProactiveMinePos;
+        for (int i = 0; i < spread; i++) {
+            Position spot = candidates.get((Math.abs(unit.getId()) + i) % spread);
+            if (!hasSafeSoloPath(threatMap, spot)) continue;
+            cachedProactiveMinePos = spot;
+            cachedProactiveMineFrame = actualFrame;
+            return spot;
+        }
+        nextMineSearchFrame = actualFrame + 48;
+        return null;
+    }
+
+    private boolean hasSafeSoloPath(ThreatMap threatMap, Position goal) {
+        if (threatMap == null) return true;
+        TilePosition s = threatMap.toTile(unit.getPosition());
+        TilePosition g = threatMap.toTile(goal);
+        ThreatMap.SafePathResult path = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
+        return VultureTactics.isRaidPathViable(path.reachable, path.totalThreat,
+                computePathPeakStaticThreat(threatMap, path), 1,
+                getGs().getPlayer().getUpgradeLevel(UpgradeType.Ion_Thrusters) > 0);
     }
 
     private boolean isMineSpotOpen(Position pos, ThreatMap threatMap, double spacing) {
