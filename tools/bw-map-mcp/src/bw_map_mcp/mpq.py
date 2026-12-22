@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import bz2
+import contextlib
 import struct
 import zlib
 from dataclasses import dataclass
@@ -658,14 +659,16 @@ def read_scx_chk(map_path: Path) -> bytes:
 
 
 def read_extra_files(map_path: Path) -> tuple[dict[str, bytes], int]:
-    """Files besides `scenario.chk`, such as sounds, and how many more have no known name."""
+    """Files besides `scenario.chk`, such as sounds, and how many more could not be read."""
     reader = MpqReader(read_bounded_bytes(map_path))
     files: dict[str, bytes] = {}
     for name in reader.list_files():
         if name.startswith("(") or name.replace("/", "\\").lower() == SCENARIO_CHK_NAME.lower():
             continue
         if reader.has_file(name):
-            files[name] = reader.read_file(name)
+            # shortcut: sounds with ADPCM compression are left out, add a decoder when a map needs them
+            with contextlib.suppress(OSError, ValueError, zlib.error):
+                files[name] = reader.read_file(name)
     internal = (SCENARIO_CHK_NAME, LISTFILE_NAME, "(attributes)", "(signature)")
     known = len({n.replace("/", "\\").lower() for n in files}) + sum(reader.has_file(n) for n in internal)
     return files, max(0, reader.count_files() - known)

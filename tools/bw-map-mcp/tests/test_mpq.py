@@ -43,6 +43,19 @@ def test_read_extra_files_returns_sounds_and_counts_unnamed_files(tmp_path: Path
     assert read_extra_files(unnamed) == ({}, 1)
 
 
+def test_read_extra_files_skips_files_it_cannot_unpack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scx = write_scx(tmp_path / "map.scx", b"chk", {"staredit\\wav\\a.wav": b"RIFF", "b.txt": b"text"})
+    original = MpqReader.read_file
+
+    def read_file(self: MpqReader, filename: str) -> bytes:
+        if filename.endswith(".wav"):
+            raise ValueError("Unsupported MPQ sector compression mask: 0x41")
+        return original(self, filename)
+
+    monkeypatch.setattr(MpqReader, "read_file", read_file)
+    assert read_extra_files(scx) == ({"b.txt": b"text"}, 1)
+
+
 def test_pkware_huffman_tables_have_exact_unique_symbol_counts() -> None:
     assert len(_PK_LIT_TREE) == 256
     assert len(_PK_LEN_TREE) == 16

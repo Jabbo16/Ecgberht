@@ -165,7 +165,8 @@ def _validate_and_write_scx(chk_map: ChkMap, dest: Path, src: Path) -> dict[str,
     validation = validate_chk_map(chk_map, scx_path=dest)
     if unnamed_count:
         validation["warnings"].append(
-            f"{unnamed_count} file(s) of the source map have no known name and were not copied."
+            f"{unnamed_count} file(s) of the source map were not copied, because their name is unknown "
+            "or their compression is not supported (common for sounds)."
         )
     return validation
 
