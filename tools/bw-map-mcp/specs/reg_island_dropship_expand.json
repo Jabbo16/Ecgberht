@@ -41,7 +41,7 @@
         "unit": "Terran Marine",
         "owner": 0,
         "count": 6,
-        "tile_x": 20,
+        "tile_x": 23,
         "tile_y": 32,
         "formation": "grid",
         "spacing_px": 32
@@ -52,7 +52,7 @@
         "unit": "Protoss Probe",
         "owner": 1,
         "count": 4,
-        "tile_x": 50,
+        "tile_x": 54,
         "tile_y": 32,
         "formation": "line",
         "spacing_px": 30

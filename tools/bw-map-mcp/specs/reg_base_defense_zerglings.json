@@ -43,7 +43,7 @@
         "owner": 0,
         "count": 3,
         "tile_x": 24,
-        "tile_y": 32,
+        "tile_y": 29,
         "formation": "line",
         "facing_tile_x": 50,
         "facing_tile_y": 32,

@@ -179,6 +179,9 @@ def validate_chk_map(chk_map: ChkMap, scx_path: Path | None = None) -> dict[str,
     if inactive_owners:
         warnings.append(f"Units belong to inactive player slots {inactive_owners}, so the game may not create them.")
 
+    if any(u.unit_type == MAP_REVEALER_UNIT_ID for u in chk_map.units):
+        warnings.append("Map Revealers hang bots that use BWAPI4J, such as Ecgberht. Set `reveal_map` to false.")
+
     if len(chk_map.units) > MAX_UNITS_1161:
         errors.append(f"Unit count {len(chk_map.units)} exceeds StarCraft 1.16.1 engine limit ({MAX_UNITS_1161}).")
     max_x, max_y = chk_map.width * 32, chk_map.height * 32

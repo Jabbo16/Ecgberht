@@ -8,7 +8,7 @@
     "tileset": "Badlands",
     "preset": "micro_arena",
     "preset_params": {
-      "reveal_map": true,
+      "reveal_map": false,
       "enemy_auto_attack": true,
       "enemy_attack_delay_seconds": 1,
       "end_on_elimination": true,

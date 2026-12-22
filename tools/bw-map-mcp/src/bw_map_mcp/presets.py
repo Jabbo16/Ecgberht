@@ -146,7 +146,7 @@ def apply_upgrades_and_tech(
 def _preset_micro_arena(chk_map: ChkMap, params: dict[str, Any]) -> None:
     p1_loc = chk_map.add_location("P1_Spawn", 14 * 32, 24 * 32, 26 * 32, 40 * 32)
     p2_loc = chk_map.add_location("P2_Spawn", 38 * 32, 24 * 32, 50 * 32, 40 * 32)
-    if params.get("reveal_map", True):
+    if params.get("reveal_map", False):
         place_map_revealers(chk_map, players=[0, 1], spacing_tiles=16)
     if params.get("enemy_auto_attack", True):
         chk_map.triggers.append(
