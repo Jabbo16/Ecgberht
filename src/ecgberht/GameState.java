@@ -1553,8 +1553,8 @@ public class GameState {
 
     void updateAttack() {
         try {
-            if (sqManager.squads.isEmpty() || (mil.defense && !getStrat().name.equals("ProxyBBS") && !getStrat().name.equals("ProxyEightRax")))
-                return;
+            if (sqManager.squads.isEmpty()) return;
+            boolean defendsHome = mil.defense && !getStrat().name.equals("ProxyBBS") && !getStrat().name.equals("ProxyEightRax");
             boolean needToAttack = needToAttack();
             if (ConfigManager.getConfig().ecgConfig.debugDisableAttack) needToAttack = false;
             Squad mainSquad = null;
@@ -1578,6 +1578,8 @@ public class GameState {
             for (Squad u : sqManager.squads.values()) {
                 if (u.members.isEmpty()) continue;
                 if (!canOverwriteSquadStatusWithAttack(u.status)) continue;
+                // During a defense, no new squad leaves, but the ones that are far away go on
+                if (defendsHome && u.status == Squad.Status.IDLE && !checkItWasAttacking(u)) continue;
                 if (!needToAttack && (getStrat().proxy || !checkItWasAttacking(u))) {
                     boolean hasActiveEnemies = u.hasActiveSimEnemies();
                     if (shouldResetAttackingSquadToIdle(

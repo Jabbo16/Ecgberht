@@ -361,6 +361,15 @@ public class BasilFixesTest {
     }
 
     @Test
+    void attackedBase_doesNotPutEverySquadInDefense() {
+        assertEquals(Squad.Status.ATTACK, Squad.inheritedStatus(Squad.Status.ATTACK, true, 100));
+        assertEquals(Squad.Status.REGROUP, Squad.inheritedStatus(Squad.Status.REGROUP, true, 100));
+        assertEquals(Squad.Status.DEFENSE, Squad.inheritedStatus(Squad.Status.DEFENSE, true, 100));
+        assertEquals(Squad.Status.DEFENSE, Squad.inheritedStatus(Squad.Status.DEFENSE, false, 12));
+        assertEquals(Squad.Status.IDLE, Squad.inheritedStatus(Squad.Status.DEFENSE, false, 36));
+    }
+
+    @Test
     void squadStatusHysteresis_preventsShortIdleAttackAndDefenseFlapping() {
         // ATTACK -> IDLE and ATTACK -> ADVANCE are held for ATTACK_MIN_HOLD_FRAMES
         assertEquals(Squad.Status.ATTACK,

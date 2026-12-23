@@ -82,7 +82,7 @@ public class Squad implements Comparable<Squad> {
             if (isArmyUnit(m.unit) && !getGs().mil.agents.containsKey(m.unit))
                 this.members.add(m);
         }
-        status = getGs().mil.defense ? Status.DEFENSE : Status.IDLE;
+        status = Status.IDLE;
         this.previousStatus = status;
         this.lastStatusChangeFrame = getGs().frameCount;
         if (getGs().mil.defendPosition != null)
@@ -133,18 +133,18 @@ public class Squad implements Comparable<Squad> {
         return squadSim != null && squadSim.enemies != null && !squadSim.enemies.isEmpty();
     }
 
+    /** SendDefenders picks the squads that defend, so the other ones keep their status while the base is attacked. */
+    static Status inheritedStatus(Status previous, boolean baseAttacked, int framesSinceChange) {
+        boolean defenseOver = previous == Status.DEFENSE && !baseAttacked
+                && framesSinceChange >= SquadMovement.DEFENSE_MIN_HOLD_FRAMES;
+        return defenseOver ? Status.IDLE : previous;
+    }
+
     public void inheritTemporalState(Squad prev) {
         if (prev == null) return;
         this.previousStatus = prev.status;
         this.lastStatusChangeFrame = prev.lastStatusChangeFrame;
-        int elapsed = getGs().frameCount - prev.lastStatusChangeFrame;
-        if (!getGs().mil.defense) {
-            if (prev.status != Status.DEFENSE) {
-                this.status = prev.status;
-            } else if (elapsed < SquadMovement.DEFENSE_MIN_HOLD_FRAMES) {
-                this.status = Status.DEFENSE;
-            }
-        }
+        this.status = inheritedStatus(prev.status, getGs().mil.defense, getGs().frameCount - prev.lastStatusChangeFrame);
         if (prev.attack != null && (this.status == Status.ATTACK || this.status == Status.ADVANCE || this.status == Status.DEFENSE)) {
             this.attack = prev.attack;
         }
@@ -393,7 +393,7 @@ public class Squad implements Comparable<Squad> {
                 members.size(),
                 squadSim != null && squadSim.enemies != null ? squadSim.enemies.size() : 0);
         Status resolved = SquadMovement.resolveStatusWithHysteresis(
-                previousStatus, desired, frame - lastStatusChangeFrame, getGs().mil.defense, urgentRetreat);
+                previousStatus, desired, frame - lastStatusChangeFrame, false, urgentRetreat); // The defenders returned above
         if (resolved != previousStatus) {
             lastStatusChangeFrame = frame;
             previousStatus = resolved;

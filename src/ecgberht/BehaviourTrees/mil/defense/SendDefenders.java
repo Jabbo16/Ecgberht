@@ -20,6 +20,8 @@ import java.util.TreeSet;
 
 public class SendDefenders extends BrainAction {
 
+    private static final double RECALL_RADIUS_PX = 1400.0;
+
     public SendDefenders(String name, GameState gh) {
         super(name, gh);
     }
@@ -30,7 +32,7 @@ public class SendDefenders extends BrainAction {
             boolean allAirCoveredByTurrets,
             boolean isCannonRush,
             double squadDistToDefensePos) {
-        if (airOnly && !isCannonRush && enemyInBaseCount <= 4 && allAirCoveredByTurrets && squadDistToDefensePos > 1400.0) {
+        if (airOnly && !isCannonRush && enemyInBaseCount <= 4 && allAirCoveredByTurrets && squadDistToDefensePos > RECALL_RADIUS_PX) {
             return false;
         }
         return true;
@@ -227,7 +229,7 @@ public class SendDefenders extends BrainAction {
                                 air_only, gameState.enemyInBase.size(), turretsCoveringAir, cannon_rush, d)) {
                             continue;
                         }
-                        if (!smallIncursion || d <= 1400) {
+                        if (!smallIncursion || d <= RECALL_RADIUS_PX) {
                             // Next to the SCVs, because a few marines alone die before the SCVs reach them
                             Position home = zerglings > 0 && !battleWin.first && gameState.learningManager.isNaughty()
                                     && sc != null ? gameState.getNearestCC(sc, false) : null;
@@ -246,6 +248,12 @@ public class SendDefenders extends BrainAction {
                     for (Squad sq : gameState.sqManager.squads.values()) {
                         if (sq.status == Status.DEFENSE
                                 && gameState.frameCount - sq.getLastStatusChangeFrame() < ecgberht.Util.SquadMovement.DEFENSE_MIN_HOLD_FRAMES) {
+                            continue;
+                        }
+                        // One worker does not call back the squads that fight far away
+                        Position sc = sq.getSquadCenter();
+                        if (sq.status != Status.DEFENSE && sc != null && gameState.mil.attackPosition != null
+                                && sc.getDistance(gameState.mil.attackPosition) > RECALL_RADIUS_PX) {
                             continue;
                         }
                         sq.setStatus(Status.IDLE, gameState.frameCount);
