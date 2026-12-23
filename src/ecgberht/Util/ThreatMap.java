@@ -29,7 +29,7 @@ public class ThreatMap {
     private static final int MOBILE_MEMORY_FRAMES = 24 * 12; // 12 seconds
     private static final int MAX_ASTAR_EXPANSIONS = 3500;
     private static final int MAX_ASTAR_EDGE_AIR_EXPANSIONS = 8000;
-    public static final int MAX_ASTAR_CALLS_PER_FRAME = 6;
+    public static final int MAX_ASTAR_CALLS_PER_FRAME = 10;
     static final int MAX_OLD_PATH_FRAMES = 48;
     public static final int PREDICTIVE_FLYER_FRAMES = 16; // ~0.67s lookahead for flyers with inertia
     public static final double CORNER_AVOID_MARGIN_PX = 256.0;
