@@ -15,22 +15,6 @@ import static org.junit.jupiter.api.Assertions.*;
 public class CoreAuditFixesTest {
 
     @Test
-    void strategyManagerUCB_neverReturnsNaNAndHandlesZeroWins() {
-        double unplayed = StrategyManager.computeUCB(0, 0, 10, 0.75);
-        assertEquals(0.85, unplayed, 1e-9);
-
-        // Even if totalGamesPlayed < sGamesPlayed (corrupt history), never NaN
-        double corruptTotal = StrategyManager.computeUCB(0, 3, 1, 0.75);
-        assertTrue(Double.isFinite(corruptTotal), "UCB must never be NaN or Infinite");
-        assertEquals(0.0, corruptTotal, 1e-9);
-
-        // Normal winning strategy beats losing strategy
-        double winner = StrategyManager.computeUCB(4, 1, 10, 0.75);
-        double loser = StrategyManager.computeUCB(1, 4, 10, 0.75);
-        assertTrue(winner > loser);
-    }
-
-    @Test
     void unitInfoExpectedRegen_isLinearNotQuadraticInFog() {
         // Zerg regen: 4/256 HP per frame -> after 256 frames, +4 HP
         int after256 = UnitInfo.computeExpectedHealth(true, 100, 50, 256);

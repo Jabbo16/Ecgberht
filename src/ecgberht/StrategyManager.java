@@ -104,15 +104,6 @@ public class StrategyManager {
         }
     }
 
-    public static double computeUCB(int wins, int losses, int totalGamesPlayed, double c) {
-        int sGamesPlayed = wins + losses;
-        if (sGamesPlayed <= 0) return 0.85;
-        double sWinRate = (double) wins / (double) sGamesPlayed;
-        double ratio = Math.max(1.0, (double) Math.max(totalGamesPlayed, sGamesPlayed) / (double) sGamesPlayed);
-        double ucbVal = c * Math.sqrt(Math.log(ratio));
-        return sWinRate + ucbVal;
-    }
-
     /**
      * Decide when a proxy rush (ProxyBBS / ProxyEightRax) has stalled and should transition to standard macro
      * instead of staying trapped without gas/tech/expansions until 08:00.
@@ -163,6 +154,16 @@ public class StrategyManager {
         return counts;
     }
 
+    private Strategy chooseTransition(List<String> validTransitions, double c) {
+        LearningManager lm = getGs().learningManager;
+        LearningManager.EnemyInfo ei = lm != null ? lm.getEnemyInfo() : null;
+        List<LearningManager.EnemyHistory.EnemyGame> recentHistory = lm != null ? lm.getEnemyHistory() : Collections.emptyList();
+        String best = selectBestStrategyName(
+                validTransitions, aggregateHistoryCounts(ei), recentHistory,
+                getGs().enemyRace, getGs().mapSize, false, c);
+        return best != null ? nameStrat.get(best) : null;
+    }
+
     void choose14CCTransition() {
         double C = 0.75;
         List<String> validTransitions;
@@ -179,15 +180,7 @@ public class StrategyManager {
                 validTransitions = Arrays.asList(FM.name, bGFE.name, bMFE.name);
                 break;
         }
-        LearningManager lm = getGs().learningManager;
-        LearningManager.EnemyInfo ei = lm != null ? lm.getEnemyInfo() : null;
-        List<LearningManager.EnemyHistory.EnemyGame> recentHistory = lm != null ? lm.getEnemyHistory() : Collections.emptyList();
-        Map<String, MutablePair<Integer, Integer>> aggregateCounts = aggregateHistoryCounts(ei);
-
-        String bestUCBStrategy = selectBestStrategyName(
-                validTransitions, aggregateCounts, recentHistory,
-                getGs().enemyRace, getGs().mapSize, false, C);
-        Strategy chosen = bestUCBStrategy != null ? nameStrat.get(bestUCBStrategy) : null;
+        Strategy chosen = chooseTransition(validTransitions, C);
         if (chosen == null) chosen = getGs().enemyRace == Race.Zerg ? bMFE : FM;
         Util.sendText("Transitioning from 14CC to " + chosen.name);
         strat = chosen;
@@ -253,27 +246,15 @@ public class StrategyManager {
     }
 
     void chooseProxyTransition() {
-        double C = 0.8;
-        int totalGamesPlayed = getGs().learningManager.getEnemyInfo().wins + getGs().learningManager.getEnemyInfo().losses;
         // Transitioning from Proxy into FullMech (0-3) or TwoPortWraith (0-1) starves production for 3+ minutes
         // (no gas, no home Barracks, no Factory). Keep valid transitions anchored in Bio/BioMech so existing
         // Barracks + Marines stay active while Factory/Tanks scale smoothly.
         List<String> validTransitions = getGs().enemyRace == Race.Zerg
                 ? new ArrayList<>(Arrays.asList(b.name, bM.name))
                 : new ArrayList<>(Arrays.asList(bM.name, bMFE.name));
-        String bestUCBStrategy = null;
-        double bestUCBStrategyVal = Double.NEGATIVE_INFINITY;
-        for (Map.Entry<String, MutablePair<Integer, Integer>> strat : strategies.entrySet()) {
-            if (!validTransitions.contains(strat.getKey())) continue;
-            double val = computeUCB(strat.getValue().first, strat.getValue().second, totalGamesPlayed, C);
-            if (val > bestUCBStrategyVal) {
-                bestUCBStrategy = strat.getKey();
-                bestUCBStrategyVal = val;
-            }
-        }
-        Strategy chosen = bestUCBStrategy != null ? nameStrat.get(bestUCBStrategy) : null;
+        Strategy chosen = chooseTransition(validTransitions, 0.8);
         if (chosen == null) chosen = b;
-        Util.sendText("Transitioning from Proxy to " + chosen.name + " with UCB: " + bestUCBStrategyVal);
+        Util.sendText("Transitioning from Proxy to " + chosen.name);
         strat = chosen;
         getGs().openingFinished = true;
         syncUnitTech();
