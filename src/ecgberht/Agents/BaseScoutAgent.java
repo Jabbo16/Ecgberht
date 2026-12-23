@@ -131,7 +131,7 @@ public class BaseScoutAgent extends Agent {
                 }
 
                 ecgberht.BaseManager.Garrison targetGarrison = bases.get(0);
-                if (getGs().getGame().getBWMap().isVisible(targetGarrison.tile) || myUnit.getDistance(targetGarrison.tile.toPosition()) < 300) {
+                if (getGs().getGame().getBWMap().isVisible(targetGarrison.tile)) {
                     targetGarrison.lastFrameVisible = getGs().frameCount;
                     if (bases.size() > 1) {
                         targetGarrison = bases.get(1);
