@@ -9,8 +9,6 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
@@ -72,18 +70,21 @@ public class LearningManager {
     }
 
     private <T> T readFirstExisting(Gson gson, String filename, Class<T> clazz) {
-        String[] paths = {"bwapi-data/read/" + filename, "bwapi-data/write/" + filename, "bwapi-data/AI/" + filename};
-        try {
-            for (String path : paths) {
-                if (Files.exists(Paths.get(path))) {
-                    try (FileReader reader = new FileReader(path)) {
-                        return gson.fromJson(reader, clazz);
-                    }
-                }
+        return readFirstValid(gson, clazz,
+                "bwapi-data/read/" + filename, "bwapi-data/write/" + filename, "bwapi-data/AI/" + filename);
+    }
+
+    /** Damaged or empty files do not stop the search in the next folder. */
+    static <T> T readFirstValid(Gson gson, Class<T> clazz, String... paths) {
+        for (String path : paths) {
+            if (!new File(path).exists()) continue;
+            try (FileReader reader = new FileReader(path)) {
+                T loaded = gson.fromJson(reader, clazz);
+                if (loaded != null) return loaded;
+            } catch (Exception e) {
+                System.err.println("readFirstValid " + path);
+                e.printStackTrace();
             }
-        } catch (Exception e) {
-            System.err.println("readFirstExisting " + filename);
-            e.printStackTrace();
         }
         return null;
     }

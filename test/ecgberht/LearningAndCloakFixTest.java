@@ -1,8 +1,14 @@
 package ecgberht;
 
+import com.google.gson.Gson;
 import ecgberht.BehaviourTrees.Upgrade.ChooseWraithCloak;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.openbw.bwapi4j.type.Race;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -54,6 +60,18 @@ public class LearningAndCloakFixTest {
         // Idempotent second call
         LearningManager.mergeEnemyHistory(ph, lh);
         assertEquals(2, ph.history.size());
+    }
+
+    @Test
+    void readFirstValid_skipsDamagedAndEmptyFiles(@TempDir Path dir) throws IOException {
+        String damaged = Files.write(dir.resolve("damaged.json"), "{\"wins\": 3, \"hist".getBytes()).toString();
+        String empty = Files.write(dir.resolve("empty.json"), new byte[0]).toString();
+        String good = Files.write(dir.resolve("good.json"), "{\"wins\": 7}".getBytes()).toString();
+        String missing = dir.resolve("missing.json").toString();
+
+        assertEquals(7, LearningManager.readFirstValid(
+                new Gson(), LearningManager.EnemyInfo.class, missing, damaged, empty, good).wins);
+        assertNull(LearningManager.readFirstValid(new Gson(), LearningManager.EnemyInfo.class, missing, damaged));
     }
 
     @Test
