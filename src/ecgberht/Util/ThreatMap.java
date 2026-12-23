@@ -30,6 +30,7 @@ public class ThreatMap {
     private static final int MAX_ASTAR_EXPANSIONS = 3500;
     private static final int MAX_ASTAR_EDGE_AIR_EXPANSIONS = 8000;
     public static final int MAX_ASTAR_CALLS_PER_FRAME = 6;
+    static final int MAX_OLD_PATH_FRAMES = 48;
     public static final int PREDICTIVE_FLYER_FRAMES = 16; // ~0.67s lookahead for flyers with inertia
     public static final double CORNER_AVOID_MARGIN_PX = 256.0;
     public static final int ESCAPE_360_STEPS = 12; // 30-degree steps across full 360 degrees
@@ -73,6 +74,11 @@ public class ThreatMap {
 
     public int getAstarCallsThisFrame() {
         return astarCallsThisFrame;
+    }
+
+    /** A null search did not run, because the frame had no searches left. A recent path to the same goal stays in use. */
+    public static boolean shouldReplacePath(SafePathResult searched, boolean goalChanged, int oldPathAge) {
+        return searched != null || goalChanged || oldPathAge > MAX_OLD_PATH_FRAMES;
     }
 
     public boolean tryConsumeAstarBudget() {

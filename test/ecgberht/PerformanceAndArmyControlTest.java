@@ -31,6 +31,20 @@ public class PerformanceAndArmyControlTest {
     }
 
     @Test
+    void recentPathToTheSameGoalStaysWhenTheFrameHasNoSearchesLeft() {
+        ThreatMap tm = new ThreatMap(32, 32);
+        tm.beginFrame(100);
+        ThreatMap.SafePathResult found = tm.findSafePath(1, 1, 20, 20, false, false, 0.0);
+        while (tm.tryConsumeAstarBudget()) ;
+        ThreatMap.SafePathResult notSearched = tm.findSafePath(1, 1, 20, 20, false, false, 0.0);
+
+        assertTrue(ThreatMap.shouldReplacePath(found, false, 24));
+        assertFalse(ThreatMap.shouldReplacePath(notSearched, false, 24));
+        assertTrue(ThreatMap.shouldReplacePath(notSearched, true, 24), "The old path leads to another goal");
+        assertTrue(ThreatMap.shouldReplacePath(notSearched, false, 1000), "The old path may start far from the unit");
+    }
+
+    @Test
     void cachedSimEnemy_survivesFogWhenTrackedInMemoryWithValidPosition() {
         // Fogged static defense / burrowed / sieged tank remain valid indefinitely while tracked + valid pos
         assertTrue(SimulationTheory.isCachedEnemyStillValid(true, true, true, false, false, 500));

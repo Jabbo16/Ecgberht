@@ -47,6 +47,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
     private int lastPathFrame = -100;
     private int lastGoalEvalFrame = -100;
     private ThreatMap.SafePathResult cachedHomePath = null;
+    private Position cachedHomeGoal = null;
     private int lastHomePathFrame = -100;
 
     public WraithAgent(Unit unit, String name) {
@@ -180,9 +181,12 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     && (cachedPath == null || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES)) {
                 TilePosition startTile = threatMap.toTile(myPos);
                 TilePosition goalTile = threatMap.toTile(cachedGoal);
-                cachedPath = threatMap.findSafePath(startTile.getX(), startTile.getY(),
+                ThreatMap.SafePathResult path = threatMap.findSafePath(startTile.getX(), startTile.getY(),
                         goalTile.getX(), goalTile.getY(), true, safelyCloaked, 5.0, true);
-                lastPathFrame = actualFrame;
+                if (ThreatMap.shouldReplacePath(path, false, actualFrame - lastPathFrame)) {
+                    cachedPath = path;
+                    lastPathFrame = actualFrame;
+                }
             }
             Position raidGoal = cachedGoal;
             Position homeRepairPos = getHomeRepairPosition();
@@ -416,8 +420,13 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             if (cachedHomePath == null || actualFrame - lastHomePathFrame >= PATH_RECALC_FRAMES) {
                 TilePosition s = threatMap.toTile(myPos);
                 TilePosition g = threatMap.toTile(home);
-                cachedHomePath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), true, safelyCloaked, 5.5, true);
-                lastHomePathFrame = actualFrame;
+                ThreatMap.SafePathResult path = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), true, safelyCloaked, 5.5, true);
+                boolean homeChanged = cachedHomeGoal == null || cachedHomeGoal.getApproxDistance(home) > 160;
+                if (ThreatMap.shouldReplacePath(path, homeChanged, actualFrame - lastHomePathFrame)) {
+                    cachedHomePath = path;
+                    cachedHomeGoal = home;
+                    lastHomePathFrame = actualFrame;
+                }
             }
             Position wp = cachedHomePath != null ? cachedHomePath.getLookaheadWaypoint(myPos, 7) : null;
             if (wp != null) {

@@ -334,9 +334,12 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
             if (cachedPath == null || goalChanged || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
                 TilePosition s = threatMap.toTile(myPos);
                 TilePosition g = threatMap.toTile(goal);
-                cachedPath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), true, false, 5.0, preferEdges);
-                cachedGoal = goal;
-                lastPathFrame = actualFrame;
+                ThreatMap.SafePathResult path = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), true, false, 5.0, preferEdges);
+                if (ThreatMap.shouldReplacePath(path, goalChanged, actualFrame - lastPathFrame)) {
+                    cachedPath = path;
+                    cachedGoal = goal;
+                    lastPathFrame = actualFrame;
+                }
             }
             if (cachedPath != null && cachedPath.reachable) {
                 Position wp = cachedPath.getLookaheadWaypoint(myPos, 5);

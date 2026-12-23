@@ -610,15 +610,16 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             clearEdgeRoute();
             legGoal = goal;
         }
-        if (cachedPath == null
-                || cachedGoal == null
-                || cachedGoal.getApproxDistance(legGoal) > 120
-                || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
+        boolean goalChanged = cachedGoal == null || cachedGoal.getApproxDistance(legGoal) > 120;
+        if (cachedPath == null || goalChanged || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
             TilePosition s = threatMap.toTile(myPos);
             TilePosition g = threatMap.toTile(legGoal);
-            cachedPath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), true, false, 8.0, true);
-            cachedGoal = legGoal;
-            lastPathFrame = actualFrame;
+            ThreatMap.SafePathResult path = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), true, false, 8.0, true);
+            if (ThreatMap.shouldReplacePath(path, goalChanged, actualFrame - lastPathFrame)) {
+                cachedPath = path;
+                cachedGoal = legGoal;
+                lastPathFrame = actualFrame;
+            }
         }
         if (cachedPath != null && cachedPath.reachable) {
             Position wp = cachedPath.getLookaheadWaypoint(myPos, 7);

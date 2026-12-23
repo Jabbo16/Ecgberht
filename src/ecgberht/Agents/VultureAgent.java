@@ -61,6 +61,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private int lastPathFrame = -100;
     private int lastGoalEvalFrame = -100;
     private ThreatMap.SafePathResult cachedHomePath = null;
+    private Position cachedHomeGoal = null;
     private int lastHomePathFrame = -100;
     private ThreatMap.SafePathResult cachedScoutPath = null;
     private Position cachedScoutGoal = null;
@@ -709,10 +710,13 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     if (cachedPath == null || goalChanged || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
                         TilePosition s = threatMap.toTile(myPos);
                         TilePosition g = threatMap.toTile(raidGoal);
-                        cachedPath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
-                        cachedGoal = raidGoal;
-                        cachedPathPeakStatic = computePathPeakStaticThreat(threatMap, cachedPath);
-                        lastPathFrame = actualFrame;
+                        ThreatMap.SafePathResult path = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
+                        if (ThreatMap.shouldReplacePath(path, goalChanged, actualFrame - lastPathFrame)) {
+                            cachedPath = path;
+                            cachedGoal = raidGoal;
+                            cachedPathPeakStatic = computePathPeakStaticThreat(threatMap, path);
+                            lastPathFrame = actualFrame;
+                        }
                     }
                 }
             } else {
@@ -725,9 +729,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                         && (cachedPath == null || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES)) {
                     TilePosition s = threatMap.toTile(myPos);
                     TilePosition g = threatMap.toTile(cachedGoal);
-                    cachedPath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
-                    cachedPathPeakStatic = computePathPeakStaticThreat(threatMap, cachedPath);
-                    lastPathFrame = actualFrame;
+                    ThreatMap.SafePathResult path = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
+                    if (ThreatMap.shouldReplacePath(path, false, actualFrame - lastPathFrame)) {
+                        cachedPath = path;
+                        cachedPathPeakStatic = computePathPeakStaticThreat(threatMap, path);
+                        lastPathFrame = actualFrame;
+                    }
                 }
                 raidGoal = cachedGoal;
             }
@@ -1189,15 +1196,22 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             }
             if (searchesSpent && cachedGoal != null) return;
         }
-        cachedGoal = Util.chooseAttackPosition(unit.getPosition(), false);
-        cachedPath = null;
-        cachedPathPeakStatic = 0.0;
+        Position goal = Util.chooseAttackPosition(unit.getPosition(), false);
+        boolean goalChanged = goal == null || cachedGoal == null || cachedGoal.getApproxDistance(goal) > 160;
+        cachedGoal = goal;
+        if (goalChanged) {
+            cachedPath = null;
+            cachedPathPeakStatic = 0.0;
+        }
         if (cachedGoal != null && threatMap != null) {
             TilePosition s = threatMap.toTile(unit.getPosition());
             TilePosition g = threatMap.toTile(cachedGoal);
-            cachedPath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 4.0);
-            cachedPathPeakStatic = computePathPeakStaticThreat(threatMap, cachedPath);
-            lastPathFrame = actualFrame;
+            ThreatMap.SafePathResult path = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 4.0);
+            if (ThreatMap.shouldReplacePath(path, goalChanged, actualFrame - lastPathFrame)) {
+                cachedPath = path;
+                cachedPathPeakStatic = computePathPeakStaticThreat(threatMap, path);
+                lastPathFrame = actualFrame;
+            }
         }
     }
 
@@ -1375,8 +1389,13 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             if (cachedHomePath == null || actualFrame - lastHomePathFrame >= PATH_RECALC_FRAMES) {
                 TilePosition s = threatMap.toTile(unit.getPosition());
                 TilePosition g = threatMap.toTile(home);
-                cachedHomePath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 6.0);
-                lastHomePathFrame = actualFrame;
+                ThreatMap.SafePathResult path = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 6.0);
+                boolean homeChanged = cachedHomeGoal == null || cachedHomeGoal.getApproxDistance(home) > 160;
+                if (ThreatMap.shouldReplacePath(path, homeChanged, actualFrame - lastHomePathFrame)) {
+                    cachedHomePath = path;
+                    cachedHomeGoal = home;
+                    lastHomePathFrame = actualFrame;
+                }
             }
             Position wp = cachedHomePath != null ? cachedHomePath.getLookaheadWaypoint(unit.getPosition(), 6) : null;
             if (wp != null) {
@@ -1594,9 +1613,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             if (cachedScoutPath == null || scoutGoalChanged || actualFrame - lastScoutPathFrame >= PATH_RECALC_FRAMES) {
                 TilePosition s = threatMap.toTile(unit.getPosition());
                 TilePosition g = threatMap.toTile(targetPos);
-                cachedScoutPath = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
-                cachedScoutGoal = targetPos;
-                lastScoutPathFrame = actualFrame;
+                ThreatMap.SafePathResult path = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
+                if (ThreatMap.shouldReplacePath(path, scoutGoalChanged, actualFrame - lastScoutPathFrame)) {
+                    cachedScoutPath = path;
+                    cachedScoutGoal = targetPos;
+                    lastScoutPathFrame = actualFrame;
+                }
             }
             Position wp = cachedScoutPath != null ? cachedScoutPath.getLookaheadWaypoint(unit.getPosition(), 6) : null;
             if (wp != null && wp.getApproxDistance(unit.getPosition()) > 48) {
