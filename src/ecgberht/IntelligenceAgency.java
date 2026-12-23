@@ -2,6 +2,8 @@ package ecgberht;
 
 import bwem.Base;
 import bwem.Mineral;
+import ecgberht.BehaviourTrees.Repair.CheckBuildingFlames;
+import ecgberht.BehaviourTrees.Repair.ChooseRepairer;
 import ecgberht.Strategies.*;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
@@ -15,6 +17,7 @@ import org.openbw.bwapi4j.unit.*;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static ecgberht.Ecgberht.getGs;
 
@@ -32,6 +35,9 @@ public class IntelligenceAgency {
     private static Map<UnitType, Integer> mainEnemyUnitTypeAmount;
     private static Map<Unit, UnitType> trackedMainEnemyUnits;
     private static boolean cloakedThreats = false;
+    private static final int DEFEND_NATURAL_SIM_FRAMES = 24 * 10;
+    /** Distance that a Marine walks in the simulated time. */
+    private static final int DEFENDER_REACH_PX = 4 * DEFEND_NATURAL_SIM_FRAMES;
 
     private static int getNumEnemyWorkers() {
         return enemyWorkers.size();
@@ -403,11 +409,51 @@ public class IntelligenceAgency {
             boolean isCompleted,
             int remainingBuildTime,
             int totalBuildTime,
-            boolean underImmediateThreat) {
-        if (!isNaturalCC || isCompleted) {
+            boolean canDefend) {
+        if (!isNaturalCC || isCompleted || canDefend) {
             return false;
         }
-        return underImmediateThreat || (totalBuildTime > 0 && remainingBuildTime > (totalBuildTime * 35L) / 100L);
+        // GameState.cancelDyingThings still refunds a CC that is about to die
+        return totalBuildTime > 0 && remainingBuildTime > (totalBuildTime * 35L) / 100L;
+    }
+
+    /**
+     * Simulates our squads, the manned Bunkers and the SCVs that would repair them against the enemies in our base.
+     */
+    private static boolean canDefendNatural(GameState gs) {
+        Set<UnitInfo> invaders = gs.enemyInBase.stream().filter(u -> u.visible)
+                .collect(Collectors.toCollection(TreeSet::new));
+        if (invaders.isEmpty()) return !gs.tech.DBs.isEmpty();
+        // The simulation counts a fight that nobody reaches as a win
+        Set<UnitInfo> friends = gs.sqManager.squads.values().stream().flatMap(s -> s.members.stream())
+                .filter(u -> invaders.stream().anyMatch(i -> u.getDistance(i) <= DEFENDER_REACH_PX))
+                .collect(Collectors.toCollection(TreeSet::new));
+        boolean bunker = false;
+        for (Entry<Bunker, Set<UnitInfo>> e : gs.tech.DBs.entrySet()) {
+            UnitInfo bunkerInfo = gs.unitStorage.getAllyUnits().get(e.getKey());
+            // shortcut: the simulator gives every Bunker 4 Marines, replace it if half-empty Bunkers lose too often
+            if (bunkerInfo == null || e.getValue().isEmpty()) continue;
+            bunker = true;
+            friends.removeAll(e.getValue());
+            friends.add(bunkerInfo);
+            friends.addAll(getLikelyRepairers(gs, e.getKey()));
+        }
+        MutablePair<Boolean, Boolean> battle = gs.sim.simulateDefenseBattle(
+                friends, invaders, DEFEND_NATURAL_SIM_FRAMES, bunker);
+        return battle.first && !battle.second;
+    }
+
+    private static List<UnitInfo> getLikelyRepairers(GameState gs, Bunker bunker) {
+        int repairers = CheckBuildingFlames.computeDesiredRepairers(true, false, false,
+                bunker.getHitPoints(), bunker.maxHitPoints(), true, true, true);
+        return Stream.of(gs.eco.repairerTask.keySet(), gs.workerIdle, gs.eco.workerMining.keySet())
+                .flatMap(Set::stream)
+                .filter(w -> w.exists() && w.getDistance(bunker) <= ChooseRepairer.URGENT_REPAIR_RADIUS_PX)
+                .sorted(Comparator.comparingDouble(w -> w.getDistance(bunker)))
+                .limit(repairers)
+                .map(w -> gs.unitStorage.getAllyUnits().get(w))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
     }
 
     private static boolean isNaturalTile(GameState gs, TilePosition tile) {
@@ -430,9 +476,10 @@ public class IntelligenceAgency {
      * and cancels an in-progress natural Command Center when {@link #shouldCancelNaturalCCOnRushAbort}
      * returns true.
      */
-    public static void cleanupAbortedNaturalCommandCenter(boolean underImmediateThreat) {
+    public static void cleanupAbortedNaturalCommandCenter() {
         GameState gs = getGs();
         if (gs == null) return;
+        boolean canDefend = canDefendNatural(gs);
 
         boolean removedBuild = false;
         if (gs.eco != null && gs.eco.workerBuild != null) {
@@ -469,7 +516,7 @@ public class IntelligenceAgency {
                         b.isCompleted(),
                         b.getRemainingBuildTime(),
                         totalCCBuildTime,
-                        underImmediateThreat)) {
+                        canDefend)) {
                     b.cancelConstruction();
                     gs.lastCancelledCCFrame = gs.frameCount;
                     cancelledCC = true;
@@ -500,7 +547,7 @@ public class IntelligenceAgency {
                         b.isCompleted(),
                         b.getRemainingBuildTime(),
                         totalCCBuildTime,
-                        underImmediateThreat)) {
+                        canDefend)) {
                     b.cancelConstruction();
                     gs.lastCancelledCCFrame = gs.frameCount;
                     cancelledCC = true;
@@ -545,8 +592,7 @@ public class IntelligenceAgency {
             String strat = getGs().getStrat().name;
             if (strat.contains("GreedyFE") || strat.equals("14CC") || strat.equals("OneRaxFE")) {
                 getGs().openingFinished = true;
-                boolean underImmediateThreat = getGs().mil.defense || countEnemyZerglingsNearOurBase() > 0;
-                cleanupAbortedNaturalCommandCenter(underImmediateThreat);
+                cleanupAbortedNaturalCommandCenter();
                 Util.sendText("Aborting opening " + strat + " to FullBio due to early pool");
                 getGs().setStrat(new FullBio());
                 getGs().mil.defendPosition = getRushDefenseAnchor();
@@ -601,8 +647,7 @@ public class IntelligenceAgency {
         String pivot = chooseAntiZealotRushStrategyName(strat);
         if ("BioMech".equals(pivot)) {
             getGs().openingFinished = true;
-            boolean underImmediateThreat = getGs().mil.defense || !getGs().enemyInBase.isEmpty();
-            cleanupAbortedNaturalCommandCenter(underImmediateThreat);
+            cleanupAbortedNaturalCommandCenter();
             Util.sendText("Aborting opening " + strat + " to BioMech due to " + rush);
             getGs().setStrat(new BioMech());
             getGs().mil.defendPosition = getRushDefenseAnchor();

@@ -11,6 +11,8 @@ import org.openbw.bwapi4j.unit.Worker;
 
 public class ChooseRepairer extends BrainAction {
 
+    public static final int URGENT_REPAIR_RADIUS_PX = 1200;
+
     public ChooseRepairer(String name, GameState gh) {
         super(name, gh);
     }
@@ -28,7 +30,7 @@ public class ChooseRepairer extends BrainAction {
             org.openbw.bwapi4j.TilePosition chosenTile = gameState.chosenUnitRepair.getTilePosition();
             boolean urgentBuilding = gameState.chosenUnitRepair instanceof org.openbw.bwapi4j.unit.Bunker
                     || gameState.chosenUnitRepair instanceof org.openbw.bwapi4j.unit.CommandCenter;
-            int maxDistPx = urgentBuilding ? 1200 : 900;
+            int maxDistPx = urgentBuilding ? URGENT_REPAIR_RADIUS_PX : 900;
             int frame = gameState.frameCount;
             for (Worker u : gameState.workerIdle) {
                 if (u == null || !u.exists() || u.getLastCommandFrame() == frame) continue;

@@ -123,13 +123,13 @@ public class EarlyRushAndOpeningGuardTest {
     }
 
     @Test
-    void shouldCancelNaturalCCOnRushAbort_respectsCompletionProgressAndThreat() {
+    void shouldCancelNaturalCCOnRushAbort_onlyWhenUndefendedAndFarFromDone() {
         int total = 1800; // Terran Command Center build time
         int thirtyFivePct = (total * 35) / 100; // 630
 
-        assertFalse(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(false, false, 1500, total, true));
-        assertFalse(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(true, true, 0, total, true));
-        assertTrue(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(true, false, 100, total, true));
+        assertFalse(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(false, false, 1500, total, false));
+        assertFalse(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(true, true, 0, total, false));
+        assertFalse(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(true, false, 1500, total, true));
         assertTrue(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(true, false, thirtyFivePct + 1, total, false));
         assertFalse(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(true, false, thirtyFivePct, total, false));
         assertFalse(IntelligenceAgency.shouldCancelNaturalCCOnRushAbort(true, false, 0, 0, false));

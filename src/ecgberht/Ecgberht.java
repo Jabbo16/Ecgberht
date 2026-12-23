@@ -255,8 +255,7 @@ public class Ecgberht implements BWEventListener {
                 ecgberht.Openings.OpeningSnapshot snap = gs.buildOpeningSnapshot();
                 if (ecgberht.Openings.OpeningExecutor.shouldAbortOpening(plan, snap)) {
                     gs.openingFinished = true;
-                    boolean underImmediateThreat = snap.underRealAttack || snap.naturalThreatened || !gs.enemyInBase.isEmpty();
-                    IntelligenceAgency.cleanupAbortedNaturalCommandCenter(underImmediateThreat);
+                    IntelligenceAgency.cleanupAbortedNaturalCommandCenter();
                     Strategy pivot = gs.enemyRace == Race.Zerg ? new FullBio() : new BioMech();
                     pivot.bunker = true;
                     Util.sendText("Aborting opening " + gs.getStrat().name + " to " + pivot.name + " due to pressure");
