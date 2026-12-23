@@ -41,6 +41,21 @@ public class SendDefenders extends BrainAction {
         return Math.max(6, (zerglings * 3 + 1) / 2);
     }
 
+    /** The attacked SCV defends itself, unless it has a task such as a building. */
+    private void hitBack(UnitInfo invader) {
+        if (gameState.frameCount - invader.lastAttackFrame >= CheckPerimeter.WORKER_ATTACK_MEMORY_FRAMES
+                || !(invader.unit.getOrderTarget() instanceof Worker)) return;
+        Worker attacked = (Worker) invader.unit.getOrderTarget();
+        MineralPatch mineral = gameState.eco.workerMining.remove(attacked);
+        if (mineral != null) {
+            gameState.eco.mining--;
+            gameState.eco.mineralsAssigned.computeIfPresent(mineral, (m, miners) -> miners - 1);
+        } else if (!gameState.workerIdle.remove(attacked)) {
+            return;
+        }
+        gameState.eco.workerDefenders.put(attacked, null);
+    }
+
     private boolean areAllInvadersCoveredByTurrets() {
         if (gameState.tech.Ts.isEmpty() || gameState.enemyInBase.isEmpty()) return false;
         for (UnitInfo inv : gameState.enemyInBase) {
@@ -89,11 +104,11 @@ public class SendDefenders extends BrainAction {
             UnitInfo singleInvader = gameState.enemyInBase.size() == 1 ? gameState.enemyInBase.iterator().next() : null;
             boolean singleScoutWorker = singleInvader != null && singleInvader.unitType != null && singleInvader.unitType.isWorker();
             if (singleScoutWorker) {
-                // Two SCVs kill an attacking worker before it kills one of ours
-                defenders = CheckPerimeter.attackedRecently(singleInvader.lastAttackFrame, gameState.frameCount) ? 2 : 1;
+                defenders = 1;
+                hitBack(singleInvader);
             }
             MutablePair<Boolean, Boolean> battleWin = new MutablePair<>(true, false);
-            if (!singleScoutWorker &&IntelligenceAgency.enemyIsRushing()) {
+            if (!singleScoutWorker && IntelligenceAgency.enemyIsRushing()) {
                 if (gameState.enemyInBase.size() + friends.size() < 40) {
                     battleWin = gameState.sim.simulateDefenseBattle(friends, gameState.enemyInBase, 150, bunker);
                 }

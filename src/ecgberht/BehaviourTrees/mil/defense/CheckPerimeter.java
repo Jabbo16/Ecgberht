@@ -26,12 +26,15 @@ public class CheckPerimeter extends BrainAction {
     }
 
     /** Defending against a lone scout calls the proxy squads home and stops the rush. */
-    public static boolean shouldIgnoreScout(boolean proxy, int enemiesInBase, boolean isWorker, boolean attacksOurBase) {
-        return proxy && enemiesInBase == 1 && isWorker && !attacksOurBase;
+    public static boolean shouldIgnoreScout(boolean proxy, int enemiesInBase, boolean isWorker, int lastAttackFrame,
+                                            boolean fightsInOurBase) {
+        boolean attackedBefore = lastAttackFrame > 0;
+        return enemiesInBase == 1 && isWorker && !fightsInOurBase && (proxy || attackedBefore);
     }
 
-    public static boolean attackedRecently(int lastAttackFrame, int frame) {
-        return frame - lastAttackFrame < WORKER_ATTACK_MEMORY_FRAMES;
+    /** Workers stand still between two hits, so a moving one has left the fight. */
+    public static boolean isFighting(boolean moving, int lastAttackFrame, int frame) {
+        return !moving && frame - lastAttackFrame < WORKER_ATTACK_MEMORY_FRAMES;
     }
 
     @Override
@@ -121,10 +124,10 @@ public class CheckPerimeter extends BrainAction {
             if (!gameState.enemyInBase.isEmpty()) {
                 UnitInfo invader = gameState.enemyInBase.iterator().next();
                 // Miners do not cross the map to help the builder of a proxy
-                boolean attacksOurBase = attackedRecently(invader.lastAttackFrame, gameState.frameCount)
-                        && Util.isInOurBases(invader);
+                boolean fightsInOurBase = invader.unit instanceof MobileUnit && Util.isInOurBases(invader)
+                        && isFighting(((MobileUnit) invader.unit).isMoving(), invader.lastAttackFrame, gameState.frameCount);
                 if (shouldIgnoreScout(gameState.getStrat().proxy, gameState.enemyInBase.size(),
-                        invader.unitType.isWorker(), attacksOurBase)) {
+                        invader.unitType.isWorker(), invader.lastAttackFrame, fightsInOurBase)) {
                     gameState.enemyInBase.clear();
                 }
             }
