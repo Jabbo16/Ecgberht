@@ -11,6 +11,9 @@ import org.openbw.bwapi4j.TilePosition;
 import org.openbw.bwapi4j.type.Race;
 import org.openbw.bwapi4j.type.UnitType;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 public class BasilFixesTest {
@@ -18,6 +21,14 @@ public class BasilFixesTest {
     @AfterEach
     void cleanup() {
         BuildingMap.resetStaticState();
+    }
+
+    @Test
+    void longWalkToAProxyDoesNotCountAsTimeStuckAtTheSite() {
+        Map<Integer, Integer> firstAttempts = new HashMap<>();
+        int arrival = 24 * 76;
+        assertFalse(Build.shouldAbortBuild(1, Build.framesAtSite(firstAttempts, 7, arrival), 126.0, false));
+        assertTrue(Build.shouldAbortBuild(1, Build.framesAtSite(firstAttempts, 7, arrival + 24 * 25), 126.0, false));
     }
 
     @Test

@@ -32,6 +32,7 @@ public class Build extends BrainAction {
     private final Map<Integer, Integer> buildAttemptCount = new HashMap<>();
     private final Map<Integer, Integer> buildAssignFrame = new HashMap<>();
     private final Map<Integer, Integer> buildLastAttemptFrame = new HashMap<>();
+    private final Map<Integer, Integer> buildFirstAttemptFrame = new HashMap<>();
     private final java.util.Set<Integer> nudgedBuilders = new java.util.HashSet<>();
 
     public static final int MINE_CLEAR_FOOTPRINT_MARGIN_PX = 24;
@@ -160,6 +161,11 @@ public class Build extends BrainAction {
         return elapsedFrames >= limit;
     }
 
+    /** Frames since the first attempt, because the walk to a proxy is longer than MAX_NEAR_SITE_FRAMES. */
+    public static int framesAtSite(Map<Integer, Integer> firstAttempts, int scvId, int frame) {
+        return frame - firstAttempts.computeIfAbsent(scvId, k -> frame);
+    }
+
     /**
      * Decide whether a pending worker build assignment is stuck/unbuildable and must be aborted + blacklisted.
      * Note: BWAPI's Unit.build() returns true even when StarCraft rejects placement 3 frames later,
@@ -193,6 +199,7 @@ public class Build extends BrainAction {
             buildAttemptCount.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
             buildAssignFrame.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
             buildLastAttemptFrame.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
+            buildFirstAttemptFrame.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
             nudgedBuilders.removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
             List<SCV> toRemove = new ArrayList<>();
             for (Entry<SCV, MutablePair<UnitType, TilePosition>> u : gameState.eco.workerBuild.entrySet()) {
@@ -307,7 +314,8 @@ public class Build extends BrainAction {
                     buildLastAttemptFrame.put(scvId, gameState.frameCount);
                     int attempts = buildAttemptCount.merge(scvId, 1, Integer::sum);
 
-                    if (shouldAbortBuild(attempts, elapsed, distToSite, visibleAndUnbuildable, isStandardBuilding)) {
+                    int atSite = framesAtSite(buildFirstAttemptFrame, scvId, gameState.frameCount);
+                    if (shouldAbortBuild(attempts, atSite, distToSite, visibleAndUnbuildable, isStandardBuilding)) {
                         abortAndBlacklist(chosen, tp, type, toRemove);
                         continue;
                     }
@@ -378,6 +386,7 @@ public class Build extends BrainAction {
         buildAttemptCount.remove(chosen.getId());
         buildAssignFrame.remove(chosen.getId());
         buildLastAttemptFrame.remove(chosen.getId());
+        buildFirstAttemptFrame.remove(chosen.getId());
         nudgedBuilders.remove(chosen.getId());
         boolean isNatCC = isNaturalCommandCenterTile(tp, type);
         int blacklistDuration = computeBlacklistDuration(type, isNatCC);
