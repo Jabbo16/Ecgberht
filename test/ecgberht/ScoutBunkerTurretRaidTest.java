@@ -37,6 +37,15 @@ public class ScoutBunkerTurretRaidTest {
     }
 
     @Test
+    void defenseRemembersInvadersThatLeaveOurSight() {
+        assertTrue(CheckPerimeter.isInvading(true, false, true, 0));
+        assertTrue(CheckPerimeter.isInvading(false, false, true, 47));
+        assertFalse(CheckPerimeter.isInvading(false, false, true, 48));
+        assertFalse(CheckPerimeter.isInvading(false, false, false, 5), "Its last position is empty");
+        assertFalse(CheckPerimeter.isInvading(false, true, true, 5), "A scout that leaves");
+    }
+
+    @Test
     void marineEjectsALoneScoutUnlessThereIsARush() {
         assertTrue(SquadManager.shouldEjectScout(true, false, false));
         assertFalse(SquadManager.shouldEjectScout(false, false, false), "No scout, or more enemies attack the base");

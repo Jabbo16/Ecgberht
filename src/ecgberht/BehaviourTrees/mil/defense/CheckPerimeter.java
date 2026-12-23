@@ -20,9 +20,15 @@ public class CheckPerimeter extends BrainAction {
 
     /** Longer than the 22 frames between two hits of a worker, so the defender does not stop during the fight. */
     public static final int WORKER_ATTACK_MEMORY_FRAMES = 48;
+    private static final int INVADER_MEMORY_FRAMES = 48;
 
     public CheckPerimeter(String name, GameState gh) {
         super(name, gh);
+    }
+
+    /** Invaders at the edge of our sight do not switch the defense off and on. */
+    public static boolean isInvading(boolean visible, boolean isWorker, boolean lastPositionValid, int framesUnseen) {
+        return visible || (!isWorker && lastPositionValid && framesUnseen < INVADER_MEMORY_FRAMES);
     }
 
     /** SCVs cannot catch a scout as fast as they are, and the defense mode calls the squads home. */
@@ -54,7 +60,8 @@ public class CheckPerimeter extends BrainAction {
                 UnitType uType = ui.unitType;
                 boolean isThreatBuilding = uType.isBuilding() && !ui.flying
                         && (uType.canAttack() || uType == UnitType.Protoss_Pylon || uType.canProduce() || uType.isRefinery());
-                boolean isThreatMobile = !uType.isBuilding() && ui.visible
+                boolean isThreatMobile = !uType.isBuilding()
+                        && isInvading(ui.visible, uType.isWorker(), ui.lastPositionValid, gameState.frameCount - ui.lastVisibleFrame)
                         && (uType.canAttack() || uType.isSpellcaster() || uType.spaceProvided() > 0)
                         && uType != UnitType.Zerg_Scourge && uType != UnitType.Terran_Valkyrie
                         && uType != UnitType.Protoss_Corsair && uType != UnitType.Zerg_Overlord;
