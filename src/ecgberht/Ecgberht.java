@@ -901,6 +901,9 @@ public class Ecgberht implements BWEventListener {
         } catch (Exception e) {
             System.err.println("onFrame Exception");
             e.printStackTrace();
+        } finally {
+            // BWAPI4J adds the live bullets again before each frame, but it never removes the old ones
+            bw.getBullets().clear();
         }
     }
 
