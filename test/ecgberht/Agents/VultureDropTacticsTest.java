@@ -1,6 +1,7 @@
 package ecgberht.Agents;
 
 import ecgberht.Agents.VultureDropTactics.TrainDropContext;
+import ecgberht.Util.MutablePair;
 import ecgberht.Util.ThreatMap;
 import org.junit.jupiter.api.Test;
 import org.openbw.bwapi4j.Position;
@@ -21,6 +22,22 @@ public class VultureDropTacticsTest {
         ctx.existingDropships = 0;
         ctx.vultureSpeedOrMinesReady = true;
         return ctx;
+    }
+
+    @Test
+    void chooseLanding_keepsTheDropWhenThePathSearchesAreSpent() {
+        Position near = new Position(500, 500);
+        Position far = new Position(3000, 3000);
+        List<MutablePair<Position, Double>> landings = Arrays.asList(new MutablePair<>(far, 80.0), new MutablePair<>(near, 100.0));
+        ThreatMap.SafePathResult safe = new ThreatMap.SafePathResult(true, Collections.emptyList(), 0.0, 0.0);
+        ThreatMap.SafePathResult risky = new ThreatMap.SafePathResult(true, Collections.emptyList(), 20.0, 20.0);
+        ThreatMap.SafePathResult blocked = new ThreatMap.SafePathResult(false, Collections.emptyList(), Double.MAX_VALUE, Double.MAX_VALUE);
+
+        assertEquals(near, VultureDropTactics.chooseLanding(landings, pt -> null));
+        assertEquals(near, VultureDropTactics.chooseLanding(landings, pt -> pt.equals(near) ? risky : null));
+        assertEquals(far, VultureDropTactics.chooseLanding(landings, pt -> pt.equals(near) ? risky : safe));
+        assertNull(VultureDropTactics.chooseLanding(landings, pt -> blocked));
+        assertNull(VultureDropTactics.chooseLanding(Collections.singletonList(new MutablePair<>(near, -60.0)), pt -> null));
     }
 
     @Test

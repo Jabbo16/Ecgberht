@@ -328,7 +328,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         TilePosition s = threatMap.toTile(unit.getPosition());
         TilePosition g = threatMap.toTile(goal);
         ThreatMap.SafePathResult path = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
-        return VultureTactics.isRaidPathViable(path.reachable, path.totalThreat,
+        return path != null && VultureTactics.isRaidPathViable(path.reachable, path.totalThreat,
                 computePathPeakStaticThreat(threatMap, path), 1,
                 getGs().getPlayer().getUpgradeLevel(UpgradeType.Ion_Thrusters) > 0);
     }
@@ -1143,6 +1143,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             ThreatMap.SafePathResult bestPath = null;
             double bestPeak = Double.MAX_VALUE;
             double bestScore = -Double.MAX_VALUE;
+            boolean searchesSpent = false;
 
             for (Base b : candidateBases) {
                 Position raidPt = threatMap.getMineralLineRaidPoint(b);
@@ -1154,6 +1155,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                         startTile.getX(), startTile.getY(),
                         goalTile.getX(), goalTile.getY(),
                         false, false, 5.0);
+                if (path == null) {
+                    searchesSpent = true;
+                    break;
+                }
                 if (!path.reachable) continue;
 
                 double peakStatic = computePathPeakStaticThreat(threatMap, path);
@@ -1180,6 +1185,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 lastPathFrame = actualFrame;
                 return;
             }
+            if (searchesSpent && cachedGoal != null) return;
         }
         cachedGoal = Util.chooseAttackPosition(unit.getPosition(), false);
         cachedPath = null;

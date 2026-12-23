@@ -1,10 +1,14 @@
 package ecgberht.Agents;
 
+import ecgberht.Util.MutablePair;
+import ecgberht.Util.ThreatMap;
 import org.openbw.bwapi4j.Position;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * Pure, unit-testable tactical decision engine for offensive Vulture Dropship harassment.
@@ -24,6 +28,8 @@ public class VultureDropTactics {
     public static final int EDGE_MARGIN_PX = 128;
     public static final double DIRECT_FLIGHT_MAX_DIST_PX = 768.0;
     public static final double PERIMETER_WP_REACHED_PX = 224.0;
+    private static final double PATH_THREAT_WEIGHT = 3.5;
+    private static final double MIN_LANDING_SCORE = -50.0; // avoid suicidal turreted drops
 
     /**
      * Returns true only when an enemy base is actually confirmed occupied (known depot in BaseManager
@@ -121,12 +127,35 @@ public class VultureDropTactics {
         double score = value
                 - landingAirThreat * 18.0
                 - landingStaticGroundThreat * 14.0
-                - pathAirThreat * 3.5
+                - pathAirThreat * PATH_THREAT_WEIGHT
                 - distancePx * 0.015;
         if (landingAirThreat >= 22.0 || landingStaticGroundThreat >= 24.0) {
             score -= 250.0; // reject heavily turreted/cannoned drop zones
         }
         return score;
+    }
+
+    /**
+     * Picks the best landing. The given scores leave out the threat on the way, which only lowers them.
+     * Once the path searches of the frame are spent, the best landing found so far wins.
+     */
+    public static Position chooseLanding(List<MutablePair<Position, Double>> landings,
+                                         Function<Position, ThreatMap.SafePathResult> findPath) {
+        List<MutablePair<Position, Double>> bestFirst = new ArrayList<>(landings);
+        bestFirst.sort(Comparator.comparingDouble(l -> -l.second));
+        Position best = null;
+        double bestScore = MIN_LANDING_SCORE;
+        for (MutablePair<Position, Double> landing : bestFirst) {
+            if (landing.second <= bestScore) break;
+            ThreatMap.SafePathResult path = findPath.apply(landing.first);
+            if (path == null) return best != null ? best : landing.first;
+            double score = landing.second - path.totalThreat * PATH_THREAT_WEIGHT;
+            if (path.reachable && score > bestScore) {
+                best = landing.first;
+                bestScore = score;
+            }
+        }
+        return best;
     }
 
     /**

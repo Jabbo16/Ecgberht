@@ -495,7 +495,7 @@ public class UtilMicro {
                 }
             }
             res = tm.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 0.0);
-            groundDetourCache.put(key, new CachedGroundDetour(frame, res));
+            if (res != null) groundDetourCache.put(key, new CachedGroundDetour(frame, res));
         }
         if (res != null && res.reachable) {
             Position wp = res.getLookaheadWaypoint(from, 7);

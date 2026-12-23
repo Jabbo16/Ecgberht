@@ -22,8 +22,7 @@ public class PerformanceAndArmyControlTest {
             assertTrue(res.reachable);
         }
         assertEquals(ThreatMap.MAX_ASTAR_CALLS_PER_FRAME, tm.getAstarCallsThisFrame());
-        ThreatMap.SafePathResult capped = tm.findSafePath(1, 1, 20, 20, false, false, 0.0);
-        assertFalse(capped.reachable);
+        assertNull(tm.findSafePath(1, 1, 20, 20, false, false, 0.0), "Not searched is not the same as unreachable");
 
         // Next frame resets the budget
         tm.beginFrame(101);

@@ -517,6 +517,8 @@ public class ThreatMap {
      * Threat-aware 8-directional A* pathfinding on the tile grid.
      * When {@code preferMapEdges} is true for flying units, softly penalizes map interior
      * and inferred enemy front/choke zones so air raiders hug map edges toward mineral lines.
+     *
+     * @return null when the searches of this frame are spent, which does not mean that the goal is unreachable
      */
     public SafePathResult findSafePath(
             int startTx, int startTy,
@@ -536,9 +538,7 @@ public class ThreatMap {
             return new SafePathResult(true, single, t, t);
         }
 
-        if (!tryConsumeAstarBudget()) {
-            return new SafePathResult(false, Collections.emptyList(), Double.MAX_VALUE, Double.MAX_VALUE);
-        }
+        if (!tryConsumeAstarBudget()) return null;
 
         // If ground start or goal tile is slightly unwalkable (e.g. ramp edge or mineral patch), snap to nearest walkable neighbor
         if (!flying && !walkable[startTx][startTy]) {

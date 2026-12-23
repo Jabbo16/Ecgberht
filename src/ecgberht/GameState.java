@@ -1267,8 +1267,7 @@ public class GameState {
         List<Position> centers = enemyCandidates.stream().map(Base::getCenter).collect(Collectors.toList());
 
         TilePosition startTile = threatMap.toTile(shipPos);
-        Position bestLanding = null;
-        double bestScore = -50.0; // avoid suicidal turreted drops
+        List<MutablePair<Position, Double>> landings = new ArrayList<>();
 
         for (Base b : enemyCandidates) {
             if (VultureDropTactics.isTriedBase(b.getCenter(), centers, triedRaidPoints)) continue;
@@ -1283,21 +1282,17 @@ public class GameState {
                         || !bw.getBWMap().isWalkable(pt.toWalkPosition())) continue;
                 double airThreat = threatMap.getAirThreatAtPos(pt);
                 double staticThreat = threatMap.getStaticGroundThreatAtPos(pt);
-                TilePosition goalTile = threatMap.toTile(pt);
-                ThreatMap.SafePathResult path = threatMap.findSafePath(
-                        startTile.getX(), startTile.getY(), goalTile.getX(), goalTile.getY(),
-                        true, false, 5.5, true);
-                if (!path.reachable) continue;
-                double score = VultureDropTactics.scoreDropBase(
+                landings.add(new MutablePair<>(pt, VultureDropTactics.scoreDropBase(
                         workersNear, confirmedOccupied || b.equals(enemyMainBase),
-                        airThreat, staticThreat, path.totalThreat, shipPos.getDistance(pt));
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestLanding = pt;
-                }
+                        airThreat, staticThreat, 0.0, shipPos.getDistance(pt))));
             }
         }
-        return bestLanding;
+        return VultureDropTactics.chooseLanding(landings, pt -> {
+            TilePosition goalTile = threatMap.toTile(pt);
+            return threatMap.findSafePath(
+                    startTile.getX(), startTile.getY(), goalTile.getX(), goalTile.getY(),
+                    true, false, 5.5, true);
+        });
     }
 
     void sendCustomMessage() {

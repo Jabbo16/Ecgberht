@@ -534,6 +534,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             Position bestPoint = null;
             ThreatMap.SafePathResult bestPath = null;
             double bestScore = -Double.MAX_VALUE;
+            boolean searchesSpent = false;
 
             for (Base b : candidateBases) {
                 List<Position> raidPoints = threatMap.getMineralLineRaidPoints(b);
@@ -557,6 +558,10 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                         startTile.getX(), startTile.getY(),
                         goalTile.getX(), goalTile.getY(),
                         true, safelyCloaked, 5.0, true);
+                if (path == null) {
+                    searchesSpent = true;
+                    break;
+                }
                 double score = WraithTactics.scoreHarassBase(
                         workersNear, mineralThreat, path.totalThreat,
                         dists[bestPtIdx], safelyCloaked, mineralDetected);
@@ -586,7 +591,9 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                         startTile.getX(), startTile.getY(),
                         goalTile.getX(), goalTile.getY(),
                         true, safelyCloaked, 5.0, true);
-                if (ovPath.reachable) {
+                if (ovPath == null) {
+                    searchesSpent = true;
+                } else if (ovPath.reachable) {
                     double effectivePathThreat = safelyCloaked ? ovPath.totalThreat * 0.25 : ovPath.totalThreat;
                     double finalOvScore = bestOvBaseScore - effectivePathThreat * 4.0;
                     if (finalOvScore > bestScore) {
@@ -603,6 +610,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                 lastPathFrame = actualFrame;
                 return;
             }
+            if (searchesSpent && cachedGoal != null) return;
         }
 
         cachedGoal = Util.chooseAttackPosition(unit.getPosition(), true);
