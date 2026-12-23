@@ -386,8 +386,7 @@ public class Ecgberht implements BWEventListener {
         if (gs.getStrat().trainUnits.contains(UnitType.Terran_Vulture)) chooseUnit.addSubNode(cVul);
         if (gs.getStrat().trainUnits.contains(UnitType.Terran_Wraith)) chooseUnit.addSubNode(cWra);
         if (gs.getStrat().trainUnits.contains(UnitType.Terran_Medic)) chooseUnit.addSubNode(cMed);
-        if (gs.getStrat().trainUnits.contains(UnitType.Terran_Firebat) && gs.enemyRace == Race.Zerg)
-            chooseUnit.addSubNode(cFir);
+        if (gs.getStrat().trainUnits.contains(UnitType.Terran_Firebat)) chooseUnit.addSubNode(cFir);
         if (gs.getStrat().trainUnits.contains(UnitType.Terran_Marine)) chooseUnit.addSubNode(cMar);
         BrainSequence train = new BrainSequence("Train", chooseUnit, cr, tr);
         trainTree = new BrainTree("Training Tree");
