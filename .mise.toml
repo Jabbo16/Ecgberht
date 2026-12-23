@@ -2,4 +2,4 @@
 MISE_ARCH = "i686"
 
 [tools]
-java = "temurin-8.0.422+5"
+java = "zulu-8.98.0.201"

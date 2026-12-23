@@ -12,7 +12,7 @@ Paths and runtime settings can be configured via **environment variables**, **`l
 | `bwheadless` binary | `BWHEADLESS_EXE` | `bwheadless_exe` | Auto-detected (`bin/bwheadless_lf3.exe` preferred, then `bwheadless.exe`) |
 | `BWAPI.dll` | `BWAPI_DLL` | `bwapi_dll` | Auto-detected at `STARCRAFT_DIR/bwapi-data/BWAPI.dll` |
 | `screp` replay parser | `SCREP_EXE` | `screp_exe` | Auto-detected in `bin/screp.exe` or `PATH` |
-| Java JDK | `ECGBERHT_JAVA_HOME` / `JAVA_HOME` | `java_home` | Auto-discovered via `mise where java` (32-bit Temurin 8 for BWAPI4J) |
+| Java JDK | `ECGBERHT_JAVA_HOME` / `JAVA_HOME` | `java_home` | Auto-discovered via `mise where java` (32-bit Zulu 8 for BWAPI4J) |
 | SSCAIT API mirror | `SSCAIT_API_URL` | — | Defaults to `https://sscaitournament.com/api/bots.php` with local cache fallback |
 | Extra `bwheadless` args | `BWHEADLESS_EXTRA_ARGS` | `bwheadless_extra_args` | Optional space-separated flags |
 | `sc-docker` WSL distro | `SC_DOCKER_WSL_DISTRO` | `wsl_distro` | Default `"Ubuntu"` (used on Windows; native Linux runs bash directly) |
