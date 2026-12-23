@@ -92,6 +92,19 @@ public class EarlyRushAndOpeningGuardTest {
     }
 
     @Test
+    void enemyOpening_staysInTheHistoryAfterMidGameTech() {
+        IntelligenceAgency.onStartIntelligenceAgency(null);
+        IntelligenceAgency.setEnemyStrat(IntelligenceAgency.EnemyStrats.NinePool);
+        assertEquals(IntelligenceAgency.EnemyStrats.NinePool, IntelligenceAgency.getEnemyOpening());
+
+        IntelligenceAgency.setMidGameStrat(IntelligenceAgency.EnemyStrats.LurkerRush);
+        IntelligenceAgency.setMidGameStrat(IntelligenceAgency.EnemyStrats.MutaliskRush);
+        assertEquals(IntelligenceAgency.EnemyStrats.MutaliskRush, IntelligenceAgency.getEnemyStrat());
+        assertEquals(IntelligenceAgency.EnemyStrats.NinePool, IntelligenceAgency.getEnemyOpening());
+        IntelligenceAgency.onStartIntelligenceAgency(null);
+    }
+
+    @Test
     void shouldMarkHistoricalPooler_usesFullHistoryAndRecentWindow() {
         // Full history >= 50% EarlyPool/NinePool marks naughty even if last 4 games were not EarlyPool
         assertTrue(GameState.shouldMarkHistoricalPooler(

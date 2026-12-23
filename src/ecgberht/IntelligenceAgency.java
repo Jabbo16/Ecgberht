@@ -30,6 +30,7 @@ public class IntelligenceAgency {
     private static List<Bullet> enemyBullets;
     private static List<Bullet> allyBullets;
     private static EnemyStrats enemyStrat = EnemyStrats.Unknown;
+    private static EnemyStrats enemyOpening = EnemyStrats.Unknown;
     private static String startStrat = null;
     private static boolean exploredMinerals = false;
     private static Map<UnitType, Integer> mainEnemyUnitTypeAmount;
@@ -59,6 +60,7 @@ public class IntelligenceAgency {
         enemyBullets = new ArrayList<>();
         allyBullets = new ArrayList<>();
         enemyStrat = EnemyStrats.Unknown;
+        enemyOpening = EnemyStrats.Unknown;
         startStrat = null;
         exploredMinerals = false;
         mainEnemyUnitTypeAmount = new HashMap<>();
@@ -72,6 +74,16 @@ public class IntelligenceAgency {
 
     public static void setEnemyStrat(EnemyStrats newEnemyStrat) {
         enemyStrat = newEnemyStrat;
+    }
+
+    /** The opening that the history stores, also when the enemy moves on to Mutalisks or Lurkers later. */
+    static EnemyStrats getEnemyOpening() {
+        return enemyOpening != EnemyStrats.Unknown ? enemyOpening : enemyStrat;
+    }
+
+    static void setMidGameStrat(EnemyStrats midGameStrat) {
+        if (enemyOpening == EnemyStrats.Unknown) enemyOpening = enemyStrat;
+        enemyStrat = midGameStrat;
     }
 
     /**
@@ -872,7 +884,7 @@ public class IntelligenceAgency {
                     }
                     if (getGs().getStrat().numBays == 0) getGs().getStrat().numBays = 1;
                     if (enemyStrat != EnemyStrats.LurkerRush && enemyStrat != EnemyStrats.MutaliskRush) {
-                        enemyStrat = EnemyStrats.LurkerRush;
+                        setMidGameStrat(EnemyStrats.LurkerRush);
                         Util.sendText("Lurker tech detected, preparing detection");
                     }
                 }
@@ -881,7 +893,7 @@ public class IntelligenceAgency {
                 boolean spire = mainEnemyHasType(UnitType.Zerg_Spire, UnitType.Zerg_Greater_Spire);
                 int mutas = mainEnemyUnitTypeAmount.getOrDefault(UnitType.Zerg_Mutalisk, 0);
                 if ((spire || mutas >= 3) && enemyStrat != EnemyStrats.MutaliskRush) {
-                    enemyStrat = EnemyStrats.MutaliskRush;
+                    setMidGameStrat(EnemyStrats.MutaliskRush);
                     Util.sendText("Spire detected, adapting");
                     getGs().playSound("rushed.mp3");
                 }

@@ -924,7 +924,7 @@ public class Ecgberht implements BWEventListener {
             if (oldStrat != null && !oldStrat.equals(gs.getStrat().name)) gs.getStrat().name = oldStrat;
             if (!gs.testScenarioMode && ih.enemy() != null) {
                 gs.learningManager.onEnd(gs.getStrat().name, gs.mapSize, arg0, name, gs.enemyRace,
-                        bw.getBWMap().mapFileName().replace(".scx", "").replace(".scm", ""), gs.enemyIsRandom, IntelligenceAgency.getEnemyStrat());
+                        bw.getBWMap().mapFileName().replace(".scx", "").replace(".scm", ""), gs.enemyIsRandom, IntelligenceAgency.getEnemyOpening());
             }
         } catch (Exception e) {
             System.err.println("onEnd Exception");
