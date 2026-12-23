@@ -37,6 +37,13 @@ public class RepairLogicTest {
     }
 
     @Test
+    void waitingNextToAnUndamagedBunkerDoesNotCountAsStuck() {
+        assertTrue(CheckBuildingFlames.shouldResetStuckTimer(false, false));
+        assertTrue(CheckBuildingFlames.shouldResetStuckTimer(true, true));
+        assertFalse(CheckBuildingFlames.shouldResetStuckTimer(true, false));
+    }
+
+    @Test
     void bunkerRepairersStayForLateMassZealotAttack() {
         // One recent attack came at 05:54
         assertTrue(CheckBuildingFlames.shouldPrePositionBunkerRepair(true, false, 24 * 354));

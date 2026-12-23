@@ -89,10 +89,17 @@ public class CheckBuildingFlames extends BrainAction {
         return isIdle || distToTargetPx > 96.0;
     }
 
-    static boolean isZealotRushRepairWindow(int frame) {
+    /** The time an SCV waits next to an undamaged Bunker is not time stuck. */
+    public static boolean shouldResetStuckTimer(boolean targetDamaged, boolean isRepairing) {
+        return !targetDamaged || isRepairing;
+    }
+
+    static boolean isEarlyRushRepairWindow(int frame) {
+        IntelligenceAgency.EnemyStrats enemyStrat = IntelligenceAgency.getEnemyStrat();
         return shouldPrePositionBunkerRepair(
-                IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush,
-                IntelligenceAgency.enemyHasType(UnitType.Protoss_Cybernetics_Core), frame);
+                enemyStrat == IntelligenceAgency.EnemyStrats.ZealotRush
+                        || enemyStrat == IntelligenceAgency.EnemyStrats.MarineRush,
+                IntelligenceAgency.enemyHasType(UnitType.Protoss_Cybernetics_Core, UnitType.Terran_Factory), frame);
     }
 
     /** Pure mass-Zealot openings hit after 05:30, so repairers stay until 07:30 unless the enemy teched. */
@@ -365,7 +372,7 @@ public class CheckBuildingFlames extends BrainAction {
             repairAssignFrame.keySet().removeIf(id -> gameState.eco.repairerTask.keySet().stream().noneMatch(s -> s.getId() == id));
             failedRepairTargets.entrySet().removeIf(e -> frame >= e.getValue());
 
-            boolean cheesed = isZealotRushRepairWindow(frame);
+            boolean cheesed = isEarlyRushRepairWindow(frame);
             boolean fastExpanding = gameState.getStrat().name.contains("GreedyFE")
                     && Util.countBuildingAll(UnitType.Terran_Command_Center) == 2
                     && gameState.CCs.size() < 2 && gameState.firstExpand;
@@ -414,11 +421,11 @@ public class CheckBuildingFlames extends BrainAction {
                     toRemove.add(repairer);
                     continue;
                 }
-                if (target.maxHitPoints() != target.getHitPoints()) {
-                    if (repairer.isRepairing()) {
-                        // Reset stuck timer once actively repairing
-                        repairAssignFrame.put(repairer.getId(), frame);
-                    }
+                boolean targetDamaged = target.maxHitPoints() != target.getHitPoints();
+                if (shouldResetStuckTimer(targetDamaged, repairer.isRepairing())) {
+                    repairAssignFrame.put(repairer.getId(), frame);
+                }
+                if (targetDamaged) {
                     if (repairer.getDistance(target) > 128
                             && ecgberht.Util.UtilMicro.shouldMineralWalkNow(repairer, target.getPosition())) {
                         ecgberht.Util.UtilMicro.moveSCV(repairer, target.getPosition());
