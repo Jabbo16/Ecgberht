@@ -1,0 +1,510 @@
+{
+  "scenario_name": "reg_proxy_ignores_scout",
+  "map": {
+    "name": "Reg: Proxy rush ignores a scout",
+    "description": "An enemy SCV walks around our base from 01:40: the ProxyBBS Marines ignore it, see the enemy base before 03:08 and destroy it.",
+    "width": 96,
+    "height": 96,
+    "tileset": "Badlands",
+    "players": [
+      {
+        "id": 0,
+        "owner": "human",
+        "race": "terran",
+        "force": 0
+      },
+      {
+        "id": 1,
+        "owner": "computer",
+        "race": "terran",
+        "force": 1
+      }
+    ],
+    "terrain": [
+      {
+        "op": "rect",
+        "x": 40,
+        "y": 0,
+        "width": 4,
+        "height": 96,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 0,
+        "y": 44,
+        "width": 44,
+        "height": 4,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 26,
+        "y": 44,
+        "width": 2,
+        "height": 4,
+        "terrain": "ramp"
+      },
+      {
+        "op": "rect",
+        "x": 40,
+        "y": 66,
+        "width": 4,
+        "height": 6,
+        "terrain": "ramp"
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 10,
+        "tile_y": 18,
+        "mineral_side": "west",
+        "owner_start_location": 0
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 10,
+        "tile_y": 70,
+        "mineral_side": "west"
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 80,
+        "tile_y": 20,
+        "mineral_side": "east",
+        "owner_start_location": 1
+      },
+      {
+        "op": "rect",
+        "x": 44,
+        "y": 40,
+        "width": 52,
+        "height": 4,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 88,
+        "y": 40,
+        "width": 4,
+        "height": 4,
+        "terrain": "ramp"
+      }
+    ],
+    "locations": [
+      {
+        "name": "Rush",
+        "tile_left": 58,
+        "tile_top": 66,
+        "tile_right": 62,
+        "tile_bottom": 72
+      },
+      {
+        "name": "Own Main",
+        "tile_left": 6,
+        "tile_top": 14,
+        "tile_right": 18,
+        "tile_bottom": 24
+      },
+      {
+        "name": "Scout 1",
+        "tile_left": 4,
+        "tile_top": 34,
+        "tile_right": 6,
+        "tile_bottom": 36
+      },
+      {
+        "name": "Scout 2",
+        "tile_left": 34,
+        "tile_top": 36,
+        "tile_right": 36,
+        "tile_bottom": 38
+      },
+      {
+        "name": "Scout 3",
+        "tile_left": 34,
+        "tile_top": 5,
+        "tile_right": 36,
+        "tile_bottom": 7
+      },
+      {
+        "name": "Scout 4",
+        "tile_left": 18,
+        "tile_top": 4,
+        "tile_right": 20,
+        "tile_bottom": 6
+      }
+    ],
+    "starting_resources": [
+      {
+        "player": 0,
+        "minerals": 50,
+        "gas": 0
+      }
+    ],
+    "units": [
+      {
+        "unit": "Terran Command Center",
+        "owner": 0,
+        "tile_x": 10,
+        "tile_y": 18
+      },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "tile_x": 11,
+        "tile_y": 22,
+        "count": 4,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      {
+        "unit": "Terran Command Center",
+        "owner": 1,
+        "tile_x": 80,
+        "tile_y": 20
+      }
+    ],
+    "triggers": [
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran SCV",
+        "count": 1,
+        "spawn_location": "Scout 4",
+        "elapsed_seconds": 160
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 1",
+        "elapsed_seconds": 161
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 2",
+        "elapsed_seconds": 171
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 3",
+        "elapsed_seconds": 181
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 4",
+        "elapsed_seconds": 191
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 1",
+        "elapsed_seconds": 201
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 2",
+        "elapsed_seconds": 211
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 3",
+        "elapsed_seconds": 221
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 4",
+        "elapsed_seconds": 231
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 1",
+        "elapsed_seconds": 241
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 2",
+        "elapsed_seconds": 251
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 3",
+        "elapsed_seconds": 261
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 4",
+        "elapsed_seconds": 271
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 1",
+        "elapsed_seconds": 281
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 2",
+        "elapsed_seconds": 291
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 3",
+        "elapsed_seconds": 301
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 4",
+        "elapsed_seconds": 311
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 1",
+        "elapsed_seconds": 321
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 2",
+        "elapsed_seconds": 331
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 3",
+        "elapsed_seconds": 341
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 4",
+        "elapsed_seconds": 351
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 1",
+        "elapsed_seconds": 361
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 2",
+        "elapsed_seconds": 371
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 3",
+        "elapsed_seconds": 381
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 4",
+        "elapsed_seconds": 391
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 1",
+        "elapsed_seconds": 401
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 2",
+        "elapsed_seconds": 411
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 3",
+        "elapsed_seconds": 421
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 4",
+        "elapsed_seconds": 431
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 1",
+        "elapsed_seconds": 441
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 2",
+        "elapsed_seconds": 451
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 3",
+        "elapsed_seconds": 461
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran SCV",
+        "source_location": "Anywhere",
+        "order": "move",
+        "target_location": "Scout 4",
+        "elapsed_seconds": 471
+      },
+      {
+        "type": "end_on_elimination",
+        "player": 0,
+        "enemy_player": 1,
+        "grace_seconds": 3,
+        "check_unit": "Terran Command Center"
+      }
+    ]
+  },
+  "scenario": {
+    "description": "An enemy SCV walks around our base from 01:40: the ProxyBBS Marines ignore it, see the enemy base before 03:08 and destroy it.",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Terran",
+    "enemy_count": 1,
+    "max_frames": 7200,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false,
+        "forceStrat": "ProxyBBS"
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "expected_win": true,
+    "buildings": [
+      {
+        "unit": "Terran Barracks",
+        "max_frame": 2640,
+        "min_count": 2
+      },
+      {
+        "unit": "Terran Command Center",
+        "region_tiles": [
+          76,
+          16,
+          90,
+          28
+        ],
+        "max_frame": 4512
+      }
+    ]
+  }
+}
