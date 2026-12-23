@@ -1,0 +1,149 @@
+{
+  "scenario_name": "reg_addon_under_siege",
+  "map": {
+    "name": "Reg: Addon under siege",
+    "description": "An enemy Siege Tank behind a wall shoots the Comsat Station: the bot does not start it again under fire.",
+    "width": 64,
+    "height": 64,
+    "tileset": "Badlands",
+    "players": [
+      {
+        "id": 0,
+        "owner": "human",
+        "race": "terran",
+        "force": 0
+      },
+      {
+        "id": 1,
+        "owner": "computer",
+        "race": "terran",
+        "force": 1
+      }
+    ],
+    "terrain": [
+      {
+        "op": "base_resources",
+        "tile_x": 10,
+        "tile_y": 30,
+        "mineral_side": "west",
+        "owner_start_location": 0
+      },
+      {
+        "op": "rect",
+        "x": 22,
+        "y": 0,
+        "width": 3,
+        "height": 64,
+        "terrain": "unwalkable"
+      }
+    ],
+    "starting_resources": [
+      {
+        "player": 0,
+        "minerals": 1000,
+        "gas": 500
+      }
+    ],
+    "locations": [
+      {
+        "name": "Tank",
+        "tile_left": 26,
+        "tile_top": 31,
+        "tile_right": 28,
+        "tile_bottom": 33
+      }
+    ],
+    "triggers": [
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Siege Tank (Siege Mode)",
+        "count": 1,
+        "spawn_location": "Tank",
+        "elapsed_seconds": 10
+      }
+    ],
+    "units": [
+      {
+        "unit": "Terran Command Center",
+        "owner": 0,
+        "tile_x": 10,
+        "tile_y": 30
+      },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "tile_x": 6,
+        "tile_y": 26,
+        "count": 9,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "tile_x": 6,
+        "tile_y": 36,
+        "count": 9,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      {
+        "unit": "Terran Supply Depot",
+        "owner": 0,
+        "tile_x": 8,
+        "tile_y": 20
+      },
+      {
+        "unit": "Terran Barracks",
+        "owner": 0,
+        "tile_x": 12,
+        "tile_y": 14
+      },
+      {
+        "unit": "Terran Academy",
+        "owner": 0,
+        "tile_x": 8,
+        "tile_y": 42
+      },
+      {
+        "unit": "Terran Missile Turret",
+        "owner": 1,
+        "tile_x": 25,
+        "tile_y": 29
+      },
+      {
+        "unit": "Terran Command Center",
+        "owner": 1,
+        "tile_x": 50,
+        "tile_y": 30
+      }
+    ]
+  },
+  "scenario": {
+    "description": "An enemy Siege Tank behind a wall shoots the Comsat Station: the bot does not start it again under fire.",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Terran",
+    "enemy_count": 1,
+    "max_frames": 4000,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false,
+        "forceStrat": "FullBio"
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "buildings": [
+      {
+        "unit": "Terran Comsat Station",
+        "max_frame": 2880,
+        "max_count": 1
+      }
+    ]
+  }
+}

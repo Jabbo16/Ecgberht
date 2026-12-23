@@ -16,13 +16,18 @@ from bw_test_mcp.cherryvis import summarize_trace
 from bw_test_mcp.config import RUNS_DIR, discover_mise_java_home
 from bw_test_mcp.runner import build_bot_overrides, extract_bot_log_errors
 
+from .chk import parse_chk, serialize_chk
 from .config import (
     DEFAULT_REPO_ROOT,
     MapEnvConfig,
-    atomic_write_bytes,
     validate_relative_subdir,
     validate_scenario_name,
 )
+from .mpq import read_extra_files, read_scx_chk, write_scx
+from .triggers import COND_ELAPSED_TIME
+
+# OpenBW counts the elapsed time of the triggers in frames, and StarCraft in steps of 15 frames
+FRAMES_PER_ELAPSED_SECOND = 15
 
 REQUIRED_OPENBW_MPQS: tuple[str, ...] = ("StarDat.mpq", "BrooDat.mpq", "Patch_rt.mpq")
 ALLOWED_OPENBW_BRIDGE_LIBS: frozenset[str] = frozenset(
@@ -225,7 +230,12 @@ def sync_map_to_openbw(cfg: MapEnvConfig, source_scx: Path, scenario_name: str) 
     dest = (dest_dir / f"{safe_name}.scx").resolve()
     if not dest.is_relative_to(cfg.openbw_dir.resolve()):
         raise ValueError(f"OpenBW map destination escapes openbw_dir: {dest}")
-    atomic_write_bytes(dest, source_scx.read_bytes())
+    chk_map = parse_chk(read_scx_chk(source_scx))
+    for trigger in chk_map.triggers:
+        for condition in trigger.conditions:
+            if condition.condition_type == COND_ELAPSED_TIME:
+                condition.amount *= FRAMES_PER_ELAPSED_SECOND
+    write_scx(dest, serialize_chk(chk_map), read_extra_files(source_scx)[0])
     return dest, f"{safe_subdir}/{safe_name}.scx"
 
 

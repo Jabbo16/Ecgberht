@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
+
+from bw_test_mcp.cherryvis import load_trace_json
+
+from .catalog import _norm, resolve_unit_id, unit_name
 
 KNOWN_ASSERTIONS = {
     "require_ok",
     "max_exceptions",
     "expected_win",
+    "expected_end_strat",
+    "buildings",
+    "forbidden_losses",
     "min_duration_frames",
     "max_duration_frames",
     "max_supply_block_frames",
@@ -44,6 +52,17 @@ def _extract_produced_units(replay: dict[str, Any]) -> dict[str, int]:
         if isinstance(val, dict):
             return {str(k): int(v) for k, v in val.items()}
     return {}
+
+
+def _count_buildings(trace: dict[str, Any], rule: dict[str, Any], unit_id: int) -> int:
+    """Count the units of a type that appear in `region_tiles` (left, top, right, bottom) up to `max_frame`."""
+    left, top, right, bottom = rule.get("region_tiles") or (0, 0, 256, 256)
+    return sum(
+        unit["type"] == unit_id and left <= unit["x"] / 32 < right and top <= unit["y"] / 32 < bottom
+        for frame, units in (trace.get("units_first_seen") or {}).items()
+        if int(frame) <= int(rule.get("max_frame", 1_000_000))
+        for unit in units
+    )
 
 
 def evaluate_regression_assertions(
@@ -95,6 +114,31 @@ def evaluate_regression_assertions(
         expected_win = bool(assertions["expected_win"])
         actual_win = game_values.get("win")
         _record("expected_win", actual_win is expected_win, expected_win, actual_win)
+
+    if "expected_end_strat" in assertions:
+        end_strat = game_values.get("endStrat")
+        _record(
+            "expected_end_strat",
+            end_strat == assertions["expected_end_strat"],
+            assertions["expected_end_strat"],
+            end_strat,
+        )
+
+    building_rules = assertions.get("buildings") or []
+    trace_path = Path(cvis.get("trace_path") or "")
+    trace = load_trace_json(trace_path) if building_rules and trace_path.is_file() else None
+    for rule in building_rules:
+        unit_id = resolve_unit_id(rule["unit"])
+        count = _count_buildings(trace, rule, unit_id) if trace is not None else None
+        low, high = int(rule.get("min_count", 1)), int(rule.get("max_count", 1000))
+        _record(f"buildings:{rule['unit']}", count is not None and low <= count <= high, rule, count)
+
+    forbidden_losses = {u: _norm(unit_name(resolve_unit_id(u))) for u in assertions.get("forbidden_losses") or []}
+    if forbidden_losses:
+        own_losses = game_values.get("ownLossesByType")
+        lost_types = {_norm(t) for t in own_losses or {}}
+        lost = [u for u, name in forbidden_losses.items() if name in lost_types]
+        _record("forbidden_losses", own_losses is not None and not lost, f"none of {list(forbidden_losses)}", lost)
 
     if "min_duration_frames" in assertions:
         min_f = int(assertions["min_duration_frames"])

@@ -8,7 +8,9 @@ from typing import Any
 import pytest
 
 from bw_map_mcp import openbw, server
+from bw_map_mcp.chk import parse_chk
 from bw_map_mcp.config import MapEnvConfig, save_local_config
+from bw_map_mcp.mpq import read_scx_chk
 from bw_map_mcp.presets import build_map_from_spec
 from bw_map_mcp.regression import evaluate_regression_assertions
 from bw_map_mcp.spec_compiler import compile_spec
@@ -188,6 +190,27 @@ def test_openbw_env_isolation_confinement_and_security_guards(tmp_path: Path, mo
         save_local_config({"openbw_dir": ""}, config_path=cfg_file)
     with pytest.raises(ValueError, match="inside"):
         save_local_config({"bw_test_mcp_scenarios": str(tmp_path / "local_config.json")}, config_path=cfg_file)
+
+
+def test_sync_map_to_openbw_converts_elapsed_time_to_frames(tmp_path: Path) -> None:
+    obw_dir, bridge = _make_fake_openbw_dir(tmp_path)
+    cfg = MapEnvConfig(
+        repo_dir=tmp_path,
+        specs_dir=tmp_path / "specs",
+        dist_dir=tmp_path / "dist",
+        previews_dir=tmp_path / "previews",
+        openbw_dir=obw_dir,
+        openbw_bridge_lib=bridge,
+    )
+    order = {"type": "order_units", "player": 1, "elapsed_seconds": 100}
+    spec = {"scenario_name": "obw_time", "map": {"preset": "economy_bench", "triggers": [order]}}
+    compiled = compile_spec(cfg, spec, sync_to_starcraft=False, sync_scenarios_json=False, render_preview=False)
+    source = Path(compiled["dist_scx_path"])
+
+    dest, _ = openbw.sync_map_to_openbw(cfg, source, "obw_time")
+
+    assert parse_chk(read_scx_chk(source)).triggers[-1].conditions[0].amount == 100
+    assert parse_chk(read_scx_chk(dest)).triggers[-1].conditions[0].amount == 1500
 
 
 def test_run_openbw_scenario_lifecycle_exceptions_and_telemetry_strictness(

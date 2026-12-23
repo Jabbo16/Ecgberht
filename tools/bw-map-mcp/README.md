@@ -8,7 +8,7 @@ Designed to version Ecgberht test scenarios as human-readable JSON specs in Git 
 
 - **Zero native dependencies:** Pure-Python MPQ v1 writer (sectors stored without compression) and MPQ v1 reader (uncompressed, zlib, and PKWARE DCL explode for cloning existing `.scx`/`.scm` maps).
 - **Strict 1.16.1 compatibility:** Emits `VER=205`, `TYPE=RAWB`, canonical `VCOD`, `STR ` (never Remastered-only `STRx`), `MTXM` + `TILE`, `PUPx`, `PTEx`, `MRGN`, `UNIT`, `FORC`, and `TRIG`.
-- **Git-versioned declarative specs (`specs/*.json`):** Each spec bundles `map` (terrain/presets/units/upgrades/triggers), `scenario` (execution config for `bw-test-mcp`), and `assertions` (automated E2E regression checks).
+- **Git-versioned declarative specs (`specs/*.json`):** Each spec bundles `map` (terrain/presets/units/upgrades/triggers), `scenario` (execution config for `bw-test-mcp`), and `assertions` (automated E2E regression checks, such as `buildings` in a map region, `forbidden_losses` and `expected_end_strat`).
 - **Visual inspection without launching a GUI:** Built-in zero-dependency **SVG preview renderer** + inline **ASCII minimap**, plus an optional `open_map_in_editor` bridge for SCMDraft 2 / Chkdraft / scmJS.
 
 ## MCP Tools (17)
@@ -52,6 +52,8 @@ Generated `.scx` files (MPQ v1 + `VER=205` + `STR `) are directly loadable by **
 - Results are stored in `tools/bw-test-mcp/runs`, like the other test runs.
 - Configure `openbw_dir` and `openbw_bridge_lib` (all strictly confined inside `openbw_dir`) via `configure_map_environment` or env vars (`OPENBW_DIR`, `OPENBW_BRIDGE_LIB`).
 - `validate_map` includes an `openbw_compatibility` report indicating whether a scenario runs natively (`native`) or uses triggers that OpenBW does not support, such as `RunAiScript` and `SetAlliance` (`with_caveats`). Computer players without orders stay idle on OpenBW, because it has no Blizzard AI.
+- OpenBW counts the elapsed time of the triggers in frames, so the sync to OpenBW multiplies it by 15. Write the specs with StarCraft seconds.
+- OpenBW always returns `false` for `isUnderAttack()` and ignores the lifted state of buildings, so scenarios that need them only work on StarCraft.
 
 ## MCP Client Configuration
 

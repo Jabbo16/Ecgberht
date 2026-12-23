@@ -37,7 +37,7 @@ def test_all_versioned_specs_compile_deterministically_and_pass_1161_validation(
     run1 = build_scenario_suite(cfg, sync_to_starcraft=True, sync_scenarios_json=True, render_preview=True)
     run2 = build_scenario_suite(cfg, sync_to_starcraft=True, sync_scenarios_json=True, render_preview=True)
 
-    assert run1["count"] == 6
+    assert run1["count"] == 9
     assert run1["starcraft_dir_synced"] is True
 
     for item1, item2 in zip(run1["compiled"], run2["compiled"], strict=True):
@@ -63,7 +63,7 @@ def test_all_versioned_specs_compile_deterministically_and_pass_1161_validation(
 
     merged = json.loads(scenarios_json.read_text(encoding="utf-8"))["scenarios"]
     assert "manual_ladder_test" in merged
-    assert len([k for k, v in merged.items() if v.get("managed_by") == MANAGED_TAG]) == 6
+    assert len([k for k, v in merged.items() if v.get("managed_by") == MANAGED_TAG]) == 9
 
 
 def test_sync_scenario_entry_preserves_extra_keys_and_protects_manual_entries(tmp_path: Path) -> None:
@@ -130,6 +130,38 @@ def test_regression_evaluator_fails_runs_without_proof_of_success() -> None:
         "max_exceptions",
         "forbidden_anomalies",
     ]
+
+
+def test_regression_evaluator_checks_buildings_losses_and_final_strategy(tmp_path: Path) -> None:
+    trace = tmp_path / "trace.json"
+    trace.write_text(
+        json.dumps(
+            {
+                "units_first_seen": {"3400": [{"id": 1, "type": 125, "x": 640, "y": 320}]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    values = {"endStrat": "BioMech", "ownLossesByType": {"Terran_Bunker": 1, "Terran_Siege_Tank_Siege_Mode": 1}}
+    run = {"ok": True, "cherryvis_summary": {"trace_path": str(trace), "game_values": values}}
+    in_main = {"unit": "Terran Bunker", "region_tiles": [0, 0, 40, 40], "max_frame": 3600}
+
+    good = {"expected_end_strat": "BioMech", "buildings": [in_main], "forbidden_losses": ["Terran Command Center"]}
+    assert evaluate_regression_assertions(good, run)["passed"] is True
+
+    bad = {
+        "expected_end_strat": "FullMech",
+        "buildings": [{**in_main, "max_frame": 3000}, {**in_main, "min_count": 0, "max_count": 0}],
+        "forbidden_losses": ["Terran Siege Tank (Siege Mode)"],
+    }
+    assert evaluate_regression_assertions(bad, run)["failed_checks"] == 4
+    # Without a trace they fail too
+    assert evaluate_regression_assertions(good, {"ok": True})["failed_checks"] == 3
+    trace.unlink()
+    assert evaluate_regression_assertions(good, run)["failed_checks"] == 1
+    for typo in ({"forbidden_losses": ["Terran Bunkr"]}, {"buildings": [{"unit": "Terran Bunkr", "max_count": 0}]}):
+        with pytest.raises(ValueError, match="Bunkr"):
+            evaluate_regression_assertions(typo, run)
 
 
 def test_suite_reports_unknown_names_and_keeps_maps_of_manual_scenarios(tmp_path: Path) -> None:
