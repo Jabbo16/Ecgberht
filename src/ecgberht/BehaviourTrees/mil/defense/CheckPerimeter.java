@@ -25,11 +25,9 @@ public class CheckPerimeter extends BrainAction {
         super(name, gh);
     }
 
-    /** Defending against a lone scout calls the proxy squads home and stops the rush. */
-    public static boolean shouldIgnoreScout(boolean proxy, int enemiesInBase, boolean isWorker, int lastAttackFrame,
-                                            boolean fightsInOurBase) {
-        boolean attackedBefore = lastAttackFrame > 0;
-        return enemiesInBase == 1 && isWorker && !fightsInOurBase && (proxy || attackedBefore);
+    /** SCVs cannot catch a scout as fast as they are, and the defense mode calls the squads home. */
+    public static boolean shouldIgnoreScout(int enemiesInBase, boolean isWorker, boolean fightsInOurBase) {
+        return enemiesInBase == 1 && isWorker && !fightsInOurBase;
     }
 
     /** Workers stand still between two hits, so a moving one has left the fight. */
@@ -126,8 +124,7 @@ public class CheckPerimeter extends BrainAction {
                 // Miners do not cross the map to help the builder of a proxy
                 boolean fightsInOurBase = invader.unit instanceof MobileUnit && Util.isInOurBases(invader)
                         && isFighting(((MobileUnit) invader.unit).isMoving(), invader.lastAttackFrame, gameState.frameCount);
-                if (shouldIgnoreScout(gameState.getStrat().proxy, gameState.enemyInBase.size(),
-                        invader.unitType.isWorker(), invader.lastAttackFrame, fightsInOurBase)) {
+                if (shouldIgnoreScout(gameState.enemyInBase.size(), invader.unitType.isWorker(), fightsInOurBase)) {
                     gameState.enemyInBase.clear();
                 }
             }
