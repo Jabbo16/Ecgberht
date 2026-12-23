@@ -1658,7 +1658,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 }
             }
         }
-        if (!wantsMineHere && (getGs().getGame().getBWMap().isVisible(targetGarrison.tile) || unit.getDistance(targetPos) < 300)) {
+        if (!wantsMineHere && getGs().getGame().getBWMap().isVisible(targetGarrison.tile)) {
             targetGarrison.lastFrameVisible = getGs().frameCount;
             if (bases.size() > idx + 1) {
                 targetGarrison = bases.get(idx + 1);
