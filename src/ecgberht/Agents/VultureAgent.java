@@ -302,7 +302,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 if (isMineSpotOpen(pos, threatMap, 160)) candidates.add(pos);
             }
         }
-        if (candidates.isEmpty()) return null;
+        if (candidates.isEmpty()) {
+            nextMineSearchFrame = actualFrame + 12;
+            return null;
+        }
         Position sortFrom = enemySideOpen ? enemyMainPos : myPos;
         candidates.sort(java.util.Comparator.comparingDouble(p -> p.getDistance(sortFrom)));
         // Spread Vultures across top candidates and commit to the selected target
