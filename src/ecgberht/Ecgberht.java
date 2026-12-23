@@ -421,7 +421,10 @@ public class Ecgberht implements BWEventListener {
         chooseUrgentBuilding.addSubNode(new BrainSequence("Rush Second Barracks",
                 new BrainCondition("Zealot Rush", () -> !gs.isOpeningActive()
                         && IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush), cBarUrg));
-        BrainSelector standardUrgentSelector = new BrainSelector("Standard Urgent Selector", cEUrg, cRefUrg, cNB, cAcaUrg);
+        // Without a free base, the selector goes on to the other buildings
+        ChoosePosition cpUrg = new ChoosePosition("Choose Position Urgent", gs);
+        BrainSequence expandUrg = new BrainSequence("Urgent Expansion With Base", cEUrg, cpUrg);
+        BrainSelector standardUrgentSelector = new BrainSelector("Standard Urgent Selector", expandUrg, cRefUrg, cNB, cAcaUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Factory)) standardUrgentSelector.addSubNode(cFarUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Armory)) standardUrgentSelector.addSubNode(cArmUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Starport)) standardUrgentSelector.addSubNode(cPorUrg);
@@ -430,7 +433,6 @@ public class Ecgberht implements BWEventListener {
         chooseUrgentBuilding.addSubNode(new BrainSequence("Standard Urgent Buildings",
                 new BrainCondition("No Active Opening", () -> !gs.isOpeningActive()), standardUrgentSelector));
 
-        ChoosePosition cpUrg = new ChoosePosition("Choose Position Urgent", gs);
         ChooseWorker cwUrg = new ChooseWorker("Choose Worker Urgent", gs);
         CheckResourcesBuilding crbUrg = new CheckResourcesBuilding("Check Cash Urgent", gs, true);
         Move mUrg = new Move("Move Urgent Building", gs);
@@ -460,7 +462,9 @@ public class Ecgberht implements BWEventListener {
         ChooseScience cSci = new ChooseScience("Choose Science Facility", gs);
         ChooseBarracks cBarMacro = new ChooseBarracks("Choose Macro Barracks", gs, false);
 
-        BrainSelector chooseMacroBuilding = new BrainSelector("Choose Macro Building", cNBMacro, cEMacro, cTurMacro, cRefMacro);
+        ChoosePosition cpMacro = new ChoosePosition("Choose Position Macro", gs);
+        BrainSequence expandMacro = new BrainSequence("Macro Expansion With Base", cEMacro, cpMacro);
+        BrainSelector chooseMacroBuilding = new BrainSelector("Choose Macro Building", cNBMacro, expandMacro, cTurMacro, cRefMacro);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Academy)) chooseMacroBuilding.addSubNode(cAcaMacro);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Engineering_Bay)) chooseMacroBuilding.addSubNode(cBayMacro);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Armory)) chooseMacroBuilding.addSubNode(cArm);
@@ -469,7 +473,6 @@ public class Ecgberht implements BWEventListener {
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Science_Facility)) chooseMacroBuilding.addSubNode(cSci);
         chooseMacroBuilding.addSubNode(cBarMacro);
 
-        ChoosePosition cpMacro = new ChoosePosition("Choose Position Macro", gs);
         ChooseWorker cwMacro = new ChooseWorker("Choose Worker Macro", gs);
         CheckResourcesBuilding crbMacro = new CheckResourcesBuilding("Check Cash Macro", gs, false);
         Move mMacro = new Move("Move Macro Building", gs);
