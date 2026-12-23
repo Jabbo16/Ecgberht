@@ -129,6 +129,7 @@ public class ChooseBarracks extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             if (gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg
+                    && IntelligenceAgency.enemyIsRushing()
                     && totalRax == 1
                     && Util.countBuildingAll(UnitType.Terran_Bunker) < 1) {
                 return BrainStatus.FAILURE;

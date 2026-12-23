@@ -2,6 +2,7 @@ package ecgberht.BehaviourTrees.Build;
 import ecgberht.brain.*;
 
 import ecgberht.GameState;
+import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
@@ -102,11 +103,12 @@ public class ChooseSupply extends BrainAction {
                     return BrainStatus.FAILURE;
                 }
             }
-            if (gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg
-                    && Util.countBuildingAll(UnitType.Terran_Barracks) < 1) {
+            boolean poolRushExpected = gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg
+                    && IntelligenceAgency.enemyIsRushing();
+            if (poolRushExpected && Util.countBuildingAll(UnitType.Terran_Barracks) < 1) {
                 return BrainStatus.FAILURE;
             }
-            if (gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg
+            if (poolRushExpected
                     && Util.countBuildingAll(UnitType.Terran_Barracks) == 1
                     && Util.countBuildingAll(UnitType.Terran_Supply_Depot) > 0
                     && Util.countBuildingAll(UnitType.Terran_Bunker) < 1) {
