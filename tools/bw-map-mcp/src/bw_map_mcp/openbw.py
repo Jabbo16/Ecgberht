@@ -8,6 +8,8 @@ import signal
 import subprocess
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -30,14 +32,7 @@ from .triggers import COND_ELAPSED_TIME
 FRAMES_PER_ELAPSED_SECOND = 15
 
 REQUIRED_OPENBW_MPQS: tuple[str, ...] = ("StarDat.mpq", "BrooDat.mpq", "Patch_rt.mpq")
-ALLOWED_OPENBW_BRIDGE_LIBS: frozenset[str] = frozenset(
-    {
-        "libopenbwapi4jbridge.so",
-        "openbwapi4jbridge.dll",
-        "libbwapi4jbridge.so",
-        "bwapi4jbridge.dll",
-    }
-)
+ALLOWED_OPENBW_LAUNCHERS: frozenset[str] = frozenset({"bwapilauncher", "bwapilauncher.exe"})
 ALLOWED_GAME_TYPES: dict[str, str] = {
     "USE_MAP_SETTINGS": "USE MAP SETTINGS",
     "USE MAP SETTINGS": "USE MAP SETTINGS",
@@ -50,6 +45,8 @@ ALLOWED_RACES: frozenset[str] = frozenset({"Terran", "Zerg", "Protoss", "Random"
 MAX_OPENBW_TIMEOUT_SECONDS = 600
 MIN_OPENBW_TIMEOUT_SECONDS = 5
 MAX_BOT_LOG_BYTES = 100 * 1024 * 1024
+BOT_EXIT_SECONDS = 15
+SHARED_MEMORY_DIR = Path("/dev/shm")
 
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _SAFE_ENV_KEYS: tuple[str, ...] = (
@@ -72,17 +69,15 @@ def _reject_control_chars(val: str, field_name: str) -> str:
     return val.strip()
 
 
-def validate_openbw_bridge_lib(bridge_path: Path, openbw_dir: Path | None = None) -> Path:
-    """Validate that `bridge_path` resolves to an allowlisted BWAPI4J native bridge confined inside `openbw_dir`."""
-    resolved = bridge_path.resolve()
+def validate_openbw_launcher(launcher_path: Path, openbw_dir: Path | None = None) -> Path:
+    """Validate that `launcher_path` resolves to the OpenBW `BWAPILauncher` confined inside `openbw_dir`."""
+    resolved = launcher_path.resolve()
     if not resolved.is_file():
-        raise FileNotFoundError(f"OpenBW bridge library not found or not a file: {bridge_path}")
-    if resolved.name.lower() not in ALLOWED_OPENBW_BRIDGE_LIBS:
-        raise ValueError(
-            f"Unsupported OpenBW bridge library '{resolved.name}'. Allowed: {sorted(ALLOWED_OPENBW_BRIDGE_LIBS)}"
-        )
+        raise FileNotFoundError(f"OpenBW launcher not found or not a file: {launcher_path}")
+    if resolved.name.lower() not in ALLOWED_OPENBW_LAUNCHERS:
+        raise ValueError(f"Unsupported OpenBW launcher '{resolved.name}'. Allowed: {sorted(ALLOWED_OPENBW_LAUNCHERS)}")
     if openbw_dir is not None and not resolved.is_relative_to(openbw_dir.resolve()):
-        raise ValueError(f"OpenBW bridge library must reside inside openbw_dir ({openbw_dir}): {bridge_path}")
+        raise ValueError(f"OpenBW launcher must reside inside openbw_dir ({openbw_dir}): {launcher_path}")
     return resolved
 
 
@@ -100,6 +95,15 @@ def _resolve_java_executable() -> str | None:
                 return str(cand.resolve())
     found = shutil.which(exe_name)
     return str(Path(found).resolve()) if found else None
+
+
+def _is_32bit_linux_java(java_exe: str) -> bool:
+    """JBWAPI has no 32-bit Linux library, so that Java cannot play."""
+    path = Path(java_exe)
+    if not path.is_file():
+        return False
+    with path.open("rb") as exe:
+        return exe.read(5) == b"\x7fELF\x01"
 
 
 def _find_mpqs(openbw_dir: Path) -> tuple[list[str], list[str]]:
@@ -121,31 +125,33 @@ def _find_mpqs(openbw_dir: Path) -> tuple[list[str], list[str]]:
 
 def check_openbw_environment(cfg: MapEnvConfig) -> dict[str, Any]:
     """Verify local OpenBW headless runtime using strict allowlist & confinement checks."""
-    bridge = cfg.resolved_openbw_bridge_lib
+    launcher = cfg.resolved_openbw_launcher
     java_exe = _resolve_java_executable()
 
     dir_exists = bool(cfg.openbw_dir and cfg.openbw_dir.is_dir())
     found_mpqs, missing_mpqs = _find_mpqs(cfg.openbw_dir) if cfg.openbw_dir else ([], list(REQUIRED_OPENBW_MPQS))
 
-    bridge_ok = False
-    if bridge is not None and cfg.openbw_dir is not None:
+    launcher_ok = False
+    if launcher is not None and cfg.openbw_dir is not None:
         try:
-            validate_openbw_bridge_lib(bridge, openbw_dir=cfg.openbw_dir)
-            bridge_ok = True
+            validate_openbw_launcher(launcher, openbw_dir=cfg.openbw_dir)
+            launcher_ok = True
         except (FileNotFoundError, ValueError):
-            bridge_ok = False
+            launcher_ok = False
 
+    java_32bit = java_exe is not None and _is_32bit_linux_java(java_exe)
     jar_ok = cfg.bot_jar.is_file()
-    ready = dir_exists and not missing_mpqs and bridge_ok and bool(java_exe) and jar_ok
+    ready = dir_exists and not missing_mpqs and launcher_ok and bool(java_exe) and not java_32bit and jar_ok
     return {
         "ready": ready,
         "openbw_dir": str(cfg.openbw_dir) if cfg.openbw_dir else None,
         "openbw_dir_exists": dir_exists,
         "mpqs_found": found_mpqs,
         "mpqs_missing": missing_mpqs,
-        "bridge_lib": str(bridge) if bridge else None,
-        "bridge_lib_exists": bridge_ok,
+        "launcher": str(launcher) if launcher else None,
+        "launcher_exists": launcher_ok,
         "java_exe": java_exe,
+        "java_32bit_not_supported": java_32bit,
         "bot_jar": str(cfg.bot_jar),
         "bot_jar_exists": jar_ok,
     }
@@ -208,12 +214,9 @@ def build_openbw_env(
         if mf > 0:
             env["ECGBERHT_MAX_FRAMES"] = str(mf)
 
-    bridge = cfg.resolved_openbw_bridge_lib
-    if bridge is not None and cfg.openbw_dir is not None:
-        validated_bridge = validate_openbw_bridge_lib(bridge, openbw_dir=cfg.openbw_dir)
-        env["LD_LIBRARY_PATH"] = str(validated_bridge.parent)
-        # The bridge is also the AI module that passes the game events to Java
-        env["BWAPI_CONFIG_AI__AI"] = str(validated_bridge)
+    launcher = cfg.resolved_openbw_launcher
+    if launcher is not None and cfg.openbw_dir is not None:
+        env["LD_LIBRARY_PATH"] = str(validate_openbw_launcher(launcher, openbw_dir=cfg.openbw_dir).parent)
         env["OPENBW_MPQ_PATH"] = str(cfg.openbw_dir.resolve())
 
     return env
@@ -267,6 +270,28 @@ def _terminate_proc_group(proc: subprocess.Popen[Any] | None) -> None:
         pass
 
 
+def _remove_shared_memory(*names: str) -> None:
+    """A killed game leaves its entry, and the next bot would wait for that dead game."""
+    for name in names:
+        (SHARED_MEMORY_DIR / f"bwapi_shared_memory_{name}").unlink(missing_ok=True)
+
+
+@contextmanager
+def _one_game_at_a_time() -> Iterator[None]:
+    """All the OpenBW games share one list, so a bot could join the game of another run."""
+    if not SHARED_MEMORY_DIR.is_dir():  # Windows
+        yield
+        return
+    import fcntl
+
+    fd = os.open(SHARED_MEMORY_DIR, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def _log_tail(path: Path) -> list[str]:
     with path.open("rb") as log:
         log.seek(max(0, path.stat().st_size - 4096))
@@ -302,9 +327,9 @@ def run_openbw_scenario(
     if not env_check["ready"]:
         raise RuntimeError(f"OpenBW environment is not ready: {env_check}")
     assert cfg.openbw_dir is not None
-    assert cfg.resolved_openbw_bridge_lib is not None
+    assert cfg.resolved_openbw_launcher is not None
 
-    bridge = validate_openbw_bridge_lib(cfg.resolved_openbw_bridge_lib, openbw_dir=cfg.openbw_dir)
+    launcher = validate_openbw_launcher(cfg.resolved_openbw_launcher, openbw_dir=cfg.openbw_dir)
     raw_timeout = timeout_seconds if timeout_seconds is not None else scenario_cfg.get("timeout_seconds", 120)
     eff_timeout = max(MIN_OPENBW_TIMEOUT_SECONDS, min(MAX_OPENBW_TIMEOUT_SECONDS, int(raw_timeout)))
 
@@ -320,35 +345,51 @@ def run_openbw_scenario(
 
     java_cmd = [
         str(env_check["java_exe"]),
-        f"-Djava.library.path={bridge.parent}",
-        "-Dbwapi4j.bridgeType=OPENBW",
-        "-Dbwapi4j.extractDependencies=false",
+        f"-Djava.library.path={launcher.parent}",  # For libzstd-jni.so
         "-jar",
         str(cfg.bot_jar.resolve()),
     ]
 
-    # The game runs inside the Java process of the bot, so there is no other program to start
-    start = time.monotonic()
     stop_reason: str | None = None
+    game_end: float | None = None
     bot_log_path = run_dir / "bot.log"
-    with bot_log_path.open("wb") as log:
-        proc = subprocess.Popen(
-            java_cmd,
+    with _one_game_at_a_time(), bot_log_path.open("wb") as log, (run_dir / "launcher.log").open("wb") as launcher_log:
+        start = time.monotonic()
+        _remove_shared_memory("game_list")
+        # The game waits for the bot, which connects to it through shared memory
+        game = subprocess.Popen(
+            [str(launcher)],
             cwd=str(run_dir),
             env=proc_env,
-            stdout=log,
+            stdout=launcher_log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
         try:
-            while proc.poll() is None and stop_reason is None:
-                if time.monotonic() - start >= eff_timeout:
-                    stop_reason = f"The game did not finish in {eff_timeout} s"
-                elif bot_log_path.stat().st_size > MAX_BOT_LOG_BYTES:
-                    stop_reason = "The bot log grew too much, so the bot is probably in an endless loop"
-                time.sleep(0.1)
+            proc = subprocess.Popen(
+                java_cmd,
+                cwd=str(run_dir),
+                env=proc_env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+            try:
+                while proc.poll() is None and stop_reason is None:
+                    if time.monotonic() - start >= eff_timeout:
+                        stop_reason = f"The game did not finish in {eff_timeout} s"
+                    elif bot_log_path.stat().st_size > MAX_BOT_LOG_BYTES:
+                        stop_reason = "The bot log grew too much, so the bot is probably in an endless loop"
+                    elif game.poll() is not None:
+                        game_end = game_end or time.monotonic()
+                        if time.monotonic() - game_end >= BOT_EXIT_SECONDS:
+                            stop_reason = "The game closed, but the bot did not. Check `launcher.log`."
+                    time.sleep(0.1)
+            finally:
+                _terminate_proc_group(proc)
         finally:
-            _terminate_proc_group(proc)
+            _terminate_proc_group(game)
+            _remove_shared_memory(str(game.pid), "game_list")
 
     if bot_log_path.stat().st_size > MAX_BOT_LOG_BYTES:
         os.truncate(bot_log_path, 1024 * 1024)

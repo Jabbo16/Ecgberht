@@ -97,7 +97,6 @@ def check_java_arch(java_exe: Path | None) -> dict[str, Any]:
             "path": str(java_exe),
             "version_output": out.splitlines()[:3],
             "is_64_bit": is_64,
-            "bwapi4j_32bit_warning": is_64,
         }
     except Exception as exc:
         return {"found": True, "path": str(java_exe), "error": str(exc)}

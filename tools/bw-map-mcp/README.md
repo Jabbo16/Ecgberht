@@ -37,7 +37,7 @@ uv run bw-map-mcp build-all
 # Run live E2E regression tests against StarCraft 1.16.1 + bw-test-mcp (or OpenBW)
 uv run pytest -m e2e -v
 
-# Explicitly select the OpenBW headless backend (requires OPENBW_DIR with StarDat/BrooDat/Patch_rt MPQs + the BWAPI4J bridge)
+# Explicitly select the OpenBW headless backend (requires OPENBW_DIR with StarDat/BrooDat/Patch_rt MPQs + BWAPILauncher)
 BW_E2E_BACKEND=openbw OPENBW_DIR=/path/to/openbw uv run pytest -m e2e -v
 ```
 
@@ -45,12 +45,13 @@ BW_E2E_BACKEND=openbw OPENBW_DIR=/path/to/openbw uv run pytest -m e2e -v
 
 Generated `.scx` files (MPQ v1 + `VER=205` + `STR `) are directly loadable by **OpenBW**.
 - Prerequisites:
-  - Build `Ecgberht.jar` (`sh gradlew fatJar`). Note that Ecgberht's `BWAPI4J` reads `-Dbwapi4j.bridgeType=OPENBW` and loads `libOpenBWAPI4JBridge.so` (Linux) / `OpenBWAPI4JBridge.dll` (Windows) from `-Djava.library.path`.
-  - Place `StarDat.mpq`, `BrooDat.mpq`, `Patch_rt.mpq`, and the libraries that BWAPI4J builds with `OPENBW=1` (`libOpenBWAPI4JBridge.so`, `libOpenBWData.so`, `libBWAPI.so` and `libBWAPILIB.so`) inside `OPENBW_DIR`. The game runs inside the Java process of the bot, so `BWAPILauncher` is not needed.
+  - Build `Ecgberht.jar` (`sh gradlew fatJar`).
+  - Build `BWAPILauncher` with the steps of the [JBWAPI OpenBW workflow](https://github.com/JavaBWAPI/JBWAPI/blob/develop/.github/workflows/e2e-linux.yml). It runs the game, and Ecgberht connects to it through shared memory.
+  - Place `StarDat.mpq`, `BrooDat.mpq`, `Patch_rt.mpq`, `BWAPILauncher` and its libraries (`libOpenBWData.so`, `libBWAPI.so` and `libBWAPILIB.so`) inside `OPENBW_DIR`.
+  - On Linux, use 64-bit Java (`ECGBERHT_JAVA_HOME`), because JBWAPI has no 32-bit Linux library.
   - On Linux, also copy `libzstd-jni.so` from the Linux `zstd-jni` jar into `OPENBW_DIR`. `Ecgberht.jar` only includes the Windows one, and the trace needs it.
-  - Before you build BWAPI4J, run `git apply` in its folder with `tools/bw-map-mcp/openbw/report-victory.patch`. Without it, OpenBW reports every victory as a loss.
 - Results are stored in `tools/bw-test-mcp/runs`, like the other test runs.
-- Configure `openbw_dir` and `openbw_bridge_lib` (all strictly confined inside `openbw_dir`) via `configure_map_environment` or env vars (`OPENBW_DIR`, `OPENBW_BRIDGE_LIB`).
+- Configure `openbw_dir` and `openbw_launcher` (all strictly confined inside `openbw_dir`) via `configure_map_environment` or env vars (`OPENBW_DIR`, `OPENBW_LAUNCHER`).
 - `validate_map` includes an `openbw_compatibility` report indicating whether a scenario runs natively (`native`) or uses triggers that OpenBW does not support, such as `RunAiScript` and `SetAlliance` (`with_caveats`). Computer players without orders stay idle on OpenBW, because it has no Blizzard AI.
 - OpenBW counts the elapsed time of the triggers in frames, so the sync to OpenBW multiplies it by 15. Write the specs with StarCraft seconds.
 - OpenBW always returns `false` for `isUnderAttack()` and ignores the lifted state of buildings, so scenarios that need them only work on StarCraft.

@@ -28,7 +28,7 @@ from .mpq import read_extra_files, read_scx_chk, write_scx
 from .openbw import (
     check_openbw_environment,
     run_openbw_scenario,
-    validate_openbw_bridge_lib,
+    validate_openbw_launcher,
 )
 from .presets import apply_location_specs, apply_upgrades_and_tech, configure_players
 from .regression import evaluate_regression_assertions
@@ -216,7 +216,7 @@ def configure_map_environment(
     bw_test_mcp_scenarios: str | None = None,
     map_editor_exe: str | None = None,
     openbw_dir: str | None = None,
-    openbw_bridge_lib: str | None = None,
+    openbw_launcher: str | None = None,
 ) -> dict[str, Any]:
     """Persist validated canonical bw-map-mcp paths (including optional OpenBW runtime) into tools/bw-map-mcp/local_config.json."""
     existing_cfg = resolve_map_config()
@@ -232,11 +232,11 @@ def configure_map_environment(
         canonical_updates["openbw_dir"] = str(effective_openbw_dir)
     if map_editor_exe is not None:
         canonical_updates["map_editor_exe"] = str(validate_editor_executable(Path(map_editor_exe)))
-    if openbw_bridge_lib is not None:
+    if openbw_launcher is not None:
         if effective_openbw_dir is None:
-            raise ValueError("openbw_dir must be configured before setting openbw_bridge_lib")
-        canonical_updates["openbw_bridge_lib"] = str(
-            validate_openbw_bridge_lib(Path(openbw_bridge_lib), openbw_dir=effective_openbw_dir)
+            raise ValueError("openbw_dir must be configured before setting openbw_launcher")
+        canonical_updates["openbw_launcher"] = str(
+            validate_openbw_launcher(Path(openbw_launcher), openbw_dir=effective_openbw_dir)
         )
 
     saved = save_local_config(canonical_updates)

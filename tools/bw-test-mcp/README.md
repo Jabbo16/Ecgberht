@@ -12,7 +12,7 @@ Paths and runtime settings can be configured via **environment variables**, **`l
 | `bwheadless` binary | `BWHEADLESS_EXE` | `bwheadless_exe` | Auto-detected (`bin/bwheadless_lf3.exe` preferred, then `bwheadless.exe`) |
 | `BWAPI.dll` | `BWAPI_DLL` | `bwapi_dll` | Auto-detected at `STARCRAFT_DIR/bwapi-data/BWAPI.dll` |
 | `screp` replay parser | `SCREP_EXE` | `screp_exe` | Auto-detected in `bin/screp.exe` or `PATH` |
-| Java JDK | `ECGBERHT_JAVA_HOME` / `JAVA_HOME` | `java_home` | Auto-discovered via `mise where java` (32-bit Zulu 8 for BWAPI4J) |
+| Java JDK | `ECGBERHT_JAVA_HOME` / `JAVA_HOME` | `java_home` | Auto-discovered via `mise where java` (32-bit Zulu 8, which the Windows trace library needs) |
 | SSCAIT API mirror | `SSCAIT_API_URL` | — | Defaults to `https://sscaitournament.com/api/bots.php` with local cache fallback |
 | Extra `bwheadless` args | `BWHEADLESS_EXTRA_ARGS` | `bwheadless_extra_args` | Optional space-separated flags |
 | `sc-docker` WSL distro | `SC_DOCKER_WSL_DISTRO` | `wsl_distro` | Default `"Ubuntu"` (used on Windows; native Linux runs bash directly) |
@@ -46,7 +46,7 @@ Paths and runtime settings can be configured via **environment variables**, **`l
 - Verify readiness anytime via `check_environment()` (inspect the `sc_docker` block) and configure custom paths via `configure_environment(wsl_distro=..., scbw_venv=..., scbw_dir=...)`
 
 ### How Execution Works
-- **Automatic sync:** Before launching, `bw-test-mcp` syncs `build/libs/Ecgberht.jar`, `AI/config.json`, `bot.json`, and the BASIL BWAPI 4.2.0 DLL into `~/.scbw/bots/Ecgberht[_<strat>][_scenario]/`, plus the opponent bot from `tools/bw-test-mcp/bots/<name>/` (if installed locally), shared BWTA2 cache, and the target map (standard or `bw-map-mcp` generated).
+- **Automatic sync:** Before launching, `bw-test-mcp` syncs `build/libs/Ecgberht.jar`, `AI/config.json`, `bot.json`, and the BASIL BWAPI 4.4.0 DLL into `~/.scbw/bots/Ecgberht[_<strat>][_scenario]/`, plus the opponent bot from `tools/bw-test-mcp/bots/<name>/` (if installed locally), shared BWTA2 cache, and the target map (standard or `bw-map-mcp` generated).
 - **Single match (`run_scdocker_match`):** Runs one 2-bot match against `opponent_bot` (supports `map_path`, optional `scenario`, `game_type` such as `FREE_FOR_ALL` / `MELEE` / `USE_MAP_SETTINGS`, `force_strat`, `test_scenario_mode`, `max_frames`, `seed_override`, and automatic retries via `nostart_retries` when TM flags `is_nostart`).
 - **Parallel batches (`run_scdocker_batch`):** Runs up to 50 games with up to 6 parallel container pairs when `persist_learning=False` (staggered by `stagger_seconds` to avoid Wine/Java startup spikes), or sequentially with `--read_overwrite` when `persist_learning=True` to evaluate BASIL UCB strategy learning. Returns aggregated winrate, crashes, timeouts, nostarts, Java exceptions, strategy breakdown, and per-game telemetry.
 - **Imported artifacts & forensics:** Every match imports `replay.rep`, `opponent_replay.rep`, CherryVis `trace.json` + `game_summary.json`, TM `scores_0/1.json`, `frames_0/1.csv`, `unit_events_0/1.csv`, and `bot.log` into `tools/bw-test-mcp/runs/<run_id>/` and returns a unified analysis. Past container games can also be browsed and analyzed with `list_scdocker_games` and `analyze_scdocker_game`.
@@ -54,8 +54,8 @@ Paths and runtime settings can be configured via **environment variables**, **`l
 
 ## Opponent Bot Types & BWAPI Version Isolation (`bwheadless`)
 When running an external opponent (`opponent_bot` or `opponent_dll`) via `bwheadless`, Player 2 gets an isolated `--installpath` (`runs/<run_id>/opp_install/bwapi-data/`) and its own `-l <opp_BWAPI.dll>`:
-- **`AI_MODULE` (`.dll`) bots** run in-process inside Player 2's `StarCraft.exe`, so **any BWAPI version** (4.1.2, 4.2.0, 4.4.0) runs cleanly alongside Ecgberht's BWAPI 4.2.0.
-- **`JAVA_JNI` / `JAVA_MIRROR` (`.jar`) and `EXE` client bots** are launched as separate client processes (using `run_proxy.bat` if bundled, or `java -jar` / `.exe`). Note that external clients share Windows BWAPI shared-memory (`GameTable`), so matching BWAPI 4.2.0 is recommended for client-vs-client matches (or use `sc-docker`, where each bot runs in its own isolated container).
+- **`AI_MODULE` (`.dll`) bots** run in-process inside Player 2's `StarCraft.exe`, so **any BWAPI version** (4.1.2, 4.2.0, 4.4.0) runs cleanly alongside Ecgberht's BWAPI 4.4.0.
+- **`JAVA_JNI` / `JAVA_MIRROR` (`.jar`) and `EXE` client bots** are launched as separate client processes (using `run_proxy.bat` if bundled, or `java -jar` / `.exe`). Note that external clients share Windows BWAPI shared-memory (`GameTable`), so matching BWAPI 4.4.0 is recommended for client-vs-client matches (or use `sc-docker`, where each bot runs in its own isolated container).
 
 ## MCP Tools (20)
 - **Environment & `bwheadless` Execution (5):** `check_environment`, `configure_environment`, `list_scenarios`, `run_scenario`, `list_runs`

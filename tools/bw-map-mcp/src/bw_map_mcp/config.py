@@ -119,7 +119,7 @@ class MapEnvConfig:
     bw_test_mcp_scenarios: Path = BW_TEST_MCP_SCENARIOS
     map_editor_exe: Path | None = None
     openbw_dir: Path | None = None
-    openbw_bridge_lib: Path | None = None
+    openbw_launcher: Path | None = None
 
     @property
     def starcraft_generated_maps_dir(self) -> Path | None:
@@ -142,18 +142,11 @@ class MapEnvConfig:
         return candidate
 
     @property
-    def resolved_openbw_bridge_lib(self) -> Path | None:
-        if self.openbw_bridge_lib:
-            return self.openbw_bridge_lib
+    def resolved_openbw_launcher(self) -> Path | None:
+        if self.openbw_launcher:
+            return self.openbw_launcher
         if self.openbw_dir:
-            for rel in (
-                "libOpenBWAPI4JBridge.so",
-                "bwapi-data/libOpenBWAPI4JBridge.so",
-                "OpenBWAPI4JBridge.dll",
-                "bwapi-data/OpenBWAPI4JBridge.dll",
-                "libBWAPI4JBridge.so",
-                "bwapi-data/libBWAPI4JBridge.so",
-            ):
+            for rel in ("BWAPILauncher", "BWAPILauncher.exe"):
                 cand = self.openbw_dir / rel
                 if cand.is_file():
                     return cand
@@ -222,7 +215,7 @@ def resolve_map_config(
     bw_test_mcp_scenarios: str | None = None,
     map_editor_exe: str | None = None,
     openbw_dir: str | None = None,
-    openbw_bridge_lib: str | None = None,
+    openbw_launcher: str | None = None,
     specs_dir: str | None = None,
     dist_dir: str | None = None,
     previews_dir: str | None = None,
@@ -265,10 +258,10 @@ def resolve_map_config(
         os.environ.get("OPENBW_DIR"),
         local.get("openbw_dir"),
     )
-    resolved_openbw_bridge = _pick_path(
-        openbw_bridge_lib,
-        os.environ.get("OPENBW_BRIDGE_LIB"),
-        local.get("openbw_bridge_lib"),
+    resolved_openbw_launcher = _pick_path(
+        openbw_launcher,
+        os.environ.get("OPENBW_LAUNCHER"),
+        local.get("openbw_launcher"),
     )
 
     return MapEnvConfig(
@@ -281,5 +274,5 @@ def resolve_map_config(
         bw_test_mcp_scenarios=resolved_scenarios,
         map_editor_exe=resolved_editor,
         openbw_dir=resolved_openbw_dir,
-        openbw_bridge_lib=resolved_openbw_bridge,
+        openbw_launcher=resolved_openbw_launcher,
     )

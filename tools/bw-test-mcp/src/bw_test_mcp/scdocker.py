@@ -26,9 +26,9 @@ from .replay import analyze_replay_file
 from .runner import build_ecgberht_jar, extract_bot_log_errors, load_scenarios
 from .sscait import BOTS_DIR, get_installed_bot
 
-# Official BASIL BWAPI 4.2.0 DLL expected by sc-docker/scbw/bwapi.py
-BASIL_BWAPI_420_URL = "https://raw.githubusercontent.com/Bytekeeper/BWAIShotgun/master/test-resources/BWAPI420.dll"
-BASIL_BWAPI_420_MD5 = "2f6fb401c0dcf65925ee7ad34dc6414a"
+# Official BASIL BWAPI 4.4.0 DLL expected by sc-docker/scbw/bwapi.py
+BASIL_BWAPI_440_URL = "https://raw.githubusercontent.com/Bytekeeper/BWAIShotgun/master/test-resources/BWAPI440.dll"
+BASIL_BWAPI_440_MD5 = "cf7a19fe79fad87f88177c6e327eaedc"
 
 DEFAULT_SCDOCKER_MAP = "sscait/(2)Benzene.scx"
 VALID_SCBW_GAME_TYPES: frozenset[str] = frozenset(
@@ -192,7 +192,7 @@ def sync_ecgberht_to_scdocker(
     test_scenario_mode: bool = False,
 ) -> dict[str, Any]:
     """
-    Copy Ecgberht.jar, config.json, bot.json, and BASIL BWAPI 4.2.0 DLL into ~/.scbw/bots/<bot_name>/.
+    Copy Ecgberht.jar, config.json, bot.json, and BASIL BWAPI 4.4.0 DLL into ~/.scbw/bots/<bot_name>/.
     """
     if build_jar or not cfg.bot_jar.exists():
         build_res = build_ecgberht_jar(cfg)
@@ -250,12 +250,12 @@ BOT_DIR="$SCBW_DIR/bots/{safe_bot}"
 mkdir -p "$BOT_DIR/AI" "$BOT_DIR/read" "$BOT_DIR/write"
 {clean_cmd}
 cp -f {shlex.quote(jar_wsl)} "$BOT_DIR/AI/Ecgberht.jar"
-if [ ! -f "$BOT_DIR/BWAPI.dll" ] || [ "$(md5sum "$BOT_DIR/BWAPI.dll" | awk '{{print $1}}')" != "{BASIL_BWAPI_420_MD5}" ]; then
-    if [ -f "$SCBW_DIR/bots/Ecgberht/BWAPI.dll" ] && [ "$(md5sum "$SCBW_DIR/bots/Ecgberht/BWAPI.dll" | awk '{{print $1}}')" = "{BASIL_BWAPI_420_MD5}" ]; then
+if [ ! -f "$BOT_DIR/BWAPI.dll" ] || [ "$(md5sum "$BOT_DIR/BWAPI.dll" | awk '{{print $1}}')" != "{BASIL_BWAPI_440_MD5}" ]; then
+    if [ -f "$SCBW_DIR/bots/Ecgberht/BWAPI.dll" ] && [ "$(md5sum "$SCBW_DIR/bots/Ecgberht/BWAPI.dll" | awk '{{print $1}}')" = "{BASIL_BWAPI_440_MD5}" ]; then
         cp -f "$SCBW_DIR/bots/Ecgberht/BWAPI.dll" "$BOT_DIR/BWAPI.dll"
     else
-        curl -fsSL {shlex.quote(BASIL_BWAPI_420_URL)} -o "$BOT_DIR/BWAPI.dll"
-    if ! echo "{BASIL_BWAPI_420_MD5}  $BOT_DIR/BWAPI.dll" | md5sum -c --status; then
+        curl -fsSL {shlex.quote(BASIL_BWAPI_440_URL)} -o "$BOT_DIR/BWAPI.dll"
+    if ! echo "{BASIL_BWAPI_440_MD5}  $BOT_DIR/BWAPI.dll" | md5sum -c --status; then
       rm -f "$BOT_DIR/BWAPI.dll"
       echo "The downloaded BWAPI.dll has a wrong checksum" >&2
       exit 1
