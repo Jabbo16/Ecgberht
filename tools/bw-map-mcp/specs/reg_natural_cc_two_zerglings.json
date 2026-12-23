@@ -1,0 +1,54 @@
+{
+  "scenario_name": "reg_natural_cc_two_zerglings",
+  "map": {
+    "name": "Reg: Two Zerglings vs natural CC",
+    "description": "Two Zerglings reach the natural at 03:20 while the Command Center is half built: two Marines hold and the bot does not cancel it.",
+    "width": 96,
+    "height": 96,
+    "tileset": "Badlands",
+    "players": [
+      {"id": 0, "owner": "human", "race": "terran", "force": 0},
+      {"id": 1, "owner": "computer", "race": "zerg", "force": 1}
+    ],
+    "terrain": [
+      {"op": "rect", "x": 40, "y": 0, "width": 4, "height": 96, "terrain": "unwalkable"},
+      {"op": "rect", "x": 0, "y": 44, "width": 44, "height": 4, "terrain": "unwalkable"},
+      {"op": "rect", "x": 26, "y": 44, "width": 2, "height": 4, "terrain": "ramp"},
+      {"op": "rect", "x": 40, "y": 66, "width": 4, "height": 6, "terrain": "ramp"},
+      {"op": "base_resources", "tile_x": 10, "tile_y": 18, "mineral_side": "west", "owner_start_location": 0},
+      {"op": "base_resources", "tile_x": 10, "tile_y": 70, "mineral_side": "west"},
+      {"op": "base_resources", "tile_x": 80, "tile_y": 20, "mineral_side": "east", "owner_start_location": 1}
+    ],
+    "locations": [
+      {"name": "Rush", "tile_left": 58, "tile_top": 66, "tile_right": 62, "tile_bottom": 72},
+      {"name": "Natural", "tile_left": 8, "tile_top": 68, "tile_right": 16, "tile_bottom": 74}
+    ],
+    "starting_resources": [{"player": 0, "minerals": 150, "gas": 0}],
+    "units": [
+      {"unit": "Terran Command Center", "owner": 0, "tile_x": 10, "tile_y": 18},
+      {"unit": "Terran SCV", "owner": 0, "tile_x": 11, "tile_y": 22, "count": 4, "formation": "line", "spacing_px": 28},
+      {"unit": "Terran Marine", "owner": 0, "tile_x": 14, "tile_y": 26, "count": 2, "formation": "line", "spacing_px": 28},
+      {"unit": "Zerg Hatchery", "owner": 1, "tile_x": 80, "tile_y": 20}
+    ],
+    "triggers": [
+      {"type": "spawn_wave", "player": 1, "unit": "Zerg Zergling", "count": 2, "spawn_location": "Rush", "attack_location": "Natural", "elapsed_seconds": 315}
+    ]
+  },
+  "scenario": {
+    "description": "Two Zerglings reach the natural at 03:20 while the Command Center is half built: two Marines hold and the bot does not cancel it.",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Zerg",
+    "enemy_count": 1,
+    "max_frames": 6000,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {"ecgConfig": {"testScenarioMode": false, "forceStrat": "OneRaxFE"}}
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "expected_end_strat": "FullBio",
+    "buildings": [{"unit": "Terran Command Center", "region_tiles": [0, 48, 44, 96], "max_frame": 4800}],
+    "forbidden_losses": ["Terran Command Center"]
+  }
+}
