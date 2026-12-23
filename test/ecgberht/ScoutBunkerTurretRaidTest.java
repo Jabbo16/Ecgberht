@@ -37,6 +37,14 @@ public class ScoutBunkerTurretRaidTest {
     }
 
     @Test
+    void marineEjectsALoneScoutUnlessThereIsARush() {
+        assertTrue(SquadManager.shouldEjectScout(true, false, false));
+        assertFalse(SquadManager.shouldEjectScout(false, false, false), "No scout, or more enemies attack the base");
+        assertFalse(SquadManager.shouldEjectScout(true, true, false), "Our own proxy rush");
+        assertFalse(SquadManager.shouldEjectScout(true, false, true), "Enemy rush");
+    }
+
+    @Test
     void scvHitsBackAndDoesNotFollowAWorkerThatLeaves() {
         assertFalse(CheckPerimeter.shouldIgnoreScout(1, true, true));
         assertTrue(CheckPerimeter.isFighting(false, 1000, 1022), "Probes and Drones hit every 22 frames");

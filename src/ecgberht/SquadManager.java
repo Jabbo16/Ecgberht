@@ -3,6 +3,7 @@ package ecgberht;
 import ecgberht.Clustering.Cluster;
 import ecgberht.Simulation.SimInfo;
 import ecgberht.Util.SquadMovement;
+import ecgberht.Util.Util;
 import org.openbw.bwapi4j.Position;
 import org.openbw.bwapi4j.unit.Bunker;
 import org.openbw.bwapi4j.unit.Marine;
@@ -19,6 +20,7 @@ import static ecgberht.Ecgberht.getGs;
 public class SquadManager {
 
     public Map<Integer, Squad> squads = new TreeMap<>();
+    UnitInfo scoutEjector = null;
     private final Map<Integer, Integer> lastBunkerUnloadFrame = new java.util.HashMap<>();
     private final Map<Integer, Integer> lastBunkerGarrisonFrame = new java.util.HashMap<>();
     private final Map<Integer, Integer> lastBunkerUnloadLoadedCount = new java.util.HashMap<>();
@@ -81,6 +83,21 @@ public class SquadManager {
             squads.put(counter, s);
             counter++;
         }
+    }
+
+    public static boolean shouldEjectScout(boolean loneScoutInBase, boolean proxy, boolean enemyIsRushing) {
+        return loneScoutInBase && !proxy && !enemyIsRushing;
+    }
+
+    /** The closest free Marine in our base shoots the enemy scout. */
+    private UnitInfo chooseScoutEjector() {
+        UnitInfo scout = getGs().scoutInBase;
+        if (!shouldEjectScout(scout != null && Util.isInOurBases(scout), getGs().getStrat().proxy,
+                IntelligenceAgency.enemyIsRushing())) return null;
+        return squads.values().stream().flatMap(s -> s.members.stream())
+                .filter(u -> u.unit instanceof Marine && ((Marine) u.unit).getTransport() == null && Util.isInOurBases(u)
+                        && getGs().tech.DBs.values().stream().noneMatch(assigned -> assigned.contains(u)))
+                .min(Comparator.comparingDouble(u -> u.getDistance(scout))).orElse(null);
     }
 
     void updateSquadOrderAndMicro() {
@@ -172,6 +189,13 @@ public class SquadManager {
             }
         }
 
+        UnitInfo previousEjector = scoutEjector;
+        scoutEjector = chooseScoutEjector();
+        // An idle Marine keeps its attack order, so it would follow the scout out of the base
+        if (previousEjector != null && previousEjector != scoutEjector && previousEjector.unit.exists()
+                && ((Marine) previousEjector.unit).getLastCommandFrame() != getGs().frameCount) {
+            ((Marine) previousEjector.unit).stop(false);
+        }
         squads.values().stream().filter(u -> !u.members.isEmpty()).forEach(Squad::updateSquad);
         squads.values().stream().filter(u -> !u.members.isEmpty()).forEach(Squad::runSquad);
     }

@@ -85,6 +85,8 @@ public class GameState {
     public Set<Base> SLs = new HashSet<>();
                                 public Set<SupplyDepot> SBs = new TreeSet<>();
     public Set<UnitInfo> enemyInBase = new TreeSet<>();
+    /** Enemy worker that is the only enemy in our base. */
+    public UnitInfo scoutInBase = null;
     public Set<Worker> workerIdle = new LinkedHashSet<>();
     public SimulationTheory sim;
     public SquadManager sqManager = new SquadManager();

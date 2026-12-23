@@ -40,6 +40,7 @@ public class CheckPerimeter extends BrainAction {
 
         try {
             gameState.enemyInBase.clear();
+            gameState.scoutInBase = null;
             gameState.mil.defense = false;
 
             boolean canDetect = !gameState.tech.Ts.isEmpty()
@@ -121,6 +122,7 @@ public class CheckPerimeter extends BrainAction {
             }
             if (!gameState.enemyInBase.isEmpty()) {
                 UnitInfo invader = gameState.enemyInBase.iterator().next();
+                if (gameState.enemyInBase.size() == 1 && invader.unitType.isWorker()) gameState.scoutInBase = invader;
                 // Miners do not cross the map to help the builder of a proxy
                 boolean fightsInOurBase = invader.unit instanceof MobileUnit && Util.isInOurBases(invader)
                         && isFighting(((MobileUnit) invader.unit).isMoving(), invader.lastAttackFrame, gameState.frameCount);

@@ -432,6 +432,10 @@ public class Squad implements Comparable<Squad> {
                     continue;
                 if (u.unit.isIrradiated() && handleIrradiatedUnit(u))
                     continue;
+                if (u == getGs().sqManager.scoutEjector) {
+                    UtilMicro.attack(u, getGs().scoutInBase);
+                    continue;
+                }
                 if ((u.unit instanceof Marine || u.unit instanceof Firebat) && shouldStim(u, stimsIssuedThisFrame)) {
                     UtilMicro.stim(u.unit);
                     stimsIssuedThisFrame++;
