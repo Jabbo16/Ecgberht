@@ -7,13 +7,12 @@ import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Barracks;
-import org.openbw.bwapi4j.unit.CommandCenter;
-import org.openbw.bwapi4j.unit.SiegeTank;
-import org.openbw.bwapi4j.unit.Unit;
+import bwapi.Game;
+import bwapi.Order;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.util.List;
 import java.util.Objects;
@@ -32,7 +31,7 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
     private static final int URGENT_EVADE_COOLDOWN_FRAMES = 12;
     private static final int SAME_TARGET_REISSUE_FRAMES = 72;
 
-    public Barracks unit;
+    public Unit unit;
     private boolean mapClearedAfterLift = false;
     private TilePosition pendingLiftTile = null;
     private boolean retreatingForRepair = false;
@@ -46,7 +45,7 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
     private int lastMoveCommandFrame = -100;
     private Position lastMoveTarget = null;
 
-    public FloatingBarracksAgent(Barracks unit) {
+    public FloatingBarracksAgent(Unit unit) {
         super(unit);
         this.unit = unit;
     }
@@ -136,8 +135,8 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
                         double spotThreat = threatMap != null ? threatMap.getAirThreatAtPos(tankSpotTarget) : 0.0;
                         boolean directSafe = spotThreat < FloatingBarracksTactics.EVADE_AA_THREAT_THRESHOLD
                                 && ctx.currentTileAirThreat < FloatingBarracksTactics.EVADE_AA_THREAT_THRESHOLD;
-                        if (myPos.getDistance(tankSpotTarget) <= 640 && directSafe) {
-                            if (myPos.getDistance(tankSpotTarget) > 48) {
+                        if (myPos.getApproxDistance(tankSpotTarget) <= 640 && directSafe) {
+                            if (myPos.getApproxDistance(tankSpotTarget) > 48) {
                                 moveFlying(tankSpotTarget);
                             }
                         } else {
@@ -156,7 +155,7 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
                     retreatingForRepair = false;
                     status = Status.IDLE;
                     Position home = getHomeRepairPosition();
-                    if (home != null && myPos.getDistance(home) > 260) {
+                    if (home != null && myPos.getApproxDistance(home) > 260) {
                         navigateSafelyTo(threatMap, home, false);
                     }
                     break;
@@ -180,9 +179,9 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
             java.util.List<UnitInfo> tanks = new java.util.ArrayList<>();
             boolean hasSieged = false;
             for (UnitInfo m : s.members) {
-                if (m != null && m.unit instanceof SiegeTank && m.unit.exists()) {
+                if (m != null && Util.isSiegeTank(m.unitType) && m.unit.exists()) {
                     tanks.add(m);
-                    if (((SiegeTank) m.unit).isSieged()) hasSieged = true;
+                    if (m.unit.isSieged()) hasSieged = true;
                 }
             }
             if (tanks.isEmpty()) continue;
@@ -215,14 +214,14 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
         java.util.List<UnitInfo> anchorPool = new java.util.ArrayList<>();
         if (bestHasSieged) {
             for (UnitInfo t : bestTanks) {
-                if (((SiegeTank) t.unit).isSieged()) anchorPool.add(t);
+                if (t.unit.isSieged()) anchorPool.add(t);
             }
         }
         if (anchorPool.isEmpty()) anchorPool.addAll(bestTanks);
 
         if (aim != null) {
             final Position aimRef = aim;
-            anchorPool.sort(java.util.Comparator.comparingDouble(t -> t.position.getDistance(aimRef)));
+            anchorPool.sort(java.util.Comparator.comparingDouble(t -> t.position.getApproxDistance(aimRef)));
         }
         int vanguardCount = Math.min(3, anchorPool.size());
         long sumX = 0, sumY = 0;
@@ -233,9 +232,9 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
         Position frontAnchor = new Position((int) (sumX / vanguardCount), (int) (sumY / vanguardCount));
         lastTankAnchor = frontAnchor;
 
-        if (aim == null || frontAnchor.getDistance(aim) < 64) {
+        if (aim == null || frontAnchor.getApproxDistance(aim) < 64) {
             Position home = getHomeRepairPosition();
-            if (home != null && frontAnchor.getDistance(home) > 32) {
+            if (home != null && frontAnchor.getApproxDistance(home) > 32) {
                 // Face outward away from our base
                 aim = Util.cropPosition(new Position(
                         frontAnchor.getX() + (frontAnchor.getX() - home.getX()),
@@ -248,8 +247,8 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
         // Look for any fogged or high-ground enemy static defense / sieged tank / lurker in extended siege range (<= 448px)
         Position foggedThreatPos = null;
         double bestThreatDist = Double.MAX_VALUE;
-        int anchorHeight = getGs().getGame().getBWMap().isValidPosition(frontAnchor.toTilePosition())
-                ? getGs().getGame().getBWMap().getGroundHeight(frontAnchor.toTilePosition()) : 0;
+        int anchorHeight = frontAnchor.toTilePosition().isValid(getGs().getGame())
+                ? getGs().getGame().getGroundHeight(frontAnchor.toTilePosition()) : 0;
         for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
             if (e == null || e.flying || e.lastPosition == null || !e.lastPositionValid) continue;
             boolean isKeySiegeTarget = Util.isStaticDefense(e.unitType)
@@ -262,11 +261,11 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
                     || e.unitType == UnitType.Protoss_High_Templar;
             if (!isKeySiegeTarget) continue;
             if (!e.unitType.isBuilding() && !e.visible && actualFrame - e.lastVisibleFrame > 24 * 15) continue;
-            double d = frontAnchor.getDistance(e.lastPosition);
+            double d = frontAnchor.getApproxDistance(e.lastPosition);
             if (d > 448.0) continue;
             boolean higherGround = e.lastTileposition != null
-                    && getGs().getGame().getBWMap().isValidPosition(e.lastTileposition)
-                    && getGs().getGame().getBWMap().getGroundHeight(e.lastTileposition) > anchorHeight;
+                    && e.lastTileposition.isValid(getGs().getGame())
+                    && getGs().getGame().getGroundHeight(e.lastTileposition) > anchorHeight;
             if (!e.visible || higherGround || d > FloatingBarracksTactics.SIEGE_TANK_SIGHT_RANGE_PX - 16) {
                 if (d < bestThreatDist) {
                     bestThreatDist = d;
@@ -317,7 +316,7 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
             if (threatMap != null && threatMap.getAirThreatAtPos(pos) >= FloatingBarracksTactics.EVADE_AA_THREAT_THRESHOLD) {
                 continue;
             }
-            if (getGs().getGame().getBWMap().isVisible(target.tile) || unit.getPosition().getDistance(pos) < 260) {
+            if (getGs().getGame().isVisible(target.tile) || unit.getPosition().getApproxDistance(pos) < 260) {
                 target.lastFrameVisible = actualFrame;
                 continue;
             }
@@ -329,9 +328,9 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
     private void navigateSafelyTo(ThreatMap threatMap, Position goal, boolean preferEdges) {
         if (goal == null) return;
         Position myPos = unit.getPosition();
-        if (myPos.getDistance(goal) <= 96) return;
+        if (myPos.getApproxDistance(goal) <= 96) return;
         if (threatMap != null) {
-            boolean goalChanged = cachedGoal == null || cachedGoal.getDistance(goal) > 160;
+            boolean goalChanged = cachedGoal == null || cachedGoal.getApproxDistance(goal) > 160;
             if (cachedPath == null || goalChanged || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
                 TilePosition s = threatMap.toTile(myPos);
                 TilePosition g = threatMap.toTile(goal);
@@ -341,7 +340,7 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
             }
             if (cachedPath != null && cachedPath.reachable) {
                 Position wp = cachedPath.getLookaheadWaypoint(myPos, 5);
-                if (wp != null && wp.getDistance(myPos) > 48) {
+                if (wp != null && wp.getApproxDistance(myPos) > 48) {
                     moveFlying(wp);
                     return;
                 }
@@ -352,8 +351,8 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
 
     private Position findWalkableRepairHoverPos(Position home) {
         if (home == null) return null;
-        org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
-        if (bwMap.isValidPosition(home) && bwMap.isWalkable(home.toWalkPosition())) return home;
+        Game bwMap = getGs().getGame();
+        if (home.isValid(bwMap) && bwMap.isWalkable(home.toWalkPosition())) return home;
         TilePosition baseTile = home.toTilePosition();
         for (int r = 1; r <= 5; r++) {
             for (int dx = -r; dx <= r; dx++) {
@@ -361,7 +360,7 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
                     if (Math.abs(dx) != r && Math.abs(dy) != r) continue;
                     TilePosition tp = new TilePosition(baseTile.getX() + dx, baseTile.getY() + dy);
                     Position p = new Position(tp.getX() * 32 + 16, tp.getY() * 32 + 16);
-                    if (bwMap.isValidPosition(p) && bwMap.isWalkable(p.toWalkPosition())) {
+                    if (p.isValid(bwMap) && bwMap.isWalkable(p.toWalkPosition())) {
                         return p;
                     }
                 }
@@ -373,13 +372,13 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
     private void navigateHomeForRepair(ThreatMap threatMap) {
         Position home = findWalkableRepairHoverPos(getHomeRepairPosition());
         if (home == null) return;
-        double distHome = unit.getPosition().getDistance(home);
+        double distHome = unit.getPosition().getApproxDistance(home);
         if (distHome <= 200) {
             if (distHome > 64) {
                 moveFlying(home);
             } else if (Math.hypot(unit.getVelocityX(), unit.getVelocityY()) > 0.3
                     && actualFrame - lastMoveCommandFrame >= URGENT_EVADE_COOLDOWN_FRAMES
-                    && ecgberht.Util.UnitCommands.move(unit, home)) {
+                    && unit.move(home)) {
                 lastMoveCommandFrame = actualFrame;
             }
             int hp = unit.getHitPoints();
@@ -409,13 +408,13 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
         Position myPos = unit.getPosition();
         Position bestCC = null;
         double bestDist = Double.MAX_VALUE;
-        for (CommandCenter cc : getGs().CCs.values()) {
+        for (Unit cc : getGs().CCs.values()) {
             if (cc == null || !cc.exists()) continue;
             Position ccPos = cc.getPosition();
             boolean hasSCV = getGs().eco.workerMining.keySet().stream()
-                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getDistance(ccPos) <= 400);
+                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getApproxDistance(ccPos) <= 400);
             if (hasSCV) {
-                double d = myPos.getDistance(ccPos);
+                double d = myPos.getApproxDistance(ccPos);
                 if (d < bestDist) {
                     bestDist = d;
                     bestCC = ccPos;
@@ -435,11 +434,11 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
     }
 
     private void moveFlying(Position target, boolean urgent) {
-        if (target == null || !getGs().getGame().getBWMap().isValidPosition(target)) return;
+        if (target == null || !target.isValid(getGs().getGame())) return;
         int cooldown = urgent ? URGENT_EVADE_COOLDOWN_FRAMES : MOVE_COOLDOWN_FRAMES;
         if (lastMoveTarget != null) {
-            double dist = lastMoveTarget.getDistance(target);
-            if (dist <= 48 && unit.getOrder() == org.openbw.bwapi4j.type.Order.Move
+            double dist = lastMoveTarget.getApproxDistance(target);
+            if (dist <= 48 && unit.getOrder() == Order.Move
                     && actualFrame - lastMoveCommandFrame < SAME_TARGET_REISSUE_FRAMES) {
                 return;
             }
@@ -448,8 +447,8 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
             }
         }
         Position currentTarget = unit.getOrderTargetPosition();
-        if (currentTarget != null && currentTarget.getDistance(target) <= 48) return;
-        if (ecgberht.Util.UnitCommands.move(unit, target)) {
+        if (currentTarget != null && currentTarget.getApproxDistance(target) <= 48) return;
+        if (unit.move(target)) {
             lastMoveCommandFrame = actualFrame;
             lastMoveTarget = target;
         }
@@ -465,11 +464,11 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
 
     @Override
     public int hashCode() {
-        return Objects.hash(unit.getId());
+        return Objects.hash(unit.getID());
     }
 
     @Override
     public int compareTo(Unit other) {
-        return this.unit.getId() - other.getId();
+        return this.unit.getID() - other.getID();
     }
 }

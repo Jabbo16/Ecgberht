@@ -1,7 +1,7 @@
 package ecgberht.bweb;
 
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.TilePosition;
+import bwapi.UnitType;
 
 import java.util.*;
 import java.util.function.Function;
@@ -76,7 +76,7 @@ public class PathFind {
         public void setReverse(boolean reverse) { this.reverse = reverse; }
 
         private int oneDim(TilePosition tile) {
-            return (tile.getY() * ecgberht.Ecgberht.getGs().getGame().getBWMap().mapWidth()) + tile.getX();
+            return (tile.getY() * ecgberht.Ecgberht.getGs().getGame().mapWidth()) + tile.getX();
         }
 
         private long pairKey(TilePosition a, TilePosition b) {
@@ -96,8 +96,8 @@ public class PathFind {
 
         public void generateAS(Function<TilePosition, Double> heuristic, Function<TilePosition, Boolean> isWalkable) {
             if (source == null || target == null
-                    || !ecgberht.Ecgberht.getGs().getGame().getBWMap().isValidPosition(source)
-                    || !ecgberht.Ecgberht.getGs().getGame().getBWMap().isValidPosition(target)
+                    || !source.isValid(ecgberht.Ecgberht.getGs().getGame())
+                    || !target.isValid(ecgberht.Ecgberht.getGs().getGame())
                     || !expectReachable(source, target)) {
                 return;
             }
@@ -127,7 +127,7 @@ public class PathFind {
             tileData[startIdx].isClosed = false;
             tileData[startIdx].parent = target;
 
-            double h = source.toPosition().getDistance(target.toPosition());
+            double h = source.toPosition().getApproxDistance(target.toPosition());
             openQueue.add(new Node(target, h));
 
             int dirLimit = diagonal ? EIGHT_DIR.length : 4;
@@ -155,7 +155,7 @@ public class PathFind {
                 for (int i = 0; i < dirLimit; i++) {
                     int[] d = EIGHT_DIR[i];
                     TilePosition next = new TilePosition(current.tile.getX() + d[0], current.tile.getY() + d[1]);
-                    if (!ecgberht.Ecgberht.getGs().getGame().getBWMap().isValidPosition(next)) continue;
+                    if (!next.isValid(ecgberht.Ecgberht.getGs().getGame())) continue;
 
                     double moveCost = ((d[0] != 0 && d[1] != 0) ? 45.248 : 32.0) + heuristic.apply(next);
                     double currG = tileData[currIdx].g + moveCost;
@@ -176,7 +176,7 @@ public class PathFind {
                         nextData.lastVisitedId = currentId;
                         nextData.isClosed = false;
 
-                        double nextH = source.toPosition().getDistance(next.toPosition());
+                        double nextH = source.toPosition().getApproxDistance(next.toPosition());
                         openQueue.add(new Node(next, currG + nextH));
                     }
                 }

@@ -1,7 +1,7 @@
 package ecgberht.Clustering;
 
 import ecgberht.UnitInfo;
-import org.openbw.bwapi4j.Position;
+import bwapi.Position;
 
 import java.util.Arrays;
 import java.util.Set;
@@ -40,7 +40,7 @@ public class Cluster {
             return;
         }
         for (UnitInfo u : units) {
-            double dist = u.visible ? u.position.getDistance(new Position((int) mode()[0], (int) mode()[1])) : u.lastPosition.getDistance(new Position((int) mode()[0], (int) mode()[1]));
+            double dist = u.visible ? u.position.getApproxDistance(new Position((int) mode()[0], (int) mode()[1])) : u.lastPosition.getApproxDistance(new Position((int) mode()[0], (int) mode()[1]));
             if (dist > maxDistFromCenter) maxDistFromCenter = dist;
         }
     }

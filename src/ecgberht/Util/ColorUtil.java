@@ -1,7 +1,5 @@
 package ecgberht.Util;
 
-import org.openbw.bwapi4j.type.Color;
-
 public class ColorUtil {
     public static final byte Previous = 0x01;
     public static final byte Cyan = 0x02;
@@ -42,37 +40,6 @@ public class ColorUtil {
         newTextData[0] = format;
         System.arraycopy(textData, 0, newTextData, 1, textDataLength);
         return new String(newTextData);
-    }
-
-    public static byte getColor(Color color) {
-        if (color == null) return Clear_formatting;
-        switch (color) {
-            case RED:
-                return Red;
-            case BLUE:
-                return Blue;
-            case TEAL:
-                return Teal;
-            case PURPLE:
-                return Purple;
-            case ORANGE:
-                return Orange;
-            case BROWN:
-                return Brown;
-            case WHITE:
-                return White;
-            case YELLOW:
-                return Yellow;
-            case GREEN:
-                return Green;
-            case CYAN:
-                return Cyan;
-            case BLACK:
-                return Pinkish;
-            case GREY:
-                return Grey;
-        }
-        return Clear_formatting;
     }
 }
 

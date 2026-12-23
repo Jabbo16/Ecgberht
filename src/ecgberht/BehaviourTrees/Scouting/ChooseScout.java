@@ -6,10 +6,8 @@ import ecgberht.Squad;
 import ecgberht.UnitInfo;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.unit.MineralPatch;
-import org.openbw.bwapi4j.unit.MobileUnit;
-import org.openbw.bwapi4j.unit.Worker;
-import org.openbw.bwapi4j.unit.Wraith;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseScout extends BrainAction {
 
@@ -23,8 +21,8 @@ public class ChooseScout extends BrainAction {
             if (gameState.getStrat().name.equals("PlasmaWraithHell")) {
                 for (Squad s : gameState.sqManager.squads.values()) {
                     for (UnitInfo u : s.members) {
-                        if (u.unit instanceof Wraith) {
-                            gameState.chosenScout = (MobileUnit) u.unit;
+                        if (u.unitType == UnitType.Terran_Wraith) {
+                            gameState.chosenScout = u.unit;
                             s.members.remove(u);
                             return BrainStatus.SUCCESS;
                         }
@@ -32,15 +30,15 @@ public class ChooseScout extends BrainAction {
                 }
             }
             if (!gameState.workerIdle.isEmpty()) {
-                Worker chosen = gameState.workerIdle.iterator().next();
+                Unit chosen = gameState.workerIdle.iterator().next();
                 gameState.chosenScout = chosen;
                 gameState.workerIdle.remove(chosen);
             }
             if (gameState.chosenScout == null) {
-                for (Worker u : gameState.eco.workerMining.keySet()) {
+                for (Unit u : gameState.eco.workerMining.keySet()) {
                     if (!u.isCarryingMinerals()) {
                         gameState.chosenScout = u;
-                        MineralPatch mineral = gameState.eco.workerMining.get(u);
+                        Unit mineral = gameState.eco.workerMining.get(u);
                         if (gameState.eco.mineralsAssigned.containsKey(mineral)) {
                             gameState.eco.mining--;
                             gameState.eco.mineralsAssigned.put(mineral, gameState.eco.mineralsAssigned.get(mineral) - 1);

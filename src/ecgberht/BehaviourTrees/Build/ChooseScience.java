@@ -6,7 +6,7 @@ import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 public class ChooseScience extends BrainAction {
 

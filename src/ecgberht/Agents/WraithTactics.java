@@ -1,6 +1,6 @@
 package ecgberht.Agents;
 
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 /**
  * Pure, unit-testable tactical decision engine for Wraith harassment agents.

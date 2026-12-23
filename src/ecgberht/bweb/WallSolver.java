@@ -3,10 +3,10 @@ package ecgberht.bweb;
 import bwem.Area;
 import bwem.ChokePoint;
 import ecgberht.Ecgberht;
-import org.openbw.bwapi4j.BWMap;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Game;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.UnitType;
 
 import java.util.*;
 import java.util.function.Predicate;
@@ -112,7 +112,7 @@ public class WallSolver {
     }
 
     private static TilePosition findAreaAnchorTile(TilePosition chokeCenter, Area targetArea) {
-        BWMap bwMap = Ecgberht.getGs().getGame().getBWMap();
+        Game bwMap = Ecgberht.getGs().getGame();
         TilePosition best = null;
         double bestScore = Double.MAX_VALUE;
         Position targetHint = !targetArea.getBases().isEmpty()
@@ -122,14 +122,14 @@ public class WallSolver {
         for (int dx = -12; dx <= 12; dx++) {
             for (int dy = -12; dy <= 12; dy++) {
                 TilePosition t = new TilePosition(chokeCenter.getX() + dx, chokeCenter.getY() + dy);
-                if (!bwMap.isValidPosition(t)) continue;
+                if (!t.isValid(bwMap)) continue;
                 double distChoke = t.getDistance(chokeCenter);
                 if (distChoke < 3.5 || distChoke > 12.0) continue;
                 if (!isWalkable(t, Collections.emptyList(), Collections.emptyList())) continue;
                 Area a = BWEB.mapBWEM.getMap().getArea(t);
                 if (a == null || !a.equals(targetArea)) continue;
 
-                double distHint = t.toPosition().getDistance(targetHint);
+                double distHint = t.toPosition().getApproxDistance(targetHint);
                 double score = distHint + Math.abs(distChoke - 6.5) * 20.0 + (hasRoomAround(t) ? 0.0 : 1000.0);
                 if (score < bestScore) {
                     bestScore = score;
@@ -178,12 +178,12 @@ public class WallSolver {
 
     private static List<TilePosition> buildCandidateList(UnitType type, TilePosition center, Set<TilePosition> chokeGeo,
                                                          TilePosition insideTile, TilePosition outsideTile) {
-        BWMap bwMap = Ecgberht.getGs().getGame().getBWMap();
+        Game bwMap = Ecgberht.getGs().getGame();
         List<TilePosition> list = new ArrayList<>();
         for (int x = center.getX() - SEARCH_RADIUS; x <= center.getX() + SEARCH_RADIUS; x++) {
             for (int y = center.getY() - SEARCH_RADIUS; y <= center.getY() + SEARCH_RADIUS; y++) {
                 TilePosition t = new TilePosition(x, y);
-                if (!bwMap.isValidPosition(t)) continue;
+                if (!t.isValid(bwMap)) continue;
                 if (!BWEB.isPlaceable(type, t, false)) continue;
                 if (containsTile(t, type, insideTile) || containsTile(t, type, outsideTile)) continue;
                 list.add(t);
@@ -345,14 +345,14 @@ public class WallSolver {
 
     private static boolean hasWalkableSideInArea(TilePosition pos, UnitType type, Area insideArea,
                                                  List<TilePosition> current, List<UnitType> pieces) {
-        BWMap bwMap = Ecgberht.getGs().getGame().getBWMap();
+        Game bwMap = Ecgberht.getGs().getGame();
         for (int x = pos.getX() - 1; x <= pos.getX() + type.tileWidth(); x++) {
             for (int y = pos.getY() - 1; y <= pos.getY() + type.tileHeight(); y++) {
                 boolean insideFootprint = x >= pos.getX() && x < pos.getX() + type.tileWidth()
                         && y >= pos.getY() && y < pos.getY() + type.tileHeight();
                 if (insideFootprint) continue;
                 TilePosition adj = new TilePosition(x, y);
-                if (!bwMap.isValidPosition(adj)) continue;
+                if (!adj.isValid(bwMap)) continue;
                 if (!isWalkable(adj, current, pieces)) continue;
                 Area a = BWEB.mapBWEM.getMap().getArea(adj);
                 if (a != null && a.equals(insideArea)) return true;
@@ -364,7 +364,7 @@ public class WallSolver {
     private static TilePosition findWallBunkerTile(List<TilePosition> wallPlacements, List<UnitType> wallPieces,
                                                    Area insideArea, TilePosition insideTile, Position wallCentroid,
                                                    Predicate<TilePosition> keepsOpening) {
-        BWMap bwMap = Ecgberht.getGs().getGame().getBWMap();
+        Game bwMap = Ecgberht.getGs().getGame();
         TilePosition centroidTile = wallCentroid.toTilePosition();
         TilePosition best = null;
         double bestScore = Double.MAX_VALUE;
@@ -373,15 +373,15 @@ public class WallSolver {
         for (int dx = -7; dx <= 7; dx++) {
             for (int dy = -7; dy <= 7; dy++) {
                 TilePosition t = new TilePosition(centroidTile.getX() + dx, centroidTile.getY() + dy);
-                if (!bwMap.isValidPosition(t)) continue;
+                if (!t.isValid(bwMap)) continue;
                 if (!BWEB.isPlaceable(bunker, t, false)) continue;
                 if (overlapsAny(t, bunker, wallPlacements, wallPieces, wallPlacements.size())) continue;
                 Area a = BWEB.mapBWEM.getMap().getArea(t);
                 if (a == null || !a.equals(insideArea)) continue;
                 // Must be on the inside side of the wall (closer to insideTile than wallCentroid is, or close to inside)
                 Position bCenter = new Position(t.getX() * 32 + 48, t.getY() * 32 + 32);
-                double distToWall = bCenter.getDistance(wallCentroid);
-                double distToInside = bCenter.getDistance(insideTile.toPosition());
+                double distToWall = bCenter.getApproxDistance(wallCentroid);
+                double distToInside = bCenter.getApproxDistance(insideTile.toPosition());
                 if (distToWall < 64 || distToWall > 224) continue;
                 double score = distToWall + distToInside * 0.6;
                 if (score < bestScore && keepsOpening.test(t)) {

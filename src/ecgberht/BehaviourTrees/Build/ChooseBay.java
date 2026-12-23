@@ -8,11 +8,10 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainAction;
 import ecgberht.brain.BrainStatus;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Building;
-import org.openbw.bwapi4j.unit.EngineeringBay;
+import bwapi.Race;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseBay extends BrainAction {
 
@@ -165,8 +164,8 @@ public class ChooseBay extends BrainAction {
                 for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
                     if (w.first == UnitType.Terran_Engineering_Bay) return BrainStatus.FAILURE;
                 }
-                for (Building w : gameState.eco.workerTask.values()) {
-                    if (w instanceof EngineeringBay) return BrainStatus.FAILURE;
+                for (Unit w : gameState.eco.workerTask.values()) {
+                    if (w.getType() == UnitType.Terran_Engineering_Bay) return BrainStatus.FAILURE;
                 }
                 gameState.chosenToBuild = UnitType.Terran_Engineering_Bay;
                 return BrainStatus.SUCCESS;

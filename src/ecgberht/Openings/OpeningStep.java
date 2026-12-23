@@ -1,6 +1,6 @@
 package ecgberht.Openings;
 
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 /**
  * Immutable step in a structured Brood War opening build order.

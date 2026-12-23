@@ -6,11 +6,9 @@ import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainAction;
 import ecgberht.brain.BrainStatus;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Armory;
-import org.openbw.bwapi4j.unit.Factory;
-import org.openbw.bwapi4j.unit.Unit;
+import bwapi.Race;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseGoliath extends BrainAction {
 
@@ -68,20 +66,20 @@ public class ChooseGoliath extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.tech.UBs.stream().filter(unit -> unit instanceof Armory).count() < 1
+            if (gameState.tech.UBs.stream().filter(unit -> unit.getType() == UnitType.Terran_Armory).count() < 1
                     || !gameState.macro.canAffordUnit(gameState, UnitType.Terran_Goliath)
                     || gameState.macro.shouldSaveGasForCriticalTech(gameState)) return BrainStatus.FAILURE;
             int count = 0;
-            for (Unit u : gameState.getGame().getUnits(gameState.getPlayer())) {
+            for (Unit u : gameState.getPlayer().getUnits()) {
                 if (!u.exists()) continue;
                 if (u.getType() == UnitType.Terran_Goliath) count++;
                 if (count >= gameState.maxGoliaths) return BrainStatus.FAILURE;
             }
             if (gameState.tech.Fs.isEmpty()) return BrainStatus.FAILURE;
 
-            Factory addonFreeIdle = null;
-            Factory anyIdle = null;
-            for (Factory b : gameState.tech.Fs) {
+            Unit addonFreeIdle = null;
+            Unit anyIdle = null;
+            for (Unit b : gameState.tech.Fs) {
                 if (gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Goliath)) {
                     if (b.getAddon() == null && addonFreeIdle == null) addonFreeIdle = b;
                     if (anyIdle == null) anyIdle = b;

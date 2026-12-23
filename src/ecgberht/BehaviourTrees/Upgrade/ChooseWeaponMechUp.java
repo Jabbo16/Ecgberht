@@ -4,9 +4,9 @@ import ecgberht.brain.*;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.UpgradeType;
-import org.openbw.bwapi4j.unit.Armory;
-import org.openbw.bwapi4j.unit.ResearchingFacility;
+import bwapi.Unit;
+import bwapi.UnitType;
+import bwapi.UpgradeType;
 
 public class ChooseWeaponMechUp extends BrainAction {
 
@@ -18,8 +18,8 @@ public class ChooseWeaponMechUp extends BrainAction {
     public BrainStatus execute() {
         try {
             if (gameState.tech.UBs.isEmpty()) return BrainStatus.FAILURE;
-            for (ResearchingFacility u : gameState.tech.UBs) {
-                if (!(u instanceof Armory)) continue;
+            for (Unit u : gameState.tech.UBs) {
+                if (u.getType() != UnitType.Terran_Armory) continue;
                 if (u.canUpgrade(UpgradeType.Terran_Vehicle_Weapons) && !u.isResearching() && !u.isUpgrading() && gameState.getPlayer().getUpgradeLevel(UpgradeType.Terran_Vehicle_Weapons) < 3) {
                     gameState.tech.chosenUnitUpgrader = u;
                     gameState.chosenUpgrade = UpgradeType.Terran_Vehicle_Weapons;

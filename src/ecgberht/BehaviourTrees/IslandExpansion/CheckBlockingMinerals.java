@@ -4,11 +4,10 @@ import bwem.Mineral;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.Order;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.MineralPatch;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Order;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 
 public class CheckBlockingMinerals extends BrainAction {
@@ -38,12 +37,12 @@ public class CheckBlockingMinerals extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            Worker scv = gameState.chosenWorkerDrop;
+            Unit scv = gameState.chosenWorkerDrop;
             if (scv == null || !scv.exists() || gameState.chosenIsland == null) return BrainStatus.FAILURE;
-            MineralPatch chosen = null;
+            Unit chosen = null;
             for (Mineral p : gameState.chosenIsland.getBlockingMinerals()) {
                 if (p == null || p.getUnit() == null || !p.getUnit().exists()) continue;
-                chosen = (MineralPatch) p.getUnit();
+                chosen = p.getUnit();
                 break;
             }
             if (chosen == null) {
@@ -51,9 +50,9 @@ public class CheckBlockingMinerals extends BrainAction {
                 TilePosition ccTile = gameState.chosenIsland.getLocation();
                 int ccW = UnitType.Terran_Command_Center.tileWidth();
                 int ccH = UnitType.Terran_Command_Center.tileHeight();
-                for (MineralPatch mp : gameState.getGame().getMineralPatches()) {
+                for (Unit mp : gameState.getGame().getMinerals()) {
                     if (mp == null || !mp.exists()) continue;
-                    TilePosition mt = mp.getTilePosition();
+                    TilePosition mt = mp.getInitialTilePosition();
                     if (mt.getX() + 1 >= ccTile.getX() && mt.getX() < ccTile.getX() + ccW
                             && mt.getY() >= ccTile.getY() && mt.getY() < ccTile.getY() + ccH) {
                         chosen = mp;

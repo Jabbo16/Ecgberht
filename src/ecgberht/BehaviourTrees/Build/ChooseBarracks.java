@@ -7,13 +7,12 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Barracks;
-import org.openbw.bwapi4j.unit.Building;
-import org.openbw.bwapi4j.unit.Factory;
+import bwapi.Position;
+import bwapi.Race;
+import bwapi.TechType;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import ecgberht.Modules.MacroManager;
 
@@ -41,11 +40,11 @@ public class ChooseBarracks extends BrainAction {
 
     private int countStrandedProxyBarracks() {
         if (gameState.getStrat().proxy) return 0;
-        org.openbw.bwapi4j.Position mainPos = (gameState.mainCC != null && gameState.mainCC.first != null)
+        Position mainPos = (gameState.mainCC != null && gameState.mainCC.first != null)
                 ? gameState.mainCC.first.getLocation().toPosition()
                 : gameState.getPlayer().getStartLocation().toPosition();
         int stranded = 0;
-        for (Barracks b : gameState.tech.MBs) {
+        for (Unit b : gameState.tech.MBs) {
             if (b == null || !b.exists()) continue;
             // Flying/agent-controlled scouting Barracks (e.g. FullMech floating spotter) are NOT stranded proxies!
             if (b.isFlying() || gameState.mil.agents.containsKey(b)) continue;
@@ -54,7 +53,7 @@ public class ChooseBarracks extends BrainAction {
             boolean inMainOrNat = area != null && (area.equals(gameState.naturalArea)
                     || (gameState.mainCC != null && gameState.mainCC.first != null
                             && area.equals(gameState.mainCC.first.getArea())));
-            if (!inMainOrNat && b.getPosition().getDistance(mainPos) > 1200.0) {
+            if (!inMainOrNat && b.getPosition().getApproxDistance(mainPos) > 1200.0) {
                 stranded++;
             }
         }
@@ -149,9 +148,9 @@ public class ChooseBarracks extends BrainAction {
                     if (w.first == UnitType.Terran_Barracks) count++;
                     if (w.first == UnitType.Terran_Factory) found = true;
                 }
-                for (Building w : gameState.eco.workerTask.values()) {
-                    if (w instanceof Barracks) count++;
-                    if (w instanceof Factory) found = true;
+                for (Unit w : gameState.eco.workerTask.values()) {
+                    if (w.getType() == UnitType.Terran_Barracks) count++;
+                    if (w.getType() == UnitType.Terran_Factory) found = true;
                 }
                 if (!gameState.tech.Fs.isEmpty()) found = true;
                 if (count + Math.max(0, totalRax - count) > gameState.getStrat().numRaxForFac && !found) return BrainStatus.FAILURE;

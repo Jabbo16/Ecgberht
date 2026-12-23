@@ -4,9 +4,9 @@ import bwem.Area;
 import bwem.Base;
 import bwem.ChokePoint;
 import ecgberht.Util.Util;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.UnitType;
 
 import java.util.*;
 
@@ -71,7 +71,7 @@ public class Station {
     }
 
     private void reservePathBetween(Position from, Position to) {
-        double dist = from.getDistance(to);
+        double dist = from.getApproxDistance(to);
         int steps = Math.max(1, (int) (dist / 24.0));
         for (int i = 0; i <= steps; i++) {
             double t = (double) i / steps;
@@ -105,9 +105,9 @@ public class Station {
         TilePosition resTile = resourceCentroid.toTilePosition();
         TilePosition ccTile = bwemBase.getLocation();
         Area baseArea = bwemBase.getArea();
-        int mapW = getGs().getGame().getBWMap().mapWidth();
-        int mapH = getGs().getGame().getBWMap().mapHeight();
-        double resToCCDist = resourceCentroid.getDistance(bwemBase.getCenter());
+        int mapW = getGs().getGame().mapWidth();
+        int mapH = getGs().getGame().mapHeight();
+        double resToCCDist = resourceCentroid.getApproxDistance(bwemBase.getCenter());
 
         List<TilePosition> candidates = new ArrayList<>();
         for (int dx = -6; dx <= 6; dx++) {
@@ -126,8 +126,8 @@ public class Station {
         // Prefer interior turret spots covering minerals + geyser + CC without trapping behind minerals/map edges
         candidates.sort(Comparator.comparingDouble(t -> {
             Position center = new Position(t.getX() * 32 + 32, t.getY() * 32 + 32);
-            double distRes = center.getDistance(resourceCentroid);
-            double distCC = center.getDistance(bwemBase.getCenter());
+            double distRes = center.getApproxDistance(resourceCentroid);
+            double distCC = center.getApproxDistance(bwemBase.getCenter());
             boolean nearBorder = t.getX() <= 1 || t.getY() <= 1 || t.getX() >= mapW - 3 || t.getY() >= mapH - 3;
             return scoreMineralTurretCandidate(distRes, distCC, resToCCDist, nearBorder);
         }));
@@ -188,7 +188,7 @@ public class Station {
 
             for (Area area : BWEB.mapBWEM.getMap().getAreas()) {
                 for (Base base : area.getBases()) {
-                    if (base.isStartingLocation() || getGs().getGame().getBWMap().getStartPositions().contains(base.getLocation())) {
+                    if (base.isStartingLocation() || getGs().getGame().getStartLocations().contains(base.getLocation())) {
                         mainBases.add(base);
                     }
                 }
@@ -305,7 +305,7 @@ public class Station {
                         && (cp.getAreas().getFirst().equals(ownerMain.getArea()) || cp.getAreas().getSecond().equals(ownerMain.getArea()))) {
                     continue;
                 }
-                double d = ownerMain != null ? cp.getCenter().toPosition().getDistance(ownerMain.getCenter()) : 0.0;
+                double d = ownerMain != null ? cp.getCenter().toPosition().getApproxDistance(ownerMain.getCenter()) : 0.0;
                 if (d > farthestFromMain) {
                     farthestFromMain = d;
                     best = cp;
@@ -323,7 +323,7 @@ public class Station {
             double distBest = Double.MAX_VALUE;
             for (Station s : stations) {
                 if (s.isMain()) {
-                    double dist = s.getBase().getCenter().getDistance(pos);
+                    double dist = s.getBase().getCenter().getApproxDistance(pos);
                     if (dist < distBest) {
                         distBest = dist;
                         best = s;

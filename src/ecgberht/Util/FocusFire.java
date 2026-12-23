@@ -1,9 +1,9 @@
 package ecgberht.Util;
 
-import org.openbw.bwapi4j.type.DamageType;
-import org.openbw.bwapi4j.type.UnitSizeType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.type.WeaponType;
+import bwapi.DamageType;
+import bwapi.UnitSizeType;
+import bwapi.UnitType;
+import bwapi.WeaponType;
 
 import java.util.HashMap;
 import java.util.Map;

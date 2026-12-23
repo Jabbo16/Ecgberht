@@ -4,8 +4,7 @@ import ecgberht.brain.*;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.unit.MineralPatch;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Unit;
 
 import java.util.Map.Entry;
 
@@ -18,16 +17,16 @@ public class CollectMineral extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            Worker chosen = gameState.chosenWorker;
+            Unit chosen = gameState.chosenWorker;
             if (!gameState.eco.mineralsAssigned.isEmpty()) {
-                MineralPatch closestMineral = null;
+                Unit closestMineral = null;
                 int workerPerPatch = 2;
                 if (gameState.eco.workerMining.size() < 7) workerPerPatch = 1;
                 bwem.Area workerArea = gameState.bwem.getMap().getArea(chosen.getTilePosition());
                 if (workerArea == null) workerArea = gameState.bwem.getMap().getNearestArea(chosen.getTilePosition());
-                for (Entry<MineralPatch, Integer> m : gameState.eco.mineralsAssigned.entrySet()) {
-                    bwem.Area mineralArea = gameState.bwem.getMap().getArea(m.getKey().getTilePosition());
-                    if (mineralArea == null) mineralArea = gameState.bwem.getMap().getNearestArea(m.getKey().getTilePosition());
+                for (Entry<Unit, Integer> m : gameState.eco.mineralsAssigned.entrySet()) {
+                    bwem.Area mineralArea = gameState.bwem.getMap().getArea(m.getKey().getInitialTilePosition());
+                    if (mineralArea == null) mineralArea = gameState.bwem.getMap().getNearestArea(m.getKey().getInitialTilePosition());
                     if (workerArea != null && mineralArea != null && !workerArea.isAccessibleFrom(mineralArea))
                         continue;
                     if ((closestMineral == null || chosen.getDistance(m.getKey()) < chosen.getDistance(closestMineral))
@@ -36,9 +35,9 @@ public class CollectMineral extends BrainAction {
                     }
                 }
                 if (closestMineral == null) {
-                    for (Entry<MineralPatch, Integer> m : gameState.eco.mineralsAssigned.entrySet()) {
-                        bwem.Area mineralArea = gameState.bwem.getMap().getArea(m.getKey().getTilePosition());
-                        if (mineralArea == null) mineralArea = gameState.bwem.getMap().getNearestArea(m.getKey().getTilePosition());
+                    for (Entry<Unit, Integer> m : gameState.eco.mineralsAssigned.entrySet()) {
+                        bwem.Area mineralArea = gameState.bwem.getMap().getArea(m.getKey().getInitialTilePosition());
+                        if (mineralArea == null) mineralArea = gameState.bwem.getMap().getNearestArea(m.getKey().getInitialTilePosition());
                         if (workerArea != null && mineralArea != null && !workerArea.isAccessibleFrom(mineralArea))
                             continue;
                         if (closestMineral == null || chosen.getDistance(m.getKey()) < chosen.getDistance(closestMineral)) {

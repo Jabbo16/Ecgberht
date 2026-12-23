@@ -5,7 +5,7 @@ import bwem.Area;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.unit.MineralPatch;
+import bwapi.Unit;
 
 public class CheckMineralWalk extends BrainAction {
 
@@ -15,7 +15,7 @@ public class CheckMineralWalk extends BrainAction {
 
     public static final int MINERAL_WALK_COMMAND_COOLDOWN_FRAMES = 12;
 
-    private MineralPatch movingMineral = null;
+    private Unit movingMineral = null;
     private int movingScoutId = -1;
     private int lastFailedMineralId = -1;
     private int lastCommandFrame = -1000;
@@ -48,17 +48,17 @@ public class CheckMineralWalk extends BrainAction {
         return MineralWalkStep.WALKING;
     }
 
-    private MineralPatch getCloserMineral() {
+    private Unit getCloserMineral() {
         double bestDist = Double.MAX_VALUE;
-        MineralPatch closerMineral = null;
-        for (MineralPatch mineralPatch : gameState.walkingMinerals) {
+        Unit closerMineral = null;
+        for (Unit mineralPatch : gameState.walkingMinerals) {
             if (!mineralPatch.isVisible()
-                    || mineralPatch.getId() == lastFailedMineralId
+                    || mineralPatch.getID() == lastFailedMineralId
                     || gameState.chosenScout.getDistance(mineralPatch) <= 32 * 4) continue;
             double dist = mineralPatch.getDistance(gameState.scoutSLs.iterator().next().getLocation().toPosition());
             if (dist > gameState.chosenScout.getDistance(gameState.scoutSLs.iterator().next().getLocation().toPosition()))
                 continue;
-            Area mineralArea = gameState.bwem.getMap().getArea(mineralPatch.getTilePosition());
+            Area mineralArea = gameState.bwem.getMap().getArea(mineralPatch.getInitialTilePosition());
             Area workerArea = gameState.bwem.getMap().getArea(gameState.chosenScout.getTilePosition());
             if (mineralPatch.equals(movingMineral) && mineralArea != null && mineralArea.equals(workerArea)) continue;
             if (dist < bestDist) {
@@ -79,7 +79,7 @@ public class CheckMineralWalk extends BrainAction {
                 lastCommandFrame = -1000;
                 return BrainStatus.FAILURE;
             }
-            int scoutId = gameState.chosenScout.getId();
+            int scoutId = gameState.chosenScout.getID();
             if (movingScoutId != scoutId) {
                 movingMineral = null;
                 movingScoutId = scoutId;
@@ -91,7 +91,7 @@ public class CheckMineralWalk extends BrainAction {
                 return BrainStatus.SUCCESS;
             }
             if (movingMineral == null) {
-                MineralPatch target = getCloserMineral();
+                Unit target = getCloserMineral();
                 if (target == null) {
                     return BrainStatus.SUCCESS;
                 }
@@ -118,7 +118,7 @@ public class CheckMineralWalk extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             if (step == MineralWalkStep.TIMED_OUT) {
-                lastFailedMineralId = movingMineral.getId();
+                lastFailedMineralId = movingMineral.getID();
             }
             movingMineral = null;
             return BrainStatus.SUCCESS;

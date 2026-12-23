@@ -3,7 +3,7 @@ package ecgberht;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import ecgberht.Util.Util;
-import org.openbw.bwapi4j.type.Race;
+import bwapi.Race;
 
 import java.io.File;
 import java.io.FileReader;

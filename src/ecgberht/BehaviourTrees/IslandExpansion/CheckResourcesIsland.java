@@ -5,10 +5,10 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class CheckResourcesIsland extends BrainAction {
 
@@ -20,7 +20,7 @@ public class CheckResourcesIsland extends BrainAction {
     public BrainStatus execute() {
         try {
             MutablePair<Integer, Integer> cash = gameState.getCash();
-            Worker chosen = gameState.chosenWorkerDrop;
+            Unit chosen = gameState.chosenWorkerDrop;
             UnitType chosenType = UnitType.Terran_Command_Center;
             TilePosition start = chosen.getTilePosition();
             TilePosition end = gameState.chosenIsland.getLocation();

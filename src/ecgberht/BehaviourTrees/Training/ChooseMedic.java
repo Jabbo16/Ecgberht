@@ -5,10 +5,8 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Academy;
-import org.openbw.bwapi4j.unit.Barracks;
-import org.openbw.bwapi4j.unit.ResearchingFacility;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.util.Set;
 
@@ -55,8 +53,8 @@ public class ChooseMedic extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             else {
-                for (ResearchingFacility u : gameState.tech.UBs) {
-                    if (u instanceof Academy) {
+                for (Unit u : gameState.tech.UBs) {
+                    if (u.getType() == UnitType.Terran_Academy) {
                         int marine_count = 0;
                         if (!gameState.tech.DBs.isEmpty()) {
                             marine_count = gameState.tech.DBs.values().stream().mapToInt(Set::size).sum();
@@ -66,7 +64,7 @@ public class ChooseMedic extends BrainAction {
                                         Util.countUnitTypeSelf(UnitType.Terran_Medic),
                                         Util.countUnitTypeSelf(UnitType.Terran_Marine),
                                         marine_count)) {
-                            for (Barracks b : gameState.tech.MBs) {
+                            for (Unit b : gameState.tech.MBs) {
                                 if (!gameState.mil.agents.containsKey(b)
                                         && gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Medic)) {
                                     gameState.chosenUnit = UnitType.Terran_Medic;

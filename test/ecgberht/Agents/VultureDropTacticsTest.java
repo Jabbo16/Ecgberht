@@ -4,7 +4,7 @@ import ecgberht.Agents.VultureDropTactics.TrainDropContext;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.ThreatMap;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.Position;
+import bwapi.Position;
 
 import java.util.Arrays;
 import java.util.Collections;

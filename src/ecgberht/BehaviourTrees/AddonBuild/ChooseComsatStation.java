@@ -7,10 +7,9 @@ import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Academy;
-import org.openbw.bwapi4j.unit.CommandCenter;
-import org.openbw.bwapi4j.unit.ResearchingFacility;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseComsatStation extends BrainAction {
 
@@ -46,7 +45,7 @@ public class ChooseComsatStation extends BrainAction {
                     || IntelligenceAgency.enemyHasType(
                             UnitType.Zerg_Lurker, UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives);
             boolean hasAnyComsat = !gameState.tech.CSs.isEmpty()
-                    || gameState.CCs.values().stream().anyMatch(c -> c.getAddon() != null || c.isBuildingAddon());
+                    || gameState.CCs.values().stream().anyMatch(c -> c.getAddon() != null || Util.isBuildingAddon(c));
             if (urgentOnly && !shouldAllowUrgentComsat(
                     hasAnyComsat, urgentDetection, Util.countUnitTypeSelf(UnitType.Terran_SCV))) {
                 gameState.tech.chosenBuildingAddon = null;
@@ -60,15 +59,15 @@ public class ChooseComsatStation extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             if (!gameState.CCs.isEmpty()) {
-                for (CommandCenter c : gameState.CCs.values()) {
-                    if (c.exists() && !c.isFlying() && !c.isTraining() && !c.isBuildingAddon() && c.getAddon() == null) {
-                        org.openbw.bwapi4j.TilePosition addonTile = new org.openbw.bwapi4j.TilePosition(
+                for (Unit c : gameState.CCs.values()) {
+                    if (c.exists() && !c.isFlying() && !c.isTraining() && !Util.isBuildingAddon(c) && c.getAddon() == null) {
+                        TilePosition addonTile = new TilePosition(
                                 c.getTilePosition().getX() + c.getType().tileWidth(),
                                 c.getTilePosition().getY() + c.getType().tileHeight() - 2);
                         if (!gameState.getGame().canBuildHere(addonTile, UnitType.Terran_Comsat_Station)) continue;
                         if (!ChoosePosition.isTileSafeFromEnemyGround(gameState, addonTile, UnitType.Terran_Comsat_Station)) continue;
-                        for (ResearchingFacility u : gameState.tech.UBs) {
-                            if (u instanceof Academy) {
+                        for (Unit u : gameState.tech.UBs) {
+                            if (u.getType() == UnitType.Terran_Academy) {
                                 gameState.tech.chosenBuildingAddon = c;
                                 gameState.chosenAddon = UnitType.Terran_Comsat_Station;
                                 return BrainStatus.SUCCESS;

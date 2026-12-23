@@ -4,11 +4,11 @@ import ecgberht.brain.*;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.Player;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UpgradeType;
-import org.openbw.bwapi4j.unit.Academy;
-import org.openbw.bwapi4j.unit.ResearchingFacility;
+import bwapi.Player;
+import bwapi.TechType;
+import bwapi.Unit;
+import bwapi.UnitType;
+import bwapi.UpgradeType;
 
 public class ChooseMarineRange extends BrainAction {
 
@@ -27,8 +27,8 @@ public class ChooseMarineRange extends BrainAction {
                     return BrainStatus.FAILURE;
                 }
             }
-            for (ResearchingFacility u : gameState.tech.UBs) {
-                if (!(u instanceof Academy)) continue;
+            for (Unit u : gameState.tech.UBs) {
+                if (u.getType() != UnitType.Terran_Academy) continue;
                 if (gameState.getPlayer().hasResearched(TechType.Stim_Packs) && gameState.getPlayer().getUpgradeLevel(UpgradeType.U_238_Shells) < 1 && u.canUpgrade(UpgradeType.U_238_Shells) && !u.isResearching() && !u.isUpgrading()) {
                     gameState.tech.chosenUnitUpgrader = u;
                     gameState.chosenUpgrade = UpgradeType.U_238_Shells;

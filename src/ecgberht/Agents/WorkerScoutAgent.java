@@ -7,17 +7,10 @@ import ecgberht.IntelligenceAgency;
 import ecgberht.Simulation.SimInfo;
 import ecgberht.UnitInfo;
 import ecgberht.Util.ColorUtil;
-import ecgberht.Util.UnitCommands;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
 import org.bk.ass.path.Result;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.WalkPosition;
-import org.openbw.bwapi4j.type.Order;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +20,7 @@ import static ecgberht.Ecgberht.getGs;
 
 // Based on SteamHammer worker scout management, props to @JayScott
 public class WorkerScoutAgent extends Agent {
-    private SCV unit;
+    private Unit unit;
     private int currentVertex;
     private int explorationDirection = 1;
     private int lastDirectionFlipFrame = -100;
@@ -35,8 +28,8 @@ public class WorkerScoutAgent extends Agent {
     private Base enemyBase;
     private Status status = Status.IDLE;
     private int enemyNaturalIndex = -1;
-    private Building disrupter = null;
-    private Building proxier = null;
+    private Unit disrupter = null;
+    private Unit proxier = null;
     private boolean stoppedDisrupting = false;
     private boolean finishedDisrupting = false;
     private SimInfo mySim;
@@ -206,7 +199,7 @@ public class WorkerScoutAgent extends Agent {
 
     public WorkerScoutAgent(Unit unit, Base enemyBase) {
         super(unit);
-        this.unit = (SCV) unit;
+        this.unit = unit;
         this.enemyBase = enemyBase;
         canProxyInThisMap();
     }
@@ -251,7 +244,7 @@ public class WorkerScoutAgent extends Agent {
                 }
                 return true;
             }
-            if (status == Status.EXPLORE && getGs().getStrat().proxy && mySim != null && mySim.allies.stream().anyMatch(u -> u.unit instanceof Marine)) {
+            if (status == Status.EXPLORE && getGs().getStrat().proxy && mySim != null && mySim.allies.stream().anyMatch(u -> u.unitType == UnitType.Terran_Marine)) {
                 getGs().mil.myArmy.add(unitInfo);
                 getGs().firstScout = false;
                 if (getGs().proxyBuilding != null && !getGs().proxyBuilding.isCompleted())
@@ -261,7 +254,7 @@ public class WorkerScoutAgent extends Agent {
             if (enemyBaseBorders.isEmpty()) updateBorders();
             mySim = getGs().sim.getSimulation(unitInfo, SimInfo.SimType.GROUND);
             if (enemyNaturalIndex != -1 && enemyNaturalIndex < enemyBaseBorders.size()
-                    && IntelligenceAgency.getNumEnemyBases(getGs().getIH().enemy()) > 1) {
+                    && IntelligenceAgency.getNumEnemyBases(getGs().getGame().enemy()) > 1) {
                 enemyBaseBorders.remove(enemyNaturalIndex);
                 if (!enemyBaseBorders.isEmpty()) {
                     currentVertex = currentVertex % enemyBaseBorders.size();
@@ -272,10 +265,10 @@ public class WorkerScoutAgent extends Agent {
                 removedIndex = true;
             }
             if (getGs().enemyNaturalBase != null
-                    && getGs().getGame().getBWMap().isVisible(getGs().enemyNaturalBase.getLocation())) {
+                    && getGs().getGame().isVisible(getGs().enemyNaturalBase.getLocation())) {
                 lastNaturalVisitFrame = getGs().frameCount;
             }
-            if (enemyBase != null && unit.getPosition().getDistance(enemyBase.getCenter()) <= 384) {
+            if (enemyBase != null && unit.getPosition().getApproxDistance(enemyBase.getCenter()) <= 384) {
                 lastMainScoutFrame = getGs().frameCount;
             }
             status = chooseNewStatus();
@@ -300,7 +293,7 @@ public class WorkerScoutAgent extends Agent {
                     break;
             }
             if (disrupter != null)
-                getGs().getGame().getMapDrawer().drawTextMap(disrupter.getPosition().add(new Position(0, -16)), ColorUtil.formatText("BM!", ColorUtil.White));
+                getGs().getGame().drawTextMap(disrupter.getPosition().add(new Position(0, -16)), ColorUtil.formatText("BM!", ColorUtil.White));
             return false;
         } catch (Exception e) {
             System.err.println("Exception WorkerScoutAgent");
@@ -323,7 +316,7 @@ public class WorkerScoutAgent extends Agent {
         }
         if (proxier == null) {
             if (unit.getBuildUnit() != null) {
-                proxier = (Building) unit.getBuildUnit();
+                proxier = unit.getBuildUnit();
                 return;
             }
             if (unit.getOrder() != Order.PlaceBuilding) {
@@ -334,7 +327,7 @@ public class WorkerScoutAgent extends Agent {
                         return;
                     }
                     if (getGs().frameCount - unit.getLastCommandFrame() >= 8) {
-                        unit.build(proxyTile, UnitType.Terran_Factory);
+                        unit.build(UnitType.Terran_Factory, proxyTile);
                     }
                 } else UtilMicro.move(unit, proxyTile.toPosition());
             }
@@ -348,7 +341,7 @@ public class WorkerScoutAgent extends Agent {
         }
         if (disrupter == null) {
             if (unit.getBuildUnit() != null) {
-                disrupter = (Building) unit.getBuildUnit();
+                disrupter = unit.getBuildUnit();
                 return;
             }
             TilePosition natLoc = getGs().enemyNaturalBase.getLocation();
@@ -358,7 +351,7 @@ public class WorkerScoutAgent extends Agent {
                 return;
             }
             if (unit.getOrder() != Order.PlaceBuilding && getGs().frameCount - unit.getLastCommandFrame() >= 8) {
-                unit.build(natLoc, UnitType.Terran_Engineering_Bay);
+                unit.build(UnitType.Terran_Engineering_Bay, natLoc);
             }
         } else if (disrupter.getRemainingBuildTime() <= 25) {
             unit.haltConstruction();
@@ -367,7 +360,7 @@ public class WorkerScoutAgent extends Agent {
             removedIndex = true;
         } else if (!stoppedDisrupting) {
             if (mySim.enemies.stream().anyMatch(u -> unitInfo.getDistance(u) <= 4 * 32)) {
-                if (mySim.enemies.stream().anyMatch(u -> u.unit instanceof Zergling)) {
+                if (mySim.enemies.stream().anyMatch(u -> u.unitType == UnitType.Zerg_Zergling)) {
                     unit.haltConstruction();
                     stoppedDisrupting = true;
                     if (!removedIndex) {
@@ -380,7 +373,7 @@ public class WorkerScoutAgent extends Agent {
                 if (mySim.enemies.size() == 1) {
                     UnitInfo closest = mySim.enemies.iterator().next();
                     Area enemyArea = getGs().bwem.getMap().getArea(closest.tileposition);
-                    if (closest.unit instanceof Drone && enemyArea != null && enemyArea.equals(getGs().enemyNaturalArea)) {
+                    if (closest.unitType == UnitType.Zerg_Drone && enemyArea != null && enemyArea.equals(getGs().enemyNaturalArea)) {
                         if (mySim.lose) {
                             unit.haltConstruction();
                             stoppedDisrupting = true;
@@ -395,19 +388,19 @@ public class WorkerScoutAgent extends Agent {
             }
         } else if (mySim.enemies.isEmpty() && disrupter != null && !finishedDisrupting) {
             if (!unit.isConstructing() && getGs().frameCount - unit.getLastCommandFrame() >= 8) {
-                UnitCommands.resumeBuilding(unit, disrupter);
+                unit.rightClick(disrupter);
             }
         } else if (!mySim.enemies.isEmpty() && (unitInfo.attackers.isEmpty() || !mySim.lose)) {
             UnitInfo target = Util.getRangedTarget(unitInfo, mySim.enemies);
             if (target != null) UtilMicro.attack(unitInfo, target);
             else if (disrupter != null && !finishedDisrupting && !unit.isConstructing()
                     && getGs().frameCount - unit.getLastCommandFrame() >= 8) {
-                UnitCommands.resumeBuilding(unit, disrupter);
+                unit.rightClick(disrupter);
             }
         }
         if (disrupter != null && !finishedDisrupting && !stoppedDisrupting && !unit.isConstructing()
                 && getGs().frameCount - unit.getLastCommandFrame() >= 8) {
-            UnitCommands.resumeBuilding(unit, disrupter);
+            unit.rightClick(disrupter);
         }
     }
 
@@ -501,10 +494,10 @@ public class WorkerScoutAgent extends Agent {
         int tx = (int) Math.round(ref.getX() + (dx / len) * 288.0);
         int ty = (int) Math.round(ref.getY() + (dy / len) * 288.0);
         Position watch = new Position(
-                Math.max(32, Math.min(getGs().getGame().getBWMap().mapWidth() * 32 - 32, tx)),
-                Math.max(32, Math.min(getGs().getGame().getBWMap().mapHeight() * 32 - 32, ty)));
-        if (getGs().getGame().getBWMap().isValidPosition(watch)
-                && getGs().getGame().getBWMap().isWalkable(watch.toWalkPosition())) {
+                Math.max(32, Math.min(getGs().getGame().mapWidth() * 32 - 32, tx)),
+                Math.max(32, Math.min(getGs().getGame().mapHeight() * 32 - 32, ty)));
+        if (watch.isValid(getGs().getGame())
+                && getGs().getGame().isWalkable(watch.toWalkPosition())) {
             return watch;
         }
         return getGs().mapCenter != null ? getGs().mapCenter : myStart;
@@ -516,7 +509,7 @@ public class WorkerScoutAgent extends Agent {
         totalBlockFrames++;
         Position natCenter = Util.getUnitCenterPosition(
                 getGs().enemyNaturalBase.getLocation().toPosition(), UnitType.Zerg_Hatchery);
-        double distToNat = unit.getPosition().getDistance(natCenter);
+        double distToNat = unit.getPosition().getApproxDistance(natCenter);
 
         // If we are blocking the natural and a lone Zerg Drone is trying to expand/fight, attack it (SCV 60 HP > Drone 40 HP)
         if (mySim != null && mySim.enemies != null) {
@@ -526,11 +519,11 @@ public class WorkerScoutAgent extends Agent {
             for (UnitInfo e : mySim.enemies) {
                 if (e == null || e.unitType == null || !e.visible || e.lastPosition == null) continue;
                 if (Util.isStaticDefense(e) || (!e.unitType.isWorker() && e.unitType.canAttack())) {
-                    if (e.lastPosition.getDistance(natCenter) <= 320.0) {
+                    if (e.lastPosition.getApproxDistance(natCenter) <= 320.0) {
                         combatNearby = true;
                         break;
                     }
-                } else if (e.unitType == UnitType.Zerg_Drone && e.lastPosition.getDistance(natCenter) <= 176.0) {
+                } else if (e.unitType == UnitType.Zerg_Drone && e.lastPosition.getApproxDistance(natCenter) <= 176.0) {
                     dronesNearNat++;
                     natDrone = e;
                 }
@@ -549,7 +542,7 @@ public class WorkerScoutAgent extends Agent {
         int ox = (blockDancePhase == 0 || blockDancePhase == 1) ? 20 : -20;
         int oy = (blockDancePhase == 0 || blockDancePhase == 2) ? 16 : -16;
         Position target = natCenter.add(new Position(ox, oy));
-        if (getGs().getGame().getBWMap().isValidPosition(target)) {
+        if (target.isValid(getGs().getGame())) {
             UtilMicro.move(unit, target);
         } else {
             UtilMicro.move(unit, natCenter);
@@ -575,9 +568,9 @@ public class WorkerScoutAgent extends Agent {
                     myStart.getX(), myStart.getY(),
                     160);
             Position escPos = new Position(
-                    Math.max(32, Math.min(getGs().getGame().getBWMap().mapWidth() * 32 - 32, esc[0])),
-                    Math.max(32, Math.min(getGs().getGame().getBWMap().mapHeight() * 32 - 32, esc[1])));
-            if (getGs().getGame().getBWMap().isValidPosition(escPos)) {
+                    Math.max(32, Math.min(getGs().getGame().mapWidth() * 32 - 32, esc[0])),
+                    Math.max(32, Math.min(getGs().getGame().mapHeight() * 32 - 32, esc[1])));
+            if (escPos.isValid(getGs().getGame())) {
                 UtilMicro.move(unit, escPos);
                 return;
             }
@@ -586,7 +579,7 @@ public class WorkerScoutAgent extends Agent {
         if (getGs().enemyNaturalBase != null
                 && shouldPeekNaturalFromOutside(
                         getGs().enemyRace == Race.Zerg,
-                        IntelligenceAgency.getNumEnemyBases(getGs().getIH().enemy()),
+                        IntelligenceAgency.getNumEnemyBases(getGs().getGame().enemy()),
                         frame - lastNaturalVisitFrame,
                         unit.getHitPoints(),
                         scan.anyThreatNearby,
@@ -597,7 +590,7 @@ public class WorkerScoutAgent extends Agent {
             return;
         }
         Position watch = getSafeOutsideWatchPosition();
-        if (unit.getPosition().getDistance(watch) > 96.0) {
+        if (unit.getPosition().getApproxDistance(watch) > 96.0) {
             UtilMicro.move(unit, watch);
         }
     }
@@ -672,7 +665,7 @@ public class WorkerScoutAgent extends Agent {
 
         // Zero-mineral 12-Hatch body-block against Zerg when safe and Zerg is still on 1 base
         if (getGs().enemyNaturalBase != null) {
-            int enemyBases = IntelligenceAgency.getNumEnemyBases(getGs().getIH().enemy());
+            int enemyBases = IntelligenceAgency.getNumEnemyBases(getGs().getGame().enemy());
             boolean enemyCombat = scan.enemyHasCombatVisible
                     || IntelligenceAgency.getNumberEnemyType(UnitType.Zerg_Zergling) > 0;
             boolean poolDone = isEnemyPoolCompleted();
@@ -687,7 +680,7 @@ public class WorkerScoutAgent extends Agent {
                     getGs().getStrat().proxy);
             if (shouldBlock) {
                 // First confirm the main base at least once (or if we're already passing by the natural)
-                boolean nearNatural = unit.getPosition().getDistance(getGs().enemyNaturalBase.getCenter()) <= 360.0;
+                boolean nearNatural = unit.getPosition().getApproxDistance(getGs().enemyNaturalBase.getCenter()) <= 360.0;
                 boolean alreadySawMain = lastMainScoutFrame > 0;
                 if (status == Status.BLOCK_NATURAL || (alreadySawMain && nearNatural) || currentVertex == enemyNaturalIndex) {
                     return Status.BLOCK_NATURAL;
@@ -707,7 +700,7 @@ public class WorkerScoutAgent extends Agent {
             return enemyBaseBorders.get(closestPolygonIndex);
         }
         if (currentVertex == enemyNaturalIndex && getGs().enemyNaturalBase != null
-                && getGs().getGame().getBWMap().isVisible(getGs().enemyNaturalBase.getLocation())) {
+                && getGs().getGame().isVisible(getGs().enemyNaturalBase.getLocation())) {
             currentVertex = (currentVertex + explorationDirection + enemyBaseBorders.size()) % enemyBaseBorders.size();
             return enemyBaseBorders.get(currentVertex);
         }
@@ -723,11 +716,11 @@ public class WorkerScoutAgent extends Agent {
             }
         }
 
-        double distanceFromCurrentVertex = enemyBaseBorders.get(currentVertex).getDistance(unit.getPosition());
+        double distanceFromCurrentVertex = enemyBaseBorders.get(currentVertex).getApproxDistance(unit.getPosition());
         int steps = 0;
         while (distanceFromCurrentVertex < 128 && steps < enemyBaseBorders.size()) {
             currentVertex = (currentVertex + explorationDirection + enemyBaseBorders.size()) % enemyBaseBorders.size();
-            distanceFromCurrentVertex = enemyBaseBorders.get(currentVertex).getDistance(unit.getPosition());
+            distanceFromCurrentVertex = enemyBaseBorders.get(currentVertex).getApproxDistance(unit.getPosition());
             steps++;
         }
         return enemyBaseBorders.get(currentVertex);
@@ -737,7 +730,7 @@ public class WorkerScoutAgent extends Agent {
         int chosen = -1;
         double distMax = Double.MAX_VALUE;
         for (int ii = 0; ii < enemyBaseBorders.size(); ii++) {
-            double dist = enemyBaseBorders.get(ii).getDistance(unit.getPosition());
+            double dist = enemyBaseBorders.get(ii).getApproxDistance(unit.getPosition());
             if (dist < distMax) {
                 chosen = ii;
                 distMax = dist;
@@ -766,13 +759,13 @@ public class WorkerScoutAgent extends Agent {
             TilePosition left = new TilePosition(tp.getX() - 1, tp.getY());
             TilePosition up = new TilePosition(tp.getX(), tp.getY() - 1);
             final boolean edge =
-                    (!getGs().getGame().getBWMap().isValidPosition(right) || getGs().bwem.getMap().getArea(right) != enemyRegion || !getGs().getGame().getBWMap().isBuildable(right))
-                            || (!getGs().getGame().getBWMap().isValidPosition(bottom) || getGs().bwem.getMap().getArea(bottom) != enemyRegion || !getGs().getGame().getBWMap().isBuildable(bottom))
-                            || (!getGs().getGame().getBWMap().isValidPosition(left) || getGs().bwem.getMap().getArea(left) != enemyRegion || !getGs().getGame().getBWMap().isBuildable(left))
-                            || (!getGs().getGame().getBWMap().isValidPosition(up) || getGs().bwem.getMap().getArea(up) != enemyRegion || !getGs().getGame().getBWMap().isBuildable(up));
-            if (edge && getGs().getGame().getBWMap().isBuildable(tp)) {
+                    (!right.isValid(getGs().getGame()) || getGs().bwem.getMap().getArea(right) != enemyRegion || !getGs().getGame().isBuildable(right))
+                            || (!bottom.isValid(getGs().getGame()) || getGs().bwem.getMap().getArea(bottom) != enemyRegion || !getGs().getGame().isBuildable(bottom))
+                            || (!left.isValid(getGs().getGame()) || getGs().bwem.getMap().getArea(left) != enemyRegion || !getGs().getGame().isBuildable(left))
+                            || (!up.isValid(getGs().getGame()) || getGs().bwem.getMap().getArea(up) != enemyRegion || !getGs().getGame().isBuildable(up));
+            if (edge && getGs().getGame().isBuildable(tp)) {
                 Position vertex = tp.toPosition().add(new Position(16, 16));
-                double dist = enemyCenter.getDistance(vertex);
+                double dist = enemyCenter.getApproxDistance(vertex);
                 if (dist > 368.0) {
                     double pullBy = Math.min(dist - 368.0, 120.0);
                     if (vertex.getX() == enemyCenter.getX()) {
@@ -784,7 +777,7 @@ public class WorkerScoutAgent extends Agent {
                         vertex = new Position((int) x, (int) y);
                     }
                 }
-                if (getGs().getGame().getBWMap().isValidPosition(vertex) && getGs().getGame().getBWMap().isWalkable(vertex.toWalkPosition()))
+                if (vertex.isValid(getGs().getGame()) && getGs().getGame().isWalkable(vertex.toWalkPosition()))
                     unsortedVertices.add(vertex);
             }
         }
@@ -797,7 +790,7 @@ public class WorkerScoutAgent extends Agent {
             double bestDist = 1000000;
             Position bestPos = null;
             for (final Position pos : unsortedVertices) {
-                double dist = pos.getDistance(current);
+                double dist = pos.getApproxDistance(current);
                 if (dist < bestDist) {
                     bestDist = dist;
                     bestPos = pos;
@@ -818,7 +811,7 @@ public class WorkerScoutAgent extends Agent {
                 int farthestIndex = 0;
                 for (int j = 1; j < sortedVertices.size() / 2; ++j) {
                     int jindex = (i + j) % sortedVertices.size();
-                    if (sortedVertices.get(i).getDistance(sortedVertices.get(jindex)) < distanceThreshold) {
+                    if (sortedVertices.get(i).getApproxDistance(sortedVertices.get(jindex)) < distanceThreshold) {
                         farthest = j;
                         farthestIndex = jindex;
                     }

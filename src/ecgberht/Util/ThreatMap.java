@@ -6,12 +6,11 @@ import bwem.Mineral;
 import bwem.StaticBuilding;
 import ecgberht.GameState;
 import ecgberht.UnitInfo;
-import org.openbw.bwapi4j.BW;
-import org.openbw.bwapi4j.BWMap;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Unit;
+import bwapi.Game;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -19,8 +18,8 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Map;
 
 /**
  * Tile-resolution tactical Threat Map & Threat-Aware A* pathfinder for raiding agents
@@ -154,7 +153,7 @@ public class ThreatMap {
         this.closedBuf = new boolean[totalCells];
     }
 
-    public void initWalkability(BWMap bwMap) {
+    public void initWalkability(Game bwMap) {
         if (bwMap == null) return;
         for (int tx = 0; tx < width; tx++) {
             for (int ty = 0; ty < height; ty++) {
@@ -176,17 +175,17 @@ public class ThreatMap {
      * Stamps all live neutral static buildings and blocking minerals as unwalkable so ground A*
      * never routes through neutral buildings that BWAPI reports as walkable terrain.
      */
-    public void initNeutralBlockers(BWEM bwem, BW bw) {
+    public void initNeutralBlockers(BWEM bwem, Game bw) {
         if (bwem != null && bwem.getMap() != null && bwem.getMap().getNeutralData() != null) {
             for (StaticBuilding sb : bwem.getMap().getNeutralData().getStaticBuildings()) {
                 if (sb == null || sb.getTopLeft() == null || sb.getSize() == null) continue;
-                int id = sb.getUnit() != null ? sb.getUnit().getId() : -1;
+                int id = sb.getUnit() != null ? sb.getUnit().getID() : -1;
                 stampNeutralFootprint(id, sb.getTopLeft().getX(), sb.getTopLeft().getY(),
                         sb.getSize().getX(), sb.getSize().getY());
             }
             for (Mineral m : bwem.getMap().getNeutralData().getMinerals()) {
                 if (m == null || !m.isBlocking() || m.getTopLeft() == null || m.getSize() == null) continue;
-                int id = m.getUnit() != null ? m.getUnit().getId() : -1;
+                int id = m.getUnit() != null ? m.getUnit().getID() : -1;
                 stampNeutralFootprint(id, m.getTopLeft().getX(), m.getTopLeft().getY(),
                         m.getSize().getX(), m.getSize().getY());
             }
@@ -197,14 +196,13 @@ public class ThreatMap {
                 UnitType type = u.getType();
                 if (!isNeutralStaticBlockerType(type)) continue;
                 boolean isNeutral = type.isNeutral()
-                        || (u instanceof org.openbw.bwapi4j.unit.SpecialBuilding)
-                        || (u instanceof org.openbw.bwapi4j.unit.PlayerUnit
-                        && ((org.openbw.bwapi4j.unit.PlayerUnit) u).getPlayer() != null
-                        && ((org.openbw.bwapi4j.unit.PlayerUnit) u).getPlayer().isNeutral());
+                        || (u.getType().isSpecialBuilding())
+                        || (u.getPlayer() != null
+                        && u.getPlayer().isNeutral());
                 if (!isNeutral) continue;
                 TilePosition tl = u.getTilePosition();
                 if (tl == null) continue;
-                stampNeutralFootprint(u.getId(), tl.getX(), tl.getY(),
+                stampNeutralFootprint(u.getID(), tl.getX(), tl.getY(),
                         Math.max(1, type.tileWidth()), Math.max(1, type.tileHeight()));
             }
         }
@@ -230,7 +228,7 @@ public class ThreatMap {
      */
     public void onNeutralUnitDestroyed(Unit u) {
         if (u == null) return;
-        int[] fp = stampedNeutralFootprints.remove(u.getId());
+        int[] fp = stampedNeutralFootprints.remove(u.getID());
         if (fp != null) {
             clearStaticBlocker(fp[0], fp[1], fp[2], fp[3]);
         }
@@ -838,7 +836,7 @@ public class ThreatMap {
             boolean safelyCloaked,
             double allyDivX,
             double allyDivY,
-            BWMap bwMap,
+            Game bwMap,
             int stepPixels) {
         if (currentPos == null) return null;
         int mapMaxX = width * 32 - 16;

@@ -10,15 +10,14 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.Order;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.type.UpgradeType;
-import org.openbw.bwapi4j.unit.Bunker;
-import org.openbw.bwapi4j.unit.Unit;
-import org.openbw.bwapi4j.unit.Vulture;
+import bwapi.Game;
+import bwapi.Order;
+import bwapi.Position;
+import bwapi.TechType;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
+import bwapi.UpgradeType;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -34,7 +33,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private static final int PATH_RECALC_FRAMES = 24;
     private static final int GOAL_RECALC_FRAMES = 36;
 
-    public Vulture unit;
+    public Unit unit;
     public static VultureAgent designatedScout = null;
     public static VultureAgent secondaryScout = null;
     public DropShipAgent assignedDropShip = null;
@@ -83,12 +82,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
 
     public VultureAgent(Unit unit) {
         super(unit);
-        this.unit = (Vulture) unit;
+        this.unit = unit;
     }
 
     public static void clearDestroyedUnit(Unit u) {
         if (u == null) return;
-        VultureTactics.releaseMineReservationsByVulture(u.getId());
+        VultureTactics.releaseMineReservationsByVulture(u.getID());
         if (designatedScout != null && u.equals(designatedScout.unit)) {
             designatedScout = null;
         }
@@ -99,10 +98,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
 
     private boolean issueSpiderMine(Position target) {
         if (target == null || unit.getSpiderMineCount() <= 0) return false;
-        if (unit.spiderMine(target)) {
+        if (unit.useTech(TechType.Spider_Mines, target)) {
             lastMineOrderFrame = actualFrame;
             lastMineTargetPos = target;
-            VultureTactics.reserveMinePosition(target.getX(), target.getY(), unit.getId(), actualFrame);
+            VultureTactics.reserveMinePosition(target.getX(), target.getY(), unit.getID(), actualFrame);
             return true;
         }
         return false;
@@ -127,12 +126,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     Position target = new Position(
                             chokeCenter.getX() + (int) (Math.random() * 256 - 128),
                             chokeCenter.getY() + (int) (Math.random() * 256 - 128));
-                    if (getGs().getGame().getBWMap().isValidPosition(target)
-                            && getGs().getGame().getBWMap().isWalkable(target.toWalkPosition())
-                            && getGs().getGame().getBWMap().isBuildable(target.toTilePosition(), true)
+                    if (target.isValid(getGs().getGame())
+                            && getGs().getGame().isWalkable(target.toWalkPosition())
+                            && getGs().getGame().isBuildable(target.toTilePosition(), true)
                             && (tm == null || tm.getStaticGroundThreatAtPos(target) < 12.0)) {
                         if (!hasFriendlyMineNear(target, 160)) {
-                            if (unit.getPosition().getDistance(target) <= 320.0) {
+                            if (unit.getPosition().getApproxDistance(target) <= 320.0) {
                                 return issueSpiderMine(target);
                             }
                             moveWithSafeScoutPath(tm, target);
@@ -180,7 +179,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         int closestPursuerDist = Integer.MAX_VALUE;
         for (UnitInfo e : mySim.enemies) {
             if (e == null || e.flying || e.unitType.isBuilding() || e.unitType.isWorker()) continue;
-            if (VultureTactics.isMineTargetReservedByOther(e.id, unit.getId(), actualFrame)) continue;
+            if (VultureTactics.isMineTargetReservedByOther(e.id, unit.getID(), actualFrame)) continue;
             int d = unitInfo.getDistance(e);
             if (d >= 72 && d < 340) {
                 pursuingEnemies++;
@@ -215,16 +214,16 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                         myPos.getX(), myPos.getY(),
                         closestPursuer.lastPosition.getX(), closestPursuer.lastPosition.getY());
                 Position cand = Util.cropPosition(new Position(offset[0], offset[1]));
-                if (getGs().getGame().getBWMap().isValidPosition(cand)
-                        && getGs().getGame().getBWMap().isWalkable(cand.toWalkPosition())
-                        && getGs().getGame().getBWMap().isBuildable(cand.toTilePosition(), true)) {
+                if (cand.isValid(getGs().getGame())
+                        && getGs().getGame().isWalkable(cand.toWalkPosition())
+                        && getGs().getGame().isBuildable(cand.toTilePosition(), true)) {
                     dropPos = cand;
                 }
             }
-            if (getGs().getGame().getBWMap().isBuildable(dropPos.toTilePosition(), true)) {
+            if (getGs().getGame().isBuildable(dropPos.toTilePosition(), true)) {
                 if (issueSpiderMine(dropPos)) {
                     if (closestPursuer != null) {
-                        VultureTactics.reserveMineTarget(closestPursuer.id, unit.getId(), actualFrame);
+                        VultureTactics.reserveMineTarget(closestPursuer.id, unit.getID(), actualFrame);
                     }
                     return true;
                 }
@@ -264,8 +263,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 Position expPos = g.base.getCenter();
                 int distToUs = ourMainPos != null ? Util.getGroundDistance(ourMainPos, expPos) : Integer.MAX_VALUE;
                 int distToEnemy = enemyMainPos != null ? Util.getGroundDistance(enemyMainPos, expPos) : Integer.MAX_VALUE;
-                double airDistToUs = ourMainPos != null ? ourMainPos.getDistance(expPos) : Double.MAX_VALUE;
-                double airDistToEnemy = enemyMainPos != null ? enemyMainPos.getDistance(expPos) : Double.MAX_VALUE;
+                double airDistToUs = ourMainPos != null ? ourMainPos.getApproxDistance(expPos) : Double.MAX_VALUE;
+                double airDistToEnemy = enemyMainPos != null ? enemyMainPos.getApproxDistance(expPos) : Double.MAX_VALUE;
                 if (VultureTactics.shouldSkipMiningOwnExpansion(
                         distToUs, distToEnemy, isOwnNaturalOrPendingExpansion(g), airDistToUs, airDistToEnemy)) continue;
                 if (isMineSpotOpen(expPos, threatMap, EXPANSION_MINE_SPACING_PX)) candidates.add(expPos);
@@ -307,11 +306,11 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             return null;
         }
         Position sortFrom = enemySideOpen ? enemyMainPos : myPos;
-        candidates.sort(java.util.Comparator.comparingDouble(p -> p.getDistance(sortFrom)));
+        candidates.sort(java.util.Comparator.comparingDouble(p -> p.getApproxDistance(sortFrom)));
         // Spread Vultures across top candidates and commit to the selected target
         int spread = Math.min(candidates.size(), 4);
         // Path searches per frame are limited for the whole bot, so the rest of the list waits for the next search
-        int first = Math.abs(unit.getId()) % spread + mineSearchOffset;
+        int first = Math.abs(unit.getID()) % spread + mineSearchOffset;
         int checks = Math.min(candidates.size(), 3);
         for (int i = 0; i < checks; i++) {
             Position spot = candidates.get((first + i) % candidates.size());
@@ -337,8 +336,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     }
 
     private boolean isMineSpotOpen(Position pos, ThreatMap threatMap, double spacing) {
-        org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
-        return bwMap.isValidPosition(pos) && bwMap.isWalkable(pos.toWalkPosition())
+        Game bwMap = getGs().getGame();
+        return pos.isValid(bwMap) && bwMap.isWalkable(pos.toWalkPosition())
                 && bwMap.isBuildable(pos.toTilePosition(), true)
                 && !isNearOurOwnBase(pos, 480)
                 && (threatMap == null || threatMap.getStaticGroundThreatAtPos(pos) < 12.0
@@ -349,14 +348,14 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
 
     private Position findNearbyBuildableMineTile(Position center) {
         if (center == null) return null;
-        org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
-        if (bwMap.isValidPosition(center) && bwMap.isBuildable(center.toTilePosition(), true)) {
+        Game bwMap = getGs().getGame();
+        if (center.isValid(bwMap) && bwMap.isBuildable(center.toTilePosition(), true)) {
             return center;
         }
         int[][] offsets = {{32, 0}, {-32, 0}, {0, 32}, {0, -32}, {48, 48}, {-48, 48}, {48, -48}, {-48, -48}};
         for (int[] off : offsets) {
             Position cand = Util.cropPosition(new Position(center.getX() + off[0], center.getY() + off[1]));
-            if (bwMap.isValidPosition(cand) && bwMap.isWalkable(cand.toWalkPosition())
+            if (cand.isValid(bwMap) && bwMap.isWalkable(cand.toWalkPosition())
                     && bwMap.isBuildable(cand.toTilePosition(), true)
                     && !hasFriendlyMineNear(cand, 128)) {
                 return cand;
@@ -384,19 +383,19 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     }
 
     private boolean isNearOurOwnBase(Position pos, double radius) {
-        for (org.openbw.bwapi4j.unit.CommandCenter cc : getGs().CCs.values()) {
-            if (cc != null && cc.exists() && cc.getPosition().getDistance(pos) <= radius) return true;
+        for (Unit cc : getGs().CCs.values()) {
+            if (cc != null && cc.exists() && cc.getPosition().getApproxDistance(pos) <= radius) return true;
         }
         if (getGs().BLs.size() > 1) {
             Position natPos = getGs().BLs.get(1).getCenter();
-            if (natPos != null && natPos.getDistance(pos) <= Math.min(radius, 240.0)) return true;
+            if (natPos != null && natPos.getApproxDistance(pos) <= Math.min(radius, 240.0)) return true;
         }
         return false;
     }
 
     private boolean hasFriendlyMineNear(Position pos, double radius) {
         if (pos != null && VultureTactics.isMinePositionReservedByOther(
-                pos.getX(), pos.getY(), unit.getId(), actualFrame, radius)) {
+                pos.getX(), pos.getY(), unit.getID(), actualFrame, radius)) {
             return true;
         }
         for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
@@ -432,7 +431,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             if (!hasTarget && ally.position != null) {
                 for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
                     if (e == null || e.flying || !e.visible || e.lastPosition == null) continue;
-                    double d = ally.position.getDistance(e.lastPosition);
+                    double d = ally.position.getApproxDistance(e.lastPosition);
                     if (d < closestEnemyDist) {
                         closestEnemyDist = d;
                         hazardPos = e.lastPosition;
@@ -443,7 +442,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             if (VultureTactics.isFriendlyMineActivelyChasing(true, ally.burrowed, hasTarget, moving, closestEnemyDist)) {
                 Position hPos = hazardPos != null ? hazardPos : ally.position;
                 if (hPos != null) {
-                    double d = myPos.getDistance(hPos);
+                    double d = myPos.getApproxDistance(hPos);
                     if (VultureTactics.shouldFleeFriendlyMineSplash(false, false, d) && d < nearestDist) {
                         nearestDist = d;
                         nearestHazard = hPos;
@@ -474,7 +473,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             int sy = e.lastPosition.getY();
             int ix = sx;
             int iy = sy;
-            boolean amTarget = e.target != null && e.target.exists() && e.target.getId() == unit.getId();
+            boolean amTarget = e.target != null && e.target.exists() && e.target.getID() == unit.getID();
             if (e.target != null && e.target.exists() && e.target.getPosition() != null) {
                 ix = e.target.getPosition().getX();
                 iy = e.target.getPosition().getY();
@@ -490,8 +489,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 int cnt = 0;
                 for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
                     if (ally == null || ally.unit == null || !ally.unit.exists() || ally.flying
-                            || ally.id == unit.getId() || ally.position == null) continue;
-                    if (myPos.getDistance(ally.position) <= 160.0) {
+                            || ally.id == unit.getID() || ally.position == null) continue;
+                    if (myPos.getApproxDistance(ally.position) <= 160.0) {
                         asx += ally.position.getX();
                         asy += ally.position.getY();
                         cnt++;
@@ -504,10 +503,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             }
             int[] scatter = ecgberht.Util.RangedMicro.computeScarabScatterPos(
                     ux, uy, ix, iy, sx, sy, amTarget, allyCx, allyCy,
-                    unit.getId(), ecgberht.Util.RangedMicro.SCARAB_STEP_DIST_PX);
+                    unit.getID(), ecgberht.Util.RangedMicro.SCARAB_STEP_DIST_PX);
             Position dest = Util.cropPosition(new Position(scatter[0], scatter[1]));
-            if (getGs().getGame().getBWMap().isValidPosition(dest)
-                    && getGs().getGame().getBWMap().isWalkable(dest.toWalkPosition())) {
+            if (dest.isValid(getGs().getGame())
+                    && getGs().getGame().isWalkable(dest.toWalkPosition())) {
                 UtilMicro.move(unit, dest);
                 status = Status.RETREAT;
                 return true;
@@ -534,7 +533,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 if (designatedScout == this) designatedScout = null;
                 if (secondaryScout == this) secondaryScout = null;
                 assignedDropShip = null;
-                VultureTactics.releaseMineReservationsByVulture(unit.getId());
+                VultureTactics.releaseMineReservationsByVulture(unit.getID());
                 return true;
             }
             // If currently embarked in a Dropship or boarding an active Vulture drop, defer control to DropShipAgent
@@ -602,7 +601,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             int sinceMineOrder = actualFrame - lastMineOrderFrame;
             if (isPlacingMine || (sinceMineOrder >= 0 && sinceMineOrder <= VultureTactics.MINE_ORDER_LATENCY_PROTECT_FRAMES)) {
                 Position mineTarget = unit.getOrderTargetPosition() != null ? unit.getOrderTargetPosition() : lastMineTargetPos;
-                double distToMineTarget = mineTarget != null ? myPos.getDistance(mineTarget) : 0.0;
+                double distToMineTarget = mineTarget != null ? myPos.getApproxDistance(mineTarget) : 0.0;
                 double curStaticThreat = threatMap != null ? threatMap.getStaticGroundThreatAtPos(myPos) : 0.0;
                 boolean underImmediateLethal = unit.isUnderAttack() && (unit.getHitPoints() <= 35 || curStaticThreat >= 12.0);
                 boolean enemyMeleeTouching = false;
@@ -624,7 +623,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     unit.stop(false);
                     lastMineCancelFrame = actualFrame;
                     lastMineOrderFrame = -1000;
-                    VultureTactics.releaseMineReservationsByVulture(unit.getId());
+                    VultureTactics.releaseMineReservationsByVulture(unit.getID());
                     return false;
                 }
             }
@@ -643,13 +642,13 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             if (mySim != null && mySim.enemies != null) {
                 for (UnitInfo e : mySim.enemies) {
                     if (e != null && e.lastPosition != null
-                            && VultureTactics.isSimEnemyRelevantForVulture(e.lastPositionValid, myPos.getDistance(e.lastPosition))) {
+                            && VultureTactics.isSimEnemyRelevantForVulture(e.lastPositionValid, myPos.getApproxDistance(e.lastPosition))) {
                         nearbyEnemies.add(e);
                     }
                 }
             }
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-                if (e != null && !e.flying && e.visible && e.lastPosition != null && myPos.getDistance(e.lastPosition) <= 380) {
+                if (e != null && !e.flying && e.visible && e.lastPosition != null && myPos.getApproxDistance(e.lastPosition) <= 380) {
                     nearbyEnemies.add(e);
                 }
             }
@@ -674,7 +673,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     hasActiveThreatNearby = true;
                     if (dist < closestThreatDist) closestThreatDist = dist;
                 }
-                boolean isBunker = e.unit instanceof Bunker || e.unitType == UnitType.Terran_Bunker;
+                boolean isBunker = e.unitType == UnitType.Terran_Bunker || e.unitType == UnitType.Terran_Bunker;
                 double eRange = e.groundRange > 0 ? e.groundRange : ThreatMap.getDefaultGroundRangePx(e.unitType);
                 if (!enemyFleeing && VultureTactics.isRangedThreatInDangerRange(eRange, isBunker, dist)) {
                     onlyKiteableMelees = false;
@@ -706,7 +705,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             if (inDropRaidMode) {
                 raidGoal = dropRaidCenter;
                 if (threatMap != null && raidGoal != null) {
-                    boolean goalChanged = cachedGoal == null || cachedGoal.getDistance(raidGoal) > 160;
+                    boolean goalChanged = cachedGoal == null || cachedGoal.getApproxDistance(raidGoal) > 160;
                     if (cachedPath == null || goalChanged || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
                         TilePosition s = threatMap.toTile(myPos);
                         TilePosition g = threatMap.toTile(raidGoal);
@@ -717,7 +716,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     }
                 }
             } else {
-                int staggerOffset = Math.abs(unit.getId()) % GOAL_RECALC_FRAMES;
+                int staggerOffset = Math.abs(unit.getID()) % GOAL_RECALC_FRAMES;
                 if (cachedGoal == null || (actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES
                         && (actualFrame % GOAL_RECALC_FRAMES == staggerOffset || actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES * 2))) {
                     refreshBestRaidGoalAndPath(threatMap, nearbyAlliedVultures, speedResearched);
@@ -748,7 +747,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             Position proactiveMinePos = (nearbyEnemies.isEmpty() && !inDropRaidMode)
                     ? findProactiveMinePosition(threatMap, this == designatedScout || this == secondaryScout)
                     : null;
-            double distToRaidGoal = raidGoal != null ? myPos.getDistance(raidGoal) : Double.MAX_VALUE;
+            double distToRaidGoal = raidGoal != null ? myPos.getApproxDistance(raidGoal) : Double.MAX_VALUE;
             int nearbyWideAlliedVultures = countNearbyAlliedVultures(myPos, 512.0);
             boolean shouldGroupForRaid = !inDropRaidMode && this != designatedScout && this != secondaryScout
                     && VultureTactics.shouldRallyBeforeRaidWithHysteresis(
@@ -757,7 +756,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             rallyingForRaidPack = shouldGroupForRaid;
 
             // Build pure decision context
-            int cd = unit.getGroundWeapon().cooldown();
+            int cd = unit.getGroundWeaponCooldown();
             double myRange = unitInfo.groundRange > 0 ? unitInfo.groundRange : 160.0;
             // Clear detected enemy Spider Mines safely from outside their 3-tile trigger radius
             if (cd == 0 && (canOverwhelmStaticDefense || threatMap == null || threatMap.getStaticGroundThreatAtPos(myPos) < 16.0)) {
@@ -796,7 +795,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             // Detect cornered/stuck state early (even during KITE/EVADE) so trapped Vultures fight back instead of freezing!
             boolean trappedOrStuck = lastProgressPos != null
                     && actualFrame - lastProgressFrame >= 18
-                    && myPos.getDistance(lastProgressPos) < 16.0;
+                    && myPos.getApproxDistance(lastProgressPos) < 16.0;
             UnitInfo fallbackInRangeTarget = findClosestGroundTargetInRange(nearbyEnemies, myRange + 16);
 
             Squad supportSquad = (this != designatedScout && this != secondaryScout)
@@ -907,7 +906,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 UtilMicro.moveExact(unit, unstickTarget);
                 return false;
             }
-            if (lastProgressPos == null || !attemptingMove || myPos.getDistance(lastProgressPos) >= 24.0) {
+            if (lastProgressPos == null || !attemptingMove || myPos.getApproxDistance(lastProgressPos) >= 24.0) {
                 lastProgressPos = myPos;
                 lastProgressFrame = actualFrame;
             } else if (VultureTactics.isStuck(
@@ -988,8 +987,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     if (bestTarget != null) {
                         attackUnit = bestTarget;
                         Position predicted = UtilMicro.predictUnitPosition(bestTarget, 4);
-                        Position chasePos = (predicted != null && getGs().getGame().getBWMap().isValidPosition(predicted)
-                                && getGs().getGame().getBWMap().isWalkable(predicted.toWalkPosition()))
+                        Position chasePos = (predicted != null && predicted.isValid(getGs().getGame())
+                                && getGs().getGame().isWalkable(predicted.toWalkPosition()))
                                 ? predicted : bestTarget.lastPosition;
                         if (chasePos != null && unitInfo.getDistance(bestTarget) > 48) {
                             UtilMicro.move(unit, chasePos);
@@ -1019,7 +1018,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                             return false;
                         }
                         Position patrolPos = Util.choosePatrolPositionVulture(unit, bestTarget);
-                        if (patrolPos != null && getGs().getGame().getBWMap().isValidPosition(patrolPos)
+                        if (patrolPos != null && patrolPos.isValid(getGs().getGame())
                                 && (threatMap == null || threatMap.getStaticGroundThreatAtPos(patrolPos) < 14.0)) {
                             unit.patrol(patrolPos);
                             lastPatrolFrame = actualFrame;
@@ -1035,13 +1034,13 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     attackUnit = null;
                     if (cachedPath != null && cachedPath.reachable) {
                         Position wp = cachedPath.getLookaheadWaypoint(myPos, 6);
-                        if (wp != null && wp.getDistance(myPos) > 48) {
+                        if (wp != null && wp.getApproxDistance(myPos) > 48) {
                             UtilMicro.move(unit, wp);
                             return false;
                         }
                     }
                     if (raidGoal != null) {
-                        if (raidGoal.getDistance(myPos) > 160) {
+                        if (raidGoal.getApproxDistance(myPos) > 160) {
                             Position wp = UtilMicro.resolveGroundWaypoint(myPos, raidGoal);
                             UtilMicro.move(unit, wp != null ? wp : raidGoal);
                         } else {
@@ -1066,7 +1065,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                                 ? supportSquad.getSquadCenter()
                                 : supportSquad.attack;
                         if (goal != null) {
-                            if (myPos.getDistance(goal) <= 320) {
+                            if (myPos.getApproxDistance(goal) <= 320) {
                                 UtilMicro.attack(unit, goal);
                             } else {
                                 moveWithSafeScoutPath(threatMap, goal);
@@ -1117,7 +1116,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         int count = 0;
         for (Agent ag : getGs().mil.agents.values()) {
             if (ag instanceof VultureAgent && ag.myUnit != null && ag.myUnit.exists()) {
-                if (ag.myUnit.getPosition().getDistance(pos) <= radius) {
+                if (ag.myUnit.getPosition().getApproxDistance(pos) <= radius) {
                     count++;
                 }
             }
@@ -1168,7 +1167,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 int workersNear = countKnownEnemyWorkersNear(b.getCenter(), 320);
                 double mineralThreat = threatMap.getGroundThreatAtPos(raidPt);
                 double score = VultureTactics.scoreRaidBase(
-                        workersNear, mineralThreat, path.totalThreat, peakStatic, myPos.getDistance(raidPt));
+                        workersNear, mineralThreat, path.totalThreat, peakStatic, myPos.getApproxDistance(raidPt));
 
                 // Strongly prefer viable bases over heavily walled bases
                 if (!VultureTactics.isRaidPathViable(true, path.totalThreat, peakStatic, nearbyVultures, speedResearched)) {
@@ -1221,7 +1220,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         int count = 0;
         for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
             if (e == null || e.lastPosition == null || !e.lastPositionValid || !e.unitType.isWorker()) continue;
-            if (e.lastPosition.getDistance(center) <= radius) count++;
+            if (e.lastPosition.getApproxDistance(center) <= radius) count++;
         }
         return count;
     }
@@ -1230,7 +1229,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         if (myPos == null) return false;
         int friendlyArmyNearby = 0;
         for (UnitInfo ally : getGs().unitStorage.getAllyUnits().values()) {
-            if (ally == null || ally.unit == null || !ally.unit.exists() || ally.id == unit.getId()) continue;
+            if (ally == null || ally.unit == null || !ally.unit.exists() || ally.id == unit.getID()) continue;
             if (!ally.completed || ally.position == null) continue;
             UnitType at = ally.unitType;
             if (at == UnitType.Terran_Marine
@@ -1340,7 +1339,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         if (retreatRepairStartFrame < 0) {
             retreatRepairStartFrame = actualFrame;
         }
-        if (unit.getPosition().getDistance(home) <= VultureTactics.RETREAT_REPAIR_ARRIVAL_RADIUS_PX) {
+        if (unit.getPosition().getApproxDistance(home) <= VultureTactics.RETREAT_REPAIR_ARRIVAL_RADIUS_PX) {
             int hp = unit.getHitPoints();
             if (hp >= VultureTactics.REPAIRED_RESUME_THRESHOLD) {
                 retreatingForRepair = false;
@@ -1390,26 +1389,26 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     }
 
     private Position findClearUnstickPosition(Position myPos) {
-        org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         ThreatMap tm = getGs().threatMap;
         TilePosition curTile = myPos.toTilePosition();
         int[][] dirs = {{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {2, 2}, {2, -2}, {-2, 2}, {-2, -2},
                 {3, 0}, {-3, 0}, {0, 3}, {0, -3}};
         Position bestPos = null;
         int bestClearance = -1;
-        int startIdx = Math.abs(unit.getId() + stuckAttempts) % dirs.length;
+        int startIdx = Math.abs(unit.getID() + stuckAttempts) % dirs.length;
         for (int k = 0; k < dirs.length; k++) {
             int[] d = dirs[(startIdx + k) % dirs.length];
             TilePosition tp = new TilePosition(curTile.getX() + d[0], curTile.getY() + d[1]);
             Position center = new Position(tp.getX() * 32 + 16, tp.getY() * 32 + 16);
-            if (!bwMap.isValidPosition(center) || !bwMap.isWalkable(center.toWalkPosition())) continue;
+            if (!center.isValid(bwMap) || !bwMap.isWalkable(center.toWalkPosition())) continue;
             if (tm != null && (!tm.isWalkable(tp.getX(), tp.getY()) || tm.getGroundThreatAtPos(center) >= 10.0)) continue;
             // Count walkable surrounding walk-tiles (3x3 tile clearance proxy) to step away from choke corners
             int clearance = 0;
             for (int ox = -24; ox <= 24; ox += 16) {
                 for (int oy = -24; oy <= 24; oy += 16) {
                     Position probe = new Position(center.getX() + ox, center.getY() + oy);
-                    if (bwMap.isValidPosition(probe) && bwMap.isWalkable(probe.toWalkPosition())
+                    if (probe.isValid(bwMap) && bwMap.isWalkable(probe.toWalkPosition())
                             && (tm == null || tm.isWalkable(probe.getX() / 32, probe.getY() / 32))) {
                         clearance++;
                     }
@@ -1427,16 +1426,16 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         Position bestCCWithSCVs = null;
         double bestDist = Double.MAX_VALUE;
         Position myPos = unit.getPosition();
-        for (org.openbw.bwapi4j.unit.CommandCenter cc : getGs().CCs.values()) {
+        for (Unit cc : getGs().CCs.values()) {
             if (cc == null || !cc.exists()) continue;
             Position ccPos = cc.getPosition();
             if (Util.getGroundDistance(myPos, ccPos) == Integer.MAX_VALUE) continue;
             boolean hasNearbySCV = getGs().eco.workerMining.keySet().stream()
-                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getDistance(ccPos) <= 400)
+                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getApproxDistance(ccPos) <= 400)
                     || getGs().workerIdle.stream()
-                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getDistance(ccPos) <= 400);
+                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getApproxDistance(ccPos) <= 400);
             if (hasNearbySCV) {
-                double d = myPos.getDistance(ccPos);
+                double d = myPos.getApproxDistance(ccPos);
                 if (d < bestDist) {
                     bestDist = d;
                     bestCCWithSCVs = ccPos;
@@ -1458,7 +1457,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         for (Agent ag : getGs().mil.agents.values()) {
             if (!(ag instanceof VultureAgent) || ag == this || ag.myUnit == null || !ag.myUnit.exists()) continue;
             Position p = ag.myUnit.getPosition();
-            if (p != null && myPos.getDistance(p) <= 128.0) {
+            if (p != null && myPos.getApproxDistance(p) <= 128.0) {
                 sumX += (myPos.getX() - p.getX());
                 sumY += (myPos.getY() - p.getY());
                 count++;
@@ -1473,7 +1472,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         if (enemies != null) {
             for (UnitInfo e : enemies) {
                 if (e == null || e.flying || e.lastPosition == null) continue;
-                double d = myPos.getDistance(e.lastPosition);
+                double d = myPos.getApproxDistance(e.lastPosition);
                 if (d < bestDist) {
                     bestDist = d;
                     best = e.lastPosition;
@@ -1490,7 +1489,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         if (threatMap != null) {
             double[] div = computeNearbyVultureDivergence(myPos);
             Position esc = threatMap.compute360EscapePosition(
-                    myPos, threatPos, home, false, false, div[0], div[1], getGs().getGame().getBWMap(), 144);
+                    myPos, threatPos, home, false, false, div[0], div[1], getGs().getGame(), 144);
             if (esc != null) {
                 UtilMicro.move(unit, esc);
                 return;
@@ -1501,12 +1500,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     myPos.getX(), myPos.getY(),
                     threatPos.getX(), threatPos.getY(),
                     home.getX(), home.getY(),
-                    getGs().getGame().getBWMap().mapWidth() * 32,
-                    getGs().getGame().getBWMap().mapHeight() * 32,
+                    getGs().getGame().mapWidth() * 32,
+                    getGs().getGame().mapHeight() * 32,
                     144.0);
             Position cand = Util.cropPosition(new Position(blend[0], blend[1]));
-            if (getGs().getGame().getBWMap().isValidPosition(cand)
-                    && getGs().getGame().getBWMap().isWalkable(cand.toWalkPosition())) {
+            if (cand.isValid(getGs().getGame())
+                    && getGs().getGame().isWalkable(cand.toWalkPosition())) {
                 UtilMicro.move(unit, cand);
                 return;
             }
@@ -1521,14 +1520,14 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         if (threatMap != null) {
             double[] div = computeNearbyVultureDivergence(myPos);
             Position safeStep = threatMap.compute360EscapePosition(
-                    myPos, threatPos, home, false, false, div[0], div[1], getGs().getGame().getBWMap(), 144);
+                    myPos, threatPos, home, false, false, div[0], div[1], getGs().getGame(), 144);
             if (safeStep != null) {
                 UtilMicro.move(unit, safeStep);
                 return;
             }
         }
         Position fallback = UtilMicro.kiteAway(unit, nearbyEnemies);
-        if (fallback != null && getGs().getGame().getBWMap().isValidPosition(fallback)) {
+        if (fallback != null && fallback.isValid(getGs().getGame())) {
             UtilMicro.move(unit, fallback);
         } else if (home != null) {
             UtilMicro.move(unit, home);
@@ -1559,7 +1558,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             if (va == designatedScout || va == secondaryScout || va.assignedDropShip != null) continue;
             if (va.unit == null || !va.unit.exists() || va.unit.getTransport() != null) continue;
             if (va.retreatingForRepair) continue;
-            double d = anchorGoal != null ? va.unit.getPosition().getDistance(anchorGoal) : 0.0;
+            double d = anchorGoal != null ? va.unit.getPosition().getApproxDistance(anchorGoal) : 0.0;
             if (d < bestLeaderDist) {
                 bestLeaderDist = d;
                 packLeader = va;
@@ -1580,7 +1579,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 rallyPos = getHomeRepairPosition();
             }
         }
-        if (rallyPos != null && myPos.getDistance(rallyPos) > 220) {
+        if (rallyPos != null && myPos.getApproxDistance(rallyPos) > 220) {
             atRallyAnchor = false;
             moveWithSafeScoutPath(threatMap, rallyPos);
         } else {
@@ -1591,7 +1590,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private void moveWithSafeScoutPath(ThreatMap threatMap, Position targetPos) {
         if (targetPos == null) return;
         if (threatMap != null) {
-            boolean scoutGoalChanged = cachedScoutGoal == null || cachedScoutGoal.getDistance(targetPos) > 160;
+            boolean scoutGoalChanged = cachedScoutGoal == null || cachedScoutGoal.getApproxDistance(targetPos) > 160;
             if (cachedScoutPath == null || scoutGoalChanged || actualFrame - lastScoutPathFrame >= PATH_RECALC_FRAMES) {
                 TilePosition s = threatMap.toTile(unit.getPosition());
                 TilePosition g = threatMap.toTile(targetPos);
@@ -1600,7 +1599,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 lastScoutPathFrame = actualFrame;
             }
             Position wp = cachedScoutPath != null ? cachedScoutPath.getLookaheadWaypoint(unit.getPosition(), 6) : null;
-            if (wp != null && wp.getDistance(unit.getPosition()) > 48) {
+            if (wp != null && wp.getApproxDistance(unit.getPosition()) > 48) {
                 UtilMicro.move(unit, wp);
                 return;
             }
@@ -1646,8 +1645,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             Position enemyMainPos = getGs().enemyMainBase != null ? getGs().enemyMainBase.getCenter() : null;
             int distToUs = ourMainPos != null ? Util.getGroundDistance(ourMainPos, targetPos) : Integer.MAX_VALUE;
             int distToEnemy = enemyMainPos != null ? Util.getGroundDistance(enemyMainPos, targetPos) : Integer.MAX_VALUE;
-            double airDistToUs = ourMainPos != null ? ourMainPos.getDistance(targetPos) : Double.MAX_VALUE;
-            double airDistToEnemy = enemyMainPos != null ? enemyMainPos.getDistance(targetPos) : Double.MAX_VALUE;
+            double airDistToUs = ourMainPos != null ? ourMainPos.getApproxDistance(targetPos) : Double.MAX_VALUE;
+            double airDistToEnemy = enemyMainPos != null ? enemyMainPos.getApproxDistance(targetPos) : Double.MAX_VALUE;
             boolean ownSideExpansion = isNearOurOwnBase(targetPos, 480)
                     || VultureTactics.shouldSkipMiningOwnExpansion(
                             distToUs, distToEnemy, isOwnNaturalOrPendingExpansion(targetGarrison), airDistToUs, airDistToEnemy);
@@ -1667,7 +1666,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 }
             }
         }
-        if (!wantsMineHere && getGs().getGame().getBWMap().isVisible(targetGarrison.tile)) {
+        if (!wantsMineHere && getGs().getGame().isVisible(targetGarrison.tile)) {
             targetGarrison.lastFrameVisible = getGs().frameCount;
             if (bases.size() > idx + 1) {
                 targetGarrison = bases.get(idx + 1);
@@ -1703,11 +1702,11 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
 
     @Override
     public int hashCode() {
-        return Objects.hash(unit.getId());
+        return Objects.hash(unit.getID());
     }
 
     @Override
     public int compareTo(Unit v1) {
-        return this.unit.getId() - v1.getId();
+        return this.unit.getID() - v1.getID();
     }
 }

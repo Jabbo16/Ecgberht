@@ -3,13 +3,14 @@ package ecgberht.Agents;
 import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.Order;
-import org.openbw.bwapi4j.unit.Dropship;
-import org.openbw.bwapi4j.unit.MobileUnit;
-import org.openbw.bwapi4j.unit.Unit;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Bullet;
+import bwapi.BulletType;
+import bwapi.Game;
+import bwapi.Order;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -38,7 +39,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         VULTURE_HARASS
     }
 
-    public Dropship unit;
+    public Unit unit;
     public Role role = Role.ISLAND_EXPANSION;
     Status status = Status.IDLE;
     private Set<Unit> airAttackers = new TreeSet<>();
@@ -66,7 +67,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
 
     public DropShipAgent(Unit unit) {
         super(unit);
-        this.unit = (Dropship) unit;
+        this.unit = unit;
     }
 
     public String statusToString() {
@@ -92,10 +93,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         this.pickupStartFrame = getGs().frameCount;
         this.pickingUp = null;
         for (Unit u : this.cargoWanted) {
-            if (u instanceof Worker && (((Worker) u).isCarryingMinerals() || ((Worker) u).isCarryingGas())) {
-                ((Worker) u).returnCargo(false);
-                ((MobileUnit) u).rightClick(unit, true);
-            } else ((MobileUnit) u).rightClick(unit, false);
+            if (u.getType().isWorker() && (u.isCarryingMinerals() || u.isCarryingGas())) {
+                u.returnCargo(false);
+                u.rightClick(unit, true);
+            } else u.rightClick(unit, false);
         }
     }
 
@@ -182,7 +183,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         Set<Unit> newlyLoaded = new HashSet<>();
         for (Unit u : cargoWanted) {
             if (u == null || !u.exists()) continue;
-            Unit transport = ((MobileUnit) u).getTransport();
+            Unit transport = u.getTransport();
             if (transport != null && transport.equals(unit)) {
                 newlyLoaded.add(u);
             }
@@ -202,7 +203,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             pickingUp = null;
             return;
         }
-        Unit transport = ((MobileUnit) pickingUp).getTransport();
+        Unit transport = pickingUp.getTransport();
         if (transport != null && transport.equals(unit)) {
             cargoLoaded.add(pickingUp);
             cargoWanted.remove(pickingUp);
@@ -213,7 +214,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private void checkUnloaded(boolean droppedAtEnemy) {
         Set<Unit> unloaded = new HashSet<>();
         for (Unit u : cargoLoaded) {
-            if (u == null || !u.exists() || ((MobileUnit) u).getTransport() == null) {
+            if (u == null || !u.exists() || u.getTransport() == null) {
                 unloaded.add(u);
             }
         }
@@ -253,10 +254,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             ThreatMap threatMap = getGs().threatMap;
             Position myPos = unit.getPosition();
             if (handleEmergencyUnload(myPos)) return false;
-            if (getGs().getGame() != null && getGs().getGame().getBullets() != null && myPos != null) {
-                for (org.openbw.bwapi4j.Bullet b : getGs().getGame().getBullets()) {
-                    if (b == null || !b.isExists()
-                            || b.getType() != org.openbw.bwapi4j.type.BulletType.Psionic_Storm) {
+            if (getGs().getGame() != null && myPos != null) {
+                for (Bullet b : getGs().getGame().getBullets()) {
+                    if (b == null || !b.exists()
+                            || b.getType() != BulletType.Psionic_Storm) {
                         continue;
                     }
                     Position bp = b.getPosition();
@@ -268,8 +269,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                         int[] esc = ThreatMap.computeCornerSafeRetreatPos(
                                 myPos.getX(), myPos.getY(), bp.getX(), bp.getY(),
                                 home.getX(), home.getY(),
-                                getGs().getGame().getBWMap().mapWidth() * 32,
-                                getGs().getGame().getBWMap().mapHeight() * 32,
+                                getGs().getGame().mapWidth() * 32,
+                                getGs().getGame().mapHeight() * 32,
                                 144.0);
                         UtilMicro.move(unit, Util.cropPosition(new Position(esc[0], esc[1])));
                         return false;
@@ -367,7 +368,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
 
     public Position findWalkableUnloadPosition(Position anchor, int attempt, bwem.Area requiredArea) {
         if (anchor == null) return null;
-        org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         bwem.BWEM bwem = getGs().bwem;
         TilePosition baseTile = anchor.toTilePosition();
         if (attempt == 0 && isClearUnloadPosition(bwMap, anchor)
@@ -401,12 +402,12 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     }
 
     private static boolean matchesRequiredArea(
-            org.openbw.bwapi4j.BWMap bwMap,
+            Game bwMap,
             bwem.BWEM bwem,
             TilePosition tp,
             bwem.Area requiredArea) {
         if (requiredArea == null) return true;
-        if (bwMap == null || bwem == null || bwem.getMap() == null || tp == null || !bwMap.isValidPosition(tp)) {
+        if (bwMap == null || bwem == null || bwem.getMap() == null || tp == null || !tp.isValid(bwMap)) {
             return false;
         }
         return requiredArea.equals(bwem.getMap().getArea(tp));
@@ -419,7 +420,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         while (recentHp.peekFirst()[0] < actualFrame - VultureDropTactics.DAMAGE_WINDOW_FRAMES) recentHp.removeFirst();
         if (emergencyUnload) {
             checkUnloaded(role == Role.VULTURE_HARASS && raidPoint != null
-                    && myPos.getDistance(raidPoint) <= SAFE_LANDING_RADIUS_PX);
+                    && myPos.getApproxDistance(raidPoint) <= SAFE_LANDING_RADIUS_PX);
         }
         if (!hasAnyLoadedCargo()) {
             if (emergencyUnload) {
@@ -469,7 +470,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private void updateSafeLanding(ThreatMap threatMap) {
         if (raidPoint == null || threatMap == null) return;
         Position myPos = unit.getPosition();
-        if (myPos.getDistance(raidPoint) > SAFE_LANDING_RADIUS_PX) return;
+        if (myPos.getApproxDistance(raidPoint) > SAFE_LANDING_RADIUS_PX) return;
         if (approachStartFrame < 0) approachStartFrame = actualFrame;
         if (actualFrame - lastLandingSearchFrame < 24) return;
         lastLandingSearchFrame = actualFrame;
@@ -495,18 +496,18 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
      * outside static defense range, and ground under anti-air fire counts as farther away.
      */
     private Position findLandingZone(Position center, Position from, bwem.Area area, ThreatMap threatMap) {
-        org.openbw.bwapi4j.BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         TilePosition anchorTile = center.toTilePosition();
         List<Position> spots = new ArrayList<>();
         for (int dx = -LANDING_SEARCH_TILES; dx <= LANDING_SEARCH_TILES; dx++) {
             for (int dy = -LANDING_SEARCH_TILES; dy <= LANDING_SEARCH_TILES; dy++) {
                 Position spot = new Position((anchorTile.getX() + dx) * 32 + 16, (anchorTile.getY() + dy) * 32 + 16);
-                if (!bwMap.isValidPosition(spot)) continue;
+                if (!spot.isValid(bwMap)) continue;
                 if (threatMap != null && threatMap.getStaticGroundThreatAtPos(spot) > 0.0) continue;
                 if (matchesRequiredArea(bwMap, getGs().bwem, spot.toTilePosition(), area)) spots.add(spot);
             }
         }
-        spots.sort(Comparator.comparingDouble(spot -> from.getDistance(spot)
+        spots.sort(Comparator.comparingDouble(spot -> from.getApproxDistance(spot)
                 + (threatMap != null ? threatMap.getAirThreatAtPos(spot) * 16.0 : 0.0)));
         for (Position spot : spots) {
             if (isClearUnloadPosition(bwMap, spot)) return spot;
@@ -514,14 +515,14 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         return null;
     }
 
-    private boolean isClearUnloadPosition(org.openbw.bwapi4j.BWMap bwMap, Position pos) {
-        if (pos == null || !bwMap.isValidPosition(pos) || !bwMap.isWalkable(pos.toWalkPosition())) {
+    private boolean isClearUnloadPosition(Game bwMap, Position pos) {
+        if (pos == null || !pos.isValid(bwMap) || !bwMap.isWalkable(pos.toWalkPosition())) {
             return false;
         }
         int[][] corners = {{12, 12}, {-12, 12}, {12, -12}, {-12, -12}};
         for (int[] c : corners) {
             Position p = new Position(pos.getX() + c[0], pos.getY() + c[1]);
-            if (!bwMap.isValidPosition(p) || !bwMap.isWalkable(p.toWalkPosition())) {
+            if (!p.isValid(bwMap) || !bwMap.isWalkable(p.toWalkPosition())) {
                 return false;
             }
         }
@@ -538,7 +539,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         return true;
     }
 
-    private boolean overlapsBuilding(Position pos, Position bPos, org.openbw.bwapi4j.type.UnitType bType) {
+    private boolean overlapsBuilding(Position pos, Position bPos, UnitType bType) {
         if (pos == null || bPos == null || bType == null) return false;
         int halfW = (bType.tileWidth() * 32) / 2 + 16;
         int halfH = (bType.tileHeight() * 32) / 2 + 16;
@@ -552,7 +553,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             navigateSafelyWithThreatMap(threatMap, target);
             return;
         }
-        if (unit.getPosition().getDistance(target) <= 180) {
+        if (unit.getPosition().getApproxDistance(target) <= 180) {
             UtilMicro.moveExact(unit, target);
         } else {
             UtilMicro.move(unit, target);
@@ -566,7 +567,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
 
     private void navigateSafelyWithThreatMap(ThreatMap threatMap, Position goal) {
         Position myPos = unit.getPosition();
-        if (myPos.getDistance(goal) <= 180) {
+        if (myPos.getApproxDistance(goal) <= 180) {
             UtilMicro.moveExact(unit, goal);
             return;
         }
@@ -574,8 +575,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 myPos, Collections.singletonList(new int[]{goal.getX(), goal.getY()}), false);
         Position legGoal;
         if (shouldUsePerimeterRouteForDropship(role, directAirThreat)) {
-            if (edgeRouteGoal == null || edgeRouteGoal.getDistance(goal) > 160 || edgeWaypoints.isEmpty()) {
-                org.openbw.bwapi4j.BWMap bwMap = getGs().getGame() != null ? getGs().getGame().getBWMap() : null;
+            if (edgeRouteGoal == null || edgeRouteGoal.getApproxDistance(goal) > 160 || edgeWaypoints.isEmpty()) {
+                Game bwMap = getGs().getGame() != null ? getGs().getGame() : null;
                 int mapWidthPx = bwMap != null ? bwMap.mapWidth() * 32 : threatMap.width * 32;
                 int mapHeightPx = bwMap != null ? bwMap.mapHeight() * 32 : threatMap.height * 32;
                 List<int[]> cwRoute = VultureDropTactics.computePerimeterRoute(
@@ -601,7 +602,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 cachedGoal = null;
             }
             while (edgeWaypointIdx < edgeWaypoints.size() - 1
-                    && myPos.getDistance(edgeWaypoints.get(edgeWaypointIdx)) <= VultureDropTactics.PERIMETER_WP_REACHED_PX) {
+                    && myPos.getApproxDistance(edgeWaypoints.get(edgeWaypointIdx)) <= VultureDropTactics.PERIMETER_WP_REACHED_PX) {
                 edgeWaypointIdx++;
             }
             legGoal = edgeWaypoints.get(edgeWaypointIdx);
@@ -611,7 +612,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         }
         if (cachedPath == null
                 || cachedGoal == null
-                || cachedGoal.getDistance(legGoal) > 120
+                || cachedGoal.getApproxDistance(legGoal) > 120
                 || actualFrame - lastPathFrame >= PATH_RECALC_FRAMES) {
             TilePosition s = threatMap.toTile(myPos);
             TilePosition g = threatMap.toTile(legGoal);
@@ -621,7 +622,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         }
         if (cachedPath != null && cachedPath.reachable) {
             Position wp = cachedPath.getLookaheadWaypoint(myPos, 7);
-            if (wp != null && wp.getDistance(myPos) > 48) {
+            if (wp != null && wp.getApproxDistance(myPos) > 48) {
                 UtilMicro.move(unit, wp);
                 return;
             }
@@ -634,11 +635,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         if (cargoWanted.isEmpty()) return;
         // Keep assigned Vultures moving to board the Dropship
         for (Unit u : cargoWanted) {
-            if (u instanceof MobileUnit && u.exists()) {
-                MobileUnit mu = (MobileUnit) u;
-                if (mu.getTransport() == null && actualFrame - mu.getLastCommandFrame() >= 8
-                        && mu.getOrder() != Order.EnterTransport) {
-                    mu.rightClick(unit, false);
+            if (u.exists()) {
+                if (u.getTransport() == null && actualFrame - u.getLastCommandFrame() >= 8
+                        && u.getOrder() != Order.EnterTransport) {
+                    u.rightClick(unit, false);
                 }
             }
         }
@@ -660,7 +660,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                     return;
                 }
                 if (actualFrame - unit.getLastCommandFrame() >= 8) {
-                    unit.load((MobileUnit) pickingUp);
+                    unit.load(pickingUp);
                 }
             }
         } else {
@@ -674,7 +674,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             if (pickingUp != null && cargoWanted.contains(pickingUp)
                     && unit.getOrder() != Order.PickupTransport
                     && actualFrame - unit.getLastCommandFrame() >= 8) {
-                unit.load((MobileUnit) pickingUp);
+                unit.load(pickingUp);
             }
         }
     }
@@ -697,7 +697,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     protected void retreat(ThreatMap threatMap) {
         Position home = getGs().getNearestCC(myUnit.getPosition(), false);
         Position homeAnchor = home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
-        if (target == null || target.getDistance(homeAnchor) > 320) {
+        if (target == null || target.getApproxDistance(homeAnchor) > 320) {
             // Beside the CC, not on top of it: SCVs cannot reach a Dropship hovering over a building
             target = findWalkableUnloadPosition(homeAnchor, 0);
             clearEdgeRoute();
@@ -712,7 +712,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         }
         if (threatMap != null) {
             navigateSafelyWithThreatMap(threatMap, target);
-        } else if (unit.getPosition().getDistance(target) <= 180) {
+        } else if (unit.getPosition().getApproxDistance(target) <= 180) {
             UtilMicro.moveExact(unit, target);
         } else {
             UtilMicro.move(unit, target);
@@ -726,7 +726,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             Position home = getGs().getNearestCC(unit.getPosition(), false);
             if (home != null && !hasAnyLoadedCargo()
                     && unit.getHitPoints() < VultureDropTactics.MIN_HEALTHY_LAUNCH_HP
-                    && unit.getPosition().getDistance(home) > REPAIR_RADIUS_PX) {
+                    && unit.getPosition().getApproxDistance(home) > REPAIR_RADIUS_PX) {
                 setTarget(null);
                 return Status.RETREAT;
             }
@@ -824,12 +824,12 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
 
     @Override
     public int hashCode() {
-        return Objects.hash(unit.getId());
+        return Objects.hash(unit.getID());
     }
 
     @Override
     public int compareTo(Unit v1) {
-        return this.unit.getId() - v1.getId();
+        return this.unit.getID() - v1.getID();
     }
 
     enum Status {PICKING, MOVING, DROP, RETREAT, IDLE}

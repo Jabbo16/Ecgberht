@@ -5,10 +5,9 @@ import ecgberht.GameState;
 import ecgberht.UnitInfo;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.SCV;
-import org.openbw.bwapi4j.unit.Unit;
+import bwapi.Race;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseBuilderToHarass extends BrainAction {
 
@@ -23,8 +22,8 @@ public class ChooseBuilderToHarass extends BrainAction {
             bwem.Area enemyMainArea = gameState.bwem.getMap().getArea(gameState.enemyMainBase.getLocation());
             Unit aux = null;
             for (UnitInfo ui : gameState.unitStorage.getVisibleEnemyUnits()) {
-                if (ui.unitType != UnitType.Terran_SCV || !(ui.unit instanceof SCV)) continue;
-                SCV scv = (SCV) ui.unit;
+                if (ui.unitType != UnitType.Terran_SCV || ui.unitType != UnitType.Terran_SCV) continue;
+                Unit scv = ui.unit;
                 if (!scv.isConstructing() || ui.tileposition == null) continue;
                 bwem.Area uArea = gameState.bwem.getMap().getArea(ui.tileposition);
                 if (uArea != null && uArea.equals(enemyMainArea)) {

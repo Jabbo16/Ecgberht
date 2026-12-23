@@ -8,25 +8,18 @@ import ecgberht.Agents.*;
 import ecgberht.Util.ColorUtil;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
-import org.openbw.bwapi4j.*;
-import org.openbw.bwapi4j.type.Color;
-import org.openbw.bwapi4j.type.Order;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 import java.util.List;
 import java.util.Map;
 
 public class DebugManager {
 
-    private MapDrawer mapDrawer;
-    private InteractionHandler iH;
+    private Game mapDrawer;
     private CameraModule skycladObserver;
 
-    DebugManager(MapDrawer mapDrawer, InteractionHandler iH, CameraModule skycladObserver) {
+    DebugManager(Game mapDrawer, CameraModule skycladObserver) {
         this.mapDrawer = mapDrawer;
-        this.iH = iH;
         this.skycladObserver = skycladObserver;
     }
 
@@ -72,17 +65,17 @@ public class DebugManager {
             if (!ConfigManager.getConfig().ecgConfig.debugScreen)
                 return;
             if (gameState.naturalArea != null) {
-                print(gameState.naturalArea.getTop().toTilePosition(), Color.RED);
+                print(gameState.naturalArea.getTop().toTilePosition(), Color.Red);
                 for (ChokePoint c : gameState.naturalArea.getChokePoints()) {
                     if (c.getGeometry().size() > 2)
                         mapDrawer.drawLineMap(c.getGeometry().get(0).toPosition(),
-                                c.getGeometry().get(c.getGeometry().size() - 1).toPosition(), Color.GREY);
+                                c.getGeometry().get(c.getGeometry().size() - 1).toPosition(), Color.Grey);
                 }
             }
             for (ChokePoint c : gameState.bwem.getMap().getChokePoints()) {
                 if (c.getGeometry().size() > 2)
                     mapDrawer.drawLineMap(c.getGeometry().get(0).toPosition(),
-                            c.getGeometry().get(c.getGeometry().size() - 1).toPosition(), Color.GREEN);
+                            c.getGeometry().get(c.getGeometry().size() - 1).toPosition(), Color.Green);
             }
             /*
              * for(Entry<Base, MutablePair<MineralPatch, MineralPatch>> u :
@@ -95,28 +88,28 @@ public class DebugManager {
              * u.getValue().second.getPosition(),Color.ORANGE);
              * }
              */
-            for (MineralPatch m : gameState.walkingMinerals)
-                print(m, Color.RED);
-            for (MineralPatch d : gameState.eco.blockingMinerals.values())
-                print(d, Color.RED);
+            for (Unit m : gameState.walkingMinerals)
+                print(m, Color.Red);
+            for (Unit d : gameState.eco.blockingMinerals.values())
+                print(d, Color.Red);
             int counter = 0;
             for (Base b : gameState.BLs) {
                 mapDrawer.drawTextMap(
                         Util.getUnitCenterPosition(b.getLocation().toPosition(), UnitType.Terran_Command_Center),
                         ColorUtil.formatText(Integer.toString(counter), ColorUtil.White));
                 for (Mineral m : b.getBlockingMinerals())
-                    print(m.getUnit(), Color.RED);
+                    print(m.getUnit(), Color.Red);
                 counter++;
             }
-            for (Building b : gameState.tech.buildingLot)
-                print(b, Color.PURPLE);
+            for (Unit b : gameState.tech.buildingLot)
+                print(b, Color.Purple);
             for (UnitInfo u : gameState.enemyInBase) {
-                if (u != null && u.unit != null && u.visible) print(u.unit, Color.RED);
+                if (u != null && u.unit != null && u.visible) print(u.unit, Color.Red);
             }
             for (Base b : gameState.islandBases)
                 mapDrawer.drawTextMap(b.getLocation().toPosition(), ColorUtil.formatText("Island", ColorUtil.White));
             for (Unit u : gameState.islandCCs.values()) {
-                print(u, Color.YELLOW);
+                print(u, Color.Yellow);
             }
             for (Agent ag : gameState.mil.agents.values()) {
                 if (ag instanceof VultureAgent) {
@@ -129,7 +122,7 @@ public class DebugManager {
                             ColorUtil.formatText(ag.statusToString(), ColorUtil.White));
                     if (vessel.follow != null)
                         mapDrawer.drawLineMap(vessel.myUnit.getPosition(), vessel.follow.getSquadCenter(),
-                                Color.YELLOW);
+                                Color.Yellow);
                 } else if (ag instanceof WraithAgent) {
                     WraithAgent wraith = (WraithAgent) ag;
                     mapDrawer.drawTextMap(wraith.myUnit.getPosition().add(new Position(-16,
@@ -167,61 +160,61 @@ public class DebugManager {
             if (gameState.chosenHarasser != null) {
                 mapDrawer.drawTextMap(gameState.chosenHarasser.getPosition(),
                         ColorUtil.formatText("Harasser", ColorUtil.White));
-                print(gameState.chosenHarasser, Color.BLUE);
+                print(gameState.chosenHarasser, Color.Blue);
             }
             for (ecgberht.bweb.Wall w : ecgberht.bweb.Wall.Walls.getWalls()) {
                 for (Map.Entry<TilePosition, UnitType> e : w.getLargeDisplays().entrySet()) {
-                    print(e.getKey(), e.getValue(), Color.CYAN);
+                    print(e.getKey(), e.getValue(), Color.Cyan);
                 }
                 for (Map.Entry<TilePosition, UnitType> e : w.getMediumDisplays().entrySet()) {
-                    print(e.getKey(), e.getValue(), Color.CYAN);
+                    print(e.getKey(), e.getValue(), Color.Cyan);
                 }
                 for (TilePosition def : w.getDefenses()) {
-                    print(def, UnitType.Terran_Bunker, Color.ORANGE);
+                    print(def, UnitType.Terran_Bunker, Color.Orange);
                 }
             }
             for (ecgberht.bweb.Block b : ecgberht.bweb.Block.Blocks.getBlocks()) {
                 for (TilePosition t : b.getLargeTiles()) {
-                    print(t, UnitType.Terran_Factory, Color.GREEN);
+                    print(t, UnitType.Terran_Factory, Color.Green);
                 }
                 for (TilePosition t : b.getMediumTiles()) {
-                    print(t, UnitType.Terran_Supply_Depot, Color.TEAL);
+                    print(t, UnitType.Terran_Supply_Depot, Color.Teal);
                 }
             }
             for (ecgberht.bweb.Station s : ecgberht.bweb.Station.Stations.getStations()) {
                 if (s.equals(ecgberht.bweb.Station.Stations.getStartingMain())
                         || s.equals(ecgberht.bweb.Station.Stations.getStartingNatural())) {
                     for (TilePosition def : s.getDefenses()) {
-                        print(def, UnitType.Terran_Missile_Turret, Color.YELLOW);
+                        print(def, UnitType.Terran_Missile_Turret, Color.Yellow);
                     }
                 }
             }
-            for (Map.Entry<SCV, MutablePair<UnitType, TilePosition>> u : gameState.eco.workerBuild.entrySet()) {
-                print(u.getKey(), Color.TEAL);
+            for (Map.Entry<Unit, MutablePair<UnitType, TilePosition>> u : gameState.eco.workerBuild.entrySet()) {
+                print(u.getKey(), Color.Teal);
                 mapDrawer.drawTextMap(u.getKey().getPosition(),
                         ColorUtil.formatText("Building " + u.getValue().first.toString(), ColorUtil.White));
-                print(u.getValue().second, u.getValue().first, Color.TEAL);
+                print(u.getValue().second, u.getValue().first, Color.Teal);
                 mapDrawer.drawLineMap(u.getKey().getPosition(),
-                        Util.getUnitCenterPosition(u.getValue().second.toPosition(), u.getValue().first), Color.RED);
+                        Util.getUnitCenterPosition(u.getValue().second.toPosition(), u.getValue().first), Color.Red);
             }
-            if (gameState.chosenUnitToHarass != null) {
-                print(gameState.chosenUnitToHarass, Color.RED);
+            if (gameState.chosenUnitToHarass != null && gameState.chosenUnitToHarass.isVisible()) {
+                print(gameState.chosenUnitToHarass, Color.Red);
                 mapDrawer.drawTextMap(gameState.chosenUnitToHarass.getPosition(),
                         ColorUtil.formatText("UnitToHarass", ColorUtil.White));
             }
 
-            for (Map.Entry<SCV, Mechanical> r : gameState.eco.repairerTask.entrySet()) {
-                print(r.getKey(), Color.YELLOW);
+            for (Map.Entry<Unit, Unit> r : gameState.eco.repairerTask.entrySet()) {
+                print(r.getKey(), Color.Yellow);
                 mapDrawer.drawTextMap(r.getKey().getPosition(), ColorUtil.formatText("Repairer", ColorUtil.White));
                 if (r.getValue() == null || !r.getValue().exists())
                     continue;
-                print(r.getValue(), Color.YELLOW);
-                mapDrawer.drawLineMap(r.getKey().getPosition(), r.getValue().getPosition(), Color.YELLOW);
+                print(r.getValue(), Color.Yellow);
+                mapDrawer.drawLineMap(r.getKey().getPosition(), r.getValue().getPosition(), Color.Yellow);
             }
             for (UnitInfo ui : gameState.unitStorage.getEnemyUnits().values()) {
                 mapDrawer.drawTextMap(ui.lastPosition.add(new Position(0, 16)),
                         ColorUtil.formatText(ui.unitType.toString(), ColorUtil.White));
-                print(ui.unit, Color.RED);
+                print(ui.unit, Color.Red);
             }
             /*
              * for (UnitInfo ui : gameState.unitStorage.getAllyUnits().values()) {
@@ -240,7 +233,7 @@ public class DebugManager {
             if (gameState.chosenScout != null) {
                 mapDrawer.drawTextMap(gameState.chosenScout.getPosition(),
                         ColorUtil.formatText("Scouter", ColorUtil.White));
-                print(gameState.chosenScout, Color.PURPLE);
+                print(gameState.chosenScout, Color.Purple);
             }
             if (gameState.chosenRepairer != null)
                 mapDrawer.drawTextMap(gameState.chosenRepairer.getPosition(),
@@ -248,51 +241,51 @@ public class DebugManager {
             for (ChokePoint c : gameState.bwem.getMap().getChokePoints()) {
                 List<WalkPosition> sides = c.getGeometry();
                 if (sides.size() == 3) {
-                    mapDrawer.drawLineMap(sides.get(1).toPosition(), sides.get(2).toPosition(), Color.GREEN);
+                    mapDrawer.drawLineMap(sides.get(1).toPosition(), sides.get(2).toPosition(), Color.Green);
                 }
             }
             for (Unit u : gameState.CCs.values()) {
-                print(u, Color.YELLOW);
-                mapDrawer.drawCircleMap(u.getPosition(), 500, Color.ORANGE);
+                print(u, Color.Yellow);
+                mapDrawer.drawCircleMap(u.getPosition(), 500, Color.Orange);
             }
             for (Unit u : gameState.tech.DBs.keySet()) {
-                mapDrawer.drawCircleMap(u.getPosition(), 300, Color.ORANGE);
+                mapDrawer.drawCircleMap(u.getPosition(), 300, Color.Orange);
             }
             for (Unit u : gameState.workerIdle)
-                print(u, Color.ORANGE);
-            for (Map.Entry<SCV, Building> u : gameState.eco.workerTask.entrySet()) {
-                print(u.getKey(), Color.TEAL);
+                print(u, Color.Orange);
+            for (Map.Entry<Unit, Unit> u : gameState.eco.workerTask.entrySet()) {
+                print(u.getKey(), Color.Teal);
                 mapDrawer.drawTextMap(u.getKey().getPosition(),
                         ColorUtil.formatText("Tasked: " + u.getValue().getType().toString(), ColorUtil.White));
-                print(u.getValue(), Color.TEAL);
-                mapDrawer.drawLineMap(u.getKey().getPosition(), u.getValue().getPosition(), Color.RED);
+                print(u.getValue(), Color.Teal);
+                mapDrawer.drawLineMap(u.getKey().getPosition(), u.getValue().getPosition(), Color.Red);
             }
-            for (Worker u : gameState.eco.workerDefenders.keySet()) {
-                print(u, Color.PURPLE);
+            for (Unit u : gameState.eco.workerDefenders.keySet()) {
+                print(u, Color.Purple);
                 mapDrawer.drawTextMap(u.getPosition(), ColorUtil.formatText("SpartanSCV", ColorUtil.White));
             }
-            for (Map.Entry<Worker, MineralPatch> u : gameState.eco.workerMining.entrySet()) {
-                print(u.getKey(), Color.CYAN);
-                mapDrawer.drawLineMap(u.getKey().getPosition(), u.getValue().getPosition(), Color.CYAN);
+            for (Map.Entry<Unit, Unit> u : gameState.eco.workerMining.entrySet()) {
+                print(u.getKey(), Color.Cyan);
+                mapDrawer.drawLineMap(u.getKey().getPosition(), u.getValue().getInitialPosition(), Color.Cyan);
             }
-            for (Map.Entry<Worker, GasMiningFacility> u : gameState.eco.workerGas.entrySet()) {
+            for (Map.Entry<Unit, Unit> u : gameState.eco.workerGas.entrySet()) {
                 if (u.getKey().getOrder() == Order.HarvestGas)
                     continue;
-                print(u.getKey(), Color.GREEN);
-                mapDrawer.drawLineMap(u.getKey().getPosition(), u.getValue().getPosition(), Color.GREEN);
+                print(u.getKey(), Color.Green);
+                mapDrawer.drawLineMap(u.getKey().getPosition(), u.getValue().getPosition(), Color.Green);
             }
-            for (Map.Entry<VespeneGeyser, Boolean> u : gameState.vespeneGeysers.entrySet()) {
-                print(u.getKey(), Color.GREEN);
+            for (Map.Entry<Unit, Boolean> u : gameState.vespeneGeysers.entrySet()) {
+                print(u.getKey(), Color.Green);
                 if (gameState.eco.refineriesAssigned.containsKey(u.getKey())) {
                     int gas = gameState.eco.refineriesAssigned.get(u.getKey());
-                    mapDrawer.drawTextMap(u.getKey().getPosition(),
+                    mapDrawer.drawTextMap(u.getKey().getInitialPosition(),
                             ColorUtil.formatText(Integer.toString(gas), ColorUtil.White));
                 }
             }
             gameState.sim.drawClusters();
             for (Squad s : gameState.sqManager.squads.values()) {
                 if (s.status == Squad.Status.ATTACK && s.attack != null && !s.members.isEmpty())
-                    mapDrawer.drawLineMap(s.getSquadCenter(), s.attack, Color.ORANGE);
+                    mapDrawer.drawLineMap(s.getSquadCenter(), s.attack, Color.Orange);
             }
             for (Squad s : gameState.sqManager.squads.values()) {
                 if (s.members.isEmpty())
@@ -304,11 +297,11 @@ public class DebugManager {
                 mapDrawer.drawTextMap(center.add(new Position(0, UnitType.Terran_Marine.dimensionUp() * 2)),
                         ColorUtil.formatText(s.lose ? "Lose" : "Win", ColorUtil.White));
             }
-            for (Map.Entry<MineralPatch, Integer> m : gameState.eco.mineralsAssigned.entrySet()) {
-                print(m.getKey(), Color.CYAN);
+            for (Map.Entry<Unit, Integer> m : gameState.eco.mineralsAssigned.entrySet()) {
+                print(m.getKey(), Color.Cyan);
                 if (m.getValue() == 0)
                     continue;
-                mapDrawer.drawTextMap(m.getKey().getPosition(),
+                mapDrawer.drawTextMap(m.getKey().getInitialPosition(),
                         ColorUtil.formatText(m.getValue().toString(), ColorUtil.White));
             }
         } catch (Exception e) {
@@ -340,13 +333,13 @@ public class DebugManager {
             if (gameState.enemyRace == Race.Zerg)
                 mapDrawer.drawTextScreen(320, 110,
                         ColorUtil.formatText("Max_Firebats: " + gameState.maxBats, ColorUtil.White));
-            if (gameState.ih.enemy() != null && gameState.ih.allies().size() + gameState.ih.enemies().size() == 1) {
+            if (gameState.bw.enemy() != null && gameState.bw.allies().size() + gameState.bw.enemies().size() == 1) {
                 mapDrawer.drawTextScreen(10, 5,
-                        ColorUtil.formatText(gameState.ih.self().getName(),
-                                ColorUtil.getColor(gameState.ih.self().getColor())) +
+                        ColorUtil.formatText(gameState.bw.self().getName(),
+                                (byte) gameState.bw.self().getTextColor().id) +
                                 ColorUtil.formatText(" vs ", ColorUtil.White) +
-                                ColorUtil.formatText(gameState.ih.enemy().getName(),
-                                        ColorUtil.getColor(gameState.ih.enemy().getColor())));
+                                ColorUtil.formatText(gameState.bw.enemy().getName(),
+                                        (byte) gameState.bw.enemy().getTextColor().id));
             }
             if (gameState.chosenScout != null) {
                 mapDrawer.drawTextScreen(10, 20, ColorUtil.formatText("Scouting: ", ColorUtil.White)
@@ -365,9 +358,9 @@ public class DebugManager {
             mapDrawer.drawTextScreen(10, 50, ColorUtil.formatText("Framecount: ", ColorUtil.White)
                     + ColorUtil.formatText(Integer.toString(gameState.frameCount), ColorUtil.Yellow));
             mapDrawer.drawTextScreen(10, 65, ColorUtil.formatText("FPS: ", ColorUtil.White)
-                    + ColorUtil.formatText(Integer.toString(gameState.ih.getFPS()), ColorUtil.Yellow));
+                    + ColorUtil.formatText(Integer.toString(gameState.bw.getFPS()), ColorUtil.Yellow));
             mapDrawer.drawTextScreen(65, 65, ColorUtil.formatText("APM: ", ColorUtil.White)
-                    + ColorUtil.formatText(Integer.toString(gameState.ih.getAPM()), ColorUtil.Yellow));
+                    + ColorUtil.formatText(Integer.toString(gameState.bw.getAPM()), ColorUtil.Yellow));
             mapDrawer.drawTextScreen(10, 80, ColorUtil.formatText("Strategy: ", ColorUtil.White)
                     + ColorUtil.formatText(gameState.getStrat().name, ColorUtil.Yellow));
             mapDrawer.drawTextScreen(10, 95, ColorUtil.formatText("EnemyStrategy: ", ColorUtil.White)

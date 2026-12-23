@@ -14,17 +14,10 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Barracks;
-import org.openbw.bwapi4j.unit.Building;
-import org.openbw.bwapi4j.unit.Factory;
-import org.openbw.bwapi4j.unit.PlayerUnit;
-import org.openbw.bwapi4j.unit.SCV;
-import org.openbw.bwapi4j.unit.Starport;
-import org.openbw.bwapi4j.unit.Unit;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -204,9 +197,9 @@ public class CherryVisDumper {
 
     private void recordUnitFirstSeen(Unit u, int frame) {
         if (u == null) return;
-        int id = u.getId();
+        int id = u.getID();
         int effectiveFrame = frame <= 0 ? 1 : frame;
-        int typeId = u.getType() != null ? u.getType().getId() : 0;
+        int typeId = u.getType() != null ? u.getType().id : 0;
         if (seenUnitIds.add(id)) {
             traceData.units_first_seen
                     .computeIfAbsent(String.valueOf(effectiveFrame), s -> new ArrayList<>())
@@ -228,8 +221,8 @@ public class CherryVisDumper {
 
         if (!startLogged) {
             startLogged = true;
-            String mapName = gameState.getGame() != null && gameState.getGame().getBWMap() != null
-                    ? gameState.getGame().getBWMap().mapFileName() : "Unknown";
+            String mapName = gameState.getGame() != null && gameState.getGame() != null
+                    ? gameState.getGame().mapFileName() : "Unknown";
             String stratName = gameState.getStrat() != null ? gameState.getStrat().name : "None";
             logEvent(frame, "START map=" + mapName + " strat=" + stratName
                     + " enemyRace=" + gameState.enemyRace
@@ -305,8 +298,8 @@ public class CherryVisDumper {
         // 1. Track unit morphs / type changes for all known own units (e.g. Tank Siege <-> Tank mode)
         for (Unit u : gameState.unitStorage.getAllyUnits().keySet()) {
             if (u == null || !u.exists() || u.getType() == null) continue;
-            int id = u.getId();
-            int typeId = u.getType().getId();
+            int id = u.getID();
+            int typeId = u.getType().id;
             if (!seenUnitIds.contains(id)) {
                 recordUnitFirstSeen(u, frame);
             } else {
@@ -328,7 +321,7 @@ public class CherryVisDumper {
                 int taskId = getOrCreateTaskId("SquadManager", taskName, frame);
                 for (UnitInfo ui : sq.members) {
                     if (ui == null || ui.unit == null) continue;
-                    assignUnitTask(ui.unit.getId(), taskId, taskName, frame, true);
+                    assignUnitTask(ui.unit.getID(), taskId, taskName, frame, true);
                 }
             }
         }
@@ -339,7 +332,7 @@ public class CherryVisDumper {
             Unit u = entry.getKey();
             Agent ag = entry.getValue();
             if (u == null || ag == null) continue;
-            int id = u.getId();
+            int id = u.getID();
             activeAgentIds.add(id);
             String agentType = ag.getClass().getSimpleName().replace("Agent", "");
             String status = ag.statusToString();
@@ -357,50 +350,50 @@ public class CherryVisDumper {
         if (gameState.eco != null) {
             if (!gameState.eco.workerMining.isEmpty()) {
                 int mineTask = getOrCreateTaskId("Economy", "Mine", frame);
-                for (Worker w : gameState.eco.workerMining.keySet()) {
-                    if (w != null) assignUnitTask(w.getId(), mineTask, "Mine", frame, false);
+                for (Unit w : gameState.eco.workerMining.keySet()) {
+                    if (w != null) assignUnitTask(w.getID(), mineTask, "Mine", frame, false);
                 }
             }
             if (!gameState.eco.workerGas.isEmpty()) {
                 int gasTask = getOrCreateTaskId("Economy", "Gas", frame);
-                for (Worker w : gameState.eco.workerGas.keySet()) {
-                    if (w != null) assignUnitTask(w.getId(), gasTask, "Gas", frame, false);
+                for (Unit w : gameState.eco.workerGas.keySet()) {
+                    if (w != null) assignUnitTask(w.getID(), gasTask, "Gas", frame, false);
                 }
             }
-            for (Map.Entry<SCV, MutablePair<UnitType, TilePosition>> e : gameState.eco.workerBuild.entrySet()) {
+            for (Map.Entry<Unit, MutablePair<UnitType, TilePosition>> e : gameState.eco.workerBuild.entrySet()) {
                 if (e.getKey() != null && e.getValue() != null && e.getValue().first != null) {
                     String name = "Build:" + e.getValue().first.name();
                     int tid = getOrCreateTaskId("Economy", name, frame);
-                    assignUnitTask(e.getKey().getId(), tid, name, frame, true);
+                    assignUnitTask(e.getKey().getID(), tid, name, frame, true);
                 }
             }
-            for (Map.Entry<SCV, Building> e : gameState.eco.workerTask.entrySet()) {
+            for (Map.Entry<Unit, Unit> e : gameState.eco.workerTask.entrySet()) {
                 if (e.getKey() != null && e.getValue() != null && e.getValue().getType() != null) {
                     String name = "Construct:" + e.getValue().getType().name();
                     int tid = getOrCreateTaskId("Economy", name, frame);
-                    assignUnitTask(e.getKey().getId(), tid, name, frame, false);
+                    assignUnitTask(e.getKey().getID(), tid, name, frame, false);
                 }
             }
             if (!gameState.eco.repairerTask.isEmpty()) {
                 int repairTask = getOrCreateTaskId("Economy", "Repair", frame);
-                for (SCV w : gameState.eco.repairerTask.keySet()) {
-                    if (w != null) assignUnitTask(w.getId(), repairTask, "Repair", frame, false);
+                for (Unit w : gameState.eco.repairerTask.keySet()) {
+                    if (w != null) assignUnitTask(w.getID(), repairTask, "Repair", frame, false);
                 }
             }
             if (!gameState.eco.workerDefenders.isEmpty()) {
                 int defendTask = getOrCreateTaskId("Economy", "WorkerDefend", frame);
-                for (Worker w : gameState.eco.workerDefenders.keySet()) {
-                    if (w != null) assignUnitTask(w.getId(), defendTask, "WorkerDefend", frame, false);
+                for (Unit w : gameState.eco.workerDefenders.keySet()) {
+                    if (w != null) assignUnitTask(w.getID(), defendTask, "WorkerDefend", frame, false);
                 }
             }
         }
         if (gameState.chosenScout != null) {
             int scoutTask = getOrCreateTaskId("Scouting", "Scout", frame);
-            assignUnitTask(gameState.chosenScout.getId(), scoutTask, "Scout", frame, true);
+            assignUnitTask(gameState.chosenScout.getID(), scoutTask, "Scout", frame, true);
         }
         if (gameState.chosenHarasser != null) {
             int harassTask = getOrCreateTaskId("Scouting", "Harass", frame);
-            assignUnitTask(gameState.chosenHarasser.getId(), harassTask, "Harass", frame, true);
+            assignUnitTask(gameState.chosenHarasser.getID(), harassTask, "Harass", frame, true);
         }
     }
 
@@ -471,14 +464,14 @@ public class CherryVisDumper {
 
     private void sampleThreatHeatmaps(int frame) {
         if (gameState == null || gameState.threatMap == null || gameState.getGame() == null
-                || gameState.getGame().getBWMap() == null) {
+                || gameState.getGame() == null) {
             return;
         }
         ThreatMap tm = gameState.threatMap;
         int w = tm.width;
         int h = tm.height;
-        int mapW = gameState.getGame().getBWMap().mapWidth();
-        int mapH = gameState.getGame().getBWMap().mapHeight();
+        int mapW = gameState.getGame().mapWidth();
+        int mapH = gameState.getGame().mapHeight();
 
         long[] ground = new long[w * h];
         long[] air = new long[w * h];
@@ -558,36 +551,34 @@ public class CherryVisDumper {
     }
 
     public void onUnitShow(Unit u) {
-        if (!isEnabled() || u == null || gameState == null || gameState.getIH() == null) return;
-        recordUnitFirstSeen(u, gameState.getIH().getFrameCount());
+        if (!isEnabled() || u == null || gameState == null || gameState.getGame() == null) return;
+        recordUnitFirstSeen(u, gameState.getGame().getFrameCount());
     }
 
     public void onUnitMorph(Unit u) {
-        if (!isEnabled() || u == null || gameState == null || gameState.getIH() == null) return;
-        int frame = gameState.getIH().getFrameCount();
+        if (!isEnabled() || u == null || gameState == null || gameState.getGame() == null) return;
+        int frame = gameState.getGame().getFrameCount();
         recordUnitFirstSeen(u, frame);
         if (u.getType() != null) {
-            logUnit(u.getId(), frame, "MORPH -> " + u.getType().name());
+            logUnit(u.getID(), frame, "MORPH -> " + u.getType().name());
         }
     }
 
     public void onUnitDestroy(Unit u) {
         if (!isEnabled() || u == null || gameState == null) return;
-        if (!(u instanceof PlayerUnit)) return;
-        PlayerUnit pu = (PlayerUnit) u;
-        if (pu.getPlayer() == null || gameState.getPlayer() == null) return;
+        if (u.getPlayer() == null || gameState.getPlayer() == null) return;
         UnitType type = u.getType();
         if (type == null || type.isNeutral() || type == UnitType.Spell_Scanner_Sweep) return;
 
         int frame = gameState.frameCount;
-        if (pu.getPlayer().getId() == gameState.getPlayer().getId()) {
+        if (u.getPlayer().getID() == gameState.getPlayer().getID()) {
             ownUnitsLost++;
             ownLossesByType.merge(type.name(), 1, Integer::sum);
             if (isNotableLoss(type)) {
-                logEventWithUnit(frame, "LOSS " + type.name() + " id=" + u.getId(), u.getId());
-                logUnit(u.getId(), frame, "DESTROYED " + type.name());
+                logEventWithUnit(frame, "LOSS " + type.name() + " id=" + u.getID(), u.getID());
+                logUnit(u.getID(), frame, "DESTROYED " + type.name());
             }
-        } else if (pu.getPlayer().isEnemy()) {
+        } else if (gameState.getPlayer().isEnemy(u.getPlayer())) {
             enemyUnitsDestroyed++;
             enemyKillsByType.merge(type.name(), 1, Integer::sum);
         }
@@ -611,17 +602,17 @@ public class CherryVisDumper {
                 && ecgberht.Agents.FloatingBarracksTactics.isMechStrategy(gameState.getStrat().name);
         boolean mechRaxDone = mechStrat && Util.countUnitTypeSelf(UnitType.Terran_Marine) >= 3;
         if (!mechRaxDone) {
-            for (Barracks b : gameState.tech.MBs) {
+            for (Unit b : gameState.tech.MBs) {
                 if (b != null && b.exists() && b.isCompleted() && !b.isFlying() && !b.isTraining()
                         && !gameState.mil.agents.containsKey(b)) idle++;
             }
         }
-        for (Factory f : gameState.tech.Fs) {
-            if (f != null && f.exists() && f.isCompleted() && !f.isFlying() && !f.isTraining() && !f.isBuildingAddon())
+        for (Unit f : gameState.tech.Fs) {
+            if (f != null && f.exists() && f.isCompleted() && !f.isFlying() && !f.isTraining() && !Util.isBuildingAddon(f))
                 idle++;
         }
-        for (Starport p : gameState.tech.Ps) {
-            if (p != null && p.exists() && p.isCompleted() && !p.isFlying() && !p.isTraining() && !p.isBuildingAddon())
+        for (Unit p : gameState.tech.Ps) {
+            if (p != null && p.exists() && p.isCompleted() && !p.isFlying() && !p.isTraining() && !Util.isBuildingAddon(p))
                 idle++;
         }
         return idle;
@@ -776,11 +767,11 @@ public class CherryVisDumper {
         }
 
         String selfName = gameState.getPlayer() != null ? gameState.getPlayer().getName() : "Ecgberht";
-        String opponentName = (gameState.getIH() != null && gameState.getIH().enemy() != null)
-                ? gameState.getIH().enemy().getName()
+        String opponentName = (gameState.getGame() != null && gameState.getGame().enemy() != null)
+                ? gameState.getGame().enemy().getName()
                 : "Sandbox";
-        String mapName = gameState.getGame() != null && gameState.getGame().getBWMap() != null
-                ? gameState.getGame().getBWMap().mapFileName() : "Unknown";
+        String mapName = gameState.getGame() != null && gameState.getGame() != null
+                ? gameState.getGame().mapFileName() : "Unknown";
         String endStrat = gameState.getStrat() != null ? gameState.getStrat().name : "None";
         int duration = gameState.frameCount;
 

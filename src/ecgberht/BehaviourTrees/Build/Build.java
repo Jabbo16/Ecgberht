@@ -1,4 +1,5 @@
 package ecgberht.BehaviourTrees.Build;
+import ecgberht.Util.Util;
 import ecgberht.brain.*;
 
 import ecgberht.BuildingMap;
@@ -6,11 +7,11 @@ import ecgberht.GameState;
 import ecgberht.Util.MutablePair;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.Order;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.SCV;
+import bwapi.Order;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -196,36 +197,36 @@ public class Build extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            buildAttemptCount.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
-            buildAssignFrame.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
-            buildLastAttemptFrame.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
-            buildFirstAttemptFrame.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
-            nudgedBuilders.removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getId() == id));
-            List<SCV> toRemove = new ArrayList<>();
-            for (Entry<SCV, MutablePair<UnitType, TilePosition>> u : gameState.eco.workerBuild.entrySet()) {
-                SCV chosen = u.getKey();
+            buildAttemptCount.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getID() == id));
+            buildAssignFrame.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getID() == id));
+            buildLastAttemptFrame.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getID() == id));
+            buildFirstAttemptFrame.keySet().removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getID() == id));
+            nudgedBuilders.removeIf(id -> gameState.eco.workerBuild.keySet().stream().noneMatch(s -> s.getID() == id));
+            List<Unit> toRemove = new ArrayList<>();
+            for (Entry<Unit, MutablePair<UnitType, TilePosition>> u : gameState.eco.workerBuild.entrySet()) {
+                Unit chosen = u.getKey();
                 TilePosition tp = u.getValue().second;
                 UnitType type = u.getValue().first;
-                int scvId = chosen.getId();
+                int scvId = chosen.getID();
                 int startFrame = buildAssignFrame.computeIfAbsent(scvId, k -> gameState.frameCount);
                 int elapsed = Math.max(0, gameState.frameCount - startFrame);
                 Position realEnd = ecgberht.Util.Util.getUnitCenterPosition(tp.toPosition(), type);
                 double distToSite = chosen.getDistance(realEnd);
                 boolean specialCCWalk = type == UnitType.Terran_Command_Center
                         && (!gameState.walkingMinerals.isEmpty() || gameState.fortressSpecialBLsTiles.contains(tp));
-                boolean isVisible = gameState.getGame().getBWMap().isVisible(tp);
+                boolean isVisible = gameState.getGame().isVisible(tp);
                 boolean canAfford = gameState.canAfford(type);
 
                 // Always destroy any allied Spider Mine overlapping the building footprint (or its 24px border)
                 // BEFORE attempting to place the building — even if PlaceBuilding was already ordered,
                 // before top-left tile visibility updates, or while waiting to reach full mineral cost.
-                org.openbw.bwapi4j.unit.PlayerUnit blockingMine = findBlockingAlliedSpiderMine(tp, type, chosen.getPosition());
+                Unit blockingMine = findBlockingAlliedSpiderMine(tp, type, chosen.getPosition());
                 if (shouldClearAlliedSpiderMineNow(blockingMine != null, distToSite)) {
                     // Pause stuck-assignment timer and reset build attempts while clearing allied mines
                     buildAssignFrame.put(scvId, Math.min(gameState.frameCount, startFrame + 1));
                     buildAttemptCount.remove(scvId);
                     boolean alreadyTargeting = chosen.getOrder() == Order.AttackUnit
-                            && (blockingMine.equals(chosen.getOrderTarget()) || blockingMine.equals(chosen.getTargetUnit()));
+                            && (blockingMine.equals(chosen.getOrderTarget()) || blockingMine.equals(chosen.getTarget()));
                     if (shouldIssueAttackOnAlliedMine(
                             gameState.frameCount,
                             chosen.getLastCommandFrame(),
@@ -261,14 +262,14 @@ public class Build extends BrainAction {
                         if (ally == null || ally.unit == null || !ally.unit.exists() || ally.flying) continue;
                         if (ally.unit.equals(chosen) || ally.unitType.isBuilding()
                                 || ally.unitType == UnitType.Terran_Vulture_Spider_Mine) continue;
-                        if (!(ally.unit instanceof org.openbw.bwapi4j.unit.MobileUnit)) continue;
-                        if (((org.openbw.bwapi4j.unit.MobileUnit) ally.unit).getTransport() != null) continue;
+                        if (ally.unitType.isSpell()) continue;
+                        if (ally.unit.getTransport() != null) continue;
                         Position aPos = ally.unit.getPosition();
-                        if (ally.unit instanceof org.openbw.bwapi4j.unit.SiegeTank
-                                && ((org.openbw.bwapi4j.unit.SiegeTank) ally.unit).isSieged()) {
+                        if (Util.isSiegeTank(ally.unitType)
+                                && ally.unit.isSieged()) {
                             if (ecgberht.Util.TankMicro.overlapsBuildingFootprint(
                                     aPos.getX(), aPos.getY(), tp.getX(), tp.getY(), type.tileWidth(), type.tileHeight())) {
-                                org.openbw.bwapi4j.unit.SiegeTank st = (org.openbw.bwapi4j.unit.SiegeTank) ally.unit;
+                                Unit st = ally.unit;
                                 if (!st.isAttacking() && !st.isStartingAttack() && st.getOrder() != Order.Unsieging) {
                                     ecgberht.Util.UtilMicro.unsiege(st);
                                 }
@@ -284,9 +285,9 @@ public class Build extends BrainAction {
                                 Position clearPos = ecgberht.Util.Util.cropPosition(new Position(
                                         realEnd.getX() + dirsX[d] * (type.tileWidth() * 16 + 48),
                                         realEnd.getY() + dirsY[d] * (type.tileHeight() * 16 + 48)));
-                                if (gameState.getGame().getBWMap().isValidPosition(clearPos)
-                                        && gameState.getGame().getBWMap().isWalkable(clearPos.toWalkPosition())) {
-                                    ecgberht.Util.UtilMicro.move((org.openbw.bwapi4j.unit.MobileUnit) ally.unit, clearPos);
+                                if (clearPos.isValid(gameState.getGame())
+                                        && gameState.getGame().isWalkable(clearPos.toWalkPosition())) {
+                                    ecgberht.Util.UtilMicro.move(ally.unit, clearPos);
                                     allyBlocking = true;
                                     break;
                                 }
@@ -328,17 +329,17 @@ public class Build extends BrainAction {
                     }
 
                     if (type == UnitType.Terran_Bunker) {
-                        if (!chosen.build(tp, type)) {
+                        if (!chosen.build(type, tp)) {
                             abortAndBlacklist(chosen, tp, type, toRemove);
                         }
-                    } else if (!chosen.build(tp, type)) {
+                    } else if (!chosen.build(type, tp)) {
                         if (distToSite <= 128) {
                             nudgeBuilderWalkable(chosen, realEnd, type);
                         }
                     }
                 }
             }
-            for (SCV s : toRemove) gameState.eco.workerBuild.remove(s);
+            for (Unit s : toRemove) gameState.eco.workerBuild.remove(s);
             if (!toRemove.isEmpty()) gameState.eco.recomputeDeltaCash();
             return BrainStatus.SUCCESS;
         } catch (Exception e) {
@@ -348,17 +349,17 @@ public class Build extends BrainAction {
         }
     }
 
-    private org.openbw.bwapi4j.unit.PlayerUnit findBlockingAlliedSpiderMine(TilePosition tp, UnitType type, Position scvPos) {
+    private Unit findBlockingAlliedSpiderMine(TilePosition tp, UnitType type, Position scvPos) {
         if (tp == null || type == null) return null;
         int w = type.tileWidth();
         int h = type.tileHeight();
-        org.openbw.bwapi4j.unit.PlayerUnit closest = null;
+        Unit closest = null;
         double bestDist = Double.MAX_VALUE;
-        for (org.openbw.bwapi4j.unit.PlayerUnit u : gameState.getGame().getUnits(gameState.getPlayer())) {
+        for (Unit u : gameState.getPlayer().getUnits()) {
             if (u == null || !u.exists() || u.getType() != UnitType.Terran_Vulture_Spider_Mine) continue;
             Position mPos = u.getPosition();
             if (mPos != null && isMineBlockingFootprint(mPos.getX(), mPos.getY(), tp.getX(), tp.getY(), w, h)) {
-                double d = scvPos != null ? scvPos.getDistance(mPos) : 0.0;
+                double d = scvPos != null ? scvPos.getApproxDistance(mPos) : 0.0;
                 if (closest == null || d < bestDist) {
                     bestDist = d;
                     closest = u;
@@ -372,22 +373,22 @@ public class Build extends BrainAction {
         if (tp == null || type != UnitType.Terran_Command_Center) return false;
         if (gameState.BLs.size() > 1 && tp.equals(gameState.BLs.get(1).getLocation())) return true;
         if (gameState.naturalArea != null && gameState.bwem != null && gameState.bwem.getMap() != null
-                && gameState.getGame().getBWMap().isValidPosition(tp)) {
+                && tp.isValid(gameState.getGame())) {
             bwem.Area area = gameState.bwem.getMap().getArea(tp);
             return gameState.naturalArea.equals(area);
         }
         return false;
     }
 
-    private void abortAndBlacklist(SCV chosen, TilePosition tp, UnitType type, List<SCV> toRemove) {
+    private void abortAndBlacklist(Unit chosen, TilePosition tp, UnitType type, List<Unit> toRemove) {
         toRemove.add(chosen);
         chosen.stop(false);
         gameState.workerIdle.add(chosen);
-        buildAttemptCount.remove(chosen.getId());
-        buildAssignFrame.remove(chosen.getId());
-        buildLastAttemptFrame.remove(chosen.getId());
-        buildFirstAttemptFrame.remove(chosen.getId());
-        nudgedBuilders.remove(chosen.getId());
+        buildAttemptCount.remove(chosen.getID());
+        buildAssignFrame.remove(chosen.getID());
+        buildLastAttemptFrame.remove(chosen.getID());
+        buildFirstAttemptFrame.remove(chosen.getID());
+        nudgedBuilders.remove(chosen.getID());
         boolean isNatCC = isNaturalCommandCenterTile(tp, type);
         int blacklistDuration = computeBlacklistDuration(type, isNatCC);
         if (type == UnitType.Terran_Command_Center || type == UnitType.Terran_Refinery) {
@@ -400,14 +401,14 @@ public class Build extends BrainAction {
 
     private bwem.Area getAreaWithFallback(TilePosition tp) {
         if (tp == null || gameState.bwem == null || gameState.bwem.getMap() == null
-                || !gameState.getGame().getBWMap().isValidPosition(tp)) {
+                || !tp.isValid(gameState.getGame())) {
             return null;
         }
         bwem.Area area = gameState.bwem.getMap().getArea(tp);
         return area != null ? area : gameState.bwem.getMap().getNearestArea(tp);
     }
 
-    private void nudgeBuilderWalkable(SCV chosen, Position realEnd, UnitType type) {
+    private void nudgeBuilderWalkable(Unit chosen, Position realEnd, UnitType type) {
         bwem.Area requiredIslandArea = null;
         if (type == UnitType.Terran_Command_Center && gameState.bwem != null && gameState.bwem.getMap() != null
                 && gameState.islandBases != null && !gameState.islandBases.isEmpty()) {
@@ -427,8 +428,8 @@ public class Build extends BrainAction {
             Position nudge = ecgberht.Util.Util.cropPosition(new Position(
                     realEnd.getX() + dirsX[d] * (type.tileWidth() * 16 + 32),
                     realEnd.getY() + dirsY[d] * (type.tileHeight() * 16 + 32)));
-            if (gameState.getGame().getBWMap().isValidPosition(nudge)
-                    && gameState.getGame().getBWMap().isWalkable(nudge.toWalkPosition())) {
+            if (nudge.isValid(gameState.getGame())
+                    && gameState.getGame().isWalkable(nudge.toWalkPosition())) {
                 if (requiredIslandArea != null) {
                     bwem.Area nudgeArea = getAreaWithFallback(nudge.toTilePosition());
                     if (!requiredIslandArea.equals(nudgeArea)) continue;

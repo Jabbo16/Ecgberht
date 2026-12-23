@@ -3,7 +3,7 @@ package ecgberht.Strategies;
 import ecgberht.Openings.OpeningBook;
 import ecgberht.Openings.OpeningPlan;
 import ecgberht.Strategy;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 public class FastCC extends Strategy {
 

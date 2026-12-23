@@ -4,9 +4,9 @@ import ecgberht.Openings.OpeningBook;
 import ecgberht.Openings.OpeningPlan;
 import ecgberht.Strategy;
 import ecgberht.Util.Util;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.type.UpgradeType;
+import bwapi.TechType;
+import bwapi.UnitType;
+import bwapi.UpgradeType;
 
 public class BioMechFE extends Strategy {
 

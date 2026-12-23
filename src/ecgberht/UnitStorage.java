@@ -1,12 +1,11 @@
 package ecgberht;
 
-import org.openbw.bwapi4j.BWMap;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.PlayerUnit;
-import org.openbw.bwapi4j.unit.SiegeTank;
-import org.openbw.bwapi4j.unit.Unit;
+import ecgberht.Util.Util;
+import bwapi.Game;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -129,11 +128,11 @@ public class UnitStorage {
         for (UnitInfo a : this.ally.values()) {
             if (a == null || a.unitType == null || a.position == null) continue;
             if (a.unitType == UnitType.Terran_Missile_Turret && a.completed) {
-                if (a.position.getDistance(pos) <= 7 * 32) return true;
+                if (a.position.getApproxDistance(pos) <= 7 * 32) return true;
             } else if (a.unitType == UnitType.Terran_Science_Vessel && a.completed) {
-                if (a.position.getDistance(pos) <= 10 * 32) return true;
+                if (a.position.getApproxDistance(pos) <= 10 * 32) return true;
             } else if (a.unitType == UnitType.Spell_Scanner_Sweep) {
-                if (a.position.getDistance(pos) <= 10 * 32) return true;
+                if (a.position.getApproxDistance(pos) <= 10 * 32) return true;
             }
         }
         return false;
@@ -149,9 +148,9 @@ public class UnitStorage {
             }
             ally.getValue().update();
         }
-        BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         int currentFrame = getGs().frameCount;
-        List<PlayerUnit> morphedToReplace = null;
+        List<Unit> morphedToReplace = null;
         Iterator<Map.Entry<Unit, UnitInfo>> enemyIT = this.enemy.entrySet().iterator();
         while (enemyIT.hasNext()) {
             Map.Entry<Unit, UnitInfo> entry = enemyIT.next();
@@ -160,12 +159,11 @@ public class UnitStorage {
             boolean keyVisible = key.exists() && key.isVisible();
             if (keyVisible) {
                 UnitType rawType = key.getType();
-                if (!shouldPreserveWrapperOnShowOrMorph(info.unitType, rawType, key instanceof SiegeTank)) {
+                if (!shouldPreserveWrapperOnShowOrMorph(info.unitType, rawType, Util.isSiegeTank(key.getType()))) {
                     enemyIT.remove();
-                    if (key instanceof PlayerUnit) {
-                        if (morphedToReplace == null) morphedToReplace = new ArrayList<>();
-                        morphedToReplace.add((PlayerUnit) key);
-                    }
+                    if (morphedToReplace == null) morphedToReplace = new ArrayList<>();
+                    // A destroyed enemy refinery turns into a neutral geyser
+                    if (!key.getPlayer().isNeutral()) morphedToReplace.add(key);
                     continue;
                 }
                 info.update(true, false);
@@ -174,7 +172,7 @@ public class UnitStorage {
                         ? info.lastPosition.toTilePosition()
                         : info.lastTileposition;
                 boolean fogTileVisible = checkTile != null
-                        && bwMap.isValidPosition(checkTile)
+                        && checkTile.isValid(bwMap)
                         && bwMap.isVisible(checkTile);
                 boolean fogTileDetected = info.burrowed && fogTileVisible && isPositionDetectedByUs(info.lastPosition);
                 info.update(fogTileVisible, fogTileDetected);
@@ -188,7 +186,7 @@ public class UnitStorage {
             }
         }
         if (morphedToReplace != null) {
-            for (PlayerUnit morphed : morphedToReplace) {
+            for (Unit morphed : morphedToReplace) {
                 UnitInfo fresh = new UnitInfo(morphed);
                 fresh.update(true, false);
                 this.enemy.put(morphed, fresh);
@@ -200,7 +198,7 @@ public class UnitStorage {
     void onUnitCreate(Unit unit) {
         if (!unit.getType().isBuilding()) return;
         if (this.ally.containsKey(unit)) return;
-        UnitInfo u = new UnitInfo((PlayerUnit) unit);
+        UnitInfo u = new UnitInfo(unit);
         ally.put(unit, u);
     }
 
@@ -210,31 +208,29 @@ public class UnitStorage {
             existing.update(true, false);
             return;
         }
-        UnitInfo u = new UnitInfo((PlayerUnit) unit);
+        UnitInfo u = new UnitInfo(unit);
         ally.put(unit, u);
     }
 
     void onUnitShow(Unit unit) {
-        if (!(unit instanceof PlayerUnit)) return;
         UnitInfo stored = enemy.get(unit);
         UnitType rawType = unit.getType();
-        if (stored != null && shouldPreserveWrapperOnShowOrMorph(stored.unitType, rawType, unit instanceof SiegeTank)) {
+        if (stored != null && shouldPreserveWrapperOnShowOrMorph(stored.unitType, rawType, Util.isSiegeTank(unit.getType()))) {
             stored.update(true, false);
             return;
         }
-        UnitInfo u = new UnitInfo((PlayerUnit) unit);
+        UnitInfo u = new UnitInfo(unit);
         enemy.put(unit, u);
     }
 
     void onUnitMorph(Unit unit) {
-        if (!(unit instanceof PlayerUnit)) return;
         UnitInfo stored = enemy.get(unit);
         UnitType rawType = unit.getType();
-        if (stored != null && shouldPreserveWrapperOnShowOrMorph(stored.unitType, rawType, unit instanceof SiegeTank)) {
+        if (stored != null && shouldPreserveWrapperOnShowOrMorph(stored.unitType, rawType, Util.isSiegeTank(unit.getType()))) {
             stored.update(true, false);
             return;
         }
-        UnitInfo u = new UnitInfo((PlayerUnit) unit);
+        UnitInfo u = new UnitInfo(unit);
         enemy.put(unit, u);
     }
 

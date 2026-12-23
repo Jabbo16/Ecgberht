@@ -52,12 +52,12 @@ public class CheckVisibleBase extends BrainAction {
             if (!gameState.scoutSLs.isEmpty()) {
                 int remainingStartLocations = gameState.scoutSLs.size();
                 for (Base b : gameState.scoutSLs) {
-                    boolean centerTileVisible = gameState.getGame().getBWMap().isVisible(b.getLocation());
+                    boolean centerTileVisible = gameState.getGame().isVisible(b.getLocation());
                     double scoutDistPx = gameState.chosenScout.getDistance(b.getCenter());
                     int enemyBuildingsNearBase = 0;
                     for (UnitInfo u : gameState.unitStorage.getEnemyUnitsWithValidPosition()) {
                         if (u.unitType == null || !u.unitType.isBuilding()) continue;
-                        if (u.lastPosition.getDistance(b.getCenter()) <= 500.0) {
+                        if (u.lastPosition.getApproxDistance(b.getCenter()) <= 500.0) {
                             enemyBuildingsNearBase++;
                         }
                     }

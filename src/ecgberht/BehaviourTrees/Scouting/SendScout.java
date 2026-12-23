@@ -6,8 +6,6 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.unit.MobileUnit;
-import org.openbw.bwapi4j.unit.Worker;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,14 +30,14 @@ public class SendScout extends BrainAction {
                 for (Base b : gameState.scoutSLs) {
                     if (gameState.fortressSpecialBLs.containsKey(b)) continue;
                     if (gameState.getStrat().name.equals("PlasmaWraithHell")) {
-                        ecgberht.Util.UtilMicro.move((MobileUnit) gameState.chosenScout, b.getLocation().toPosition());
+                        ecgberht.Util.UtilMicro.move(gameState.chosenScout, b.getLocation().toPosition());
                         return BrainStatus.SUCCESS;
                     } else if (Util.isConnected(b.getLocation(), gameState.chosenScout.getTilePosition())) {
-                        boolean moved = gameState.chosenScout instanceof Worker
-                                ? ecgberht.Util.UtilMicro.moveSCV((Worker) gameState.chosenScout, b.getLocation().toPosition())
+                        boolean moved = gameState.chosenScout.getType().isWorker()
+                                ? ecgberht.Util.UtilMicro.moveSCV(gameState.chosenScout, b.getLocation().toPosition())
                                 : true;
-                        if (!(gameState.chosenScout instanceof Worker)) {
-                            ecgberht.Util.UtilMicro.move((MobileUnit) gameState.chosenScout, b.getLocation().toPosition());
+                        if (!gameState.chosenScout.getType().isWorker()) {
+                            ecgberht.Util.UtilMicro.move(gameState.chosenScout, b.getLocation().toPosition());
                         }
                         if (moved) {
                             return BrainStatus.SUCCESS;
@@ -49,12 +47,12 @@ public class SendScout extends BrainAction {
                 gameState.scoutSLs.removeAll(aux);
             }
             if (gameState.getStrat().name.equals("PlasmaWraithHell")) {
-                ((MobileUnit) gameState.chosenScout).stop(false);
+                gameState.chosenScout.stop(false);
                 gameState.chosenScout = null;
                 return BrainStatus.FAILURE;
             }
-            gameState.workerIdle.add((Worker) gameState.chosenScout);
-            ((MobileUnit) gameState.chosenScout).stop(false);
+            gameState.workerIdle.add(gameState.chosenScout);
+            gameState.chosenScout.stop(false);
             gameState.chosenScout = null;
             return BrainStatus.FAILURE;
         } catch (Exception e) {

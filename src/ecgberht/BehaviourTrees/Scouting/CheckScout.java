@@ -5,7 +5,7 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 public class CheckScout extends BrainAction {
 

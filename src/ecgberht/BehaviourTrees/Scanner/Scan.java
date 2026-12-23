@@ -6,9 +6,10 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.ScanLogic;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.type.Order;
-import org.openbw.bwapi4j.unit.ComsatStation;
+import bwapi.Order;
+import bwapi.Position;
+import bwapi.TechType;
+import bwapi.Unit;
 
 public class Scan extends BrainAction {
 
@@ -20,9 +21,9 @@ public class Scan extends BrainAction {
     public BrainStatus execute() {
         try {
             if (gameState.checkScan == null) return BrainStatus.FAILURE;
-            MutablePair<ComsatStation, Position> pair = gameState.checkScan;
-            if (pair.first.getEnergy() >= 50 && pair.first.getOrder() != Order.CastScannerSweep && pair.first.scannerSweep(pair.second)) {
-                gameState.startCount = gameState.getIH().getFrameCount();
+            MutablePair<Unit, Position> pair = gameState.checkScan;
+            if (pair.first.getEnergy() >= 50 && pair.first.getOrder() != Order.CastScannerSweep && pair.first.useTech(TechType.Scanner_Sweep, pair.second)) {
+                gameState.startCount = gameState.getGame().getFrameCount();
                 ScanLogic.recordScan(pair.second, gameState.frameCount);
                 gameState.playSound("uav.mp3");
                 gameState.checkScan = null;

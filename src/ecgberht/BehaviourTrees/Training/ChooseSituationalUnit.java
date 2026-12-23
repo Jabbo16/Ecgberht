@@ -7,10 +7,7 @@ import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.type.UpgradeType;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 
 public class ChooseSituationalUnit extends BrainAction {
@@ -42,9 +39,9 @@ public class ChooseSituationalUnit extends BrainAction {
         try {
             // Dropships for island expansions OR offensive Vulture drops in Mech/BioMech
             int existingDropships = 0;
-            for (Unit u : gameState.getGame().getUnits(gameState.getPlayer())) {
+            for (Unit u : gameState.getPlayer().getUnits()) {
                 if (!u.exists()) continue;
-                if (u instanceof Dropship) existingDropships++;
+                if (u.getType() == UnitType.Terran_Dropship) existingDropships++;
             }
             boolean cloakOrSpellThreatEarly = IntelligenceAgency.enemyHasType(
                     UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives,
@@ -82,14 +79,14 @@ public class ChooseSituationalUnit extends BrainAction {
                     && !gameState.getStrat().name.equals("TwoPortWraith")
                     && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Dropship)
                     && !gameState.macro.shouldSaveGasForCriticalTech(gameState)) {
-                for (ResearchingFacility u : gameState.tech.UBs) {
-                    if (u instanceof ControlTower) {
+                for (Unit u : gameState.tech.UBs) {
+                    if (u.getType() == UnitType.Terran_Control_Tower) {
                         tower = true;
                         break;
                     }
                 }
                 if (!tower) return BrainStatus.FAILURE;
-                for (Starport s : gameState.tech.Ps) {
+                for (Unit s : gameState.tech.Ps) {
                     if (s.getAddon() != null && s.getAddon().isCompleted()
                             && gameState.macro.canFacilityTrainNow(gameState, s, UnitType.Terran_Dropship)) {
                         gameState.chosenUnit = UnitType.Terran_Dropship;
@@ -119,8 +116,8 @@ public class ChooseSituationalUnit extends BrainAction {
             // Testing Valkyries
             if (gameState.maxValkyries > 0 && Util.countUnitTypeSelf(UnitType.Terran_Valkyrie) < gameState.maxValkyries) {
                 boolean armory = false;
-                for (ResearchingFacility u : gameState.tech.UBs) {
-                    if (u instanceof Armory) {
+                for (Unit u : gameState.tech.UBs) {
+                    if (u.getType() == UnitType.Terran_Armory) {
                         armory = true;
                         break;
                     }
@@ -128,7 +125,7 @@ public class ChooseSituationalUnit extends BrainAction {
                 if (armory
                         && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Valkyrie)
                         && !gameState.macro.shouldSaveGasForCriticalTech(gameState)) {
-                    for (Starport s : gameState.tech.Ps) {
+                    for (Unit s : gameState.tech.Ps) {
                         if (s.getAddon() != null && s.getAddon().isCompleted()
                                 && gameState.macro.canFacilityTrainNow(gameState, s, UnitType.Terran_Valkyrie)) {
                             gameState.chosenUnit = UnitType.Terran_Valkyrie;
@@ -153,19 +150,19 @@ public class ChooseSituationalUnit extends BrainAction {
                 return BrainStatus.FAILURE;
             String strat = gameState.getStrat().name;
             if (!urgentDetectionOrSpellThreat && (strat.equals("FullMech") || strat.equals("MechGreedyFE"))
-                    && Util.getNumberCCs() + (int) gameState.eco.workerTask.values().stream().filter(u -> u instanceof CommandCenter).count() < 3)
+                    && Util.getNumberCCs() + (int) gameState.eco.workerTask.values().stream().filter(u -> u.getType() == UnitType.Terran_Command_Center).count() < 3)
                 return BrainStatus.FAILURE;
             tower = false;
             boolean science = false;
-            for (ResearchingFacility u : gameState.tech.UBs) {
-                if (u instanceof ControlTower) tower = true;
-                else if (u instanceof ScienceFacility) science = true;
+            for (Unit u : gameState.tech.UBs) {
+                if (u.getType() == UnitType.Terran_Control_Tower) tower = true;
+                else if (u.getType() == UnitType.Terran_Science_Facility) science = true;
                 if (science && tower) break;
             }
             if (!tower || !science) return BrainStatus.FAILURE;
             if (!(urgentDetectionOrSpellThreat && vesselCount == 0) && gameState.macro.shouldSaveGasForCriticalTech(gameState))
                 return BrainStatus.FAILURE;
-            for (Starport s : gameState.tech.Ps) {
+            for (Unit s : gameState.tech.Ps) {
                 if (s.getAddon() != null && s.getAddon().isCompleted()
                         && gameState.macro.canFacilityTrainNow(gameState, s, UnitType.Terran_Science_Vessel)) {
                     if (!gameState.macro.canAffordUnit(gameState, UnitType.Terran_Science_Vessel)) {

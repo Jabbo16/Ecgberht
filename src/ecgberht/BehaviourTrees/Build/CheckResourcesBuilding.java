@@ -4,10 +4,10 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class CheckResourcesBuilding extends BrainAction {
 
@@ -32,7 +32,7 @@ public class CheckResourcesBuilding extends BrainAction {
             }
             int availMinerals = gameState.macro.getAvailableMinerals(gameState);
             int availGas = gameState.macro.getAvailableGas(gameState);
-            Worker chosen = gameState.chosenWorker;
+            Unit chosen = gameState.chosenWorker;
             TilePosition start = chosen.getTilePosition();
             TilePosition end = gameState.chosenPosition;
             Position realEnd = Util.getUnitCenterPosition(end.toPosition(), gameState.chosenToBuild);

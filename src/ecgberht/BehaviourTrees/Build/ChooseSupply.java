@@ -6,9 +6,8 @@ import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.SupplyDepot;
+import bwapi.Race;
+import bwapi.UnitType;
 
 public class ChooseSupply extends BrainAction {
 
@@ -118,7 +117,7 @@ public class ChooseSupply extends BrainAction {
             if (ChooseBunker.isRushBunkerPending(gameState, gameState.tech.MBs.size())) return BrainStatus.FAILURE;
             int workerDepots = (int) (gameState.eco.workerBuild.values().stream()
                     .filter(u -> u.first == UnitType.Terran_Supply_Depot).count()
-                    + gameState.eco.workerTask.values().stream().filter(u -> u instanceof SupplyDepot).count());
+                    + gameState.eco.workerTask.values().stream().filter(u -> u.getType() == UnitType.Terran_Supply_Depot).count());
             int incompleteDepots = Math.max(0,
                     Util.countBuildingAll(UnitType.Terran_Supply_Depot) - gameState.SBs.size());
             int inProgressDepots = Math.max(workerDepots, incompleteDepots);

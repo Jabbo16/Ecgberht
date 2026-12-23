@@ -5,9 +5,9 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Academy;
+import bwapi.Race;
+import bwapi.TechType;
+import bwapi.UnitType;
 
 public class ChooseNothingTrain extends BrainAction {
 
@@ -25,12 +25,12 @@ public class ChooseNothingTrain extends BrainAction {
             boolean skipDepotReserve = (stratName.equals("ProxyBBS") && Util.countBuildingAll(UnitType.Terran_Barracks) < 2)
                     || (stratName.equals("ProxyEightRax") && Util.countBuildingAll(UnitType.Terran_Barracks) < 1)
                     || (gameState.learningManager.isNaughty()
-                            && gameState.enemyRace == org.openbw.bwapi4j.type.Race.Zerg
+                            && gameState.enemyRace == Race.Zerg
                             && Util.countBuildingAll(UnitType.Terran_Barracks) < 1);
             int workerDepots = (int) (gameState.eco.workerBuild.values().stream()
                     .filter(u -> u.first == UnitType.Terran_Supply_Depot).count()
                     + gameState.eco.workerTask.values().stream()
-                    .filter(u -> u instanceof org.openbw.bwapi4j.unit.SupplyDepot).count());
+                    .filter(u -> u.getType() == UnitType.Terran_Supply_Depot).count());
             int incompleteDepots = Math.max(0,
                     Util.countBuildingAll(UnitType.Terran_Supply_Depot) - gameState.SBs.size());
             int inProgressDepots = Math.max(workerDepots, incompleteDepots);

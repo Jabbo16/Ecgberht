@@ -7,14 +7,7 @@ import bwem.StaticBuilding;
 import ecgberht.UnitInfo;
 import ecgberht.bweb.BWEB;
 import ecgberht.bweb.Wall;
-import org.openbw.bwapi4j.BWMap;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.WalkPosition;
-import org.openbw.bwapi4j.type.Order;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.type.WeaponType;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -246,7 +239,7 @@ public class UtilMicro {
     }
 
     /** BWAPI clears the target of a unit that shoots standing still, but keeps its order target. */
-    private static Unit getCurrentTarget(PlayerUnit unit, Unit targetUnit) {
+    private static Unit getCurrentTarget(Unit unit, Unit targetUnit) {
         Unit orderTarget = unit.getOrderTarget();
         return orderTarget != null ? orderTarget : targetUnit;
     }
@@ -256,7 +249,7 @@ public class UtilMicro {
     }
 
     private static int getLatencyFrames() {
-        return getGs() != null && getGs().getIH() != null ? getGs().getIH().getLatencyFrames() : 3;
+        return getGs() != null && getGs().getGame() != null ? getGs().getGame().getLatencyFrames() : 3;
     }
 
     /** True while the last move has not reached the game yet, when a new one would only replace it. */
@@ -264,64 +257,64 @@ public class UtilMicro {
         return prevKind == CommandKind.MOVE && framesSincePrev < latencyFrames;
     }
 
-    public static boolean isMineralWalking(Worker w) {
+    public static boolean isMineralWalking(Unit w) {
         if (w == null || !w.exists()) return false;
-        Integer until = mineralWalkTimers.get(w.getId());
+        Integer until = mineralWalkTimers.get(w.getID());
         if (until == null || until < getGs().frameCount) return false;
         return w.getOrder() == Order.MoveToMinerals || getGs().frameCount - w.getLastCommandFrame() <= 6;
     }
 
-    public static boolean shouldMineralWalkNow(Worker scv, Position target) {
+    public static boolean shouldMineralWalkNow(Unit scv, Position target) {
         if (scv == null || !scv.exists() || target == null) return false;
         if (scv.isCarryingMinerals() || scv.isCarryingGas()) return false;
         Position scvPos = scv.getPosition();
-        if (scvPos.getDistance(target) <= 96.0) return false;
+        if (scvPos.getApproxDistance(target) <= 96.0) return false;
         boolean stuck = isWorkerStuck(scv);
         Wall crossingWall = findCrossingWall(scvPos, target);
         return findMineralWalkTarget(scv, target, crossingWall, stuck) != null;
     }
 
-    public static boolean moveSCV(Worker scv, Position target) {
+    public static boolean moveSCV(Unit scv, Position target) {
         if (scv == null || !scv.exists() || target == null) return false;
-        BWMap bwMap = getGs().getGame().getBWMap();
-        if (!bwMap.isValidPosition(target)) return false;
+        Game bwMap = getGs().getGame();
+        if (!target.isValid(bwMap)) return false;
         int frame = getGs().frameCount;
         if (frame == scv.getLastCommandFrame()) return true;
 
         boolean stuck = isWorkerStuck(scv);
         Position scvPos = scv.getPosition();
-        double distToTarget = scvPos.getDistance(target);
+        double distToTarget = scvPos.getApproxDistance(target);
 
         if (!scv.isCarryingMinerals() && !scv.isCarryingGas() && distToTarget > 96.0) {
             Wall crossingWall = findCrossingWall(scvPos, target);
-            MineralPatch mineral = findMineralWalkTarget(scv, target, crossingWall, stuck);
+            Unit mineral = findMineralWalkTarget(scv, target, crossingWall, stuck);
             if (mineral != null) {
-                mineralWalkTimers.put(scv.getId(), frame + 24);
-                CommandRecord prev = lastCommands.get(scv.getId());
-                if (scv.getOrder() == Order.MoveToMinerals && mineral.equals(scv.getTargetUnit())) {
+                mineralWalkTimers.put(scv.getID(), frame + 24);
+                CommandRecord prev = lastCommands.get(scv.getID());
+                if (scv.getOrder() == Order.MoveToMinerals && mineral.equals(scv.getTarget())) {
                     return true;
                 }
-                if (prev != null && prev.kind == CommandKind.GATHER && prev.targetUnitId == mineral.getId()
+                if (prev != null && prev.kind == CommandKind.GATHER && prev.targetUnitId == mineral.getID()
                         && frame - prev.frame < getLatencyAdjustedCooldown(MOVE_COOLDOWN_FRAMES)) {
                     return true;
                 }
                 if (scv.gather(mineral, false)) {
-                    recordCommand(scv.getId(), frame, CommandKind.GATHER, mineral.getPosition().getX(), mineral.getPosition().getY(), mineral.getId());
+                    recordCommand(scv.getID(), frame, CommandKind.GATHER, mineral.getInitialPosition().getX(), mineral.getInitialPosition().getY(), mineral.getID());
                     return true;
                 }
             }
         }
 
-        mineralWalkTimers.remove(scv.getId());
+        mineralWalkTimers.remove(scv.getID());
         Position navTarget = distToTarget > 192.0 ? resolveGroundWaypoint(scvPos, target) : target;
-        if (navTarget == null || !bwMap.isValidPosition(navTarget)) {
+        if (navTarget == null || !navTarget.isValid(bwMap)) {
             navTarget = target;
         }
-        int[] wp = scvWaypoints.choose(scv.getId(), frame, scvPos.getX(), scvPos.getY(),
+        int[] wp = scvWaypoints.choose(scv.getID(), frame, scvPos.getX(), scvPos.getY(),
                 target.getX(), target.getY(), navTarget.getX(), navTarget.getY());
         navTarget = new Position(wp[0], wp[1]);
         Position targetPos = scv.getTargetPosition();
-        CommandRecord prev = lastCommands.get(scv.getId());
+        CommandRecord prev = lastCommands.get(scv.getID());
         if (prev != null && isMovePending(prev.kind, frame - prev.frame, getLatencyFrames())) return true;
         if (!stuck && shouldBackOffRepeat(
                 prev, CommandKind.MOVE, frame, scv.getLastCommandFrame(), navTarget, MOVE_COOLDOWN_FRAMES)) return true;
@@ -347,16 +340,16 @@ public class UtilMicro {
             return true;
         }
         if (scv.move(navTarget)) {
-            recordCommand(scv.getId(), frame, CommandKind.MOVE, navTarget.getX(), navTarget.getY(), -1);
+            recordCommand(scv.getID(), frame, CommandKind.MOVE, navTarget.getX(), navTarget.getY(), -1);
             return true;
         }
         return false;
     }
 
-    private static boolean isWorkerStuck(Worker scv) {
+    private static boolean isWorkerStuck(Unit scv) {
         int frame = getGs().frameCount;
         Position pos = scv.getPosition();
-        int id = scv.getId();
+        int id = scv.getID();
         int[] state = workerProgress.get(id);
         if (state == null || frame < state[0] || frame - state[0] > 96) {
             workerProgress.put(id, new int[]{frame, pos.getX(), pos.getY(), 0});
@@ -378,7 +371,7 @@ public class UtilMicro {
     private static Area getAreaSafe(Position pos) {
         if (pos == null || getGs().bwem == null) return null;
         TilePosition tp = pos.toTilePosition();
-        if (!getGs().getGame().getBWMap().isValidPosition(tp)) return null;
+        if (!tp.isValid(getGs().getGame())) return null;
         Area a = getGs().bwem.getMap().getArea(tp);
         if (a == null) a = getGs().bwem.getMap().getNearestArea(tp);
         return a;
@@ -406,7 +399,7 @@ public class UtilMicro {
         double bestDist = Double.MAX_VALUE;
         for (Wall w : Wall.Walls.getWalls()) {
             if (!isWallActive(w)) continue;
-            double distToWall = scvPos.getDistance(w.getCentroid());
+            double distToWall = scvPos.getApproxDistance(w.getCentroid());
             boolean crossing = scvArea != null && targetArea != null && !scvArea.equals(targetArea)
                     && (scvArea.equals(w.getArea()) || targetArea.equals(w.getArea()));
             if ((crossing && distToWall <= 420.0) || distToWall <= 192.0) {
@@ -432,7 +425,7 @@ public class UtilMicro {
         Area areaTo = getAreaSafe(to);
         boolean sameArea = areaFrom != null && areaFrom.equals(areaTo);
         boolean directHitsNeutral = tm != null && tm.lineCrossesStaticBlocker(from, to);
-        double straightDist = from.getDistance(to);
+        double straightDist = from.getApproxDistance(to);
 
         if (SquadMovement.shouldUseDirectGroundMove(sameArea, directHitsNeutral, straightDist)) {
             return to;
@@ -456,7 +449,7 @@ public class UtilMicro {
                         }
                     }
                     if (!SquadMovement.hasPassedChoke(
-                            from.getDistance(cpPos), from.getDistance(nextPos), cpPos.getDistance(nextPos))) {
+                            from.getApproxDistance(cpPos), from.getApproxDistance(nextPos), cpPos.getApproxDistance(nextPos))) {
                         if (tm != null && tm.lineCrossesStaticBlocker(from, cpPos)) {
                             Position detourWp = getCachedGroundDetourWaypoint(tm, from, cpPos);
                             if (detourWp != null) return detourWp;
@@ -499,7 +492,7 @@ public class UtilMicro {
         }
         if (res != null && res.reachable) {
             Position wp = res.getLookaheadWaypoint(from, 7);
-            if (wp != null && wp.getDistance(from) > 48.0) {
+            if (wp != null && wp.getApproxDistance(from) > 48.0) {
                 return wp;
             }
         }
@@ -530,9 +523,9 @@ public class UtilMicro {
                 if (sb == null || sb.getUnit() == null) continue;
                 boolean stacked = sb.getNextStacked() != null;
                 if (stacked) {
-                    stackedIds.add(sb.getUnit().getId());
+                    stackedIds.add(sb.getUnit().getID());
                     if (sb.getNextStacked().getUnit() != null) {
-                        stackedIds.add(sb.getNextStacked().getUnit().getId());
+                        stackedIds.add(sb.getNextStacked().getUnit().getID());
                     }
                     continue;
                 }
@@ -547,7 +540,7 @@ public class UtilMicro {
         java.util.List<Unit> neutralBlockers = new ArrayList<>();
         java.util.Map<TilePosition, Integer> blockerTileCounts = new HashMap<>();
         for (Unit u : getGs().getGame().getAllUnits()) {
-            if (u == null || !u.exists() || stackedIds.contains(u.getId())) continue;
+            if (u == null || !u.exists() || stackedIds.contains(u.getID())) continue;
             if (!ThreatMap.isNeutralStaticBlockerType(u.getType())) continue;
             neutralBlockers.add(u);
             TilePosition tp = u.getTilePosition();
@@ -571,33 +564,29 @@ public class UtilMicro {
             double weaponRangePx,
             boolean isStackedNeutral,
             boolean noUnblockedPath) {
-        if (u == null || !u.exists() || invincibleNeutralIds.contains(u.getId())) return Double.MAX_VALUE;
+        if (u == null || !u.exists() || invincibleNeutralIds.contains(u.getID())) return Double.MAX_VALUE;
         UnitType t = u.getType();
         if (t == null) return Double.MAX_VALUE;
         boolean isMineralOrGeyser = t.isMineralField() || t == UnitType.Resource_Vespene_Geyser;
         boolean isBuildingOrEgg = t.isBuilding() || t.isSpecialBuilding() || t == UnitType.Zerg_Egg;
-        boolean isNeutral = t.isNeutral() || (u instanceof SpecialBuilding)
-                || (u instanceof PlayerUnit && ((PlayerUnit) u).getPlayer() != null
-                && ((PlayerUnit) u).getPlayer().isNeutral());
+        boolean isNeutral = t.isNeutral() || (u.getType().isSpecialBuilding())
+                || (u.getPlayer() != null
+                && u.getPlayer().isNeutral());
         boolean invincible = t.isInvincible();
-        int hp = t.maxHitPoints();
-        if (u instanceof PlayerUnit) {
-            PlayerUnit pu = (PlayerUnit) u;
-            hp = pu.getHitPoints();
-        }
+        int hp = isMineralOrGeyser ? t.maxHitPoints() : u.getHitPoints();
         boolean destructible = SquadMovement.isDestructibleNeutralBlocker(
                 u.exists(), isNeutral, invincible, hp, isBuildingOrEgg, isMineralOrGeyser);
         if (!destructible) return Double.MAX_VALUE;
 
         Position pos = u.getPosition();
         if (pos == null) return Double.MAX_VALUE;
-        double distFrom = from.getDistance(pos);
+        double distFrom = from.getApproxDistance(pos);
         if (!SquadMovement.shouldAttackNeutralBlocker(
                 true, noUnblockedPath, isStackedNeutral, distFrom, weaponRangePx, false)) {
             return Double.MAX_VALUE;
         }
         // Prefer blockers lying generally between the unit and its goal
-        double distToGoal = pos.getDistance(goal);
+        double distToGoal = pos.getApproxDistance(goal);
         return distFrom + 0.35 * distToGoal;
     }
 
@@ -606,23 +595,23 @@ public class UtilMicro {
      */
     public static boolean attackNeutral(UnitInfo attackerInfo, Unit neutralTarget) {
         if (attackerInfo == null || attackerInfo.unit == null || neutralTarget == null) return false;
-        if (!(attackerInfo.unit instanceof Attacker) || !attackerInfo.unit.exists() || !neutralTarget.exists()) {
+        if (!Util.isAttacker(attackerInfo.unitType) || !attackerInfo.unit.exists() || !neutralTarget.exists()) {
             return false;
         }
-        Attacker attacker = (Attacker) attackerInfo.unit;
+        Unit attacker = attackerInfo.unit;
         if (attacker.isAttackFrame() || attacker.isStartingAttack()) return true;
         int frame = getGs().frameCount;
         if (frame == attacker.getLastCommandFrame()) return true;
-        Unit currentTarget = getCurrentTarget(attacker, attacker.getTargetUnit());
+        Unit currentTarget = getCurrentTarget(attacker, attacker.getTarget());
         boolean sameTarget = neutralTarget.equals(currentTarget);
-        CommandRecord prev = lastCommands.get(attacker.getId());
+        CommandRecord prev = lastCommands.get(attacker.getID());
         if (shouldSkipUnitCommand(
                 prev != null ? prev.kind : null,
                 prev != null ? prev.frame : -1,
                 prev != null ? prev.targetUnitId : -1,
                 CommandKind.ATTACK_UNIT,
                 frame,
-                neutralTarget.getId(),
+                neutralTarget.getID(),
                 sameTarget,
                 currentTarget != null && currentTarget.exists(),
                 getLatencyAdjustedCooldown(ATTACK_UNIT_SAME_COOLDOWN_FRAMES),
@@ -631,18 +620,18 @@ public class UtilMicro {
         }
         if (attacker.attack(neutralTarget)) {
             Position p = neutralTarget.getPosition();
-            recordCommand(attacker.getId(), frame, CommandKind.ATTACK_UNIT,
-                    p != null ? p.getX() : 0, p != null ? p.getY() : 0, neutralTarget.getId());
+            recordCommand(attacker.getID(), frame, CommandKind.ATTACK_UNIT,
+                    p != null ? p.getX() : 0, p != null ? p.getY() : 0, neutralTarget.getID());
             return true;
         }
-        invincibleNeutralIds.add(neutralTarget.getId());
+        invincibleNeutralIds.add(neutralTarget.getID());
         return false;
     }
 
     private static boolean isTerrainClearForMineralWalk(Position from, Position to, double maxDist) {
-        BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         ThreatMap tm = getGs().threatMap;
-        double totalDist = from.getDistance(to);
+        double totalDist = from.getApproxDistance(to);
         if (totalDist < 1.0) return true;
         double checkDist = Math.min(totalDist, maxDist);
         int steps = Math.max(1, (int) (checkDist / 16.0));
@@ -654,7 +643,7 @@ public class UtilMicro {
             int x = (int) Math.round(from.getX() + dx * d);
             int y = (int) Math.round(from.getY() + dy * d);
             Position p = new Position(x, y);
-            if (!bwMap.isValidPosition(p)) return false;
+            if (!p.isValid(bwMap)) return false;
             if (tm != null && tm.isStaticBlockerTile(x / 32, y / 32)) return false;
             WalkPosition wp = p.toWalkPosition();
             if (!bwMap.isWalkable(wp)) {
@@ -695,10 +684,10 @@ public class UtilMicro {
         return groundDist <= distPM * 1.45;
     }
 
-    private static MineralPatch findMineralWalkTarget(Worker scv, Position target, Wall crossingWall, boolean stuck) {
+    private static Unit findMineralWalkTarget(Unit scv, Position target, Wall crossingWall, boolean stuck) {
         if (crossingWall == null && !stuck) return null;
         Position scvPos = scv.getPosition();
-        double distPT = scvPos.getDistance(target);
+        double distPT = scvPos.getApproxDistance(target);
         if (distPT <= 96.0) return null;
 
         double vPTx = (target.getX() - scvPos.getX()) / distPT;
@@ -708,22 +697,22 @@ public class UtilMicro {
         Area wallArea = crossingWall != null ? crossingWall.getArea() : null;
         Position wallCentroid = crossingWall != null ? crossingWall.getCentroid() : null;
         boolean targetInsideWall = wallArea != null && targetArea != null && targetArea.equals(wallArea);
-        double distToWall = wallCentroid != null ? scvPos.getDistance(wallCentroid) : Double.MAX_VALUE;
+        double distToWall = wallCentroid != null ? scvPos.getApproxDistance(wallCentroid) : Double.MAX_VALUE;
         double vPWx = 0.0, vPWy = 0.0;
         if (wallCentroid != null && distToWall > 1.0) {
             vPWx = (wallCentroid.getX() - scvPos.getX()) / distToWall;
             vPWy = (wallCentroid.getY() - scvPos.getY()) / distToWall;
         }
 
-        Unit currentTarget = scv.getOrder() == Order.MoveToMinerals ? scv.getTargetUnit() : null;
-        MineralPatch best = null;
+        Unit currentTarget = scv.getOrder() == Order.MoveToMinerals ? scv.getTarget() : null;
+        Unit best = null;
         double bestScore = -Double.MAX_VALUE;
         boolean hasCrossingWall = crossingWall != null && wallArea != null && targetArea != null;
 
-        for (MineralPatch m : getGs().getGame().getMineralPatches()) {
+        for (Unit m : getGs().getGame().getMinerals()) {
             if (m == null || !m.exists() || !m.isVisible()) continue;
-            Position mPos = m.getPosition();
-            double distPM = scvPos.getDistance(mPos);
+            Position mPos = m.getInitialPosition();
+            double distPM = scvPos.getApproxDistance(mPos);
             if (distPM <= 96.0) continue;
 
             if (hasCrossingWall) {
@@ -755,13 +744,13 @@ public class UtilMicro {
         return best;
     }
 
-    public static void attack(MobileUnit attacker, Position pos) {
+    public static void attack(Unit attacker, Position pos) {
         if (pos == null || attacker == null || !attacker.exists() || attacker.isAttackFrame() || attacker.isStartingAttack())
             return;
         int frame = getGs().frameCount;
         if (frame == attacker.getLastCommandFrame()) return;
         Position targetPos = attacker.getTargetPosition();
-        CommandRecord prev = lastCommands.get(attacker.getId());
+        CommandRecord prev = lastCommands.get(attacker.getID());
         if (shouldBackOffRepeat(prev, CommandKind.ATTACK_POS, frame, attacker.getLastCommandFrame(), pos,
                 ATTACK_POS_COOLDOWN_FRAMES)) return;
         // An attack-move that found an enemy shows as AttackUnit. After 2 seconds it is sent again to stop long chases
@@ -785,33 +774,33 @@ public class UtilMicro {
                 ATTACK_POS_TOLERANCE_PX)) {
             return;
         }
-        if (!getGs().getGame().getBWMap().isValidPosition(pos)) return;
+        if (!pos.isValid(getGs().getGame())) return;
         if (attacker.attack(pos)) {
-            recordCommand(attacker.getId(), frame, CommandKind.ATTACK_POS, pos.getX(), pos.getY(), -1);
+            recordCommand(attacker.getID(), frame, CommandKind.ATTACK_POS, pos.getX(), pos.getY(), -1);
         }
     }
 
     public static void attack(UnitInfo attacker, UnitInfo target) {
         try {
-            if (!(attacker.unit instanceof Attacker)) return;
-            attack((Attacker) attacker.unit, target);
+            if (!Util.isAttacker(attacker.unitType)) return;
+            attack(attacker.unit, target);
         } catch (Exception e) {
             System.err.println("UtilMicro Attack Exception");
             e.printStackTrace();
         }
     }
 
-    public static void attack(Attacker attacker, UnitInfo target) {
+    public static void attack(Unit attacker, UnitInfo target) {
         try {
             if (attacker == null || target == null || !attacker.exists() || attacker.isStartingAttack() || attacker.isAttackFrame())
                 return;
             int frame = getGs().frameCount;
             if (frame == attacker.getLastCommandFrame()) return;
-            Unit targetUnit = getCurrentTarget(attacker, attacker.getTargetUnit());
+            Unit targetUnit = getCurrentTarget(attacker, attacker.getTarget());
             boolean sameTarget = target.unit != null && target.unit.equals(targetUnit);
             boolean hasAliveCurrentTarget = targetUnit != null && targetUnit.exists();
-            CommandRecord prev = lastCommands.get(attacker.getId());
-            int newTargetId = target.unit != null ? target.unit.getId() : -1;
+            CommandRecord prev = lastCommands.get(attacker.getID());
+            int newTargetId = target.unit != null ? target.unit.getID() : -1;
             if (target.visible) {
                 if (shouldSkipUnitCommand(
                         prev != null ? prev.kind : null,
@@ -828,12 +817,12 @@ public class UtilMicro {
                 }
                 if (attacker.attack(target.unit)) {
                     Position p = target.lastPosition != null ? target.lastPosition : target.unit.getPosition();
-                    recordCommand(attacker.getId(), frame, CommandKind.ATTACK_UNIT,
+                    recordCommand(attacker.getID(), frame, CommandKind.ATTACK_UNIT,
                             p != null ? p.getX() : 0, p != null ? p.getY() : 0, newTargetId);
                 }
-            } else if (attacker instanceof MobileUnit
-                    && !(attacker instanceof SiegeTank && ((SiegeTank) attacker).isSieged())) {
-                attack((MobileUnit) attacker, target.lastPosition);
+            } else if (!attacker.getType().isBuilding()
+                    && !(Util.isSiegeTank(attacker.getType()) && attacker.isSieged())) {
+                attack(attacker, target.lastPosition);
             }
         } catch (Exception e) {
             System.err.println("UtilMicro Attack Exception");
@@ -841,62 +830,62 @@ public class UtilMicro {
         }
     }
 
-    public static void irradiate(ScienceVessel vessel, PlayerUnit target) {
+    public static void irradiate(Unit vessel, Unit target) {
         if (vessel == null || target == null || !vessel.exists() || !target.exists()) return;
         int frame = getGs().frameCount;
         if (frame == vessel.getLastCommandFrame()) return;
-        Unit targetUnit = vessel.getTargetUnit();
+        Unit targetUnit = vessel.getTarget();
         boolean same = vessel.getOrder() == Order.CastIrradiate && target.equals(targetUnit);
-        CommandRecord prev = lastCommands.get(vessel.getId());
+        CommandRecord prev = lastCommands.get(vessel.getID());
         if (shouldSkipUnitCommand(
                 prev != null ? prev.kind : null,
                 prev != null ? prev.frame : -1,
                 prev != null ? prev.targetUnitId : -1,
                 CommandKind.SPELL,
                 frame,
-                target.getId(),
+                target.getID(),
                 same,
                 targetUnit != null && targetUnit.exists(),
                 getLatencyAdjustedCooldown(SPELL_COOLDOWN_FRAMES),
                 4)) {
             return;
         }
-        if (vessel.irradiate(target)) {
-            recordCommand(vessel.getId(), frame, CommandKind.SPELL, 0, 0, target.getId());
+        if (vessel.useTech(TechType.Irradiate, target)) {
+            recordCommand(vessel.getID(), frame, CommandKind.SPELL, 0, 0, target.getID());
         }
     }
 
-    public static void defenseMatrix(ScienceVessel vessel, MobileUnit target) {
+    public static void defenseMatrix(Unit vessel, Unit target) {
         if (vessel == null || target == null || !vessel.exists() || !target.exists()) return;
         int frame = getGs().frameCount;
         if (frame == vessel.getLastCommandFrame()) return;
-        Unit targetUnit = vessel.getTargetUnit();
+        Unit targetUnit = vessel.getTarget();
         boolean same = vessel.getOrder() == Order.CastDefensiveMatrix && target.equals(targetUnit);
-        CommandRecord prev = lastCommands.get(vessel.getId());
+        CommandRecord prev = lastCommands.get(vessel.getID());
         if (shouldSkipUnitCommand(
                 prev != null ? prev.kind : null,
                 prev != null ? prev.frame : -1,
                 prev != null ? prev.targetUnitId : -1,
                 CommandKind.SPELL,
                 frame,
-                target.getId(),
+                target.getID(),
                 same,
                 targetUnit != null && targetUnit.exists(),
                 getLatencyAdjustedCooldown(SPELL_COOLDOWN_FRAMES),
                 4)) {
             return;
         }
-        if (vessel.defensiveMatrix(target)) {
-            recordCommand(vessel.getId(), frame, CommandKind.SPELL, 0, 0, target.getId());
+        if (vessel.useTech(TechType.Defensive_Matrix, target)) {
+            recordCommand(vessel.getID(), frame, CommandKind.SPELL, 0, 0, target.getID());
         }
     }
 
-    public static void emp(ScienceVessel vessel, Position pos) {
+    public static void emp(Unit vessel, Position pos) {
         if (pos == null || vessel == null || !vessel.exists()) return;
         int frame = getGs().frameCount;
         if (frame == vessel.getLastCommandFrame()) return;
         Position targetPos = vessel.getTargetPosition();
-        CommandRecord prev = lastCommands.get(vessel.getId());
+        CommandRecord prev = lastCommands.get(vessel.getID());
         if (shouldSkipPositionCommand(
                 prev != null ? prev.kind : null,
                 prev != null ? prev.frame : -1,
@@ -914,8 +903,8 @@ public class UtilMicro {
                 32)) {
             return;
         }
-        if (vessel.empShockWave(pos)) {
-            recordCommand(vessel.getId(), frame, CommandKind.SPELL, pos.getX(), pos.getY(), -1);
+        if (vessel.useTech(TechType.EMP_Shockwave, pos)) {
+            recordCommand(vessel.getID(), frame, CommandKind.SPELL, pos.getX(), pos.getY(), -1);
         }
     }
 
@@ -966,37 +955,37 @@ public class UtilMicro {
         };
     }
 
-    private static boolean isGroundFootprintWalkable(BWMap bwMap, Position pos, int halfBoxPx) {
-        if (pos == null || !bwMap.isValidPosition(pos)) return false;
+    private static boolean isGroundFootprintWalkable(Game bwMap, Position pos, int halfBoxPx) {
+        if (pos == null || !pos.isValid(bwMap)) return false;
         if (!bwMap.isWalkable(pos.toWalkPosition())) return false;
         int[][] offsets = {{halfBoxPx, halfBoxPx}, {-halfBoxPx, halfBoxPx}, {halfBoxPx, -halfBoxPx}, {-halfBoxPx, -halfBoxPx}};
         for (int[] o : offsets) {
             Position corner = new Position(pos.getX() + o[0], pos.getY() + o[1]);
-            if (!bwMap.isValidPosition(corner) || !bwMap.isWalkable(corner.toWalkPosition())) {
+            if (!corner.isValid(bwMap) || !bwMap.isWalkable(corner.toWalkPosition())) {
                 return false;
             }
         }
         return true;
     }
 
-    public static void move(MobileUnit u, Position pos) {
+    public static void move(Unit u, Position pos) {
         move(u, pos, true);
     }
 
     /** Moves without flingy overshoot (for precise stops, hover repair, or drop landing). */
-    public static void moveExact(MobileUnit u, Position pos) {
+    public static void moveExact(Unit u, Position pos) {
         move(u, pos, false);
     }
 
-    public static void move(MobileUnit u, Position pos, boolean allowOvershoot) {
+    public static void move(Unit u, Position pos, boolean allowOvershoot) {
         if (pos == null || u == null || !u.exists()) return;
-        if (u instanceof Worker) {
-            moveSCV((Worker) u, pos);
+        if (u.getType().isWorker()) {
+            moveSCV(u, pos);
             return;
         }
         int frame = getGs().frameCount;
         if (frame == u.getLastCommandFrame()) return;
-        BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         UnitType type = u.getType();
         Position movePos = pos;
         if (allowOvershoot && type != null) {
@@ -1016,18 +1005,18 @@ public class UtilMicro {
                 }
             }
         }
-        if (!bwMap.isValidPosition(movePos)) return;
+        if (!movePos.isValid(bwMap)) return;
         if (!u.isFlying() && !bwMap.isWalkable(movePos.toWalkPosition())) {
             // Snap corner-clipped ground targets to tile center before giving up
             Position tileCenter = new Position((movePos.getX() / 32) * 32 + 16, (movePos.getY() / 32) * 32 + 16);
-            if (bwMap.isValidPosition(tileCenter) && bwMap.isWalkable(tileCenter.toWalkPosition())) {
+            if (tileCenter.isValid(bwMap) && bwMap.isWalkable(tileCenter.toWalkPosition())) {
                 movePos = tileCenter;
             } else {
                 return;
             }
         }
         Position targetPos = u.getTargetPosition();
-        CommandRecord prev = lastCommands.get(u.getId());
+        CommandRecord prev = lastCommands.get(u.getID());
         int baseCooldown = type == UnitType.Terran_Wraith ? 3 : MOVE_COOLDOWN_FRAMES;
         if (prev != null && isMovePending(prev.kind, frame - prev.frame, getLatencyFrames())) return;
         if (shouldBackOffRepeat(prev, CommandKind.MOVE, frame, u.getLastCommandFrame(), movePos, baseCooldown)) return;
@@ -1049,7 +1038,7 @@ public class UtilMicro {
             return;
         }
         if (u.move(movePos)) {
-            recordCommand(u.getId(), frame, CommandKind.MOVE, movePos.getX(), movePos.getY(), -1);
+            recordCommand(u.getID(), frame, CommandKind.MOVE, movePos.getX(), movePos.getY(), -1);
         }
     }
 
@@ -1094,36 +1083,36 @@ public class UtilMicro {
         }
     }
 
-    public static void heal(Medic u, PlayerUnit heal) {
+    public static void heal(Unit u, Unit heal) {
         if (u == null || heal == null || !u.exists() || !heal.exists()) return;
         int frame = getGs().frameCount;
         if (u.getLastCommandFrame() == frame) return;
-        Unit targetUnit = getCurrentTarget(u, u.getTargetUnit());
-        CommandRecord prev = lastCommands.get(u.getId());
+        Unit targetUnit = getCurrentTarget(u, u.getTarget());
+        CommandRecord prev = lastCommands.get(u.getID());
         if (shouldSkipUnitCommand(
                 prev != null ? prev.kind : null,
                 prev != null ? prev.frame : -1,
                 prev != null ? prev.targetUnitId : -1,
                 CommandKind.HEAL_UNIT,
                 frame,
-                heal.getId(),
+                heal.getID(),
                 heal.equals(targetUnit),
                 targetUnit != null && targetUnit.exists(),
                 getLatencyAdjustedCooldown(HEAL_UNIT_COOLDOWN_FRAMES),
                 4)) {
             return;
         }
-        if (u.heal(heal)) {
-            recordCommand(u.getId(), frame, CommandKind.HEAL_UNIT, 0, 0, heal.getId());
+        if (u.useTech(TechType.Healing, heal)) {
+            recordCommand(u.getID(), frame, CommandKind.HEAL_UNIT, 0, 0, heal.getID());
         }
     }
 
-    public static void heal(Medic u, Position heal) {
-        if (u == null || heal == null || !u.exists() || !getGs().bw.getBWMap().isValidPosition(heal)) return;
+    public static void heal(Unit u, Position heal) {
+        if (u == null || heal == null || !u.exists() || !heal.isValid(getGs().bw)) return;
         int frame = getGs().frameCount;
         if (u.getLastCommandFrame() == frame) return;
         Position targetPos = u.getTargetPosition();
-        CommandRecord prev = lastCommands.get(u.getId());
+        CommandRecord prev = lastCommands.get(u.getID());
         if (shouldSkipPositionCommand(
                 prev != null ? prev.kind : null,
                 prev != null ? prev.frame : -1,
@@ -1141,8 +1130,8 @@ public class UtilMicro {
                 ATTACK_POS_TOLERANCE_PX)) {
             return;
         }
-        if (u.heal(heal)) {
-            recordCommand(u.getId(), frame, CommandKind.HEAL_POS, heal.getX(), heal.getY(), -1);
+        if (u.attack(heal)) {
+            recordCommand(u.getID(), frame, CommandKind.HEAL_POS, heal.getX(), heal.getY(), -1);
         }
     }
 
@@ -1154,12 +1143,12 @@ public class UtilMicro {
         return order == Order.Stop || order == Order.PlayerGuard || order == Order.Medic;
     }
 
-    public static void stop(MobileUnit u) {
+    public static void stop(Unit u) {
         if (u == null || !u.exists()) return;
         int frame = getGs().frameCount;
         if (frame == u.getLastCommandFrame()) return;
         if (isAlreadyStoppedOrder(u.getOrder())) return;
-        CommandRecord prev = lastCommands.get(u.getId());
+        CommandRecord prev = lastCommands.get(u.getID());
         if (prev != null && prev.kind == CommandKind.STOP && frame - prev.frame < getLatencyAdjustedCooldown(STOP_COOLDOWN_FRAMES)) {
             return;
         }
@@ -1167,60 +1156,60 @@ public class UtilMicro {
             return;
         }
         if (u.stop(false)) {
-            recordCommand(u.getId(), frame, CommandKind.STOP, 0, 0, -1);
+            recordCommand(u.getID(), frame, CommandKind.STOP, 0, 0, -1);
         }
     }
 
-    public static void stim(PlayerUnit u) {
+    public static void stim(Unit u) {
         if (u == null || !u.exists()) return;
         int frame = getGs().frameCount;
         if (frame == u.getLastCommandFrame()) return;
-        CommandRecord prev = lastCommands.get(u.getId());
+        CommandRecord prev = lastCommands.get(u.getID());
         if (prev != null && prev.kind == CommandKind.STIM && frame - prev.frame < getLatencyAdjustedCooldown(STIM_COOLDOWN_FRAMES)) {
             return;
         }
         boolean stimmed = false;
-        if (u instanceof Marine && !((Marine) u).isStimmed()) {
-            stimmed = ((Marine) u).stimPack();
-        } else if (u instanceof Firebat && !((Firebat) u).isStimmed()) {
-            stimmed = ((Firebat) u).stimPack();
+        if (u.getType() == UnitType.Terran_Marine && !u.isStimmed()) {
+            stimmed = u.useTech(TechType.Stim_Packs);
+        } else if (u.getType() == UnitType.Terran_Firebat && !u.isStimmed()) {
+            stimmed = u.useTech(TechType.Stim_Packs);
         }
         if (stimmed) {
-            recordCommand(u.getId(), frame, CommandKind.STIM, 0, 0, -1);
+            recordCommand(u.getID(), frame, CommandKind.STIM, 0, 0, -1);
         }
     }
 
-    public static boolean siege(SiegeTank st) {
+    public static boolean siege(Unit st) {
         if (st == null || !st.exists() || st.isSieged()) return false;
         int frame = getGs().frameCount;
         if (frame == st.getLastCommandFrame()) return false;
         Order order = st.getOrder();
         if (order == Order.Sieging || order == Order.Unsieging) return false;
-        CommandRecord prev = lastCommands.get(st.getId());
+        CommandRecord prev = lastCommands.get(st.getID());
         if (prev != null && prev.kind == CommandKind.SIEGE && frame - prev.frame < getLatencyAdjustedCooldown(SIEGE_COOLDOWN_FRAMES)) {
             return false;
         }
         if (st.siege()) {
-            recordCommand(st.getId(), frame, CommandKind.SIEGE, 0, 0, -1);
-            TankMicro.recordSiege(st.getId(), frame);
+            recordCommand(st.getID(), frame, CommandKind.SIEGE, 0, 0, -1);
+            TankMicro.recordSiege(st.getID(), frame);
             return true;
         }
         return false;
     }
 
-    public static boolean unsiege(SiegeTank st) {
+    public static boolean unsiege(Unit st) {
         if (st == null || !st.exists() || !st.isSieged()) return false;
         int frame = getGs().frameCount;
         if (frame == st.getLastCommandFrame()) return false;
         Order order = st.getOrder();
         if (order == Order.Sieging || order == Order.Unsieging) return false;
-        CommandRecord prev = lastCommands.get(st.getId());
+        CommandRecord prev = lastCommands.get(st.getID());
         if (prev != null && prev.kind == CommandKind.UNSIEGE && frame - prev.frame < getLatencyAdjustedCooldown(SIEGE_COOLDOWN_FRAMES)) {
             return false;
         }
         if (st.unsiege()) {
-            recordCommand(st.getId(), frame, CommandKind.UNSIEGE, 0, 0, -1);
-            TankMicro.recordUnsiege(st.getId(), frame);
+            recordCommand(st.getID(), frame, CommandKind.UNSIEGE, 0, 0, -1);
+            TankMicro.recordUnsiege(st.getID(), frame);
             return true;
         }
         return false;
@@ -1233,9 +1222,9 @@ public class UtilMicro {
     }
 
     private static boolean verifyPosition(Position position) {
-        if (!getGs().getGame().getBWMap().isValidPosition(position)) return false;
+        if (!position.isValid(getGs().getGame())) return false;
         if (getGs().map.getMap()[position.getY() / 32][position.getX() / 32].equals("0")) return false;
-        return getGs().getGame().getBWMap().isWalkable(position.toWalkPosition());
+        return getGs().getGame().isWalkable(position.toWalkPosition());
     }
 
     // Based on @Locutus micro logic, credits to him.
@@ -1260,7 +1249,7 @@ public class UtilMicro {
                 shouldBreak = true;
             }
         }
-        if (bestPosition != null && getGs().getGame().getBWMap().isValidPosition(bestPosition)) {
+        if (bestPosition != null && bestPosition.isValid(getGs().getGame())) {
             return bestPosition;
         }
         return null;

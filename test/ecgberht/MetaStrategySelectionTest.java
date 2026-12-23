@@ -2,7 +2,7 @@ package ecgberht;
 
 import ecgberht.Util.MutablePair;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.type.Race;
+import bwapi.Race;
 
 import java.util.*;
 

@@ -3,7 +3,7 @@ package ecgberht.Agents;
 import ecgberht.Agents.WraithTactics.WraithAction;
 import ecgberht.Agents.WraithTactics.WraithDecisionContext;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 import static org.junit.jupiter.api.Assertions.*;
 

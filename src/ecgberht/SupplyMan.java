@@ -1,8 +1,6 @@
 package ecgberht;
 
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 public class SupplyMan {
 
@@ -26,19 +24,19 @@ public class SupplyMan {
     }
 
     void onCreate(Unit unit) {
-        if (unit instanceof Building) return;
+        if (unit.getType().isBuilding()) return;
         UnitType type = unit.getType();
         if (type.supplyRequired() > 0) supplyUsed += type.supplyRequired();
     }
 
     void onComplete(Unit unit) {
-        if (unit instanceof SupplyDepot || unit instanceof Pylon || unit instanceof Overlord || unit instanceof ResourceDepot) {
+        if (unit.getType() == UnitType.Terran_Supply_Depot || unit.getType() == UnitType.Protoss_Pylon || unit.getType() == UnitType.Zerg_Overlord || unit.getType().isResourceDepot()) {
             UnitType type = unit.getType();
             if (type.supplyProvided() > 0) supplyTotal += type.supplyProvided();
         }
     }
 
-    void syncFromPlayer(org.openbw.bwapi4j.Player self) {
+    void syncFromPlayer(Player self) {
         if (self == null) return;
         supplyUsed = self.supplyUsed();
         supplyTotal = self.supplyTotal();
@@ -46,8 +44,8 @@ public class SupplyMan {
 
     void onDestroy(Unit unit) {
         UnitType type = unit.getType();
-        if (unit instanceof SupplyDepot || unit instanceof Pylon || unit instanceof Overlord || unit instanceof ResourceDepot) {
-            if ((!(unit instanceof Building) || ((Building) unit).isCompleted()) && type.supplyProvided() > 0) {
+        if (unit.getType() == UnitType.Terran_Supply_Depot || unit.getType() == UnitType.Protoss_Pylon || unit.getType() == UnitType.Zerg_Overlord || unit.getType().isResourceDepot()) {
+            if ((!unit.getType().isBuilding() || unit.isCompleted()) && type.supplyProvided() > 0) {
                 supplyTotal = Math.max(0, supplyTotal - type.supplyProvided());
             }
             return;

@@ -4,7 +4,7 @@ import ecgberht.brain.*;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Unit;
 
 public class FreeWorker extends BrainAction {
 
@@ -19,7 +19,7 @@ public class FreeWorker extends BrainAction {
             gameState.chosenWorker = null;
             if (!gameState.workerIdle.isEmpty()) {
                 int frame = gameState.frameCount;
-                for (Worker w : gameState.workerIdle) {
+                for (Unit w : gameState.workerIdle) {
                     if (w.getLastCommandFrame() != frame) {
                         gameState.chosenWorker = w;
                         return BrainStatus.SUCCESS;

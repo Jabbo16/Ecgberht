@@ -1,7 +1,7 @@
 package ecgberht.CherryVis;
 
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.unit.Unit;
+import bwapi.Position;
+import bwapi.Unit;
 
 class UnitSeenInfo {
     final int id;
@@ -10,8 +10,8 @@ class UnitSeenInfo {
     final int y;
 
     UnitSeenInfo(Unit u) {
-        this.id = u.getId();
-        this.type = u.getType() != null ? u.getType().getId() : 0;
+        this.id = u.getID();
+        this.type = u.getType() != null ? u.getType().id : 0;
         Position pos = u.getPosition();
         if (pos != null) {
             this.x = pos.getX();

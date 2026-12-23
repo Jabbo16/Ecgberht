@@ -5,9 +5,9 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.Race;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseFireBat extends BrainAction {
 
@@ -38,21 +38,21 @@ public class ChooseFireBat extends BrainAction {
             int enemyLings = ecgberht.IntelligenceAgency.getNumberEnemyType(UnitType.Zerg_Zergling);
             int enemyMutas = ecgberht.IntelligenceAgency.getNumberEnemyType(UnitType.Zerg_Mutalisk);
             if (shouldSkipFirebatsAgainstAir(enemyMutasOrSpire, enemyLings, enemyMutas)) return BrainStatus.FAILURE;
-            int latencyGuard = Math.max(4, gameState.getIH().getRemainingLatencyFrames() + 2);
+            int latencyGuard = Math.max(4, gameState.getGame().getRemainingLatencyFrames() + 2);
             if (gameState.frameCount - lastQueuedFrame < latencyGuard) return BrainStatus.FAILURE;
             int marines = Util.countUnitTypeSelf(UnitType.Terran_Marine);
             if (marines >= 4) {
-                for (ResearchingFacility r : gameState.tech.UBs) {
-                    if (r instanceof Academy) {
+                for (Unit r : gameState.tech.UBs) {
+                    if (r.getType() == UnitType.Terran_Academy) {
                         int count = 0;
-                        for (Unit u : gameState.getGame().getUnits(gameState.getPlayer())) {
+                        for (Unit u : gameState.getPlayer().getUnits()) {
                             if (!u.exists()) continue;
-                            if (u instanceof Firebat) count++;
+                            if (u.getType() == UnitType.Terran_Firebat) count++;
                         }
                         if (count >= gameState.maxBats || count * 4 >= marines || (enemyMutasOrSpire && count >= 2)) {
                             return BrainStatus.FAILURE;
                         }
-                        for (Barracks b : gameState.tech.MBs) {
+                        for (Unit b : gameState.tech.MBs) {
                             if (!gameState.mil.agents.containsKey(b)
                                     && gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Firebat)) {
                                 gameState.chosenUnit = UnitType.Terran_Firebat;

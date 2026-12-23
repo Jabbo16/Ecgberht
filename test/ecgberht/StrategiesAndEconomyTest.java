@@ -10,10 +10,10 @@ import ecgberht.Strategies.*;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Position;
+import bwapi.Race;
+import bwapi.TechType;
+import bwapi.UnitType;
 
 import java.util.Arrays;
 import java.util.List;

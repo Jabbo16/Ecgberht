@@ -4,7 +4,7 @@ import com.google.gson.Gson;
 import ecgberht.BehaviourTrees.Upgrade.ChooseWraithCloak;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.openbw.bwapi4j.type.Race;
+import bwapi.Race;
 
 import java.io.IOException;
 import java.nio.file.Files;

@@ -8,13 +8,10 @@ import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import org.bk.ass.sim.Agent;
-import org.bk.ass.sim.BWAPI4JAgentFactory;
+import org.bk.ass.sim.JBWAPIAgentFactory;
 import org.bk.ass.sim.Evaluator;
 import org.bk.ass.sim.Simulator;
-import org.openbw.bwapi4j.BW;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.type.*;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,7 +28,7 @@ public class SimulationTheory {
     private List<Cluster> enemies = new ArrayList<>();
     private List<SimInfo> simulations = new ArrayList<>();
     private Simulator simulator;
-    private BWAPI4JAgentFactory factory;
+    private JBWAPIAgentFactory factory;
     private Evaluator evaluator;
     private int radius = UnitType.Terran_Siege_Tank_Siege_Mode.groundWeapon().maxRange();
     private int simFrames = 300;
@@ -40,16 +37,16 @@ public class SimulationTheory {
     private int lastSimFrame = -100;
     private static final int SIM_CACHE_INTERVAL_FRAMES = 6;
 
-    public SimulationTheory(BW bw) {
+    public SimulationTheory(Game bw) {
         simulator = new Simulator.Builder().build();
         evaluator = new Evaluator();
-        factory = new BWAPI4JAgentFactory(bw.getBWMap());
+        factory = new JBWAPIAgentFactory(bw);
         if (ConfigManager.getConfig().ecgConfig.sscait) {
             simFrames = 300;
             iterations = 0;
         }
-        Race enemyRace = bw.getInteractionHandler().enemy() != null
-                ? bw.getInteractionHandler().enemy().getRace()
+        Race enemyRace = bw.enemy() != null
+                ? bw.enemy().getRace()
                 : Race.Unknown;
         switch (enemyRace) {
             case Zerg:
@@ -147,12 +144,12 @@ public class SimulationTheory {
     private boolean isArmyUnit(Unit u) {
         try {
             if (u == null || !u.exists()) return false;
-            if (u instanceof SCV && (getGs().getStrat().name.equals("ProxyBBS") || getGs().getStrat().name.equals("ProxyEightRax")))
+            if (u.getType() == UnitType.Terran_SCV && (getGs().getStrat().name.equals("ProxyBBS") || getGs().getStrat().name.equals("ProxyEightRax")))
                 return true;
-            if (u instanceof MobileUnit && ((MobileUnit) u).getTransport() != null) return false;
-            return u instanceof Marine || u instanceof Medic || u instanceof SiegeTank || u instanceof Firebat
-                    || u instanceof Vulture || u instanceof Wraith || u instanceof Goliath || u instanceof Dropship
-                    || u instanceof Valkyrie || u instanceof Ghost || u.getType() == UnitType.Terran_Battlecruiser;
+            if (u.getTransport() != null) return false;
+            return u.getType() == UnitType.Terran_Marine || u.getType() == UnitType.Terran_Medic || Util.isSiegeTank(u.getType()) || u.getType() == UnitType.Terran_Firebat
+                    || u.getType() == UnitType.Terran_Vulture || u.getType() == UnitType.Terran_Wraith || u.getType() == UnitType.Terran_Goliath || u.getType() == UnitType.Terran_Dropship
+                    || u.getType() == UnitType.Terran_Valkyrie || u.getType() == UnitType.Terran_Ghost || u.getType() == UnitType.Terran_Battlecruiser;
         } catch (Exception e) {
             e.printStackTrace();
             return false;
@@ -243,7 +240,7 @@ public class SimulationTheory {
                 continue;
             }
             if ((u.unitType.canAttack() && !u.unitType.isWorker()) || workerThreats > 1) return false;
-            if (u.unitType.isWorker() && u.unit instanceof Worker && ((Worker) u.unit).isAttacking()) workerThreats++;
+            if (u.unitType.isWorker() && u.unitType.isWorker() && u.unit.isAttacking()) workerThreats++;
         }
         return true;
     }
@@ -278,11 +275,11 @@ public class SimulationTheory {
             boolean emptyGround = ground.allies.isEmpty();
             if (emptyAir && emptyGround) continue;
             for (UnitInfo u : s.enemies) {
-                if (u.unit instanceof AirAttacker || u.unitType == UnitType.Terran_Bunker
+                if (Util.isAirAttacker(u.unitType) || u.unitType == UnitType.Terran_Bunker
                         || u.unitType == UnitType.Protoss_Carrier) {
                     air.enemies.add(u);
                 }
-                if (u.unit instanceof GroundAttacker || u.unitType == UnitType.Terran_Bunker
+                if (Util.isGroundAttacker(u.unitType) || u.unitType == UnitType.Terran_Bunker
                         || u.unitType == UnitType.Zerg_Creep_Colony
                         || u.unitType == UnitType.Protoss_Carrier
                         || u.unitType == UnitType.Protoss_Reaver) {
@@ -299,10 +296,10 @@ public class SimulationTheory {
 
     private MutablePair<Integer, Integer> scores() {
         ToIntFunction<Agent> score = a -> {
-            PlayerUnit unit = (PlayerUnit) a.getUserObject();
+            UnitInfo unit = (UnitInfo) a.getUserObject();
             if (unit == null || a.getHealth() <= 0) return 0;
-            if (unit.getType().maxHitPoints() == 0) return 0;
-            UnitType unitType = unit.getType();
+            UnitType unitType = unit.unitType;
+            if (unitType.maxHitPoints() == 0) return 0;
             int result = (unitType.destroyScore() * (a.getHealth() * 3 + a.getShields() + 1)) / (
                     (unitType.maxHitPoints() * 3) + unitType.maxShields());
             if (unitType == UnitType.Terran_Bunker) result += UnitType.Terran_Marine.destroyScore() * 4;
@@ -310,6 +307,21 @@ public class SimulationTheory {
         };
         return new MutablePair<>(simulator.getAgentsA().stream().mapToInt(score).sum(),
                 simulator.getAgentsB().stream().mapToInt(score).sum());
+    }
+
+    /** BWAPI gives no data of hidden units, so their agents use what UnitInfo remembers. */
+    private Agent agentOf(UnitInfo u) {
+        if (u.visible) return factory.of(u.unit).setUserObject(u);
+        UnitType type = u.unitType;
+        boolean bunker = type == UnitType.Terran_Bunker;
+        WeaponType ground = bunker ? WeaponType.Gauss_Rifle : type.groundWeapon();
+        WeaponType air = bunker ? WeaponType.Gauss_Rifle : type.airWeapon();
+        Agent agent = factory.of(type, u.player.getUpgradeLevel(ground.upgradeType()), u.player.getUpgradeLevel(air.upgradeType()),
+                u.player.weaponMaxRange(ground) - ground.maxRange(), u.player.weaponMaxRange(air) - air.maxRange(),
+                u.player.topSpeed(type) > type.topSpeed(), false, u.player.weaponDamageCooldown(type) < ground.damageCooldown());
+        if (!u.flying) agent.setElevationLevel(getGs().getGame().getGroundHeight(u.lastTileposition));
+        return agent.setX(u.lastPosition.getX()).setY(u.lastPosition.getY())
+                .setHealth(u.health).setShields(u.shields).setBurrowed(u.burrowed).setDetected(u.detected).setUserObject(u);
     }
 
     /**
@@ -323,11 +335,11 @@ public class SimulationTheory {
                 if (s.enemies.isEmpty()) continue;
                 int simScans = totalScans;
                 for (UnitInfo u : s.allies) {
-                    Agent jU = factory.of(u.unit);
+                    Agent jU = agentOf(u);
                     simulator.addAgentA(jU);
                     s.stateBefore.first.add(jU);
                 }
-                boolean hasAllyDetector = s.allies.stream().anyMatch(a -> a.unit instanceof ScienceVessel);
+                boolean hasAllyDetector = s.allies.stream().anyMatch(a -> a.unitType == UnitType.Terran_Science_Vessel);
                 List<Position> coveredScanCenters = new ArrayList<>();
                 for (UnitInfo u : s.enemies) {
                     if (u.unitType.isWorker() && u.visible && !u.unit.isAttacking()) continue;
@@ -343,7 +355,7 @@ public class SimulationTheory {
                             boolean coveredByExistingScan = false;
                             if (u.lastPosition != null) {
                                 for (Position sc : coveredScanCenters) {
-                                    if (sc.getDistance(u.lastPosition) <= 300) {
+                                    if (sc.getApproxDistance(u.lastPosition) <= 300) {
                                         coveredByExistingScan = true;
                                         break;
                                     }
@@ -360,13 +372,13 @@ public class SimulationTheory {
                             }
                         }
                     }
-                    Agent jU = factory.of(u.unit);
+                    Agent jU = agentOf(u);
                     simulator.addAgentB(jU);
                     s.stateBefore.second.add(jU);
                 }
                 if (s.lose) continue;
                 s.preSimScore = scores();
-                double estimate = evaluator.evaluate(s.stateBefore.first, s.stateBefore.second);
+                double estimate = evaluator.evaluate(s.stateBefore.first, s.stateBefore.second).value;
                 if (estimate < 0.1) {
                     s.lose = true;
                     continue;
@@ -416,13 +428,13 @@ public class SimulationTheory {
      * @param id   Cluster identifier
      */
     private void drawCluster(Cluster c, boolean ally, int id) {
-        Color color = Color.RED;
-        if (ally) color = Color.GREEN;
+        Color color = Color.Red;
+        if (ally) color = Color.Green;
         Position centroid = new Position((int) c.modeX, (int) c.modeY);
-        getGs().getGame().getMapDrawer().drawCircleMap(centroid, 4, color, true);
+        getGs().getGame().drawCircleMap(centroid, 4, color, true);
         //getGs().getGame().getMapDrawer().drawTextMap(centroid.add(new Position(0, 5)), ColorUtil.formatText(Integer.toString(id), ColorUtil.White));
         for (UnitInfo u : c.units)
-            getGs().getGame().getMapDrawer().drawLineMap(u.lastPosition, centroid, color);
+            getGs().getGame().drawLineMap(u.lastPosition, centroid, color);
     }
 
     /**
@@ -448,10 +460,10 @@ public class SimulationTheory {
         simulator.reset();
         MutablePair<Boolean, Boolean> result = new MutablePair<>(true, false);
         for (UnitInfo u : friends) {
-            if (u != null && u.unit != null && u.unit.exists()) simulator.addAgentA(factory.of(u.unit));
+            if (u != null && u.unit != null && u.unit.exists()) simulator.addAgentA(agentOf(u));
         }
         for (UnitInfo u : enemies) {
-            if (u != null && u.unit != null && u.visible && u.unit.exists()) simulator.addAgentB(factory.of(u.unit));
+            if (u != null && u.unit != null && u.visible && u.unit.exists()) simulator.addAgentB(agentOf(u));
         }
         MutablePair<Integer, Integer> presim_scores = scores();
         simulator.simulate(frames);
@@ -463,7 +475,7 @@ public class SimulationTheory {
             boolean bunkerDead = true;
             for (Agent unit : simulator.getAgentsA()) {
                 if (unit == null || unit.getUserObject() == null) continue;
-                if (((Unit) unit.getUserObject()).getType() == UnitType.Terran_Bunker) {
+                if (((UnitInfo) unit.getUserObject()).unitType == UnitType.Terran_Bunker) {
                     bunkerDead = false;
                     break;
                 }
@@ -476,8 +488,8 @@ public class SimulationTheory {
     // TODO improve and search for harasser SimInfo
     public boolean simulateHarass(Unit harasser, Set<UnitInfo> enemies, int frames) {
         simulator.reset();
-        simulator.addAgentA(factory.of((PlayerUnit) harasser));
-        for (UnitInfo u : enemies) simulator.addAgentB(factory.of(u.unit));
+        simulator.addAgentA(factory.of(harasser));
+        for (UnitInfo u : enemies) simulator.addAgentB(agentOf(u));
         int preSimFriendlyUnitCount = simulator.getAgentsA().size();
         simulator.simulate(frames);
         int postSimFriendlyUnitCount = simulator.getAgentsA().size();

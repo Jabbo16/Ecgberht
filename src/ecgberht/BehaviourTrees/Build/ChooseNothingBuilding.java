@@ -5,9 +5,8 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Academy;
+import bwapi.TechType;
+import bwapi.UnitType;
 
 public class ChooseNothingBuilding extends BrainAction {
 

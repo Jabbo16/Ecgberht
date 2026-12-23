@@ -1,7 +1,7 @@
 package ecgberht.Util;
 
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Position;
+import bwapi.UnitType;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -56,7 +56,7 @@ public class ScanLogic {
         if (pos == null) return false;
         pruneExpired(frameCount);
         for (ActiveScan scan : activeScans) {
-            if (scan.pos.getDistance(pos) <= SCAN_OVERLAP_RADIUS_PX) {
+            if (scan.pos.getApproxDistance(pos) <= SCAN_OVERLAP_RADIUS_PX) {
                 return true;
             }
         }

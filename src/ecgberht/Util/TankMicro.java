@@ -2,10 +2,11 @@ package ecgberht.Util;
 
 import ecgberht.Squad;
 import ecgberht.UnitInfo;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.type.Order;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.SiegeTank;
+import bwapi.Order;
+import bwapi.Position;
+import bwapi.Unit;
+import bwapi.UnitSizeType;
+import bwapi.UnitType;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -577,9 +578,9 @@ public class TankMicro {
      */
     public static int estimateSiegeShellDamage(UnitType targetType) {
         if (targetType == null) return 70;
-        org.openbw.bwapi4j.type.UnitSizeType size = targetType.size();
-        if (size == org.openbw.bwapi4j.type.UnitSizeType.Small) return 35;
-        if (size == org.openbw.bwapi4j.type.UnitSizeType.Medium) return 52;
+        UnitSizeType size = targetType.size();
+        if (size == UnitSizeType.Small) return 35;
+        if (size == UnitSizeType.Medium) return 52;
         return 70;
     }
 
@@ -672,7 +673,7 @@ public class TankMicro {
                 for (UnitInfo other : enemies) {
                     if (other == null || other == e || other.flying || !other.visible) continue;
                     Position oPos = other.lastPosition != null ? other.lastPosition : other.position;
-                    if (oPos != null && ePos.getDistance(oPos) <= SPLASH_RADIUS) {
+                    if (oPos != null && ePos.getApproxDistance(oPos) <= SPLASH_RADIUS) {
                         nearbyEnemies++;
                     }
                 }
@@ -684,7 +685,7 @@ public class TankMicro {
                 for (UnitInfo ally : allies) {
                     if (ally == null || ally.flying || !ally.unit.exists()) continue;
                     Position aPos = ally.position != null ? ally.position : ally.lastPosition;
-                    if (aPos != null && ePos.getDistance(aPos) <= SPLASH_RADIUS) {
+                    if (aPos != null && ePos.getApproxDistance(aPos) <= SPLASH_RADIUS) {
                         nearbyFriendlies++;
                         if (ally.percentHealth < 0.5) nearbyLowHpFriendlies++;
                     }
@@ -702,7 +703,7 @@ public class TankMicro {
             int basePrio = getSiegeBasePriority(e.unitType, isStaticDef);
             int effectiveHp = Math.max(1, e.health + e.shields);
             int reservedDmg = (reservedDamageByEnemyId != null && e.unit != null)
-                    ? reservedDamageByEnemyId.getOrDefault(e.unit.getId(), 0)
+                    ? reservedDamageByEnemyId.getOrDefault(e.unit.getID(), 0)
                     : 0;
             int score = scoreSiegeTarget(basePrio, dist, isCombatOrDefense, nearbyEnemies,
                     nearbyFriendlies, nearbyLowHpFriendlies, isStaticDef, effectiveHp, reservedDmg);
@@ -737,7 +738,7 @@ public class TankMicro {
         return 2;
     }
 
-    public static boolean isTransitioning(SiegeTank st, Order currentOrder) {
+    public static boolean isTransitioning(Unit st, Order currentOrder) {
         if (currentOrder == Order.Sieging || currentOrder == Order.Unsieging) return true;
         Order liveOrder = st.getOrder();
         return liveOrder == Order.Sieging || liveOrder == Order.Unsieging;

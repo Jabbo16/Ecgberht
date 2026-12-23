@@ -41,9 +41,7 @@ import ecgberht.Util.Util;
 import ecgberht.brain.BrainTree;
 import ecgberht.brain.BrainSelector;
 import ecgberht.brain.BrainSequence;
-import org.openbw.bwapi4j.*;
-import org.openbw.bwapi4j.type.*;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
@@ -55,10 +53,10 @@ import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.TreeSet;
 
-public class Ecgberht implements BWEventListener {
+public class Ecgberht extends DefaultBWListener {
 
-    private static BW bw;
-    private static InteractionHandler ih;
+    private static Game bw;
+    private static BWClient client;
     private static GameState gs;
     private static BrainTree urgentAddonTree;
     private static BrainTree addonBuildTree;
@@ -90,7 +88,7 @@ public class Ecgberht implements BWEventListener {
         new Ecgberht().run();
     }
 
-    public static BW getGame() {
+    public static Game getGame() {
         return bw;
     }
 
@@ -122,9 +120,9 @@ public class Ecgberht implements BWEventListener {
         BrainActionLambda strategyTransitions = new BrainActionLambda("Strategy Transitions", () -> {
             if (gs.frameCount == 1500) gs.sendCustomMessage();
             if (gs.frameCount == 2300) gs.sendRandomMessage();
-            if (gs.frameCount == 1000 && bw.getBWMap().mapHash().equals("69a3b6a5a3d4120e47408defd3ca44c954997948")) {
+            if (gs.frameCount == 1000 && bw.mapHash().equals("69a3b6a5a3d4120e47408defd3ca44c954997948")) {
                 Util.sendText("RIP"); // Hitchhiker
-                gs.getIH().leaveGame();
+                gs.getGame().leaveGame();
             }
             if (gs.frameCount == 24 * 60 * 14 && gs.enemyRace == Race.Terran && gs.getStrat().techToResearch.contains(TechType.Stim_Packs) && !gs.getStrat().trainUnits.contains(UnitType.Terran_Siege_Tank_Tank_Mode)) {
                 gs.setStrat(new FullMech());
@@ -146,11 +144,11 @@ public class Ecgberht implements BWEventListener {
                     gs.openingFinished = true;
                     List<UnitInfo> workersToDelete = new ArrayList<>();
                     for (UnitInfo u : gs.mil.myArmy) {
-                        if (!(u.unit instanceof Worker)) continue;
+                        if (!u.unitType.isWorker()) continue;
                         workersToDelete.add(u);
                     }
                     gs.mil.myArmy.removeAll(workersToDelete);
-                    workersToDelete.forEach(u -> gs.workerIdle.add((Worker) u.unit));
+                    workersToDelete.forEach(u -> gs.workerIdle.add(u.unit));
                     transition();
                 }
             }
@@ -185,7 +183,7 @@ public class Ecgberht implements BWEventListener {
                         if (ally == null || ally.unit == null || !ally.unit.exists()) continue;
                         Position aPos = ally.unit.getPosition();
                         for (Base eb : enemyBases) {
-                            if (eb != null && aPos.getDistance(eb.getCenter()) <= 650.0) {
+                            if (eb != null && aPos.getApproxDistance(eb.getCenter()) <= 650.0) {
                                 unitsNearEnemyBase++;
                                 break;
                             }
@@ -201,15 +199,15 @@ public class Ecgberht implements BWEventListener {
                     gs.scipio.chooseProxyTransition();
                     List<UnitInfo> workersToDelete = new ArrayList<>();
                     for (UnitInfo u : gs.mil.myArmy) {
-                        if (!(u.unit instanceof Worker)) continue;
+                        if (!u.unitType.isWorker()) continue;
                         workersToDelete.add(u);
                     }
                     gs.mil.myArmy.removeAll(workersToDelete);
-                    workersToDelete.forEach(u -> gs.workerIdle.add((Worker) u.unit));
+                    workersToDelete.forEach(u -> gs.workerIdle.add(u.unit));
                     transition();
                 }
             }
-            if (bw.getBWMap().mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67") && 
+            if (bw.mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67") && 
                     gs.getStrat().name.equals("PlasmaWraithHell") && gs.frameCount == 24 * 700) {
                 FullBio b = new FullBio();
                 b.buildUnits.remove(UnitType.Terran_Bunker);
@@ -217,7 +215,7 @@ public class Ecgberht implements BWEventListener {
                 gs.maxWraiths = 5;
                 transition();
             }
-            if (bw.getBWMap().mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1") && 
+            if (bw.mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1") && 
                     !gs.getStrat().trainUnits.contains(UnitType.Terran_Wraith) && gs.frameCount == 24 * 900) {
                 gs.getStrat().trainUnits.add(UnitType.Terran_Wraith);
                 gs.maxWraiths = 999;
@@ -437,9 +435,9 @@ public class Ecgberht implements BWEventListener {
         Move mUrg = new Move("Move Urgent Building", gs);
 
         BrainSequence urgentMove;
-        if (bw.getBWMap().mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1"))
+        if (bw.mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1"))
             urgentMove = new BrainSequence("UrgentBuildMove", wwB, b, chooseUrgentBuilding, cpUrg, cwUrg, crbUrg, mUrg);
-        else if (bw.getBWMap().mapHash().equals("666dd28cd3c85223ebc749a481fc281e58221e4a")) // GoldRush
+        else if (bw.mapHash().equals("666dd28cd3c85223ebc749a481fc281e58221e4a")) // GoldRush
             urgentMove = new BrainSequence("UrgentBuildMove", cMWGR, b, chooseUrgentBuilding, cpUrg, cwUrg, crbUrg, mUrg);
         else
             urgentMove = new BrainSequence("UrgentBuildMove", b, chooseUrgentBuilding, cpUrg, cwUrg, crbUrg, mUrg);
@@ -529,7 +527,7 @@ public class Ecgberht implements BWEventListener {
         ChooseUP.addSubNode(new BrainSequence("Try Irr", cI, cRU));
         ChooseUP.addSubNode(new BrainSequence("Try EMP", cEMP, cRU));
         ChooseUP.addSubNode(new BrainSequence("Check MR", new BrainCondition("Want MR", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.U_238_Shells)), cMR, cRU));
-        ChooseUP.addSubNode(new BrainSequence("Check WIU", new BrainCondition("Want WIU", () -> gs.getStrat().upgradesToResearch.contains(org.openbw.bwapi4j.type.UpgradeType.Terran_Infantry_Weapons)), cWIU, cRU));
+        ChooseUP.addSubNode(new BrainSequence("Check WIU", new BrainCondition("Want WIU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Infantry_Weapons)), cWIU, cRU));
         ChooseUP.addSubNode(new BrainSequence("Check AIU", new BrainCondition("Want AIU", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Terran_Infantry_Armor)), cAIU, cRU));
         ChooseUP.addSubNode(new BrainSequence("Check VM", new BrainCondition("Want VM", () -> gs.getStrat().techToResearch.contains(TechType.Spider_Mines)), cVM, cRU));
         ChooseUP.addSubNode(new BrainSequence("Check CB", new BrainCondition("Want CB", () -> gs.getStrat().upgradesToResearch.contains(UpgradeType.Charon_Boosters)), cCB, cRU));
@@ -598,8 +596,8 @@ public class Ecgberht implements BWEventListener {
     }
 
     private void run() {
-        Ecgberht.bw = new BW(this);
-        Ecgberht.bw.startGame();
+        client = new BWClient(this);
+        client.startGame();
     }
 
     private static void initScoutingTree() {
@@ -727,27 +725,27 @@ public class Ecgberht implements BWEventListener {
             ecgberht.Util.TankMicro.resetStaticState();
             ecgberht.Util.FocusFire.resetStaticState();
             ecgberht.Util.ScanLogic.resetStaticState();
-            self = bw.getInteractionHandler().self();
+            bw = client.getGame();
+            self = bw.self();
             skycladObserver = new CameraModule(self.getStartLocation(), bw);
-            ih = bw.getInteractionHandler();
-            debugManager = new DebugManager(bw.getMapDrawer(), bw.getInteractionHandler(), skycladObserver);
-            IntelligenceAgency.onStartIntelligenceAgency(ih.enemy());
-            if (!ConfigManager.getConfig().ecgConfig.enableLatCom) ih.enableLatCom(false);
-            else ih.enableLatCom(true);
-            if (ConfigManager.getConfig().bwapiConfig.completeMapInformation) ih.enableCompleteMapInformation();
+            debugManager = new DebugManager(bw, skycladObserver);
+            IntelligenceAgency.onStartIntelligenceAgency(bw.enemy());
+            if (!ConfigManager.getConfig().ecgConfig.enableLatCom) bw.setLatCom(false);
+            else bw.setLatCom(true);
+            if (ConfigManager.getConfig().bwapiConfig.completeMapInformation) bw.enableFlag(Flag.CompleteMapInformation);
             if (ConfigManager.getConfig().bwapiConfig.frameSkip > 0)
-                ih.setFrameSkip(ConfigManager.getConfig().bwapiConfig.frameSkip);
+                bw.setFrameSkip(ConfigManager.getConfig().bwapiConfig.frameSkip);
             if (ConfigManager.getConfig().bwapiConfig.localSpeed >= 0)
-                ih.setLocalSpeed(ConfigManager.getConfig().bwapiConfig.localSpeed);
-            if (ConfigManager.getConfig().bwapiConfig.userInput) ih.enableUserInput();
+                bw.setLocalSpeed(ConfigManager.getConfig().bwapiConfig.localSpeed);
+            if (ConfigManager.getConfig().bwapiConfig.userInput) bw.enableFlag(Flag.UserInput);
             bwem = new BWEM(bw);
-            if (bw.getBWMap().mapHash().equals("69a3b6a5a3d4120e47408defd3ca44c954997948")) { // Hitchhiker
+            if (bw.mapHash().equals("69a3b6a5a3d4120e47408defd3ca44c954997948")) { // Hitchhiker
                 Util.sendText("Hitchhiker :(");
             }
             try {
                 bwem.initialize();
                 bwem.getMap().enableAutomaticPathAnalysis();
-                if (!bw.getBWMap().mapHash().equals("e6d0144e14315118d916905ff5e7045f68db541e")) // Aztec KSL crash fix
+                if (!bw.mapHash().equals("e6d0144e14315118d916905ff5e7045f68db541e")) // Aztec KSL crash fix
                     bwem.getMap().assignStartingLocationsToSuitableBases();
             } catch (Exception bwemEx) {
                 System.err.println("BWEM initialize fallback for custom map: " + bwemEx.getMessage());
@@ -755,8 +753,8 @@ public class Ecgberht implements BWEventListener {
             gs = new GameState(bw, bwem);
             gs.baseManager = new BaseManager(bwem);
             gs.initEnemyRace();
-            String enemyName = ih.enemy() != null ? ih.enemy().getName() : "Sandbox";
-            Race enemyRaceInit = ih.enemy() != null ? ih.enemy().getRace() : Race.Unknown;
+            String enemyName = bw.enemy() != null ? bw.enemy().getName() : "Sandbox";
+            Race enemyRaceInit = bw.enemy() != null ? bw.enemy().getRace() : Race.Unknown;
             gs.learningManager.onStart(enemyName, Util.raceToString(enemyRaceInit));
             gs.alwaysPools();
             if (gs.enemyRace == Race.Zerg && gs.learningManager.isNaughty()) gs.playSound("rushed.mp3");
@@ -764,9 +762,9 @@ public class Ecgberht implements BWEventListener {
             //gs.scipio.updateStrat();
             IntelligenceAgency.setStartStrat(gs.getStrat().name);
             gs.initStartLocations();
-            boolean fortress = bw.getBWMap().mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1"); // Fortress
+            boolean fortress = bw.mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1"); // Fortress
             int totalAreas = (bwem != null && bwem.getMap() != null) ? bwem.getMap().getAreas().size() : 0;
-            bwem.Area startArea = (bwem != null && bwem.getMap() != null && bw.getBWMap().isValidPosition(self.getStartLocation()))
+            bwem.Area startArea = (bwem != null && bwem.getMap() != null && self.getStartLocation().isValid(bw))
                     ? bwem.getMap().getArea(self.getStartLocation()) : null;
             if (bwem != null && bwem.getMap() != null) {
                 for (Base b : bwem.getMap().getBases()) {
@@ -785,7 +783,7 @@ public class Ecgberht implements BWEventListener {
                     }
                 }
             }
-            if (bw.getBWMap().mapHash().equals("666dd28cd3c85223ebc749a481fc281e58221e4a")) { // GoldRush
+            if (bw.mapHash().equals("666dd28cd3c85223ebc749a481fc281e58221e4a")) { // GoldRush
                 gs.initMineralWalkPatches();
             }
             gs.initBlockingMinerals();
@@ -796,7 +794,7 @@ public class Ecgberht implements BWEventListener {
             boolean hasInitialCC = false;
             boolean hasInitialWorker = false;
             boolean hasInitialCombat = false;
-            for (Unit u : bw.getUnits(self)) {
+            for (Unit u : self.getUnits()) {
                 if (u == null || !u.exists()) continue;
                 UnitType ut = u.getType();
                 if (ut == UnitType.Terran_Command_Center) hasInitialCC = true;
@@ -807,8 +805,8 @@ public class Ecgberht implements BWEventListener {
             gs.testScenarioMode = ecgberht.Util.ScenarioDetector.isCustomTestScenario(
                     ConfigManager.getConfig().ecgConfig.testScenarioMode,
                     gs.BLs.size(),
-                    bw.getBWMap().mapWidth(),
-                    bw.getBWMap().mapHeight(),
+                    bw.mapWidth(),
+                    bw.mapHeight(),
                     hasInitialCC,
                     hasInitialWorker,
                     hasInitialCombat);
@@ -818,7 +816,7 @@ public class Ecgberht implements BWEventListener {
                     || ES == IntelligenceAgency.EnemyStrats.EarlyPool)) {
                 gs.mil.defendPosition = gs.mainChoke.getCenter().toPosition();
             }
-            gs.map = new BuildingMap(bw, ih.self(), bwem);
+            gs.map = new BuildingMap(bw, bw.self(), bwem);
             gs.map.initMap();
             gs.testMap = gs.map.clone();            // Trees Initializations
             initCollectTree();
@@ -834,9 +832,9 @@ public class Ecgberht implements BWEventListener {
             initRepairTree();
             initBuildingLotTree();
             initMainTree();
-            gs.silentCartographer = new Cartographer(bw.getBWMap().mapWidth(), bw.getBWMap().mapHeight());
-            gs.threatMap = new ecgberht.Util.ThreatMap(bw.getBWMap().mapWidth(), bw.getBWMap().mapHeight());
-            gs.threatMap.initWalkability(bw.getBWMap());
+            gs.silentCartographer = new Cartographer(bw.mapWidth(), bw.mapHeight());
+            gs.threatMap = new ecgberht.Util.ThreatMap(bw.mapWidth(), bw.mapHeight());
+            gs.threatMap.initWalkability(bw);
             gs.threatMap.initNeutralBlockers(bwem, bw);
             ecgberht.bweb.BWEB.onStart(bwem);
             if (ConfigManager.getConfig().ecgConfig.enableSkyCladObserver) skycladObserver.toggle();
@@ -871,14 +869,14 @@ public class Ecgberht implements BWEventListener {
                 } else if(ConfigManager.getConfig().ecgConfig.debugScreen) {
                     for (org.bk.ass.path.Position p : path.path) {
                         Position pos = new WalkPosition(p.x, p.y).toPosition();
-                        bw.getMapDrawer().drawCircleMap(pos, 4, Color.RED, true);
+                        bw.drawCircleMap(pos, 4, Color.Red, true);
                     }
                 }
             }
             if (gs == null || mainTree == null) return;
-            gs.frameCount = ih.getFrameCount();
+            gs.frameCount = bw.getFrameCount();
             if (maxFramesLimit > 0 && gs.frameCount >= maxFramesLimit) {
-                ih.leaveGame();
+                bw.leaveGame();
                 return;
             }
             gs.baseManager.updateGarrisons();
@@ -903,9 +901,6 @@ public class Ecgberht implements BWEventListener {
         } catch (Exception e) {
             System.err.println("onFrame Exception");
             e.printStackTrace();
-        } finally {
-            // BWAPI4J adds the live bullets again before each frame, but it never removes the old ones
-            bw.getBullets().clear();
         }
     }
 
@@ -913,17 +908,17 @@ public class Ecgberht implements BWEventListener {
     public void onEnd(boolean arg0) {
         try {
             if (gs == null) return;
-            String name = ih.enemy() != null ? ih.enemy().getName() : "Sandbox";
+            String name = bw.enemy() != null ? bw.enemy().getName() : "Sandbox";
             if (arg0) Util.sendText("gg wp " + name);
             else Util.sendText("gg wp! " + name + ", next game I will not lose!");
-            if (bw.getBWMap().mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67"))
+            if (bw.mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67"))
                 gs.getStrat().name = "PlasmaWraithHell";
             String oldStrat = IntelligenceAgency.getStartStrat();
             if (cherryVisDumper != null) cherryVisDumper.onEnd(arg0, oldStrat);
             if (oldStrat != null && !oldStrat.equals(gs.getStrat().name)) gs.getStrat().name = oldStrat;
-            if (!gs.testScenarioMode && ih.enemy() != null) {
+            if (!gs.testScenarioMode && bw.enemy() != null) {
                 gs.learningManager.onEnd(gs.getStrat().name, gs.mapSize, arg0, name, gs.enemyRace,
-                        bw.getBWMap().mapFileName().replace(".scx", "").replace(".scm", ""), gs.enemyIsRandom, IntelligenceAgency.getEnemyOpening());
+                        bw.mapFileName().replace(".scx", "").replace(".scm", ""), gs.enemyIsRandom, IntelligenceAgency.getEnemyOpening());
             }
         } catch (Exception e) {
             System.err.println("onEnd Exception");
@@ -961,39 +956,38 @@ public class Ecgberht implements BWEventListener {
         try {
             if (arg0 == null) return;
             ecgberht.bweb.BWEB.onUnitDiscover(arg0);
-            if (arg0 instanceof MineralPatch || arg0 instanceof VespeneGeyser || arg0 instanceof SpecialBuilding
-                    || arg0 instanceof Critter || arg0 instanceof ScannerSweep) return;
-            PlayerUnit pU = (PlayerUnit) arg0;
-            if (arg0 instanceof ResourceDepot) gs.baseManager.onCreate((ResourceDepot) arg0);
+            if (arg0.getType().isMineralField() || arg0.getType() == UnitType.Resource_Vespene_Geyser || arg0.getType().isSpecialBuilding()
+                    || arg0.getType().isCritter() || arg0.getType() == UnitType.Spell_Scanner_Sweep) return;
+            if (arg0.getType().isResourceDepot()) gs.baseManager.onCreate(arg0);
             UnitType type = arg0.getType();
             if (!type.isNeutral() && !type.isSpecialBuilding()) {
-                if (arg0 instanceof Building) {
-                    if (pU.getPlayer().getId() == self.getId()) {
+                if (arg0.getType().isBuilding()) {
+                    if (arg0.getPlayer().getID() == self.getID()) {
                         gs.unitStorage.onUnitCreate(arg0);
-                        if (!(arg0 instanceof CommandCenter)) {
+                        if (arg0.getType() != UnitType.Terran_Command_Center) {
                             gs.map.updateMap(arg0.getTilePosition(), type, false);
                             gs.testMap = gs.map.clone();
                         } else if (getGs().iReallyWantToExpand) getGs().iReallyWantToExpand = false;
-                        if (arg0 instanceof Addon) return;
-                        if (arg0 instanceof CommandCenter && ih.getFrameCount() == 0) return;
-                        if (arg0 instanceof Bunker && gs.learningManager.isNaughty() && gs.enemyRace == Race.Zerg) {
+                        if (arg0.getType().isAddon()) return;
+                        if (arg0.getType() == UnitType.Terran_Command_Center && bw.getFrameCount() == 0) return;
+                        if (arg0.getType() == UnitType.Terran_Bunker && gs.learningManager.isNaughty() && gs.enemyRace == Race.Zerg) {
                             gs.mil.defendPosition = arg0.getPosition();
                         }
-                        SCV worker = (SCV) ((Building) arg0).getBuildUnit();
+                        Unit worker = arg0.getBuildUnit();
                         if (worker != null) {
                             if (gs.eco.workerBuild.containsKey(worker) && type.equals(gs.eco.workerBuild.get(worker).first)) {
-                                gs.eco.workerTask.put(worker, (Building) arg0);
+                                gs.eco.workerTask.put(worker, arg0);
                                 gs.eco.deltaCash.first -= type.mineralPrice();
                                 gs.eco.deltaCash.second -= type.gasPrice();
                                 gs.eco.workerBuild.remove(worker);
                             }
                         }
                     }
-                } else if (pU.getPlayer().getId() == self.getId()) {
-                    if (gs.ih.getFrameCount() > 0) gs.supplyMan.onCreate(arg0);
-                    if (arg0 instanceof Vulture) gs.mil.vulturesTrained++;
-                    if (arg0 instanceof Wraith) gs.mil.wraithsTrained++;
-                    if (arg0 instanceof SiegeTank) {
+                } else if (arg0.getPlayer().getID() == self.getID()) {
+                    if (gs.bw.getFrameCount() > 0) gs.supplyMan.onCreate(arg0);
+                    if (arg0.getType() == UnitType.Terran_Vulture) gs.mil.vulturesTrained++;
+                    if (arg0.getType() == UnitType.Terran_Wraith) gs.mil.wraithsTrained++;
+                    if (Util.isSiegeTank(arg0.getType())) {
                         gs.mil.tanksTrained++;
                         if (gs.mil.tanksTrained == 3 && gs.getStrat().name.equals("JoyORush")) {
                             gs.getStrat().trainUnits.add(UnitType.Terran_Vulture);
@@ -1013,45 +1007,44 @@ public class Ecgberht implements BWEventListener {
     @Override
     public void onUnitComplete(Unit arg0) {
         try {
-            if (arg0 instanceof MineralPatch || arg0 instanceof VespeneGeyser || arg0 instanceof SpecialBuilding
-                    || arg0 instanceof Critter || arg0 instanceof ScannerSweep) {
+            if (arg0.getType().isMineralField() || arg0.getType() == UnitType.Resource_Vespene_Geyser || arg0.getType().isSpecialBuilding()
+                    || arg0.getType().isCritter() || arg0.getType() == UnitType.Spell_Scanner_Sweep) {
                 return;
             }
             skycladObserver.moveCameraUnitCompleted(arg0);
-            PlayerUnit pU = (PlayerUnit) arg0;
             UnitType type = arg0.getType();
-            if (!type.isNeutral() && pU.getPlayer().getId() == self.getId()) {
+            if (!type.isNeutral() && arg0.getPlayer().getID() == self.getID()) {
                 gs.unitStorage.onUnitComplete(arg0);
-                if (gs.ih.getFrameCount() > 0) gs.supplyMan.onComplete(arg0);
+                if (gs.bw.getFrameCount() > 0) gs.supplyMan.onComplete(arg0);
                 if (type.isBuilding()) {
                     gs.tech.builtBuildings++;
                     if (type.isRefinery()) {
-                        for (Entry<VespeneGeyser, Boolean> r : gs.vespeneGeysers.entrySet()) {
-                            if (r.getKey().getTilePosition().equals(arg0.getTilePosition())) {
+                        for (Entry<Unit, Boolean> r : gs.vespeneGeysers.entrySet()) {
+                            if (r.getKey().getInitialTilePosition().equals(arg0.getTilePosition())) {
                                 gs.vespeneGeysers.put(r.getKey(), true);
                                 break;
                             }
                         }
                         boolean assignedWorker = false;
-                        for (Entry<SCV, Building> u : gs.eco.workerTask.entrySet()) {
+                        for (Entry<Unit, Unit> u : gs.eco.workerTask.entrySet()) {
                             if (u.getValue().equals(arg0)) {
-                                SCV refBuilder = u.getKey();
-                                gs.eco.workerGas.put(refBuilder, (GasMiningFacility) arg0);
+                                Unit refBuilder = u.getKey();
+                                gs.eco.workerGas.put(refBuilder, arg0);
                                 gs.eco.workerTask.remove(refBuilder);
-                                refBuilder.gather((GasMiningFacility) arg0, false);
+                                refBuilder.gather(arg0, false);
                                 assignedWorker = true;
                                 break;
                             }
                         }
-                        gs.eco.refineriesAssigned.put((GasMiningFacility) arg0, assignedWorker ? 1 : 0);
+                        gs.eco.refineriesAssigned.put(arg0, assignedWorker ? 1 : 0);
                         gs.tech.builtRefinery++;
                     } else {
                         if (type == UnitType.Terran_Command_Center) {
                             Base ccBase = Util.getClosestBaseLocation(arg0.getPosition());
                             if (ccBase != null) {
                                 if (!gs.islandBases.isEmpty() && gs.islandBases.contains(ccBase))
-                                    gs.islandCCs.put(ccBase, (CommandCenter) arg0);
-                                else gs.CCs.put(ccBase, (CommandCenter) arg0);
+                                    gs.islandCCs.put(ccBase, arg0);
+                                else gs.CCs.put(ccBase, arg0);
                                 if (gs.getStrat().name.equals("BioMechGreedyFE") && Util.getNumberCCs() > 2)
                                     gs.getStrat().raxPerCC = 3;
                                 else if (gs.getStrat().name.equals("BioMechGreedyFE") && Util.getNumberCCs() < 3)
@@ -1070,25 +1063,25 @@ public class Ecgberht implements BWEventListener {
                                 if (gs.naturalChoke != null)
                                     gs.mil.defendPosition = gs.naturalChoke.getCenter().toPosition();
                             }
-                            if (((CommandCenter) arg0).getAddon() != null && !gs.tech.CSs.contains(((CommandCenter) arg0).getAddon())) {
-                                gs.tech.CSs.add((ComsatStation) ((CommandCenter) arg0).getAddon());
+                            if (arg0.getAddon() != null && !gs.tech.CSs.contains(arg0.getAddon())) {
+                                gs.tech.CSs.add(arg0.getAddon());
                             }
                         }
-                        if (type == UnitType.Terran_Comsat_Station) gs.tech.CSs.add((ComsatStation) arg0);
-                        if (type == UnitType.Terran_Bunker) gs.tech.DBs.put((Bunker) arg0, new TreeSet<>());
+                        if (type == UnitType.Terran_Comsat_Station) gs.tech.CSs.add(arg0);
+                        if (type == UnitType.Terran_Bunker) gs.tech.DBs.put(arg0, new TreeSet<>());
                         if (type == UnitType.Terran_Engineering_Bay || type == UnitType.Terran_Academy) {
-                            gs.tech.UBs.add((ResearchingFacility) arg0);
+                            gs.tech.UBs.add(arg0);
                         }
-                        if (type == UnitType.Terran_Barracks) gs.tech.MBs.add((Barracks) arg0);
-                        if (type == UnitType.Terran_Factory) gs.tech.Fs.add((Factory) arg0);
-                        if (type == UnitType.Terran_Starport) gs.tech.Ps.add((Starport) arg0);
-                        if (type == UnitType.Terran_Science_Facility) gs.tech.UBs.add((ResearchingFacility) arg0);
-                        if (type == UnitType.Terran_Control_Tower) gs.tech.UBs.add((ResearchingFacility) arg0);
-                        if (type == UnitType.Terran_Armory) gs.tech.UBs.add((ResearchingFacility) arg0);
-                        if (type == UnitType.Terran_Supply_Depot) gs.SBs.add((SupplyDepot) arg0);
-                        if (type == UnitType.Terran_Machine_Shop) gs.tech.UBs.add((ResearchingFacility) arg0);
-                        if (type == UnitType.Terran_Missile_Turret) gs.tech.Ts.add((MissileTurret) arg0);
-                        for (Entry<SCV, Building> u : gs.eco.workerTask.entrySet()) {
+                        if (type == UnitType.Terran_Barracks) gs.tech.MBs.add(arg0);
+                        if (type == UnitType.Terran_Factory) gs.tech.Fs.add(arg0);
+                        if (type == UnitType.Terran_Starport) gs.tech.Ps.add(arg0);
+                        if (type == UnitType.Terran_Science_Facility) gs.tech.UBs.add(arg0);
+                        if (type == UnitType.Terran_Control_Tower) gs.tech.UBs.add(arg0);
+                        if (type == UnitType.Terran_Armory) gs.tech.UBs.add(arg0);
+                        if (type == UnitType.Terran_Supply_Depot) gs.SBs.add(arg0);
+                        if (type == UnitType.Terran_Machine_Shop) gs.tech.UBs.add(arg0);
+                        if (type == UnitType.Terran_Missile_Turret) gs.tech.Ts.add(arg0);
+                        for (Entry<Unit, Unit> u : gs.eco.workerTask.entrySet()) {
                             if (u.getValue().equals(arg0)) {
                                 gs.workerIdle.add(u.getKey());
                                 gs.eco.workerTask.remove(u.getKey());
@@ -1096,8 +1089,8 @@ public class Ecgberht implements BWEventListener {
                             }
                         }
                     }
-                } else if (type.isWorker()) gs.workerIdle.add((Worker) arg0);
-                else if (type == UnitType.Terran_Vulture && !gs.getStrat().name.equals("TheNitekat") && !bw.getBWMap().mapHash().equals("666dd28cd3c85223ebc749a481fc281e58221e4a"))
+                } else if (type.isWorker()) gs.workerIdle.add(arg0);
+                else if (type == UnitType.Terran_Vulture && !gs.getStrat().name.equals("TheNitekat") && !bw.mapHash().equals("666dd28cd3c85223ebc749a481fc281e58221e4a"))
                     gs.mil.agents.put(arg0, new VultureAgent(arg0));
                 else if (type == UnitType.Terran_Dropship) {
                     DropShipAgent d = new DropShipAgent(arg0);
@@ -1115,14 +1108,14 @@ public class Ecgberht implements BWEventListener {
                     }
                 } else if (type != UnitType.Terran_Vulture_Spider_Mine) {
                     gs.mil.myArmy.add(gs.unitStorage.getAllyUnits().get(arg0));
-                    if (arg0 instanceof org.openbw.bwapi4j.unit.MobileUnit) {
+                    if (type.canMove()) {
                         if (gs.enemyMainBase != null && gs.silentCartographer.mapCenter.getDistance(gs.enemyMainBase.getLocation()) < arg0.getTilePosition().getDistance(gs.enemyMainBase.getLocation())) {
                             Position targetPos = gs.silentCartographer.mapCenter.toPosition();
                             if (!type.isFlyer()) {
                                 Position wp = ecgberht.Util.UtilMicro.resolveGroundWaypoint(arg0.getPosition(), targetPos);
                                 if (wp != null) targetPos = wp;
                             }
-                            ((org.openbw.bwapi4j.unit.MobileUnit) arg0).move(targetPos);
+                            arg0.move(targetPos);
                         }
                     }
                 }
@@ -1157,7 +1150,7 @@ public class Ecgberht implements BWEventListener {
                     gs.map.updateMap(arg0.getTilePosition(), type, true);
                     gs.testMap = gs.map.clone();
                     List<Unit> aux = new ArrayList<>();
-                    for (Entry<Worker, MineralPatch> w : gs.eco.workerMining.entrySet()) {
+                    for (Entry<Unit, Unit> w : gs.eco.workerMining.entrySet()) {
                         if (arg0.equals(w.getValue())) {
                             w.getKey().stop(false);
                             gs.workerIdle.add(w.getKey());
@@ -1175,23 +1168,23 @@ public class Ecgberht implements BWEventListener {
                 first = true;
             }
             if (!type.isNeutral() && (!type.isSpecialBuilding() || type.isRefinery())) {
-                if (arg0 instanceof ResourceDepot) gs.baseManager.onDestroy((ResourceDepot) arg0);
-                if (arg0 instanceof PlayerUnit && ((PlayerUnit) arg0).getPlayer().isEnemy()) {
+                if (arg0.getType().isResourceDepot()) gs.baseManager.onDestroy(arg0);
+                if (self.isEnemy(arg0.getPlayer())) {
                     IntelligenceAgency.onDestroy(arg0, type);
                     if (arg0.equals(gs.chosenUnitToHarass)) gs.chosenUnitToHarass = null;
                     if (type.isBuilding()) {
                         if (!type.isResourceDepot()) gs.map.updateMap(arg0.getTilePosition(), type, true);
                     } else gs.initDefensePosition = arg0.getTilePosition();
-                } else if (arg0 instanceof PlayerUnit && ((PlayerUnit) arg0).getPlayer().getId() == self.getId()) {
-                    if (gs.ih.getFrameCount() > 0) gs.supplyMan.onDestroy(arg0);
-                    if (arg0 instanceof Worker) {
+                } else if (arg0.getPlayer().getID() == self.getID()) {
+                    if (gs.bw.getFrameCount() > 0) gs.supplyMan.onDestroy(arg0);
+                    if (arg0.getType().isWorker()) {
                         if (gs.getStrat().name.equals("ProxyBBS") || gs.getStrat().name.equals("ProxyEightRax")) {
                             UnitInfo ally = gs.unitStorage.getAllyUnits().get(arg0);
                             if (ally != null) gs.mil.myArmy.remove(ally);
                         }
-                        for (SCV r : gs.eco.repairerTask.keySet()) {
+                        for (Unit r : gs.eco.repairerTask.keySet()) {
                             if (r.equals(arg0)) {
-                                gs.workerIdle.add((Worker) arg0);
+                                gs.workerIdle.add(arg0);
                                 gs.eco.repairerTask.remove(r);
                                 break;
                             }
@@ -1206,14 +1199,14 @@ public class Ecgberht implements BWEventListener {
                         }
                         if (arg0.equals(gs.chosenWorker)) gs.chosenWorker = null;
                         if (arg0.equals(gs.chosenRepairer)) gs.chosenRepairer = null;
-                        for (Worker u : gs.eco.workerDefenders.keySet()) {
+                        for (Unit u : gs.eco.workerDefenders.keySet()) {
                             if (arg0.equals(u)) {
                                 gs.eco.workerDefenders.remove(u);
                                 break;
                             }
                         }
                         if (gs.eco.workerMining.containsKey(arg0)) {
-                            MineralPatch mineral = gs.eco.workerMining.get(arg0);
+                            Unit mineral = gs.eco.workerMining.get(arg0);
                             gs.eco.workerMining.remove(arg0);
                             if (gs.eco.mineralsAssigned.containsKey(mineral)) {
                                 gs.eco.mining--;
@@ -1221,13 +1214,13 @@ public class Ecgberht implements BWEventListener {
                             }
                         }
                         if (gs.eco.workerGas.containsKey(arg0)) {
-                            GasMiningFacility aux = gs.eco.workerGas.get(arg0);
+                            Unit aux = gs.eco.workerGas.get(arg0);
                             Integer auxInt = gs.eco.refineriesAssigned.get(aux);
                             gs.eco.refineriesAssigned.put(aux, auxInt - 1);
                             gs.eco.workerGas.remove(arg0);
                         }
                         if (gs.eco.workerTask.containsKey(arg0)) {
-                            if (!gs.islandBases.isEmpty() && gs.eco.workerTask.get(arg0) instanceof CommandCenter) {
+                            if (!gs.islandBases.isEmpty() && gs.eco.workerTask.get(arg0).getType() == UnitType.Terran_Command_Center) {
                                 Base ccBase = Util.getClosestBaseLocation(gs.eco.workerTask.get(arg0).getPosition());
                                 if (gs.islandBases.contains(ccBase)) gs.islandExpand = false;
                             }
@@ -1238,7 +1231,7 @@ public class Ecgberht implements BWEventListener {
                             if (gs.eco.workerBuild.get(arg0).first == UnitType.Terran_Command_Center) {
                                 bwem.Area buildArea = bwem != null && bwem.getMap() != null ? bwem.getMap().getArea(gs.eco.workerBuild.get(arg0).second) : null;
                                 if (buildArea != null && buildArea.equals(gs.naturalArea)) {
-                                    Bunker b = !gs.tech.DBs.isEmpty() ? gs.tech.DBs.keySet().iterator().next() : null;
+                                    Unit b = !gs.tech.DBs.isEmpty() ? gs.tech.DBs.keySet().iterator().next() : null;
                                     if (b != null) gs.mil.defendPosition = b.getPosition();
                                     else if (gs.mainChoke != null) gs.mil.defendPosition = gs.mainChoke.getCenter().toPosition();
                                 }
@@ -1252,30 +1245,30 @@ public class Ecgberht implements BWEventListener {
                             gs.eco.workerBuild.remove(arg0);
                         }
                     } else if (type.isBuilding()) {
-                        boolean wasFlyingBuilding = ((Building) arg0).isFlying()
+                        boolean wasFlyingBuilding = arg0.isFlying()
                                 || gs.mil.agents.get(arg0) instanceof ecgberht.Agents.FloatingBarracksAgent;
                         if (type != UnitType.Terran_Command_Center && !wasFlyingBuilding) {
                             gs.map.updateMap(arg0.getTilePosition(), type, true);
                             BuildingMap.markKilledBuildingZone(arg0.getTilePosition(), type, gs.frameCount, 24 * 25);
                         }
-                        java.util.Iterator<Entry<SCV, Mechanical>> repIt = gs.eco.repairerTask.entrySet().iterator();
+                        java.util.Iterator<Entry<Unit, Unit>> repIt = gs.eco.repairerTask.entrySet().iterator();
                         while (repIt.hasNext()) {
-                            Entry<SCV, Mechanical> r = repIt.next();
+                            Entry<Unit, Unit> r = repIt.next();
                             if (r.getValue().equals(arg0)) {
                                 gs.workerIdle.add(r.getKey());
                                 repIt.remove();
                             }
                         }
                         if (arg0.equals(gs.proxyBuilding)) gs.proxyBuilding = null;
-                        for (Entry<SCV, Building> w : gs.eco.workerTask.entrySet()) {
+                        for (Entry<Unit, Unit> w : gs.eco.workerTask.entrySet()) {
                             if (w.getValue().equals(arg0)) {
-                                if (w.getValue() instanceof CommandCenter) {
+                                if (w.getValue().getType() == UnitType.Terran_Command_Center) {
                                     bwem.Area taskArea = bwem != null && bwem.getMap() != null ? bwem.getMap().getArea(w.getValue().getTilePosition()) : null;
                                     boolean isNat = (taskArea != null && taskArea.equals(gs.naturalArea))
                                             || (gs.BLs.size() > 1 && gs.BLs.get(1) != null && w.getValue().getTilePosition().equals(gs.BLs.get(1).getLocation()));
                                     if (isNat) {
                                         if (gs.CCs.size() < 2) gs.lastCancelledCCFrame = gs.frameCount;
-                                        Bunker b = !gs.tech.DBs.isEmpty() ? gs.tech.DBs.keySet().iterator().next() : null;
+                                        Unit b = !gs.tech.DBs.isEmpty() ? gs.tech.DBs.keySet().iterator().next() : null;
                                         if (b != null) gs.mil.defendPosition = b.getPosition();
                                         else if (gs.mainChoke != null) gs.mil.defendPosition = gs.mainChoke.getCenter().toPosition();
                                     }
@@ -1292,11 +1285,11 @@ public class Ecgberht implements BWEventListener {
                         for (Unit w : gs.tech.buildingLot) {
                             if (w.equals(arg0)) {
                                 bwem.Area lotArea = bwem != null && bwem.getMap() != null ? bwem.getMap().getArea(w.getTilePosition()) : null;
-                                boolean isNat = w instanceof CommandCenter && ((lotArea != null && lotArea.equals(gs.naturalArea))
+                                boolean isNat = w.getType() == UnitType.Terran_Command_Center && ((lotArea != null && lotArea.equals(gs.naturalArea))
                                         || (gs.BLs.size() > 1 && gs.BLs.get(1) != null && w.getTilePosition().equals(gs.BLs.get(1).getLocation())));
                                 if (isNat) {
                                     if (gs.CCs.size() < 2) gs.lastCancelledCCFrame = gs.frameCount;
-                                    Bunker b = !gs.tech.DBs.isEmpty() ? gs.tech.DBs.keySet().iterator().next() : null;
+                                    Unit b = !gs.tech.DBs.isEmpty() ? gs.tech.DBs.keySet().iterator().next() : null;
                                     if (b != null) gs.mil.defendPosition = b.getPosition();
                                     else if (gs.mainChoke != null) gs.mil.defendPosition = gs.mainChoke.getCenter().toPosition();
                                 }
@@ -1304,7 +1297,7 @@ public class Ecgberht implements BWEventListener {
                                 break;
                             }
                         }
-                        for (CommandCenter u : gs.CCs.values()) {
+                        for (Unit u : gs.CCs.values()) {
                             if (u.equals(arg0)) {
                                 gs.removeResources(arg0);
                                 if (u.getAddon() != null) gs.tech.CSs.remove(u.getAddon());
@@ -1324,7 +1317,7 @@ public class Ecgberht implements BWEventListener {
                                 }
                                 if (gs.mainCC != null && arg0.equals(gs.mainCC.second)) {
                                     if (!gs.CCs.isEmpty()) {
-                                        for (Entry<Base, CommandCenter> c : gs.CCs.entrySet()) {
+                                        for (Entry<Base, Unit> c : gs.CCs.entrySet()) {
                                             if (!c.getValue().equals(arg0)) {
                                                 gs.mainCC = new MutablePair<>(c.getKey(), c.getValue());
                                                 break;
@@ -1338,7 +1331,7 @@ public class Ecgberht implements BWEventListener {
                                 break;
                             }
                         }
-                        for (CommandCenter u : gs.islandCCs.values()) {
+                        for (Unit u : gs.islandCCs.values()) {
                             if (u.equals(arg0)) {
                                 gs.removeResources(arg0);
                                 if (u.getAddon() != null) gs.tech.CSs.remove(u.getAddon());
@@ -1357,7 +1350,7 @@ public class Ecgberht implements BWEventListener {
                             gs.proxyBuilding = null;
                             gs.getStrat().trainUnits.remove(UnitType.Terran_Vulture);
                         }
-                        if (arg0 instanceof ResearchingFacility) gs.tech.UBs.remove(arg0);
+                        gs.tech.UBs.remove(arg0);
                         gs.SBs.remove(arg0);
                         gs.tech.Ts.remove(arg0);
                         gs.tech.Ps.remove(arg0);
@@ -1367,7 +1360,7 @@ public class Ecgberht implements BWEventListener {
                         }
                         if (type.isRefinery() && gs.eco.refineriesAssigned.containsKey(arg0)) {
                             List<Unit> aux = new ArrayList<>();
-                            for (Entry<Worker, GasMiningFacility> w : gs.eco.workerGas.entrySet()) {
+                            for (Entry<Unit, Unit> w : gs.eco.workerGas.entrySet()) {
                                 if (arg0.equals(w.getValue())) {
                                     gs.workerIdle.add(w.getKey());
                                     aux.add(w.getKey());
@@ -1375,15 +1368,15 @@ public class Ecgberht implements BWEventListener {
                             }
                             for (Unit u : aux) gs.eco.workerGas.remove(u);
                             gs.eco.refineriesAssigned.remove(arg0);
-                            for (VespeneGeyser g : gs.vespeneGeysers.keySet()) {
-                                if (g.getTilePosition().equals(arg0.getTilePosition())) gs.vespeneGeysers.put(g, false);
+                            for (Unit g : gs.vespeneGeysers.keySet()) {
+                                if (g.getInitialTilePosition().equals(arg0.getTilePosition())) gs.vespeneGeysers.put(g, false);
                             }
                         }
                         gs.testMap = gs.map.clone();
                     }
-                    java.util.Iterator<Entry<SCV, Mechanical>> anyRepIt = gs.eco.repairerTask.entrySet().iterator();
+                    java.util.Iterator<Entry<Unit, Unit>> anyRepIt = gs.eco.repairerTask.entrySet().iterator();
                     while (anyRepIt.hasNext()) {
-                        Entry<SCV, Mechanical> r = anyRepIt.next();
+                        Entry<Unit, Unit> r = anyRepIt.next();
                         if (r.getValue() != null && r.getValue().equals(arg0)) {
                             gs.workerIdle.add(r.getKey());
                             anyRepIt.remove();
@@ -1433,23 +1426,23 @@ public class Ecgberht implements BWEventListener {
             if (cherryVisDumper != null) cherryVisDumper.onUnitMorph(arg0);
             ecgberht.bweb.BWEB.onUnitDiscover(arg0);
             UnitType type = arg0.getType();
-            if (arg0 instanceof PlayerUnit && ((PlayerUnit) arg0).getPlayer().isEnemy()) {
+            if (self.isEnemy(arg0.getPlayer())) {
                 gs.unitStorage.onUnitMorph(arg0);
                 IntelligenceAgency.onMorph(arg0, type);
-                if (arg0 instanceof ResourceDepot) gs.baseManager.onCreate((ResourceDepot) arg0);
+                if (arg0.getType().isResourceDepot()) gs.baseManager.onCreate(arg0);
             }
-            if (arg0 instanceof Refinery && ((PlayerUnit) arg0).getPlayer().equals(self)) {
-                for (Entry<GasMiningFacility, Integer> r : gs.eco.refineriesAssigned.entrySet()) {
+            if (arg0.getType() == UnitType.Terran_Refinery && arg0.getPlayer().equals(self)) {
+                for (Entry<Unit, Integer> r : gs.eco.refineriesAssigned.entrySet()) {
                     if (r.getKey().getTilePosition().equals(arg0.getTilePosition())) {
                         gs.map.updateMap(arg0.getTilePosition(), type, false);
                         gs.testMap = gs.map.clone();
                         break;
                     }
                 }
-                for (Entry<SCV, MutablePair<UnitType, TilePosition>> u : gs.eco.workerBuild.entrySet()) {
-                    if (u.getKey().equals(((Building) arg0).getBuildUnit()) && u.getValue().first == type) {
+                for (Entry<Unit, MutablePair<UnitType, TilePosition>> u : gs.eco.workerBuild.entrySet()) {
+                    if (u.getKey().equals(arg0.getBuildUnit()) && u.getValue().first == type) {
                         gs.eco.workerBuild.remove(u.getKey());
-                        gs.eco.workerTask.put(u.getKey(), (Building) arg0);
+                        gs.eco.workerTask.put(u.getKey(), arg0);
                         gs.eco.deltaCash.first -= type.mineralPrice();
                         gs.eco.deltaCash.second -= type.gasPrice();
                         break;
@@ -1467,9 +1460,9 @@ public class Ecgberht implements BWEventListener {
         try {
             if (arg0 == null) return;
             ecgberht.bweb.BWEB.onUnitDiscover(arg0);
-            if (arg0 instanceof ResourceDepot) {
-                Player p = ((PlayerUnit) arg0).getPlayer();
-                if (p != null && p.isEnemy()) gs.baseManager.onCreate((ResourceDepot) arg0);
+            if (arg0.getType().isResourceDepot()) {
+                Player p = arg0.getPlayer();
+                if (p != null && self.isEnemy(p)) gs.baseManager.onCreate(arg0);
             }
         } catch (Exception e) {
             System.err.println("onUnitDiscover Exception");
@@ -1487,7 +1480,7 @@ public class Ecgberht implements BWEventListener {
 
     @Override
     public void onUnitRenegade(Unit arg0) {
-        if (arg0 instanceof PlayerUnit && ((PlayerUnit) arg0).getPlayer().equals(self))
+        if (arg0.getPlayer().equals(self))
             gs.unitStorage.onUnitComplete(arg0);
     }
 
@@ -1497,16 +1490,16 @@ public class Ecgberht implements BWEventListener {
             if (cherryVisDumper != null) cherryVisDumper.onUnitShow(arg0);
             if (arg0 == null) return;
             ecgberht.bweb.BWEB.onUnitDiscover(arg0);
-            if (arg0 instanceof MineralPatch || arg0 instanceof VespeneGeyser || arg0 instanceof SpecialBuilding ||
-                    arg0 instanceof Critter || arg0 instanceof ScannerSweep) return;
+            if (arg0.getType().isMineralField() || arg0.getType() == UnitType.Resource_Vespene_Geyser || arg0.getType().isSpecialBuilding() ||
+                    arg0.getType().isCritter() || arg0.getType() == UnitType.Spell_Scanner_Sweep) return;
             UnitType type = arg0.getType();
-            Player p = ((PlayerUnit) arg0).getPlayer();
-            if (p != null && p.isEnemy()) {
+            Player p = arg0.getPlayer();
+            if (p != null && self.isEnemy(p)) {
                 boolean isNewEnemy = !gs.unitStorage.getEnemyUnits().containsKey(arg0);
                 gs.unitStorage.onUnitShow(arg0);
-                if (arg0 instanceof ResourceDepot) gs.baseManager.onCreate((ResourceDepot) arg0);
+                if (arg0.getType().isResourceDepot()) gs.baseManager.onCreate(arg0);
                 IntelligenceAgency.onShow(arg0, type);
-                if (gs.enemyRace == Race.Unknown && getGs().getIH().enemies().size() == 1) {
+                if (gs.enemyRace == Race.Unknown && getGs().getGame().enemies().size() == 1) {
                     gs.enemyRace = type.getRace();
                     if (gs.enemyRace == Race.Zerg && gs.getStrat().trainUnits.contains(UnitType.Terran_Firebat))
                         gs.maxBats = 3;

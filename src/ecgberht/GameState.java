@@ -14,9 +14,7 @@ import ecgberht.Util.BaseLocationComparator;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
-import org.openbw.bwapi4j.*;
-import org.openbw.bwapi4j.type.*;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 import java.io.FileInputStream;
 import java.io.InputStream;
@@ -53,7 +51,7 @@ public class GameState {
     private int cachedNatThreatFrame = -1;
     private boolean cachedNatThreatValue = false;
     public boolean testScenarioMode = false;
-        public Mechanical chosenUnitRepair = null;
+        public Unit chosenUnitRepair = null;
     public BuildingMap map;
     public BuildingMap testMap;
     public ChokePoint mainChoke = null;
@@ -70,34 +68,34 @@ public class GameState {
     public List<Base> BLs = new ArrayList<>();
     public List<Base> enemyBLs = new ArrayList<>();
     public List<Base> specialBLs = new ArrayList<>();
-    public Map<Base, MutablePair<MineralPatch, MineralPatch>> fortressSpecialBLs = new HashMap<>();
-    public Map<Base, CommandCenter> CCs = new LinkedHashMap<>();
-    public Map<Base, CommandCenter> islandCCs = new HashMap<>();
+    public Map<Base, MutablePair<Unit, Unit>> fortressSpecialBLs = new HashMap<>();
+    public Map<Base, Unit> CCs = new LinkedHashMap<>();
+    public Map<Base, Unit> islandCCs = new HashMap<>();
     public Map<Base, Neutral> blockedBases = new HashMap<>();
                 public Map<Player, Integer> players = new HashMap<>();
-                        public Map<VespeneGeyser, Boolean> vespeneGeysers = new TreeMap<>();
+                        public Map<Unit, Boolean> vespeneGeysers = new TreeMap<>();
                 public MutablePair<Base, Unit> mainCC = null;
         public Player neutral = null;
             public Race enemyRace = Race.Unknown;
-        public SCV chosenRepairer = null;
+        public Unit chosenRepairer = null;
         public Set<Base> islandBases = new HashSet<>();
     public Set<Base> scoutSLs = new HashSet<>();
     public Set<Base> SLs = new HashSet<>();
-                                public Set<SupplyDepot> SBs = new TreeSet<>();
+                                public Set<Unit> SBs = new TreeSet<>();
     public Set<UnitInfo> enemyInBase = new TreeSet<>();
     /** Enemy worker that is the only enemy in our base. */
     public UnitInfo scoutInBase = null;
-    public Set<Worker> workerIdle = new LinkedHashSet<>();
+    public Set<Unit> workerIdle = new LinkedHashSet<>();
     public SimulationTheory sim;
     public SquadManager sqManager = new SquadManager();
     public SpellsManager wizard = new SpellsManager();
     public SupplyMan supplyMan;
     public TechType chosenResearch = null;
-    public MutablePair<ComsatStation, Position> checkScan = null;
+    public MutablePair<Unit, Position> checkScan = null;
     public TilePosition chosenPosition = null;
     public TilePosition initDefensePosition = null;
-    public TrainingFacility chosenTrainingFacility = null;
-    public MobileUnit chosenScout = null;
+    public Unit chosenTrainingFacility = null;
+    public Unit chosenScout = null;
     public ecgberht.Agents.Agent designatedBaseScout = null;
     public Unit chosenUnitToHarass = null;
     public UnitType chosenAddon = null;
@@ -105,10 +103,10 @@ public class GameState {
     public Position mapCenter = new Position(0, 0);
     public UnitType chosenUnit = UnitType.None;
     public UpgradeType chosenUpgrade = null;
-    public Worker chosenHarasser = null;
-    public Set<MineralPatch> walkingMinerals = new TreeSet<>();
-    public Worker chosenWorker = null;
-    public Worker chosenWorkerDrop = null;
+    public Unit chosenHarasser = null;
+    public Set<Unit> walkingMinerals = new TreeSet<>();
+    public Unit chosenWorker = null;
+    public Unit chosenWorkerDrop = null;
     public boolean explore = false;
     public boolean firstExpand = true;
     public int maxGoliaths = 0;
@@ -117,15 +115,14 @@ public class GameState {
     public double luckyDraw;
     public List<TilePosition> fortressSpecialBLsTiles = new ArrayList<>(Arrays.asList(new TilePosition(7, 7),
             new TilePosition(117, 7), new TilePosition(7, 118), new TilePosition(117, 118)));
-    public Building disrupterBuilding = null;
-    public Building proxyBuilding = null;
+    public Unit disrupterBuilding = null;
+    public Unit proxyBuilding = null;
     private final Map<Integer, Integer> lastCancelCommandFrame = new HashMap<>();
     public int lastCancelledCCFrame = -10000;
     private int lastVespeneAdjustFrame = -1000;
-    public BW bw;
-    public Worker naughtySCV = null;
+    public Game bw;
+    public Unit naughtySCV = null;
     public int maxVessels = 0;
-    InteractionHandler ih;
     public BWEM bwem;
     protected Player self;
     public StrategyManager scipio;
@@ -137,25 +134,24 @@ public class GameState {
             "Matador", "Penance", "Persephone", "Pillar of Autumn", "Pitiless", "Pompadour", "Providence", "Revenant",
             "Savannah", "Shadow of Intent", "Spirit of Fire", "Tharsis", "Thermopylae"));
 
-    public GameState(BW bw, BWEM bwem) {
+    public GameState(Game bw, BWEM bwem) {
         this.bw = bw;
-        this.ih = bw.getInteractionHandler();
-        this.self = bw.getInteractionHandler().self();
+        this.self = bw.self();
         this.bwem = bwem;
-        String enemyName = ih.enemy() != null ? ih.enemy().getName() : "Sandbox";
-        Race enemyRaceInit = ih.enemy() != null ? ih.enemy().getRace() : Race.Unknown;
+        String enemyName = bw.enemy() != null ? bw.enemy().getName() : "Sandbox";
+        Race enemyRaceInit = bw.enemy() != null ? bw.enemy().getRace() : Race.Unknown;
         learningManager = new LearningManager(enemyName, enemyRaceInit);
         initPlayers();
-        mapSize = bw.getBWMap().getStartPositions().size();
+        mapSize = bw.getStartLocations().size();
         mapCenter = findWalkableMapCenter(bw, bwem);
         supplyMan = new SupplyMan(self.getRace());
         sim = new SimulationTheory(bw);
         luckyDraw = Math.random();
     }
 
-    private static Position findWalkableMapCenter(BW bw, BWEM bwem) {
-        int mw = bw.getBWMap().mapWidth();
-        int mh = bw.getBWMap().mapHeight();
+    private static Position findWalkableMapCenter(Game bw, BWEM bwem) {
+        int mw = bw.mapWidth();
+        int mh = bw.mapHeight();
         int cx = mw / 2;
         int cy = mh / 2;
         for (int r = 0; r <= Math.max(mw, mh) / 2; r++) {
@@ -167,7 +163,7 @@ public class GameState {
                     if (tx < 2 || ty < 2 || tx >= mw - 2 || ty >= mh - 2) continue;
                     TilePosition tp = new TilePosition(tx, ty);
                     Position pos = new Position(tx * 32 + 16, ty * 32 + 16);
-                    if (!bw.getBWMap().isWalkable(pos.toWalkPosition())) continue;
+                    if (!bw.isWalkable(pos.toWalkPosition())) continue;
                     if (bwem != null && bwem.getMap() != null) {
                         Area a = bwem.getMap().getArea(tp);
                         if (a == null || a.getAccessibleNeighbors().isEmpty()) continue;
@@ -180,13 +176,13 @@ public class GameState {
     }
 
     private void initPlayers() {
-        for (Player p : bw.getAllPlayers()) {
+        for (Player p : bw.getPlayers()) {
             //if(p.isObserver()) continue; // TODO uncomment when bwapi client bug is fixed
             if (p.isNeutral()) {
                 players.put(p, 0);
                 neutral = p;
-            } else if (ih.allies().contains(p) || p.equals(self)) players.put(p, 1);
-            else if (ih.enemies().contains(p)) {
+            } else if (bw.allies().contains(p) || p.equals(self)) players.put(p, 1);
+            else if (bw.enemies().contains(p)) {
                 players.put(p, -1);
                 IntelligenceAgency.enemyBases.put(p, new TreeSet<>());
                 IntelligenceAgency.enemyTypes.put(p, new HashSet<>());
@@ -195,20 +191,20 @@ public class GameState {
     }
 
     void initEnemyRace() {
-        if (ih.enemy() != null && ih.enemy().getRace() != Race.Unknown) {
-            enemyRace = ih.enemy().getRace();
+        if (bw.enemy() != null && bw.enemy().getRace() != Race.Unknown) {
+            enemyRace = bw.enemy().getRace();
             enemyIsRandom = false;
         }
     }
 
     void initBlockingMinerals() {
         int amount = 0;
-        if (bw.getBWMap().mapHash().equals("cd5d907c30d58333ce47c88719b6ddb2cba6612f")) amount = 16; // Valkyries
-        for (MineralPatch u : bw.getMineralPatches()) {
-            if (u.getResources() <= amount) eco.blockingMinerals.put(u.getPosition(), u);
+        if (bw.mapHash().equals("cd5d907c30d58333ce47c88719b6ddb2cba6612f")) amount = 16; // Valkyries
+        for (Unit u : bw.getMinerals()) {
+            if (u.getResources() <= amount) eco.blockingMinerals.put(u.getInitialPosition(), u);
         }
         for (Base b : BLs) {
-            if (b.isStartingLocation() || bw.getBWMap().getStartPositions().contains(b.getLocation()) || skipWeirdBlocking(b))
+            if (b.isStartingLocation() || bw.getStartLocations().contains(b.getLocation()) || skipWeirdBlocking(b))
                 continue;
             if (weirdBlocking(b)) blockedBLs.add(b);
             else {
@@ -224,14 +220,14 @@ public class GameState {
     }
 
     private boolean skipWeirdBlocking(Base b) {
-        if (bw.getBWMap().mapHash().equals("cd5d907c30d58333ce47c88719b6ddb2cba6612f")) { // Valkyries
+        if (bw.mapHash().equals("cd5d907c30d58333ce47c88719b6ddb2cba6612f")) { // Valkyries
             return b.getLocation().equals(new TilePosition(25, 67)) || b.getLocation().equals(new TilePosition(99, 67));
         }
         return false;
     }
 
     private boolean weirdBlocking(Base b) {
-        if (bw.getBWMap().mapHash().equals("4e24f217d2fe4dbfa6799bc57f74d8dc939d425b")) { // CIG destination / SSCAIT destination
+        if (bw.mapHash().equals("4e24f217d2fe4dbfa6799bc57f74d8dc939d425b")) { // CIG destination / SSCAIT destination
             return b.getLocation().equals(new TilePosition(6, 119));
         }
         return false;
@@ -240,7 +236,7 @@ public class GameState {
     void checkBasesWithBLockingMinerals() {
         if (eco.blockingMinerals.isEmpty()) return;
         for (bwem.Base b : BLs) {
-            if (b.isStartingLocation() || bw.getBWMap().getStartPositions().contains(b.getLocation()) || skipWeirdBlocking(b))
+            if (b.isStartingLocation() || bw.getStartLocations().contains(b.getLocation()) || skipWeirdBlocking(b))
                 continue;
             for (ChokePoint c : b.getArea().getChokePoints()) {
                 for (Position m : eco.blockingMinerals.keySet()) {
@@ -285,12 +281,8 @@ public class GameState {
         }
     }
 
-    public BW getGame() {
+    public Game getGame() {
         return bw;
-    }
-
-    public InteractionHandler getIH() {
-        return ih;
     }
 
     public Player getPlayer() {
@@ -300,8 +292,8 @@ public class GameState {
     void addNewResources(Base base) {
         List<Mineral> minerals = base.getMinerals();
         List<Geyser> gas = base.getGeysers();
-        minerals.forEach(m -> eco.mineralsAssigned.put((MineralPatch) m.getUnit(), 0));
-        gas.forEach(g -> vespeneGeysers.put((VespeneGeyser) g.getUnit(), false));
+        minerals.forEach(m -> eco.mineralsAssigned.put(m.getUnit(), 0));
+        gas.forEach(g -> vespeneGeysers.put(g.getUnit(), false));
         if (getStrat().name.equals("ProxyBBS")) {
             eco.workerCountToSustain = (int) mineralGatherRateNeeded(Arrays.asList(UnitType.Terran_Marine, UnitType.Terran_Marine));
         } else if (getStrat().name.equals("ProxyEightRax")) {
@@ -317,7 +309,7 @@ public class GameState {
         for (Mineral m : minerals) {
             if (eco.mineralsAssigned.containsKey(m.getUnit())) {
                 List<Unit> aux = new ArrayList<>();
-                for (Entry<Worker, MineralPatch> w : eco.workerMining.entrySet()) {
+                for (Entry<Unit, Unit> w : eco.workerMining.entrySet()) {
                     if (m.getUnit().equals(w.getValue())) {
                         aux.add(w.getKey());
                         workerIdle.add(w.getKey());
@@ -330,21 +322,21 @@ public class GameState {
         }
         eco.mining = eco.workerMining.size();
         for (Geyser g : gas) {
-            VespeneGeyser geyser = (VespeneGeyser) g.getUnit();
+            Unit geyser = g.getUnit();
             vespeneGeysers.remove(geyser);
         }
         List<Unit> auxGas = new ArrayList<>();
-        for (Entry<GasMiningFacility, Integer> pm : eco.refineriesAssigned.entrySet()) {
+        for (Entry<Unit, Integer> pm : eco.refineriesAssigned.entrySet()) {
             for (Geyser g : gas) {
                 if (pm.getKey().equals(g.getUnit())) {
-                    List<Worker> aux = new ArrayList<>();
-                    for (Entry<Worker, GasMiningFacility> w : eco.workerGas.entrySet()) {
+                    List<Unit> aux = new ArrayList<>();
+                    for (Entry<Unit, Unit> w : eco.workerGas.entrySet()) {
                         if (pm.getKey().equals(w.getValue())) {
                             aux.add(w.getKey());
                             workerIdle.add(w.getKey());
                         }
                     }
-                    for (Worker u : aux) eco.workerGas.remove(u);
+                    for (Unit u : aux) eco.workerGas.remove(u);
                     auxGas.add(pm.getKey());
                 }
             }
@@ -369,7 +361,7 @@ public class GameState {
         if (bwem == null || bwem.getMap() == null) return;
         Base startBot = Util.getClosestBaseLocation(self.getStartLocation().toPosition());
         for (bwem.Base b : bwem.getMap().getBases()) {
-            if ((b.isStartingLocation() || bw.getBWMap().getStartPositions().contains(b.getLocation()))
+            if ((b.isStartingLocation() || bw.getStartLocations().contains(b.getLocation()))
                     && (startBot == null || !b.getLocation().equals(startBot.getLocation()))) {
                 SLs.add(b);
                 scoutSLs.add(b);
@@ -451,9 +443,9 @@ public class GameState {
             }
         }
         tech.DBs.values().forEach(s -> s.removeIf(u -> !u.unit.exists()));
-        List<Worker> removeGas = new ArrayList<>();
-        for (Entry<Worker, GasMiningFacility> w : eco.workerGas.entrySet()) {
-            Worker gw = w.getKey();
+        List<Unit> removeGas = new ArrayList<>();
+        for (Entry<Unit, Unit> w : eco.workerGas.entrySet()) {
+            Unit gw = w.getKey();
             if (gw == null || !gw.exists() || w.getValue() == null || !w.getValue().exists()) {
                 removeGas.add(gw);
                 if (w.getValue() != null && eco.refineriesAssigned.containsKey(w.getValue())) {
@@ -472,28 +464,28 @@ public class GameState {
                 workerIdle.add(gw);
             }
         }
-        for (Worker u : removeGas) eco.workerGas.remove(u);
+        for (Unit u : removeGas) eco.workerGas.remove(u);
 
         if (frameCount % 350 == 0) {
-            Map<MineralPatch, Long> mineralCount = eco.workerMining.values().stream().collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
-            for (Entry<MineralPatch, Long> p : mineralCount.entrySet())
+            Map<Unit, Long> mineralCount = eco.workerMining.values().stream().collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
+            for (Entry<Unit, Long> p : mineralCount.entrySet())
                 eco.mineralsAssigned.put(p.getKey(), Math.toIntExact(p.getValue()));
         }
 
-        for (PlayerUnit u : bw.getUnits(self)) {
-            if (!u.exists() || !(u instanceof Building) || u instanceof Addon || u.equals(proxyBuilding)) continue;
+        for (Unit u : self.getUnits()) {
+            if (!u.exists() || !u.getType().isBuilding() || u.getType().isAddon() || u.equals(proxyBuilding)) continue;
             if (u.getBuildUnit() != null
                     || (enemyNaturalBase != null && u.getTilePosition().equals(enemyNaturalBase.getLocation())))
                 continue;
             if (!u.isCompleted() && !eco.workerTask.values().contains(u) && !tech.buildingLot.contains(u)) {
-                tech.buildingLot.add((Building) u);
+                tech.buildingLot.add(u);
             }
         }
 
-        List<Worker> removeTask = new ArrayList<>();
-        for (Entry<SCV, Building> w : eco.workerTask.entrySet()) {
-            SCV scv = w.getKey();
-            Building bld = w.getValue();
+        List<Unit> removeTask = new ArrayList<>();
+        for (Entry<Unit, Unit> w : eco.workerTask.entrySet()) {
+            Unit scv = w.getKey();
+            Unit bld = w.getValue();
             boolean scvOk = scv != null && scv.exists();
             boolean bldOk = bld != null && bld.exists();
             boolean idleOrGather = scvOk && (scv.isIdle() || scv.isGatheringMinerals() || scv.isGatheringGas());
@@ -505,7 +497,7 @@ public class GameState {
                 removeTask.add(scv);
             }
         }
-        for (Worker u : removeTask) {
+        for (Unit u : removeTask) {
             eco.workerTask.remove(u);
             if (u != null && u.exists()) {
                 if (!u.isIdle() && !u.isGatheringMinerals()) {
@@ -518,17 +510,17 @@ public class GameState {
 
         if (!getStrat().name.equals("PlasmaWraithHell")) {
             if (chosenScout != null && shouldReclaimIdleWorker(
-                    ((Worker) chosenScout).isIdle(),
+                    chosenScout.isIdle(),
                     frameCount - chosenScout.getLastCommandFrame(),
                     24)) {
-                workerIdle.add((Worker) chosenScout);
+                workerIdle.add(chosenScout);
                 chosenScout = null;
             }
         }
 
-        List<SCV> aux3 = new ArrayList<>();
-        for (Entry<SCV, MutablePair<UnitType, TilePosition>> u : eco.workerBuild.entrySet()) {
-            SCV builder = u.getKey();
+        List<Unit> aux3 = new ArrayList<>();
+        for (Entry<Unit, MutablePair<UnitType, TilePosition>> u : eco.workerBuild.entrySet()) {
+            Unit builder = u.getKey();
             UnitType bType = u.getValue().first;
             TilePosition bTile = u.getValue().second;
             if (builder == null || !builder.exists()) {
@@ -536,16 +528,16 @@ public class GameState {
                 continue;
             }
             // Recover if onUnitCreate missed getBuildUnit() and builder is already constructing
-            if (builder.isConstructing() && builder.getBuildUnit() instanceof Building) {
-                Building started = (Building) builder.getBuildUnit();
-                if (started.getType() == bType) {
+            if (builder.isConstructing()) {
+                Unit started = builder.getBuildUnit();
+                if (started != null && started.getType() == bType) {
                     eco.workerTask.put(builder, started);
                     aux3.add(builder);
                     continue;
                 }
             }
             boolean mineralWalking = ecgberht.Util.UtilMicro.isMineralWalking(builder)
-                    || (bw.getBWMap().mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1") && builder.isGatheringMinerals());
+                    || (bw.mapHash().equals("83320e505f35c65324e93510ce2eafbaa71c9aa1") && builder.isGatheringMinerals());
             boolean isIslandCCOnIsland = false;
             if (bType == UnitType.Terran_Command_Center && !islandBases.isEmpty()) {
                 Area builderArea = bwem.getMap().getArea(builder.getTilePosition());
@@ -569,11 +561,11 @@ public class GameState {
                 workerIdle.add(builder);
             }
         }
-        for (SCV u : aux3) eco.workerBuild.remove(u);
+        for (Unit u : aux3) eco.workerBuild.remove(u);
         eco.recomputeDeltaCash();
 
         List<Unit> aux5 = new ArrayList<>();
-        for (Worker r : eco.workerDefenders.keySet()) {
+        for (Unit r : eco.workerDefenders.keySet()) {
             if (!r.exists()) aux5.add(r);
             else if (!ecgberht.Util.UtilMicro.isMineralWalking(r)
                     && shouldReclaimIdleWorker(
@@ -589,24 +581,23 @@ public class GameState {
         // Safety-net sweep: reclaim any orphan idle SCV that fell out of every worker pool/agent
         if (frameCount > 12 && frameCount % 12 == 0) {
             workerIdle.removeIf(w -> w == null || !w.exists());
-            for (PlayerUnit u : bw.getUnits(self)) {
-                if (!(u instanceof SCV) || !u.isCompleted()) continue;
-                SCV scv = (SCV) u;
-                UnitInfo ui = unitStorage.getAllyUnits().get(scv);
-                boolean tracked = workerIdle.contains(scv)
-                        || eco.workerMining.containsKey(scv)
-                        || eco.workerGas.containsKey(scv)
-                        || eco.workerBuild.containsKey(scv)
-                        || eco.workerTask.containsKey(scv)
-                        || eco.repairerTask.containsKey(scv)
-                        || eco.workerDefenders.containsKey(scv)
-                        || scv.equals(chosenScout)
-                        || scv.equals(chosenHarasser)
-                        || scv.equals(chosenWorkerDrop)
-                        || mil.agents.containsKey(scv)
+            for (Unit u : self.getUnits()) {
+                if (u.getType() != UnitType.Terran_SCV || !u.isCompleted()) continue;
+                UnitInfo ui = unitStorage.getAllyUnits().get(u);
+                boolean tracked = workerIdle.contains(u)
+                        || eco.workerMining.containsKey(u)
+                        || eco.workerGas.containsKey(u)
+                        || eco.workerBuild.containsKey(u)
+                        || eco.workerTask.containsKey(u)
+                        || eco.repairerTask.containsKey(u)
+                        || eco.workerDefenders.containsKey(u)
+                        || u.equals(chosenScout)
+                        || u.equals(chosenHarasser)
+                        || u.equals(chosenWorkerDrop)
+                        || mil.agents.containsKey(u)
                         || (ui != null && mil.myArmy.contains(ui));
-                if (isOrphanIdleWorker(scv.exists(), scv.isIdle(), scv.getTransport() != null, tracked)) {
-                    workerIdle.add(scv);
+                if (isOrphanIdleWorker(u.exists(), u.isIdle(), u.getTransport() != null, tracked)) {
+                    workerIdle.add(u);
                 }
             }
         }
@@ -639,7 +630,7 @@ public class GameState {
             Area mainRegion = BLs.get(0).getArea();
             // Small custom maps with <2 bases or where the 2nd base is an enemy start location have no true natural
             boolean secondIsEnemyStart = BLs.size() >= 2
-                    && (BLs.get(1).isStartingLocation() || bw.getBWMap().getStartPositions().contains(BLs.get(1).getLocation()));
+                    && (BLs.get(1).isStartingLocation() || bw.getStartLocations().contains(BLs.get(1).getLocation()));
             if (BLs.size() < 2 || secondIsEnemyStart) {
                 naturalArea = null;
                 naturalChoke = null;
@@ -675,17 +666,17 @@ public class GameState {
                 return;
             }
             // Find area that shares the choke we need to defend
-            if (bw.getBWMap().mapHash().compareTo("33527b4ce7662f83485575c4b1fcad5d737dfcf1") == 0 &&
+            if (bw.mapHash().compareTo("33527b4ce7662f83485575c4b1fcad5d737dfcf1") == 0 &&
                     BLs.get(0).getLocation().equals(new TilePosition(8, 9))) { // Luna special start location
                 naturalChoke = mainChoke;
                 mainChoke = BLs.get(0).getArea().getChokePoints().get(0);
-            } else if (bw.getBWMap().mapHash().compareTo("8000dc6116e405ab878c14bb0f0cde8efa4d640c") == 0 &&
+            } else if (bw.mapHash().compareTo("8000dc6116e405ab878c14bb0f0cde8efa4d640c") == 0 &&
                     (BLs.get(0).getLocation().equals(new TilePosition(117, 51)) ||
                             BLs.get(0).getLocation().equals(new TilePosition(43, 118)))) { // Alchemist special start location
                 naturalChoke = mainChoke;
                 double distMax = Double.MAX_VALUE;
                 for (ChokePoint p : BLs.get(0).getArea().getChokePoints()) {
-                    double dist = p.getCenter().toPosition().getDistance(naturalChoke.getCenter().toPosition());
+                    double dist = p.getCenter().toPosition().getApproxDistance(naturalChoke.getCenter().toPosition());
                     if (dist < distMax) {
                         mainChoke = p;
                         distMax = dist;
@@ -694,20 +685,20 @@ public class GameState {
                 if (BLs.get(0).getLocation().equals(new TilePosition(117, 51))) {
                     distMax = Double.MIN_VALUE;
                     for (ChokePoint p : BLs.get(1).getArea().getChokePoints()) {
-                        double dist = p.getCenter().toPosition().getDistance(mainChoke.getCenter().toPosition());
+                        double dist = p.getCenter().toPosition().getApproxDistance(mainChoke.getCenter().toPosition());
                         if (dist > distMax) {
                             naturalChoke = p;
                             distMax = dist;
                         }
                     }
                 }
-            } else if (bw.getBWMap().mapHash().compareTo("aab66dbf9c85f85c47c219277e1e36181fe5f9fc") != 0) {
+            } else if (bw.mapHash().compareTo("aab66dbf9c85f85c47c219277e1e36181fe5f9fc") != 0) {
                 distBest = Double.MAX_VALUE;
                 Area second = null;
                 for (Area a : naturalArea.getAccessibleNeighbors()) {
                     if (a.getTop().equals(mainRegion.getTop())) continue;
                     WalkPosition center = a.getTop();
-                    double dist = center.toPosition().getDistance(bwem.getMap().getData().getMapData().getCenter());
+                    double dist = center.toPosition().getApproxDistance(bwem.getMap().getData().getMapData().getCenter());
                     if (dist < distBest) {
                         second = a;
                         distBest = dist;
@@ -719,7 +710,7 @@ public class GameState {
                     if (mainChoke != null && choke.getCenter().equals(mainChoke.getCenter())) continue;
                     if (choke.isBlocked() || choke.getGeometry().size() <= 3) continue;
                     if (choke.getAreas().getFirst() != second && choke.getAreas().getSecond() != second) continue;
-                    double dist = choke.getCenter().toPosition().getDistance(self.getStartLocation().toPosition());
+                    double dist = choke.getCenter().toPosition().getApproxDistance(self.getStartLocation().toPosition());
                     if (dist < distBest) {
                         naturalChoke = choke;
                         distBest = dist;
@@ -730,7 +721,7 @@ public class GameState {
                 for (ChokePoint choke : naturalArea.getChokePoints()) {
                     if (choke.getCenter().equals(mainChoke.getCenter())) continue;
                     if (choke.isBlocked() || choke.getGeometry().size() <= 3) continue;
-                    double dist = choke.getCenter().toPosition().getDistance(self.getStartLocation().toPosition());
+                    double dist = choke.getCenter().toPosition().getApproxDistance(self.getStartLocation().toPosition());
                     if (dist < distBest) {
                         naturalChoke = choke;
                         distBest = dist;
@@ -760,7 +751,7 @@ public class GameState {
         else {
             for (UnitInfo u : units) {
                 count++;
-                if (u.unit instanceof SiegeTank || u.unit instanceof Vulture || u.unit instanceof Wraith || u.unit instanceof ScienceVessel)
+                if (Util.isSiegeTank(u.unitType) || u.unitType == UnitType.Terran_Vulture || u.unitType == UnitType.Terran_Wraith || u.unitType == UnitType.Terran_Science_Vessel)
                     count++;
             }
         }
@@ -771,11 +762,11 @@ public class GameState {
         for (MutablePair<UnitType, TilePosition> w : eco.workerBuild.values()) {
             if (w.first == UnitType.Terran_Supply_Depot) return true;
         }
-        for (Building w : eco.workerTask.values()) {
-            if (w instanceof SupplyDepot) return true;
+        for (Unit w : eco.workerTask.values()) {
+            if (w.getType() == UnitType.Terran_Supply_Depot) return true;
         }
-        for (Building w : tech.buildingLot) {
-            if (w instanceof SupplyDepot) return true;
+        for (Unit w : tech.buildingLot) {
+            if (w.getType() == UnitType.Terran_Supply_Depot) return true;
         }
         return false;
     }
@@ -824,8 +815,8 @@ public class GameState {
     }
 
     void mineralLocking() {
-        for (Entry<Worker, MineralPatch> u : eco.workerMining.entrySet()) {
-            Worker w = u.getKey();
+        for (Entry<Unit, Unit> u : eco.workerMining.entrySet()) {
+            Unit w = u.getKey();
             int sinceCmd = w != null ? frameCount - w.getLastCommandFrame() : 0;
             if (w == null || !w.exists() || sinceCmd < 8) continue;
             if (w.equals(chosenScout) || eco.workerBuild.containsKey(w) || eco.workerTask.containsKey(w)
@@ -847,8 +838,8 @@ public class GameState {
             if (w.isCarryingMinerals()) continue;
             // Mining or waiting at its own patch: the target is empty but the order target is right
             if (u.getValue().equals(w.getOrderTarget())) continue;
-            if (w.getTargetUnit() == null && !Order.MoveToMinerals.equals(w.getOrder())
-                    || w.getTargetUnit() != null && !w.getTargetUnit().equals(u.getValue())
+            if (w.getTarget() == null && !Order.MoveToMinerals.equals(w.getOrder())
+                    || w.getTarget() != null && !w.getTarget().equals(u.getValue())
                     && w.getOrder() == Order.MoveToMinerals)
                 w.gather(u.getValue());
         }
@@ -866,7 +857,7 @@ public class GameState {
         }
         if (tasked) {
             for (Unit u : eco.workerTask.values()) {
-                if (!(u instanceof CommandCenter)) continue;
+                if (u.getType() != UnitType.Terran_Command_Center) continue;
                 double distance_aux = Util.broodWarDistance(u.getPosition(), position);
                 if (distance_aux > 0.0 && (chosen == null || distance_aux < distance)) {
                     chosen = u;
@@ -895,7 +886,7 @@ public class GameState {
                         TilePosition up = new TilePosition(startTile.getX() + ii, startTile.getY() - bType.tileHeight() - dist);
                         sides.add(up);
                     }
-                    if (startTile.getY() + type.tileHeight() + dist < bw.getBWMap().mapHeight()) {
+                    if (startTile.getY() + type.tileHeight() + dist < bw.mapHeight()) {
                         TilePosition down = new TilePosition(startTile.getX() + ii, startTile.getY() + type.tileHeight() + dist);
                         sides.add(down);
                     }
@@ -903,7 +894,7 @@ public class GameState {
                         TilePosition left = new TilePosition(startTile.getX() - type.tileWidth() - dist, startTile.getY() + jj);
                         sides.add(left);
                     }
-                    if (startTile.getX() + type.tileWidth() + dist < bw.getBWMap().mapWidth()) {
+                    if (startTile.getX() + type.tileWidth() + dist < bw.mapWidth()) {
                         TilePosition right = new TilePosition(startTile.getX() + type.tileWidth() + dist, startTile.getY() + jj);
                         sides.add(right);
                     }
@@ -936,7 +927,7 @@ public class GameState {
                         TilePosition up = new TilePosition(startTile.getX() + ii, startTile.getY() - ccType.tileHeight() - dist);
                         sides.add(up);
                     }
-                    if (startTile.getY() + ccType.tileHeight() + dist < bw.getBWMap().mapHeight()) {
+                    if (startTile.getY() + ccType.tileHeight() + dist < bw.mapHeight()) {
                         TilePosition down = new TilePosition(startTile.getX() + ii, startTile.getY() + ccType.tileHeight() + dist);
                         sides.add(down);
                     }
@@ -944,7 +935,7 @@ public class GameState {
                         TilePosition left = new TilePosition(startTile.getX() - ccType.tileWidth() - dist, startTile.getY() + jj);
                         sides.add(left);
                     }
-                    if (startTile.getX() + ccType.tileWidth() + dist < bw.getBWMap().mapWidth()) {
+                    if (startTile.getX() + ccType.tileWidth() + dist < bw.mapWidth()) {
                         TilePosition right = new TilePosition(startTile.getX() + ccType.tileWidth() + dist, startTile.getY() + jj);
                         sides.add(right);
                     }
@@ -1024,10 +1015,10 @@ public class GameState {
         }
         Position rallyPos = !tech.MBs.isEmpty()
                 ? tech.MBs.iterator().next().getPosition()
-                : new TilePosition(bw.getBWMap().mapWidth() / 2, bw.getBWMap().mapHeight() / 2).toPosition();
+                : new TilePosition(bw.mapWidth() / 2, bw.mapHeight() / 2).toPosition();
         List<Unit> aux = new ArrayList<>();
         int count = eco.workerMining.size();
-        for (Entry<Worker, MineralPatch> scv : eco.workerMining.entrySet()) {
+        for (Entry<Unit, Unit> scv : eco.workerMining.entrySet()) {
             if (count <= eco.workerCountToSustain) break;
             if (!scv.getKey().isCarryingMinerals()) {
                 scv.getKey().move(rallyPos);
@@ -1105,7 +1096,7 @@ public class GameState {
 
         int tankCount = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
         // On custom test scenarios (or if a Barracks is already flying with Tanks), attach FloatingBarracksAgent directly
-        for (Barracks b : tech.MBs) {
+        for (Unit b : tech.MBs) {
             if (b == null || !b.exists()) continue;
             if (b.isFlying() && tankCount > 0) {
                 mil.agents.put(b, new FloatingBarracksAgent(b));
@@ -1123,7 +1114,7 @@ public class GameState {
         int completedFactories = (int) tech.Fs.stream().filter(f -> f != null && f.exists() && f.isCompleted()).count();
         int marineCount = Util.countUnitTypeSelf(UnitType.Terran_Marine);
 
-        for (Barracks b : tech.MBs) {
+        for (Unit b : tech.MBs) {
             if (b == null || !b.exists()) continue;
             FloatingBarracksTactics.LiftContext ctx = new FloatingBarracksTactics.LiftContext();
             ctx.stratName = getStrat().name;
@@ -1145,7 +1136,7 @@ public class GameState {
         }
     }
 
-    private boolean isBarracksPartOfWall(Barracks b) {
+    private boolean isBarracksPartOfWall(Unit b) {
         if (b == null || !b.exists()) return false;
         TilePosition tp = b.getTilePosition();
         for (ecgberht.bweb.Wall w : ecgberht.bweb.Wall.Walls.getWalls()) {
@@ -1192,7 +1183,7 @@ public class GameState {
             }
         }
         if (candidates.size() < 3) return;
-        candidates.sort(Comparator.comparingDouble(v -> v.unit.getPosition().getDistance(shipPos)));
+        candidates.sort(Comparator.comparingDouble(v -> v.unit.getPosition().getApproxDistance(shipPos)));
 
         Set<VultureAgent> selected = new HashSet<>();
         for (int i = 0; i < Math.min(4, candidates.size()); i++) {
@@ -1222,7 +1213,7 @@ public class GameState {
         if (enemyMainBase != null && !confirmed.contains(enemyMainBase)) {
             int workers = countKnownEnemyWorkersNear(enemyMainBase.getCenter(), 380);
             int buildings = countKnownEnemyBuildingsNear(enemyMainBase.getCenter(), 380);
-            boolean depotTileExploredEmpty = bw != null && bw.getBWMap().isExplored(enemyMainBase.getLocation())
+            boolean depotTileExploredEmpty = bw != null && bw.isExplored(enemyMainBase.getLocation())
                     && workers == 0 && buildings == 0;
             if (!depotTileExploredEmpty) {
                 confirmed.add(enemyMainBase);
@@ -1242,7 +1233,7 @@ public class GameState {
         int count = 0;
         for (UnitInfo e : unitStorage.getEnemyUnits().values()) {
             if (e != null && e.lastPosition != null && e.lastPositionValid && e.unitType.isWorker()
-                    && e.lastPosition.getDistance(center) <= radius) {
+                    && e.lastPosition.getApproxDistance(center) <= radius) {
                 count++;
             }
         }
@@ -1253,7 +1244,7 @@ public class GameState {
         int count = 0;
         for (UnitInfo e : unitStorage.getEnemyUnits().values()) {
             if (e != null && e.lastPosition != null && e.lastPositionValid && e.unitType.isBuilding()
-                    && e.lastPosition.getDistance(center) <= radius) {
+                    && e.lastPosition.getApproxDistance(center) <= radius) {
                 count++;
             }
         }
@@ -1278,13 +1269,13 @@ public class GameState {
             boolean confirmedOccupied = VultureDropTactics.isOccupiedEnemyDropBase(inBaseMgr, workersNear, buildingsNear);
             if (!confirmedOccupied && !b.equals(enemyMainBase)) continue;
             for (Position pt : threatMap.getMineralLineRaidPoints(b)) {
-                if (pt == null || !bw.getBWMap().isValidPosition(pt)
-                        || !bw.getBWMap().isWalkable(pt.toWalkPosition())) continue;
+                if (pt == null || !pt.isValid(bw)
+                        || !bw.isWalkable(pt.toWalkPosition())) continue;
                 double airThreat = threatMap.getAirThreatAtPos(pt);
                 double staticThreat = threatMap.getStaticGroundThreatAtPos(pt);
                 landings.add(new MutablePair<>(pt, VultureDropTactics.scoreDropBase(
                         workersNear, confirmedOccupied || b.equals(enemyMainBase),
-                        airThreat, staticThreat, 0.0, shipPos.getDistance(pt))));
+                        airThreat, staticThreat, 0.0, shipPos.getApproxDistance(pt))));
             }
         }
         return VultureDropTactics.chooseLanding(landings, pt -> {
@@ -1431,12 +1422,12 @@ public class GameState {
         if (minerals.isEmpty()) return;
         boolean hardStuck = false;
         while (numWorkersToTransfer != 0 && !hardStuck) {
-            Set<Entry<MineralPatch, Integer>> natPatches = eco.mineralsAssigned.entrySet().stream()
+            Set<Entry<Unit, Integer>> natPatches = eco.mineralsAssigned.entrySet().stream()
                     .filter(m -> minerals.contains(m.getKey())).collect(Collectors.toSet());
             if (natPatches.isEmpty()) break;
-            MineralPatch chosenMineral = Collections.min(natPatches, Entry.comparingByValue()).getKey();
+            Unit chosenMineral = Collections.min(natPatches, Entry.comparingByValue()).getKey();
             if (chosenMineral == null) break;
-            Worker chosen = null;
+            Unit chosen = null;
             if (!workerIdle.isEmpty()) {
                 chosen = workerIdle.iterator().next();
                 eco.mineralsAssigned.put(chosenMineral, eco.mineralsAssigned.get(chosenMineral) + 1);
@@ -1446,8 +1437,8 @@ public class GameState {
                 numWorkersToTransfer--;
                 continue;
             }
-            MineralPatch oldPatch = null;
-            for (Entry<Worker, MineralPatch> w : eco.workerMining.entrySet()) {
+            Unit oldPatch = null;
+            for (Entry<Unit, Unit> w : eco.workerMining.entrySet()) {
                 if (minerals.contains(w.getValue())) continue;
                 chosen = w.getKey();
                 oldPatch = w.getValue();
@@ -1597,7 +1588,7 @@ public class GameState {
                 Position attackPos;
                 if (isRaidSquad) {
                     attackPos = Util.chooseAttackPosition(u.getSquadCenter(), false, u.canShootUp(), true, mainAttackPos);
-                    if (attackPos != null && attackPos.getDistance(mainAttackPos) > 512.0) {
+                    if (attackPos != null && attackPos.getApproxDistance(mainAttackPos) > 512.0) {
                         raidDispatched = true;
                     }
                 } else {
@@ -1611,7 +1602,7 @@ public class GameState {
                         firstTerranCheese = true;
                         Util.sendText("Get ready for the show!");
                     }
-                    if (getGame().getBWMap().isValidPosition(attackPos)) {
+                    if (attackPos.isValid(getGame())) {
                         u.giveAttackOrder(attackPos);
                         u.setStatus(nextStatusAfterAttackOrder(u.status), frameCount);
                     } else if (enemyMainBase != null) {
@@ -1641,9 +1632,9 @@ public class GameState {
                 if (b == null || b.getArea() == null) continue;
                 if (b.getArea().equals(uArea)) return false;
             }
-            return (mainChoke == null || mainChoke.getCenter().toPosition().getDistance(u.getSquadCenter()) >= 500) &&
+            return (mainChoke == null || mainChoke.getCenter().toPosition().getApproxDistance(u.getSquadCenter()) >= 500) &&
                     (naturalArea == null || !naturalArea.equals(uArea)) &&
-                    (naturalChoke == null || naturalChoke.getCenter().toPosition().getDistance(u.getSquadCenter()) >= 500);
+                    (naturalChoke == null || naturalChoke.getCenter().toPosition().getApproxDistance(u.getSquadCenter()) >= 500);
         } catch (Exception e) {
             System.err.println("checkItWasAttacking Exception");
             e.printStackTrace();
@@ -1703,9 +1694,9 @@ public class GameState {
     }
 
     private int getFramesToFinish(TilePosition tile, UnitType type) {
-        for (PlayerUnit u : bw.getUnits(self)) {
+        for (Unit u : self.getUnits()) {
             if (u.getType() != type || !u.getTilePosition().equals(tile)) continue;
-            return u.isCompleted() ? 0 : ((Building) u).getRemainingBuildTime();
+            return u.isCompleted() ? 0 : u.getRemainingBuildTime();
         }
         return type.buildTime();
     }
@@ -1749,7 +1740,7 @@ public class GameState {
         snap.completedStarports = tech.Ps.size();
 
         int free = 0;
-        for (Entry<VespeneGeyser, Boolean> entry : vespeneGeysers.entrySet()) {
+        for (Entry<Unit, Boolean> entry : vespeneGeysers.entrySet()) {
             if (!Boolean.TRUE.equals(entry.getValue())) free++;
         }
         snap.freeGeysers = free;
@@ -1768,13 +1759,13 @@ public class GameState {
                 for (UnitInfo e : unitStorage.getEnemyUnits().values()) {
                     if (e == null || !e.lastPositionValid || e.lastPosition == null || e.unitType == null) continue;
                     if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
-                    if (!e.unitType.isBuilding() && !(e.unit instanceof Attacker)) continue;
+                    if (!e.unitType.isBuilding() && !Util.isAttacker(e.unitType)) continue;
                     if (frameCount - e.lastVisibleFrame > 24 * 15) continue;
-                    Area eArea = e.lastTileposition != null && getGame() != null && getGame().getBWMap() != null
-                            && getGame().getBWMap().isValidPosition(e.lastTileposition)
+                    Area eArea = e.lastTileposition != null && getGame() != null && getGame() != null
+                            && e.lastTileposition.isValid(getGame())
                             ? bwem.getMap().getArea(e.lastTileposition) : null;
                     if (naturalArea.equals(eArea)
-                            || (natBase != null && e.lastPosition.getDistance(natBase.getCenter()) <= 384)) {
+                            || (natBase != null && e.lastPosition.getApproxDistance(natBase.getCenter()) <= 384)) {
                         natThreatened = true;
                         break;
                     }
@@ -1789,17 +1780,17 @@ public class GameState {
         return snap;
     }
 
-    MutablePair<MineralPatch, MineralPatch> getMineralWalkPatchesFortress(Base b) {
+    MutablePair<Unit, Unit> getMineralWalkPatchesFortress(Base b) {
         List<Mineral> minerals = new ArrayList<>(b.getArea().getMinerals());
         minerals = minerals.stream().sorted(Comparator.comparing(u -> u.getUnit().getDistance(b.getLocation().toPosition()))).collect(Collectors.toList());
-        MineralPatch closer = (MineralPatch) minerals.get(minerals.size() - 1).getUnit();
-        MineralPatch farther = (MineralPatch) minerals.get(minerals.size() - 2).getUnit();
+        Unit closer = minerals.get(minerals.size() - 1).getUnit();
+        Unit farther = minerals.get(minerals.size() - 2).getUnit();
         if (b.getLocation().equals(new TilePosition(7, 118))) return new MutablePair<>(closer, farther);
-        Area centerArea = bwem.getMap().getArea(new TilePosition(bw.getBWMap().mapWidth() / 2, bw.getBWMap().mapHeight() / 2));
+        Area centerArea = bwem.getMap().getArea(new TilePosition(bw.mapWidth() / 2, bw.mapHeight() / 2));
         if (centerArea != null) {
             List<Mineral> centerMinerals = new ArrayList<>(centerArea.getMinerals());
             centerMinerals = centerMinerals.stream().sorted(Comparator.comparing(u -> u.getUnit().getDistance(b.getLocation().toPosition()))).collect(Collectors.toList());
-            farther = (MineralPatch) centerMinerals.get(0).getUnit();
+            farther = centerMinerals.get(0).getUnit();
         }
         return new MutablePair<>(farther, closer);
     }
@@ -1861,8 +1852,8 @@ public class GameState {
     }
 
     void cancelDyingThings() { // TODO test
-        List<SCV> toRemove = new ArrayList<>();
-        for (Entry<SCV, Building> b : eco.workerTask.entrySet()) {
+        List<Unit> toRemove = new ArrayList<>();
+        for (Entry<Unit, Unit> b : eco.workerTask.entrySet()) {
             if (b.getValue().isCompleted()) continue; // Is this even needed??
             if (b.getValue().isUnderAttack() && b.getValue().getHitPoints() <= 30) {
                 b.getKey().haltConstruction();
@@ -1870,13 +1861,13 @@ public class GameState {
                 toRemove.add(b.getKey());
             }
         }
-        for (SCV s : toRemove) {
+        for (Unit s : toRemove) {
             workerIdle.add(s);
             eco.workerTask.remove(s);
         }
         lastCancelCommandFrame.entrySet().removeIf(e -> frameCount - e.getValue() > 24 * 10);
-        for (Building b : tech.buildingLot) {
-            int localLast = lastCancelCommandFrame.getOrDefault(b.getId(), -1000);
+        for (Unit b : tech.buildingLot) {
+            int localLast = lastCancelCommandFrame.getOrDefault(b.getID(), -1000);
             if (shouldIssueCancelConstruction(
                     b.isCompleted(), b.isUnderAttack(), b.getHitPoints(),
                     frameCount, localLast, b.getLastCommandFrame())) {
@@ -1895,7 +1886,7 @@ public class GameState {
                         Ecgberht.transition();
                     }
                 }
-                lastCancelCommandFrame.put(b.getId(), frameCount);
+                lastCancelCommandFrame.put(b.getID(), frameCount);
                 b.cancelConstruction();
             }
         }
@@ -1903,15 +1894,15 @@ public class GameState {
     }
 
     private void cancelDyingAddons() {
-        for (PlayerUnit u : bw.getUnits(self)) {
-            if (!(u instanceof ExtendibleByAddon) || !((ExtendibleByAddon) u).isBuildingAddon()) continue;
-            Addon addon = ((ExtendibleByAddon) u).getAddon();
+        for (Unit u : self.getUnits()) {
+            if (!u.getType().canBuildAddon() || !Util.isBuildingAddon(u)) continue;
+            Unit addon = u.getAddon();
             if (addon == null) continue;
-            int localLast = lastCancelCommandFrame.getOrDefault(addon.getId(), -1000);
+            int localLast = lastCancelCommandFrame.getOrDefault(addon.getID(), -1000);
             if (shouldIssueCancelConstruction(addon.isCompleted(), addon.isUnderAttack(), addon.getHitPoints(),
                     ADDON_CANCEL_HP, frameCount, localLast, u.getLastCommandFrame())) {
-                lastCancelCommandFrame.put(addon.getId(), frameCount);
-                ((ExtendibleByAddon) u).cancelAddon();
+                lastCancelCommandFrame.put(addon.getID(), frameCount);
+                u.cancelAddon();
             }
         }
     }
@@ -2006,9 +1997,9 @@ public class GameState {
             }
             int activeTarget = getStrat().workerGas <= 0 ? 3 : getStrat().workerGas;
             if (getCash().second >= (enemyIsRushing ? RUSH_GAS_EVICT_MIN : GAS_EVICT_MIN)) {
-                Iterator<Entry<Worker, GasMiningFacility>> iterGas = eco.workerGas.entrySet().iterator();
+                Iterator<Entry<Unit, Unit>> iterGas = eco.workerGas.entrySet().iterator();
                 while (iterGas.hasNext()) {
-                    Entry<Worker, GasMiningFacility> w = iterGas.next();
+                    Entry<Unit, Unit> w = iterGas.next();
                     int assigned = eco.refineriesAssigned.getOrDefault(w.getValue(), 0);
                     if (!shouldEvictGasWorker(assigned, activeTarget, w.getKey().getOrder() == Order.HarvestGas)) {
                         continue;
@@ -2042,7 +2033,7 @@ public class GameState {
         boolean startAreaHasNeighbors = false;
         if (bwem != null && bwem.getMap() != null && self != null) {
             TilePosition startLoc = self.getStartLocation();
-            if (startLoc != null && (bw == null || bw.getBWMap() == null || bw.getBWMap().isValidPosition(startLoc))) {
+            if (startLoc != null && (bw == null || bw == null || startLoc.isValid(bw))) {
                 Area startArea = bwem.getMap().getArea(startLoc);
                 if (startArea != null && startArea.getAccessibleNeighbors() != null) {
                     startAreaHasNeighbors = !startArea.getAccessibleNeighbors().isEmpty();
@@ -2068,12 +2059,12 @@ public class GameState {
                 if (e == null || !e.lastPositionValid || e.lastPosition == null || e.unitType == null) continue;
                 if (e.unitType.isWorker()) continue;
                 if (!e.unitType.isBuilding() && !e.unitType.canAttack()) continue;
-                if (center != null && e.lastPosition.getDistance(center) <= 384.0) return false;
+                if (center != null && e.lastPosition.getApproxDistance(center) <= 384.0) return false;
                 if (islandArea != null && bwem != null && bwem.getMap() != null) {
                     TilePosition eTile = e.visible && e.tileposition != null
                             ? e.tileposition
                             : (e.lastTileposition != null ? e.lastTileposition : e.lastPosition.toTilePosition());
-                    if (eTile != null && bw != null && bw.getBWMap() != null && bw.getBWMap().isValidPosition(eTile)) {
+                    if (eTile != null && bw != null && bw != null && eTile.isValid(bw)) {
                         Area eArea = bwem.getMap().getArea(eTile);
                         if (islandArea.equals(eArea)) return false;
                     }
@@ -2084,7 +2075,7 @@ public class GameState {
     }
 
     public boolean hasSafeUntakenLandBase() {
-        if (BLs == null || BLs.isEmpty() || self == null || bw == null || bw.getBWMap() == null) {
+        if (BLs == null || BLs.isEmpty() || self == null || bw == null || bw == null) {
             return false;
         }
         TilePosition main = mainCC != null ? mainCC.second.getTilePosition() : self.getStartLocation();
@@ -2095,8 +2086,8 @@ public class GameState {
             }
             if (!Util.isConnected(b.getLocation(), main)) continue;
             boolean isNatBase = naturalArea != null && naturalArea.equals(b.getArea());
-            boolean isVisible = bw.getBWMap().isVisible(b.getLocation());
-            boolean isBuildable = !isVisible || bw.getBWMap().isBuildable(b.getLocation(), true);
+            boolean isVisible = bw.isVisible(b.getLocation());
+            boolean isBuildable = !isVisible || bw.isBuildable(b.getLocation(), true);
             boolean hasEnemyBuildingOnSite = isNatBase && !isBuildable
                     && ecgberht.BehaviourTrees.Build.ChoosePosition.hasEnemyBuildingOnBaseFootprint(this, b.getLocation());
             boolean recentlyDestroyed = isNatBase
@@ -2111,7 +2102,7 @@ public class GameState {
                 for (UnitInfo ui : unitStorage.getEnemyUnits().values()) {
                     if (ui == null || ui.unitType == null || !ui.lastPositionValid) continue;
                     TilePosition uTile = ui.visible && ui.tileposition != null ? ui.tileposition : ui.lastTileposition;
-                    if (uTile == null || !bw.getBWMap().isValidPosition(uTile)) continue;
+                    if (uTile == null || !uTile.isValid(bw)) continue;
                     Area uArea = bwem.getMap().getArea(uTile);
                     if (uArea == null || !uArea.equals(b.getArea())) continue;
                     boolean isEnemyBuilding = ui.unitType.isBuilding();
@@ -2136,44 +2127,43 @@ public class GameState {
         for (MutablePair<UnitType, TilePosition> w : eco.workerBuild.values()) {
             if (w.first == UnitType.Terran_Command_Center && loc.equals(w.second)) return true;
         }
-        for (Building b : eco.workerTask.values()) {
-            if (b instanceof CommandCenter && b.exists() && loc.equals(b.getTilePosition())) return true;
+        for (Unit b : eco.workerTask.values()) {
+            if (b.getType() == UnitType.Terran_Command_Center && b.exists() && loc.equals(b.getTilePosition())) return true;
         }
-        for (Building b : tech.buildingLot) {
-            if (b instanceof CommandCenter && b.exists() && loc.equals(b.getTilePosition())) return true;
+        for (Unit b : tech.buildingLot) {
+            if (b.getType() == UnitType.Terran_Command_Center && b.exists() && loc.equals(b.getTilePosition())) return true;
         }
         return false;
     }
 
-    boolean isWorkerOnIsland(Worker w, Base island) {
+    boolean isWorkerOnIsland(Unit w, Base island) {
         if (w == null || !w.exists() || w.getTransport() != null || island == null) return false;
         if (island.getArea() != null && bwem != null && bwem.getMap() != null
-                && bw != null && bw.getBWMap() != null) {
+                && bw != null && bw != null) {
             TilePosition wTile = w.getTilePosition();
-            if (wTile != null && bw.getBWMap().isValidPosition(wTile)) {
+            if (wTile != null && wTile.isValid(bw)) {
                 Area wArea = bwem.getMap().getArea(wTile);
                 if (wArea == null) wArea = bwem.getMap().getNearestArea(wTile);
                 if (island.getArea().equals(wArea)) return true;
             }
         }
         return island.getCenter() != null && w.getPosition() != null
-                && w.getPosition().getDistance(island.getCenter()) <= 384.0;
+                && w.getPosition().getApproxDistance(island.getCenter()) <= 384.0;
     }
 
-    public Worker findAvailableWorkerOnIsland(Base island) {
+    public Unit findAvailableWorkerOnIsland(Base island) {
         if (island == null) return null;
-        for (Worker w : workerIdle) {
+        for (Unit w : workerIdle) {
             if (isWorkerOnIsland(w, island)) return w;
         }
         if (bw == null || self == null) return null;
-        for (Unit u : bw.getUnits(self)) {
-            if (!(u instanceof SCV) || !u.exists()) continue;
-            SCV scv = (SCV) u;
-            if (eco.workerBuild.containsKey(scv) || eco.workerTask.containsKey(scv)
-                    || eco.workerMining.containsKey(scv) || eco.workerGas.containsKey(scv)
-                    || eco.repairerTask.containsKey(scv) || eco.workerDefenders.containsKey(scv)) continue;
-            if (scv.equals(chosenScout) || scv.equals(chosenWorkerDrop)) continue;
-            if (isWorkerOnIsland(scv, island)) return scv;
+        for (Unit u : self.getUnits()) {
+            if (u.getType() != UnitType.Terran_SCV || !u.exists()) continue;
+            if (eco.workerBuild.containsKey(u) || eco.workerTask.containsKey(u)
+                    || eco.workerMining.containsKey(u) || eco.workerGas.containsKey(u)
+                    || eco.repairerTask.containsKey(u) || eco.workerDefenders.containsKey(u)) continue;
+            if (u.equals(chosenScout) || u.equals(chosenWorkerDrop)) continue;
+            if (isWorkerOnIsland(u, island)) return u;
         }
         return null;
     }
@@ -2181,9 +2171,9 @@ public class GameState {
     public int countWorkersOnIsland(Base island) {
         if (island == null || bw == null || self == null) return 0;
         int count = 0;
-        for (Unit u : bw.getUnits(self)) {
-            if (!(u instanceof SCV)) continue;
-            if (isWorkerOnIsland((SCV) u, island)) count++;
+        for (Unit u : self.getUnits()) {
+            if (u.getType() != UnitType.Terran_SCV) continue;
+            if (isWorkerOnIsland(u, island)) count++;
         }
         return count;
     }
@@ -2193,14 +2183,14 @@ public class GameState {
     }
 
     public void initMineralWalkPatches() {
-        List<MineralPatch> mineralPatches = getGame().getMineralPatches();
+        List<Unit> mineralPatches = getGame().getMinerals();
         List<Unit> randomEggs = new ArrayList<>();
         for (Unit u : getGame().getAllUnits()) {
             if (u.getType() == UnitType.Zerg_Egg) randomEggs.add(u);
         }
         for (StaticBuilding u : bwem.getMap().getNeutralData().getStaticBuildings()) {
-            if (u.getUnit() instanceof Assimilator) {
-                mineralPatches.sort(Comparator.comparingInt((MineralPatch o) -> o.getDistance(u.getUnit())));
+            if (u.getUnit().getType() == UnitType.Protoss_Assimilator) {
+                mineralPatches.sort(Comparator.comparingInt((Unit o) -> o.getDistance(u.getUnit())));
                 walkingMinerals.add(mineralPatches.get(0));
                 walkingMinerals.add(mineralPatches.get(1));
                 randomEggs.sort(Comparator.comparingInt((Unit o) -> o.getDistance(u.getUnit())));

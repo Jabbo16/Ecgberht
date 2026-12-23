@@ -1,5 +1,7 @@
 package ecgberht.Util;
 
+import bwapi.Order;
+import bwapi.UnitType;
 import ecgberht.Util.UtilMicro.CommandKind;
 import org.junit.jupiter.api.Test;
 
@@ -66,10 +68,10 @@ public class UtilMicroTest {
                 false, false, 0, 0, 14, 84));
 
         // Idle Medics hold Order.Medic -> treated as already stopped (stops 160+ Stop spam/Medic)
-        assertTrue(UtilMicro.isAlreadyStoppedOrder(org.openbw.bwapi4j.type.Order.Stop));
-        assertTrue(UtilMicro.isAlreadyStoppedOrder(org.openbw.bwapi4j.type.Order.PlayerGuard));
-        assertTrue(UtilMicro.isAlreadyStoppedOrder(org.openbw.bwapi4j.type.Order.Medic));
-        assertFalse(UtilMicro.isAlreadyStoppedOrder(org.openbw.bwapi4j.type.Order.Move));
+        assertTrue(UtilMicro.isAlreadyStoppedOrder(Order.Stop));
+        assertTrue(UtilMicro.isAlreadyStoppedOrder(Order.PlayerGuard));
+        assertTrue(UtilMicro.isAlreadyStoppedOrder(Order.Medic));
+        assertFalse(UtilMicro.isAlreadyStoppedOrder(Order.Move));
     }
 
     @Test
@@ -140,10 +142,10 @@ public class UtilMicroTest {
 
     @Test
     void cruiseOvershoot_projectsShortMovesBeyondHaltingDistanceAndClampsToMapBounds() {
-        assertEquals(288, UtilMicro.getMinCruiseOvershootPx(org.openbw.bwapi4j.type.UnitType.Terran_Dropship));
-        assertEquals(256, UtilMicro.getMinCruiseOvershootPx(org.openbw.bwapi4j.type.UnitType.Terran_Wraith));
-        assertEquals(112, UtilMicro.getMinCruiseOvershootPx(org.openbw.bwapi4j.type.UnitType.Terran_Vulture));
-        assertEquals(0, UtilMicro.getMinCruiseOvershootPx(org.openbw.bwapi4j.type.UnitType.Terran_Marine));
+        assertEquals(288, UtilMicro.getMinCruiseOvershootPx(UnitType.Terran_Dropship));
+        assertEquals(256, UtilMicro.getMinCruiseOvershootPx(UnitType.Terran_Wraith));
+        assertEquals(112, UtilMicro.getMinCruiseOvershootPx(UnitType.Terran_Vulture));
+        assertEquals(0, UtilMicro.getMinCruiseOvershootPx(UnitType.Terran_Marine));
 
         // Short 100px horizontal move for Wraith -> projected to 256px
         int[] proj = UtilMicro.computeOvershootPosition(500, 500, 600, 500, 256, 4096, 4096, 24);

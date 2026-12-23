@@ -3,7 +3,7 @@ package ecgberht.BehaviourTrees.Training;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 public class CheckResourcesUnit extends BrainAction {
 

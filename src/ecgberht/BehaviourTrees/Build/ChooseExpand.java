@@ -10,14 +10,10 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainAction;
 import ecgberht.brain.BrainStatus;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Attacker;
-import org.openbw.bwapi4j.unit.Building;
-import org.openbw.bwapi4j.unit.CommandCenter;
-import org.openbw.bwapi4j.unit.SiegeTank;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.TechType;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseExpand extends BrainAction {
 
@@ -165,12 +161,12 @@ public class ChooseExpand extends BrainAction {
         for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
             if (e == null || e.lastPosition == null || e.unitType == null || !e.lastPositionValid) continue;
             if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
-            if (!e.unitType.isBuilding() && !(e.unit instanceof Attacker)) continue;
+            if (!e.unitType.isBuilding() && !Util.isAttacker(e.unitType)) continue;
             if (gameState.frameCount - e.lastVisibleFrame > 24 * 15) continue;
-            bwem.Area eArea = e.lastTileposition != null && gameState.getGame().getBWMap().isValidPosition(e.lastTileposition)
+            bwem.Area eArea = e.lastTileposition != null && e.lastTileposition.isValid(gameState.getGame())
                     ? gameState.bwem.getMap().getArea(e.lastTileposition) : null;
             if (gameState.naturalArea.equals(eArea)) return true;
-            if (natBase != null && e.lastPosition.getDistance(natBase.getCenter()) <= 384) return true;
+            if (natBase != null && e.lastPosition.getApproxDistance(natBase.getCenter()) <= 384) return true;
         }
         return false;
     }
@@ -186,8 +182,8 @@ public class ChooseExpand extends BrainAction {
             for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
                 if (w.first == UnitType.Terran_Command_Center) return BrainStatus.FAILURE;
             }
-            for (Building w : gameState.eco.workerTask.values()) {
-                if (w instanceof CommandCenter) return BrainStatus.FAILURE;
+            for (Unit w : gameState.eco.workerTask.values()) {
+                if (w.getType() == UnitType.Terran_Command_Center) return BrainStatus.FAILURE;
             }
             if (strat.equals("PlasmaWraithHell") && Util.countUnitTypeSelf(UnitType.Terran_Command_Center) > 2) {
                 return BrainStatus.FAILURE;
@@ -195,7 +191,7 @@ public class ChooseExpand extends BrainAction {
 
             MacroManager.MacroContext ctx = gameState.macro.buildContext(gameState);
             boolean hasTankOrBunker = !gameState.tech.DBs.isEmpty()
-                    || gameState.mil.myArmy.stream().anyMatch(u -> u.unit instanceof SiegeTank);
+                    || gameState.mil.myArmy.stream().anyMatch(u -> Util.isSiegeTank(u.unitType));
             boolean simLosing = gameState.sqManager != null
                     && gameState.sqManager.squads.values().stream().anyMatch(s -> s != null && s.status == ecgberht.Squad.Status.REGROUP);
             boolean natThreatened = isNaturalThreatened();
@@ -212,7 +208,7 @@ public class ChooseExpand extends BrainAction {
                     simLosing,
                     hasTankOrBunker);
 
-            boolean hasSiegeTank = gameState.mil.myArmy.stream().anyMatch(u -> u.unit instanceof SiegeTank);
+            boolean hasSiegeTank = gameState.mil.myArmy.stream().anyMatch(u -> Util.isSiegeTank(u.unitType));
             boolean hasResearchedSiege = gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode);
             if (shouldDelayFullMechExpandForSiege(
                     strat,

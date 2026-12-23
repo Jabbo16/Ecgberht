@@ -10,9 +10,9 @@ import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.Position;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.util.Map.Entry;
 import java.util.Set;
@@ -45,10 +45,10 @@ public class SendDefenders extends BrainAction {
 
     /** The attacked SCV defends itself, unless it has a task such as a building. */
     private void hitBack(UnitInfo invader) {
+        Unit attacked = invader.unit.getOrderTarget();
         if (gameState.frameCount - invader.lastAttackFrame >= CheckPerimeter.WORKER_ATTACK_MEMORY_FRAMES
-                || !(invader.unit.getOrderTarget() instanceof Worker)) return;
-        Worker attacked = (Worker) invader.unit.getOrderTarget();
-        MineralPatch mineral = gameState.eco.workerMining.remove(attacked);
+                || attacked == null || !attacked.getType().isWorker()) return;
+        Unit mineral = gameState.eco.workerMining.remove(attacked);
         if (mineral != null) {
             gameState.eco.mining--;
             gameState.eco.mineralsAssigned.computeIfPresent(mineral, (m, miners) -> miners - 1);
@@ -66,7 +66,7 @@ public class SendDefenders extends BrainAction {
             if (pos == null) continue;
             boolean covered = false;
             for (Unit t : gameState.tech.Ts) {
-                if (t instanceof Building && t.exists() && ((Building) t).isCompleted() && t.getPosition().getDistance(pos) <= 256.0) {
+                if (t.getType().isBuilding() && t.exists() && t.isCompleted() && t.getPosition().getApproxDistance(pos) <= 256.0) {
                     covered = true;
                     break;
                 }
@@ -94,7 +94,7 @@ public class SendDefenders extends BrainAction {
                 friends.addAll(s.members);
             boolean bunker = false;
             if (!gameState.tech.DBs.isEmpty()) {
-                for (Bunker b : gameState.tech.DBs.keySet()) {
+                for (Unit b : gameState.tech.DBs.keySet()) {
                     UnitInfo bUI = gameState.unitStorage.getAllyUnits().get(b);
                     if (bUI != null) friends.add(bUI);
                 }
@@ -123,9 +123,9 @@ public class SendDefenders extends BrainAction {
             int notFound = 0;
             if (!air_only && ((!battleWin.first || battleWin.second) || singleScoutWorker)) {
                 while (gameState.eco.workerDefenders.size() + notFound < defenders && !gameState.workerIdle.isEmpty()) {
-                    Worker closestWorker = null;
+                    Unit closestWorker = null;
                     Position chosen = gameState.mil.attackPosition;
-                    for (Worker u : gameState.workerIdle) {
+                    for (Unit u : gameState.workerIdle) {
                         if (u.getLastCommandFrame() == frame)
                             continue;
                         if ((closestWorker == null || u.getDistance(chosen) < closestWorker.getDistance(chosen))) {
@@ -141,9 +141,9 @@ public class SendDefenders extends BrainAction {
                 notFound = 0;
                 while (gameState.eco.workerDefenders.size() + notFound < defenders
                         && !gameState.eco.workerMining.isEmpty()) {
-                    Worker closestWorker = null;
+                    Unit closestWorker = null;
                     Position chosen = gameState.mil.attackPosition;
-                    for (Entry<Worker, MineralPatch> u : gameState.eco.workerMining.entrySet()) {
+                    for (Entry<Unit, Unit> u : gameState.eco.workerMining.entrySet()) {
                         if (u.getKey().getLastCommandFrame() == frame)
                             continue;
                         if ((closestWorker == null
@@ -153,7 +153,7 @@ public class SendDefenders extends BrainAction {
                     }
                     if (closestWorker != null) {
                         if (gameState.eco.workerMining.containsKey(closestWorker)) {
-                            MineralPatch mineral = gameState.eco.workerMining.get(closestWorker);
+                            Unit mineral = gameState.eco.workerMining.get(closestWorker);
                             gameState.eco.workerDefenders.put(closestWorker, null);
                             if (gameState.eco.mineralsAssigned.containsKey(mineral)) {
                                 gameState.eco.mining--;
@@ -165,7 +165,7 @@ public class SendDefenders extends BrainAction {
                     } else
                         notFound++;
                 }
-                for (Entry<Worker, Position> u : gameState.eco.workerDefenders.entrySet()) {
+                for (Entry<Unit, Position> u : gameState.eco.workerDefenders.entrySet()) {
                     if (frame - u.getKey().getLastCommandFrame() < 6)
                         continue;
                     if (gameState.mil.attackPosition != null) {
@@ -200,7 +200,7 @@ public class SendDefenders extends BrainAction {
                             } else {
                                 Position lastTargetPosition = u.getKey().getOrderTargetPosition();
                                 if (lastTargetPosition != null
-                                        && lastTargetPosition.getDistance(gameState.mil.attackPosition) <= 48)
+                                        && lastTargetPosition.getApproxDistance(gameState.mil.attackPosition) <= 48)
                                     continue;
                                 ecgberht.Util.UtilMicro.attack(u.getKey(), gameState.mil.attackPosition);
                             }
@@ -220,7 +220,7 @@ public class SendDefenders extends BrainAction {
                     for (Squad sq : gameState.sqManager.squads.values()) {
                         if (sq == null || sq.members.isEmpty()) continue;
                         Position sc = sq.getSquadCenter();
-                        double d = sc != null ? sc.getDistance(gameState.mil.attackPosition) : Double.MAX_VALUE;
+                        double d = sc != null ? sc.getApproxDistance(gameState.mil.attackPosition) : Double.MAX_VALUE;
                         if (d < closestDist) {
                             closestDist = d;
                             closestSquad = sq;
@@ -253,7 +253,7 @@ public class SendDefenders extends BrainAction {
                         // One worker does not call back the squads that fight far away
                         Position sc = sq.getSquadCenter();
                         if (sq.status != Status.DEFENSE && sc != null && gameState.mil.attackPosition != null
-                                && sc.getDistance(gameState.mil.attackPosition) > RECALL_RADIUS_PX) {
+                                && sc.getApproxDistance(gameState.mil.attackPosition) > RECALL_RADIUS_PX) {
                             continue;
                         }
                         sq.setStatus(Status.IDLE, gameState.frameCount);

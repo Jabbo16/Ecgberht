@@ -4,9 +4,10 @@ import ecgberht.Clustering.Cluster;
 import ecgberht.Simulation.SimInfo;
 import ecgberht.Util.SquadMovement;
 import ecgberht.Util.Util;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.unit.Bunker;
-import org.openbw.bwapi4j.unit.Marine;
+import bwapi.Order;
+import bwapi.Position;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -95,7 +96,7 @@ public class SquadManager {
         if (!shouldEjectScout(scout != null && Util.isInOurBases(scout), getGs().getStrat().proxy,
                 IntelligenceAgency.enemyIsRushing())) return null;
         return squads.values().stream().flatMap(s -> s.members.stream())
-                .filter(u -> u.unit instanceof Marine && ((Marine) u.unit).getTransport() == null && Util.isInOurBases(u)
+                .filter(u -> u.unitType == UnitType.Terran_Marine && u.unit.getTransport() == null && Util.isInOurBases(u)
                         && getGs().tech.DBs.values().stream().noneMatch(assigned -> assigned.contains(u)))
                 .min(Comparator.comparingDouble(u -> u.getDistance(scout))).orElse(null);
     }
@@ -109,10 +110,10 @@ public class SquadManager {
                     && ecgberht.Agents.VultureAgent.designatedScout.unit.exists()
                     && getGs().mil.agents.containsValue(ecgberht.Agents.VultureAgent.designatedScout);
             if (hasVultureScout && getGs().designatedBaseScout != null) {
-                org.openbw.bwapi4j.unit.Unit oldScout = getGs().designatedBaseScout.myUnit;
+                Unit oldScout = getGs().designatedBaseScout.myUnit;
                 getGs().mil.agents.remove(oldScout);
                 if (oldScout.exists()) {
-                    if (oldScout.getType() == org.openbw.bwapi4j.type.UnitType.Terran_Wraith
+                    if (oldScout.getType() == UnitType.Terran_Wraith
                             && !getGs().getStrat().name.equals("PlasmaWraithHell")) {
                         getGs().mil.agents.put(oldScout, new ecgberht.Agents.WraithAgent(oldScout, getGs().pickShipName()));
                     } else {
@@ -126,7 +127,7 @@ public class SquadManager {
                 UnitInfo scoutInfo = null;
                 for (Squad s : squads.values()) {
                     for (UnitInfo u : s.members) {
-                        if (u.unitType == org.openbw.bwapi4j.type.UnitType.Terran_Marine) {
+                        if (u.unitType == UnitType.Terran_Marine) {
                             boolean assignedToBunker = getGs().tech.DBs.values().stream().anyMatch(set -> set.contains(u));
                             if (assignedToBunker) continue;
                             scoutInfo = u;
@@ -139,9 +140,9 @@ public class SquadManager {
                     }
                 }
                 if (scoutInfo == null) {
-                    for (Map.Entry<org.openbw.bwapi4j.unit.Unit, ecgberht.Agents.Agent> entry : getGs().mil.agents.entrySet()) {
-                        org.openbw.bwapi4j.unit.Unit u = entry.getKey();
-                        if (u.getType() == org.openbw.bwapi4j.type.UnitType.Terran_Wraith) {
+                    for (Map.Entry<Unit, ecgberht.Agents.Agent> entry : getGs().mil.agents.entrySet()) {
+                        Unit u = entry.getKey();
+                        if (u.getType() == UnitType.Terran_Wraith) {
                             if (entry.getValue() instanceof ecgberht.Agents.WraithAgent) {
                                 getGs().shipNames.add(((ecgberht.Agents.WraithAgent) entry.getValue()).name);
                             }
@@ -179,9 +180,9 @@ public class SquadManager {
                 boolean onSeparateRaid = enemyKnownBases >= 2
                         && s.getSquadMembersCount() >= 4
                         && s.attack != null && mainSquad.attack != null
-                        && s.attack.getDistance(mainSquad.attack) > 512.0;
+                        && s.attack.getApproxDistance(mainSquad.attack) > 512.0;
                 if (onSeparateRaid) continue;
-                double dist = s.getSquadCenter().getDistance(mainSquad.getSquadCenter());
+                double dist = s.getSquadCenter().getApproxDistance(mainSquad.getSquadCenter());
                 if (SquadMovement.shouldMergeSmallSquad(s.getSquadMembersCount(), mainSquadPower, dist, globalDefense, isProxy)
                         && (s.status == Squad.Status.ATTACK || s.status == Squad.Status.ADVANCE)) {
                     s.giveAttackOrder(mainSquad.getSquadCenter());
@@ -193,8 +194,8 @@ public class SquadManager {
         scoutEjector = chooseScoutEjector();
         // An idle Marine keeps its attack order, so it would follow the scout out of the base
         if (previousEjector != null && previousEjector != scoutEjector && previousEjector.unit.exists()
-                && ((Marine) previousEjector.unit).getLastCommandFrame() != getGs().frameCount) {
-            ((Marine) previousEjector.unit).stop(false);
+                && previousEjector.unit.getLastCommandFrame() != getGs().frameCount) {
+            previousEjector.unit.stop(false);
         }
         squads.values().stream().filter(u -> !u.members.isEmpty()).forEach(Squad::updateSquad);
         squads.values().stream().filter(u -> !u.members.isEmpty()).forEach(Squad::runSquad);
@@ -202,7 +203,7 @@ public class SquadManager {
 
     void updateBunkers() {
         int frame = getGs().frameCount;
-        org.openbw.bwapi4j.Position defPos = getGs().mil.defendPosition;
+        Position defPos = getGs().mil.defendPosition;
         bwem.Area mainArea = (getGs().mainCC != null && getGs().mainCC.first != null)
                 ? getGs().mainCC.first.getArea() : null;
         bwem.Area natArea = getGs().naturalArea;
@@ -211,19 +212,19 @@ public class SquadManager {
         boolean expandedToNatural = (getGs().CCs.size() >= 2 || hasNaturalCC)
                 && getGs().naturalChoke != null
                 && defPos != null
-                && defPos.getDistance(getGs().naturalChoke.getCenter().toPosition()) <= 320.0;
+                && defPos.getApproxDistance(getGs().naturalChoke.getCenter().toPosition()) <= 320.0;
 
         // Process frontline/natural bunkers closest to defendPosition FIRST so rear bunkers never steal Marines
-        List<Map.Entry<Bunker, Set<UnitInfo>>> sortedBunkers = new ArrayList<>(getGs().tech.DBs.entrySet());
+        List<Map.Entry<Unit, Set<UnitInfo>>> sortedBunkers = new ArrayList<>(getGs().tech.DBs.entrySet());
         if (defPos != null) {
             sortedBunkers.sort(Comparator.comparingDouble(e ->
                     (e.getKey() != null && e.getKey().exists())
-                            ? e.getKey().getPosition().getDistance(defPos)
+                            ? e.getKey().getPosition().getApproxDistance(defPos)
                             : Double.MAX_VALUE));
         }
 
-        for (Map.Entry<Bunker, Set<UnitInfo>> bunkerEntry : sortedBunkers) {
-            Bunker bunker = bunkerEntry.getKey();
+        for (Map.Entry<Unit, Set<UnitInfo>> bunkerEntry : sortedBunkers) {
+            Unit bunker = bunkerEntry.getKey();
             Set<UnitInfo> assigned = bunkerEntry.getValue();
             if (bunker == null || !bunker.exists() || !bunker.isCompleted()) continue;
 
@@ -234,7 +235,7 @@ public class SquadManager {
                     ? getGs().bwem.getMap().getArea(bunker.getTilePosition()) : null;
             boolean bunkerInMain = mainArea != null && mainArea.equals(bunkerArea);
             boolean bunkerInNat = natArea != null && natArea.equals(bunkerArea);
-            double distToDef = defPos != null ? bunker.getPosition().getDistance(defPos) : 0.0;
+            double distToDef = defPos != null ? bunker.getPosition().getApproxDistance(defPos) : 0.0;
             boolean obsoleteMain = ecgberht.Util.RangedMicro.isObsoleteMainBunker(
                     expandedToNatural, bunkerInMain, bunkerInNat, distToDef);
 
@@ -249,15 +250,15 @@ public class SquadManager {
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
                 if (e == null || e.lastPosition == null || !e.lastPositionValid || e.unitType.isBuilding() || e.unitType.isWorker()) continue;
                 boolean stealthThreat = e.burrowed || e.cloaked
-                        || e.unitType == org.openbw.bwapi4j.type.UnitType.Zerg_Lurker
-                        || e.unitType == org.openbw.bwapi4j.type.UnitType.Protoss_Dark_Templar;
+                        || e.unitType == UnitType.Zerg_Lurker
+                        || e.unitType == UnitType.Protoss_Dark_Templar;
                 int maxMemoryFrames = stealthThreat ? 24 * 15 : 24 * 8;
                 if (!e.visible && frame - e.lastVisibleFrame > maxMemoryFrames) continue;
                 boolean isThreat = e.unitType.canAttack() || e.unitType.isSpellcaster()
-                        || e.unitType == org.openbw.bwapi4j.type.UnitType.Protoss_Carrier
-                        || e.unitType == org.openbw.bwapi4j.type.UnitType.Protoss_Reaver;
+                        || e.unitType == UnitType.Protoss_Carrier
+                        || e.unitType == UnitType.Protoss_Reaver;
                 if (!isThreat) continue;
-                if (bunker.getPosition().getDistance(e.lastPosition) <= approachRadius) {
+                if (bunker.getPosition().getApproxDistance(e.lastPosition) <= approachRadius) {
                     hasApproachingEnemies = true;
                     break;
                 }
@@ -273,14 +274,14 @@ public class SquadManager {
             if (shouldGarrison) {
                 int loadedCount = bunker.getLoadedUnits().size();
                 if (loadedCount > 0) {
-                    lastBunkerGarrisonFrame.put(bunker.getId(), frame);
-                    bunkerFailedUnloadStreak.remove(bunker.getId());
-                    lastBunkerUnloadLoadedCount.remove(bunker.getId());
+                    lastBunkerGarrisonFrame.put(bunker.getID(), frame);
+                    bunkerFailedUnloadStreak.remove(bunker.getID());
+                    lastBunkerUnloadLoadedCount.remove(bunker.getID());
                 }
                 // Count Marines already inside or walking to this Bunker
                 int walkingCount = 0;
                 for (UnitInfo u : assigned) {
-                    if (u.unit instanceof Marine && ((Marine) u.unit).getTransport() == null) {
+                    if (u.unitType == UnitType.Terran_Marine && u.unit.getTransport() == null) {
                         walkingCount++;
                     }
                 }
@@ -292,8 +293,8 @@ public class SquadManager {
                     UnitInfo bestMarine = null;
                     double bestDist = Double.MAX_VALUE;
                     for (UnitInfo u : getGs().mil.myArmy) {
-                        if (u == null || !(u.unit instanceof Marine) || !u.unit.exists()) continue;
-                        Marine m = (Marine) u.unit;
+                        if (u == null || u.unitType != UnitType.Terran_Marine || !u.unit.exists()) continue;
+                        Unit m = u.unit;
                         if (m.getTransport() != null) continue;
                         boolean alreadyAssignedSomewhere = getGs().tech.DBs.values().stream().anyMatch(s -> s.contains(u));
                         if (alreadyAssignedSomewhere) continue;
@@ -310,15 +311,15 @@ public class SquadManager {
 
                 // Release overflow unloaded Marines once the Bunker is full so they fight instead of spamming rightClick
                 if (bunker.getLoadedUnits().size() >= 4) {
-                    assigned.removeIf(u -> u.unit instanceof Marine && ((Marine) u.unit).getTransport() == null);
+                    assigned.removeIf(u -> u.unitType == UnitType.Terran_Marine && u.unit.getTransport() == null);
                 }
 
                 // Actively order all assigned unloaded Marines to enter the Bunker
                 int currentLoaded = bunker.getLoadedUnits().size();
                 for (UnitInfo u : assigned) {
-                    if (!(u.unit instanceof Marine)) continue;
-                    Marine m = (Marine) u.unit;
-                    boolean alreadyEntering = m.getOrder() == org.openbw.bwapi4j.type.Order.EnterTransport
+                    if (u.unitType != UnitType.Terran_Marine) continue;
+                    Unit m = u.unit;
+                    boolean alreadyEntering = m.getOrder() == Order.EnterTransport
                             && bunker.equals(m.getOrderTarget());
                     if (!shouldOrderMarineIntoBunker(
                             currentLoaded, m.getTransport() != null, alreadyEntering, frame - m.getLastCommandFrame())) {
@@ -327,7 +328,7 @@ public class SquadManager {
                     m.rightClick(bunker, false);
                 }
             } else {
-                int bid = bunker.getId();
+                int bid = bunker.getID();
                 int loadedNow = bunker.getLoadedUnits().size();
                 if (loadedNow == 0) {
                     bunkerFailedUnloadStreak.remove(bid);

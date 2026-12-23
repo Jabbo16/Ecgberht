@@ -5,10 +5,10 @@ import ecgberht.Modules.MacroManager;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Position;
+import bwapi.Race;
+import bwapi.TilePosition;
+import bwapi.UnitType;
 
 import java.util.Arrays;
 

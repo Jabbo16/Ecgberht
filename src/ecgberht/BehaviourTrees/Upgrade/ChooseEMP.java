@@ -4,10 +4,10 @@ import ecgberht.brain.*;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.unit.ResearchingFacility;
-import org.openbw.bwapi4j.unit.ScienceFacility;
+import bwapi.Race;
+import bwapi.TechType;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseEMP extends BrainAction {
 
@@ -20,11 +20,11 @@ public class ChooseEMP extends BrainAction {
         try {
             if (gameState.enemyRace != Race.Protoss) return BrainStatus.FAILURE;
             boolean found = false;
-            ScienceFacility chosen = null;
-            for (ResearchingFacility r : gameState.tech.UBs) {
-                if (r instanceof ScienceFacility && r.exists() && !((ScienceFacility) r).isFlying() && !r.isResearching()) {
+            Unit chosen = null;
+            for (Unit r : gameState.tech.UBs) {
+                if (r.getType() == UnitType.Terran_Science_Facility && r.exists() && !r.isFlying() && !r.isResearching()) {
                     found = true;
-                    chosen = (ScienceFacility) r;
+                    chosen = r;
                     break;
                 }
             }

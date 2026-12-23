@@ -3,8 +3,8 @@ package ecgberht.Strategies;
 import ecgberht.Openings.OpeningBook;
 import ecgberht.Openings.OpeningPlan;
 import ecgberht.Strategy;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.TechType;
+import bwapi.UnitType;
 
 public class TwoPortWraith extends Strategy {
 

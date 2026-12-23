@@ -13,9 +13,9 @@ import ecgberht.Util.Util;
 import ecgberht.bweb.Station;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Race;
+import bwapi.TilePosition;
+import bwapi.UnitType;
 
 import java.util.Arrays;
 import java.util.Collections;

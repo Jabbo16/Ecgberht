@@ -7,7 +7,8 @@ import ecgberht.BehaviourTrees.Training.ChooseWraith;
 import ecgberht.Util.RangedMicro;
 import ecgberht.Util.Util;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
+import bwapi.UpgradeType;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -110,7 +111,7 @@ public class BehaviorUpgradesTest {
         assertTrue(new ecgberht.Strategies.BioMechFE().trainUnits.contains(UnitType.Terran_Goliath));
         assertTrue(new ecgberht.Strategies.BioMechGreedyFE().trainUnits.contains(UnitType.Terran_Goliath));
         assertTrue(new ecgberht.Strategies.BioMechGreedyFE().upgradesToResearch.contains(
-                org.openbw.bwapi4j.type.UpgradeType.Charon_Boosters));
+                UpgradeType.Charon_Boosters));
         assertFalse(ecgberht.BehaviourTrees.Training.ChooseGoliath.shouldTrainGoliath(0, 8, 4, true, false, 300, true));
         assertTrue(ecgberht.BehaviourTrees.Training.ChooseGoliath.shouldTrainGoliath(0, 8, 4, false, true, 100, true));
 

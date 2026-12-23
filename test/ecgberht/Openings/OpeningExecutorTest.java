@@ -2,7 +2,7 @@ package ecgberht.Openings;
 
 import ecgberht.BehaviourTrees.Build.ChooseBunker;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 import java.util.ArrayList;
 import java.util.Collections;

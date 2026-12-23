@@ -7,12 +7,7 @@ import ecgberht.BehaviourTrees.Repair.ChooseRepairer;
 import ecgberht.Strategies.*;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
-import org.openbw.bwapi4j.Bullet;
-import org.openbw.bwapi4j.Player;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 import java.util.*;
 import java.util.Map.Entry;
@@ -87,7 +82,7 @@ public class IntelligenceAgency {
     }
 
     /**
-     * Returns the number of bases or resource depots that a {@link org.openbw.bwapi4j.Player} owns
+     * Returns the number of bases or resource depots that a {@link bwapi.Player} owns
      *
      * @param player Player to check
      * @return Number of bases
@@ -104,8 +99,8 @@ public class IntelligenceAgency {
         enemyBullets.clear();
         allyBullets.clear();
         for (Bullet b : getGs().getGame().getBullets()) {
-            if (!b.isExists()) continue;
-            if (b.getPlayer() != null && b.getPlayer().isEnemy()) enemyBullets.add(b);
+            if (!b.exists()) continue;
+            if (b.getPlayer() != null && getGs().getPlayer().isEnemy(b.getPlayer())) enemyBullets.add(b);
             else allyBullets.add(b);
         }
     }
@@ -149,7 +144,7 @@ public class IntelligenceAgency {
     }
 
     static void onShow(Unit unit, UnitType type) {
-        Player player = ((PlayerUnit) unit).getPlayer();
+        Player player = unit.getPlayer();
         if (player != null && player.equals(mainEnemy)) {
             UnitType previousType = trackedMainEnemyUnits.get(unit);
             if (previousType == null) {
@@ -164,7 +159,7 @@ public class IntelligenceAgency {
                 mainEnemyUnitTypeAmount.merge(type, 1, Integer::sum);
             }
         }
-        if (unit instanceof Worker) enemyWorkers.add(unit);
+        if (unit.getType().isWorker()) enemyWorkers.add(unit);
         // Bases
         if (type.isResourceDepot() && player != null && enemyBases.containsKey(player)) {
             UnitInfo uInfo = getGs().unitStorage.getEnemyUnits().get(unit);
@@ -182,7 +177,7 @@ public class IntelligenceAgency {
         // If player and type known skip
         if (enemyTypes.get(player).contains(type)) return;
         // Normal units
-        if (!(unit instanceof Egg)) enemyTypes.get(player).add(type);
+        if (!(unit.getType() == UnitType.Zerg_Egg || unit.getType() == UnitType.Zerg_Lurker_Egg)) enemyTypes.get(player).add(type);
         // Eggs
         if (type == UnitType.Zerg_Lurker_Egg) enemyTypes.get(player).add(UnitType.Zerg_Lurker);
             // Buildings
@@ -210,7 +205,7 @@ public class IntelligenceAgency {
 
     static void onMorph(Unit unit, UnitType newType) {
         if (unit == null || newType == null) return;
-        Player player = ((PlayerUnit) unit).getPlayer();
+        Player player = unit.getPlayer();
         if (player != null && player.equals(mainEnemy)) {
             UnitType previousType = trackedMainEnemyUnits.get(unit);
             if (previousType != null && previousType != newType) {
@@ -228,7 +223,7 @@ public class IntelligenceAgency {
         if (enemyTypes.containsKey(player)) {
             if (newType == UnitType.Zerg_Lurker_Egg || newType == UnitType.Zerg_Lurker) {
                 enemyTypes.get(player).add(UnitType.Zerg_Lurker);
-            } else if (!(unit instanceof Egg)) {
+            } else if (!(unit.getType() == UnitType.Zerg_Egg || unit.getType() == UnitType.Zerg_Lurker_Egg)) {
                 enemyTypes.get(player).add(newType);
                 if (newType.isBuilding()) {
                     inferEnemyTechFromBuilding(player, newType);
@@ -238,7 +233,7 @@ public class IntelligenceAgency {
     }
 
     static void onDestroy(Unit unit, UnitType type) {
-        Player player = ((PlayerUnit) unit).getPlayer();
+        Player player = unit.getPlayer();
         if (player != null && player.equals(mainEnemy)) {
             UnitType tracked = trackedMainEnemyUnits.remove(unit);
             if (tracked != null) {
@@ -250,20 +245,20 @@ public class IntelligenceAgency {
             UnitInfo uInfo = getGs().unitStorage.getEnemyUnits().get(unit);
             if (uInfo != null) enemyBases.get(player).remove(uInfo);
         }
-        if (getGs().enemyRace == Race.Zerg && unit instanceof Drone) enemyWorkers.remove(unit);
+        if (getGs().enemyRace == Race.Zerg && type == UnitType.Zerg_Drone) enemyWorkers.remove(unit);
     }
 
     /**
      * Detects if the enemy its doing a 4 or 5 Pool getStrat()
      */
-    private static org.openbw.bwapi4j.Position getRushDefenseAnchor() {
+    private static Position getRushDefenseAnchor() {
         if (!getGs().tech.DBs.isEmpty()) {
             return getGs().tech.DBs.keySet().iterator().next().getPosition();
         }
-        for (Building b : getGs().eco.workerTask.values()) {
-            if (b instanceof Bunker && b.exists()) return b.getPosition();
+        for (Unit b : getGs().eco.workerTask.values()) {
+            if (b.getType() == UnitType.Terran_Bunker && b.exists()) return b.getPosition();
         }
-        for (ecgberht.Util.MutablePair<UnitType, org.openbw.bwapi4j.TilePosition> w : getGs().eco.workerBuild.values()) {
+        for (ecgberht.Util.MutablePair<UnitType, TilePosition> w : getGs().eco.workerBuild.values()) {
             if (w.first == UnitType.Terran_Bunker && w.second != null) return w.second.toPosition();
         }
         return getGs().mainChoke != null ? getGs().mainChoke.getCenter().toPosition() : getGs().mil.defendPosition;
@@ -337,10 +332,7 @@ public class IntelligenceAgency {
                 completedOut[0] = true;
                 return 0;
             }
-            if (u.visible && u.unit instanceof Building) {
-                int rem = ((Building) u.unit).getRemainingBuildTime();
-                if (bestRemaining == -1 || rem < bestRemaining) bestRemaining = rem;
-            } else if (u.estimatedCompletionFrame > 0) {
+            if (u.estimatedCompletionFrame > 0) {
                 int rem = Math.max(0, u.estimatedCompletionFrame - getGs().frameCount);
                 if (bestRemaining == -1 || rem < bestRemaining) bestRemaining = rem;
             }
@@ -397,15 +389,15 @@ public class IntelligenceAgency {
 
     private static int countEnemiesNearOurBase(UnitType type) {
         int count = 0;
-        org.openbw.bwapi4j.Position mainPos = !getGs().BLs.isEmpty() && getGs().BLs.get(0) != null
+        Position mainPos = !getGs().BLs.isEmpty() && getGs().BLs.get(0) != null
                 ? getGs().BLs.get(0).getCenter() : null;
-        org.openbw.bwapi4j.Position natPos = getGs().BLs.size() > 1 && getGs().BLs.get(1) != null
+        Position natPos = getGs().BLs.size() > 1 && getGs().BLs.get(1) != null
                 ? getGs().BLs.get(1).getCenter() : null;
         for (UnitInfo u : getGs().unitStorage.getEnemyUnitsWithValidPosition()) {
             if (u == null || u.unitType != type || u.lastPosition == null) continue;
             if (getGs().enemyInBase.contains(u)
-                    || (mainPos != null && u.lastPosition.getDistance(mainPos) <= 1000.0)
-                    || (natPos != null && u.lastPosition.getDistance(natPos) <= 900.0)) {
+                    || (mainPos != null && u.lastPosition.getApproxDistance(mainPos) <= 1000.0)
+                    || (natPos != null && u.lastPosition.getApproxDistance(natPos) <= 900.0)) {
                 count++;
             }
         }
@@ -441,7 +433,7 @@ public class IntelligenceAgency {
                 .filter(u -> invaders.stream().anyMatch(i -> u.getDistance(i) <= DEFENDER_REACH_PX))
                 .collect(Collectors.toCollection(TreeSet::new));
         boolean bunker = false;
-        for (Entry<Bunker, Set<UnitInfo>> e : gs.tech.DBs.entrySet()) {
+        for (Entry<Unit, Set<UnitInfo>> e : gs.tech.DBs.entrySet()) {
             UnitInfo bunkerInfo = gs.unitStorage.getAllyUnits().get(e.getKey());
             // shortcut: the simulator gives every Bunker 4 Marines, replace it if half-empty Bunkers lose too often
             if (bunkerInfo == null || e.getValue().isEmpty()) continue;
@@ -455,9 +447,9 @@ public class IntelligenceAgency {
         return battle.first && !battle.second;
     }
 
-    private static List<UnitInfo> getLikelyRepairers(GameState gs, Bunker bunker) {
+    private static List<UnitInfo> getLikelyRepairers(GameState gs, Unit bunker) {
         int repairers = CheckBuildingFlames.computeDesiredRepairers(true, false, false,
-                bunker.getHitPoints(), bunker.maxHitPoints(), true, true, true);
+                bunker.getHitPoints(), bunker.getType().maxHitPoints(), true, true, true);
         return Stream.of(gs.eco.repairerTask.keySet(), gs.workerIdle, gs.eco.workerMining.keySet())
                 .flatMap(Set::stream)
                 .filter(w -> w.exists() && w.getDistance(bunker) <= ChooseRepairer.URGENT_REPAIR_RADIUS_PX)
@@ -475,8 +467,8 @@ public class IntelligenceAgency {
             return true;
         }
         if (gs.naturalArea != null && gs.bwem != null && gs.bwem.getMap() != null
-                && gs.getGame() != null && gs.getGame().getBWMap() != null
-                && gs.getGame().getBWMap().isValidPosition(tile)) {
+                && gs.getGame() != null && gs.getGame() != null
+                && tile.isValid(gs.getGame())) {
             bwem.Area area = gs.bwem.getMap().getArea(tile);
             return gs.naturalArea.equals(area);
         }
@@ -495,12 +487,12 @@ public class IntelligenceAgency {
 
         boolean removedBuild = false;
         if (gs.eco != null && gs.eco.workerBuild != null) {
-            Iterator<Entry<SCV, MutablePair<UnitType, TilePosition>>> buildIt = gs.eco.workerBuild.entrySet().iterator();
+            Iterator<Entry<Unit, MutablePair<UnitType, TilePosition>>> buildIt = gs.eco.workerBuild.entrySet().iterator();
             while (buildIt.hasNext()) {
-                Entry<SCV, MutablePair<UnitType, TilePosition>> entry = buildIt.next();
+                Entry<Unit, MutablePair<UnitType, TilePosition>> entry = buildIt.next();
                 MutablePair<UnitType, TilePosition> pair = entry.getValue();
                 if (pair != null && pair.first == UnitType.Terran_Command_Center && isNaturalTile(gs, pair.second)) {
-                    SCV scv = entry.getKey();
+                    Unit scv = entry.getKey();
                     buildIt.remove();
                     removedBuild = true;
                     if (scv != null && scv.exists()) {
@@ -517,11 +509,11 @@ public class IntelligenceAgency {
         int totalCCBuildTime = UnitType.Terran_Command_Center.buildTime();
         boolean cancelledCC = false;
         if (gs.eco != null && gs.eco.workerTask != null) {
-            Iterator<Entry<SCV, Building>> taskIt = gs.eco.workerTask.entrySet().iterator();
+            Iterator<Entry<Unit, Unit>> taskIt = gs.eco.workerTask.entrySet().iterator();
             while (taskIt.hasNext()) {
-                Entry<SCV, Building> entry = taskIt.next();
-                Building b = entry.getValue();
-                if (!(b instanceof CommandCenter) || !b.exists()) continue;
+                Entry<Unit, Unit> entry = taskIt.next();
+                Unit b = entry.getValue();
+                if (b.getType() != UnitType.Terran_Command_Center || !b.exists()) continue;
                 boolean isNat = isNaturalTile(gs, b.getTilePosition());
                 if (shouldCancelNaturalCCOnRushAbort(
                         isNat,
@@ -532,7 +524,7 @@ public class IntelligenceAgency {
                     b.cancelConstruction();
                     gs.lastCancelledCCFrame = gs.frameCount;
                     cancelledCC = true;
-                    SCV scv = entry.getKey();
+                    Unit scv = entry.getKey();
                     taskIt.remove();
                     if (scv != null && scv.exists()) {
                         scv.stop(false);
@@ -549,10 +541,10 @@ public class IntelligenceAgency {
         }
 
         if (gs.tech != null && gs.tech.buildingLot != null) {
-            Iterator<Building> lotIt = gs.tech.buildingLot.iterator();
+            Iterator<Unit> lotIt = gs.tech.buildingLot.iterator();
             while (lotIt.hasNext()) {
-                Building b = lotIt.next();
-                if (!(b instanceof CommandCenter) || !b.exists()) continue;
+                Unit b = lotIt.next();
+                if (b.getType() != UnitType.Terran_Command_Center || !b.exists()) continue;
                 boolean isNat = isNaturalTile(gs, b.getTilePosition());
                 if (shouldCancelNaturalCCOnRushAbort(
                         isNat,
@@ -572,7 +564,7 @@ public class IntelligenceAgency {
         }
 
         if (cancelledCC && gs.CCs.size() < 2) {
-            Bunker b = !gs.tech.DBs.isEmpty() ? gs.tech.DBs.keySet().iterator().next() : null;
+            Unit b = !gs.tech.DBs.isEmpty() ? gs.tech.DBs.keySet().iterator().next() : null;
             if (b != null) gs.mil.defendPosition = b.getPosition();
             else if (gs.mainChoke != null) gs.mil.defendPosition = gs.mainChoke.getCenter().toPosition();
         }
@@ -956,7 +948,7 @@ public class IntelligenceAgency {
                 amount = mainEnemyUnitTypeAmount.get(UnitType.Protoss_Carrier);
                 goliaths += amount != null ? (amount * 3) : 0;
 
-                boolean hasCompletedArmory = getGs().tech.UBs.stream().anyMatch(u -> u instanceof Armory);
+                boolean hasCompletedArmory = getGs().tech.UBs.stream().anyMatch(u -> u.getType() == UnitType.Terran_Armory);
                 goliaths = computeProactiveProtossGoliaths(
                         getGs().getStrat().isMechStrategy(), getGs().frameCount, hasCompletedArmory, goliaths);
                 break;
@@ -1016,9 +1008,9 @@ public class IntelligenceAgency {
     private static boolean canTrainVessels() {
         boolean tower = false;
         boolean science = false;
-        for (ResearchingFacility u : getGs().tech.UBs) {
-            if (u instanceof ControlTower) tower = true;
-            else if (u instanceof ScienceFacility) science = true;
+        for (Unit u : getGs().tech.UBs) {
+            if (u.getType() == UnitType.Terran_Control_Tower) tower = true;
+            else if (u.getType() == UnitType.Terran_Science_Facility) science = true;
             if (science && tower) break;
         }
         return science && tower;
@@ -1076,7 +1068,7 @@ public class IntelligenceAgency {
     private static boolean checkExploredEnemyMinerals() {
         if (getGs().enemyStartBase == null) return false;
         for (Mineral m : getGs().enemyStartBase.getMinerals()) {
-            if (!getGs().getGame().getBWMap().isExplored(m.getUnit().getTilePosition())) return false;
+            if (!getGs().getGame().isExplored(m.getUnit().getInitialTilePosition())) return false;
         }
         return true;
     }

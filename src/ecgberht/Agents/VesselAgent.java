@@ -6,9 +6,7 @@ import ecgberht.UnitInfo;
 import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.type.*;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 import java.util.Objects;
 import java.util.Set;
@@ -19,7 +17,7 @@ import static ecgberht.Ecgberht.getGs;
 
 public class VesselAgent extends Agent implements Comparable<Unit> {
 
-    public ScienceVessel unit;
+    public Unit unit;
     public Squad follow = null;
     private Status status = Status.IDLE;
     private Set<UnitInfo> airAttackers = new TreeSet<>();
@@ -110,7 +108,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
 
     public VesselAgent(Unit unit) {
         super(unit);
-        this.unit = (ScienceVessel) unit;
+        this.unit = unit;
     }
 
     public String statusToString() {
@@ -208,7 +206,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
         if (center == null) return;
         Position targetPos = center;
         Position attack = follow != null ? follow.attack : null;
-        if (attack != null && center.getDistance(attack) > 32.0) {
+        if (attack != null && center.getApproxDistance(attack) > 32.0) {
             double dx = attack.getX() - center.getX();
             double dy = attack.getY() - center.getY();
             double len = Math.hypot(dx, dy);
@@ -216,8 +214,8 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
                     center.getX() + (int) Math.round((dx / len) * 80.0),
                     center.getY() + (int) Math.round((dy / len) * 80.0)));
         }
-        if (!getGs().getGame().getBWMap().isValidPosition(targetPos)) return;
-        if (unit.getPosition().getDistance(targetPos) > 48.0) {
+        if (!targetPos.isValid(getGs().getGame())) return;
+        if (unit.getPosition().getApproxDistance(targetPos) > 48.0) {
             UtilMicro.moveExact(unit, targetPos);
         }
     }
@@ -255,24 +253,23 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
 
     private void emp() {
         if (actualFrame - lastSpellCastFrame < SPELL_CAST_COOLDOWN) return;
+        UnitInfo targetInfo = getGs().unitStorage.getEnemyUnit(target);
         if (unitInfo.currentOrder == Order.CastEMPShockwave) {
-            if (target != null && oldTarget != null && !target.equals(oldTarget)) {
-                UtilMicro.emp(unit, target.getPosition());
-                getGs().wizard.addEMPed(unit, (PlayerUnit) target);
+            if (targetInfo != null && oldTarget != null && !target.equals(oldTarget)) {
+                UtilMicro.emp(unit, targetInfo.lastPosition);
+                getGs().wizard.addEMPed(unit, target);
                 oldTarget = target;
                 lastSpellCastFrame = actualFrame;
             }
-        } else if (target != null && target.exists() && unitInfo.currentOrder != Order.CastEMPShockwave) {
-            UtilMicro.emp(unit, target.getPosition());
-            getGs().wizard.addEMPed(unit, (PlayerUnit) target);
+        } else if (targetInfo != null && target.exists() && unitInfo.currentOrder != Order.CastEMPShockwave) {
+            UtilMicro.emp(unit, targetInfo.lastPosition);
+            getGs().wizard.addEMPed(unit, target);
             oldTarget = target;
             lastSpellCastFrame = actualFrame;
         }
-        if (oldTarget != null && (!oldTarget.exists() || (((PlayerUnit) oldTarget).getShields() <= 1
-                && (!(oldTarget instanceof SpellCaster) || ((SpellCaster) oldTarget).getEnergy() < 50))))
+        if (oldTarget != null && (!oldTarget.exists() || oldTarget.getShields() <= 1))
             oldTarget = null;
-        if (target != null && (!target.exists() || (((PlayerUnit) target).getShields() <= 1
-                && (!(target instanceof SpellCaster) || ((SpellCaster) target).getEnergy() < 50))))
+        if (target != null && (!target.exists() || target.getShields() <= 1))
             target = null;
     }
 
@@ -280,47 +277,47 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
         if (actualFrame - lastSpellCastFrame < SPELL_CAST_COOLDOWN) return;
         if (unitInfo.currentOrder == Order.CastIrradiate) {
             if (target != null && oldTarget != null && !target.equals(oldTarget)) {
-                UtilMicro.irradiate(unit, (PlayerUnit) target);
-                getGs().wizard.addIrradiated(unit, (PlayerUnit) target);
+                UtilMicro.irradiate(unit, target);
+                getGs().wizard.addIrradiated(unit, target);
                 oldTarget = target;
                 lastSpellCastFrame = actualFrame;
             }
         } else if (target != null && target.exists() && unitInfo.currentOrder != Order.CastIrradiate) {
-            UtilMicro.irradiate(unit, (PlayerUnit) target);
-            getGs().wizard.addIrradiated(unit, (PlayerUnit) target);
+            UtilMicro.irradiate(unit, target);
+            getGs().wizard.addIrradiated(unit, target);
             oldTarget = target;
             lastSpellCastFrame = actualFrame;
         }
-        if (oldTarget != null && (!oldTarget.exists() || ((PlayerUnit) oldTarget).isIrradiated())) oldTarget = null;
-        if (target != null && (!target.exists() || ((PlayerUnit) target).isIrradiated())) target = null;
+        if (oldTarget != null && (!oldTarget.exists() || oldTarget.isIrradiated())) oldTarget = null;
+        if (target != null && (!target.exists() || target.isIrradiated())) target = null;
     }
 
     private void dMatrix() {
         if (actualFrame - lastSpellCastFrame < SPELL_CAST_COOLDOWN) return;
         if (unitInfo.currentOrder == Order.CastDefensiveMatrix) {
             if (target != null && oldTarget != null && !target.equals(oldTarget)) {
-                UtilMicro.defenseMatrix(unit, (MobileUnit) target);
-                getGs().wizard.addDefenseMatrixed(unit, (MobileUnit) target);
+                UtilMicro.defenseMatrix(unit, target);
+                getGs().wizard.addDefenseMatrixed(unit, target);
                 oldTarget = target;
                 lastSpellCastFrame = actualFrame;
             }
         } else if (target != null && target.exists() && unitInfo.currentOrder != Order.CastDefensiveMatrix) {
-            UtilMicro.defenseMatrix(unit, (MobileUnit) target);
-            getGs().wizard.addDefenseMatrixed(unit, (MobileUnit) target);
+            UtilMicro.defenseMatrix(unit, target);
+            getGs().wizard.addDefenseMatrixed(unit, target);
             oldTarget = target;
             lastSpellCastFrame = actualFrame;
         }
-        if (oldTarget != null && (!oldTarget.exists() || ((MobileUnit) oldTarget).isDefenseMatrixed()))
+        if (oldTarget != null && (!oldTarget.exists() || oldTarget.isDefenseMatrixed()))
             oldTarget = null;
-        if (target != null && (!target.exists() || ((MobileUnit) target).isDefenseMatrixed())) target = null;
+        if (target != null && (!target.exists() || target.isDefenseMatrixed())) target = null;
     }
 
     private Position findPredictiveStorm(Position myPos) {
-        if (myPos == null || getGs().getGame() == null || getGs().getGame().getBullets() == null) return null;
+        if (myPos == null || getGs().getGame() == null) return null;
         double vx = unit.getVelocityX();
         double vy = unit.getVelocityY();
-        for (org.openbw.bwapi4j.Bullet b : getGs().getGame().getBullets()) {
-            if (b == null || !b.isExists() || b.getType() != org.openbw.bwapi4j.type.BulletType.Psionic_Storm) {
+        for (Bullet b : getGs().getGame().getBullets()) {
+            if (b == null || !b.exists() || b.getType() != BulletType.Psionic_Storm) {
                 continue;
             }
             Position bp = b.getPosition();
@@ -342,7 +339,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             double bestD = Double.MAX_VALUE;
             for (UnitInfo e : airAttackers) {
                 if (e == null || e.lastPosition == null) continue;
-                double d = myPos.getDistance(e.lastPosition);
+                double d = myPos.getApproxDistance(e.lastPosition);
                 if (d < bestD) {
                     bestD = d;
                     closestThreat = e.lastPosition;
@@ -362,19 +359,19 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
                     myPos.getX(), myPos.getY(),
                     closestThreat.getX(), closestThreat.getY(),
                     home.getX(), home.getY(),
-                    getGs().getGame().getBWMap().mapWidth() * 32,
-                    getGs().getGame().getBWMap().mapHeight() * 32,
+                    getGs().getGame().mapWidth() * 32,
+                    getGs().getGame().mapHeight() * 32,
                     144.0);
             UtilMicro.move(unit, Util.cropPosition(new Position(blend[0], blend[1])));
             return;
         }
         Position kite = UtilMicro.kiteAway(unit, airAttackers);
-        if (kite == null || !getGs().getGame().getBWMap().isValidPosition(kite)) return;
+        if (kite == null || !kite.isValid(getGs().getGame())) return;
         UtilMicro.move(unit, kite);
     }
 
     private void followSquad() {
-        if (center == null || !getGs().getGame().getBWMap().isValidPosition(center)) return;
+        if (center == null || !center.isValid(getGs().getGame())) return;
         UtilMicro.move(unit, center);
     }
 
@@ -385,11 +382,11 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
         boolean chasenByScourge = false;
         boolean sporeColony = false;
         double maxScore = 0;
-        PlayerUnit chosen = null;
+        Unit chosen = null;
         if (getGs().enemyRace == Race.Zerg && !mySimAir.enemies.isEmpty()) {
             for (UnitInfo u : mySimAir.enemies) {
-                if (u.unit instanceof Scourge && unit.equals(u.target)) chasenByScourge = true;
-                else if (u.unit instanceof SporeColony && unitInfo.getDistance(u) < u.airRange * 1.2)
+                if (u.unitType == UnitType.Zerg_Scourge && unit.equals(u.target)) chasenByScourge = true;
+                else if (u.unitType == UnitType.Zerg_Spore_Colony && unitInfo.getDistance(u) < u.airRange * 1.2)
                     sporeColony = true;
                 if (chasenByScourge && sporeColony) break;
             }
@@ -407,23 +404,23 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             // Irradiate
             Set<UnitInfo> irradiateTargets = new TreeSet<>(mySimMix.enemies);
             for (UnitInfo t : mySimMix.allies) {
-                if (t.unit instanceof SiegeTank) {
+                if (Util.isSiegeTank(t.unitType)) {
                     boolean nearFriendlyBio = mySimMix.allies.stream().anyMatch(ally ->
-                            ally != t && ally.unit instanceof Organic && t.getDistance(ally) <= 64);
+                            ally != t && ally.unitType.isOrganic() && t.getDistance(ally) <= 64);
                     if (!nearFriendlyBio) irradiateTargets.add(t);
                 }
             }
             if (!irradiateTargets.isEmpty() && getGs().getPlayer().hasResearched(TechType.Irradiate) && unit.getEnergy() >= TechType.Irradiate.energyCost()) {
                 for (UnitInfo u : irradiateTargets) {
                     if (!u.visible) continue;
-                    if (u.unit instanceof Building || u.unit instanceof Egg || (!(u.unit instanceof Organic) && !(u.unit instanceof SiegeTank)))
+                    if (u.unitType.isBuilding() || (u.unitType == UnitType.Zerg_Egg || u.unitType == UnitType.Zerg_Lurker_Egg) || (!u.unitType.isOrganic() && !Util.isSiegeTank(u.unitType)))
                         continue;
-                    if (u.unit instanceof MobileUnit && (u.unit.isIrradiated() || ((MobileUnit) u.unit).isStasised()))
+                    if (u.unit.isIrradiated() || u.unit.isStasised())
                         continue;
                     if (getGs().wizard.isUnitIrradiated(u.unit)) continue;
                     int closeUnits = 0;
                     for (UnitInfo close : irradiateTargets) {
-                        if (u.equals(close) || !(close.unit instanceof Organic) || close.burrowed) continue;
+                        if (u.equals(close) || !close.unitType.isOrganic() || close.burrowed) continue;
                         if (u.getDistance(close) <= 32) closeUnits++;
                     }
                     double score = scoreIrradiateTarget(u.unitType, u.burrowed, u.percentHealth, closeUnits);
@@ -445,14 +442,14 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             Set<UnitInfo> empTargets = new TreeSet<>(mySimMix.enemies);
             if (!empTargets.isEmpty() && getGs().getPlayer().hasResearched(TechType.EMP_Shockwave) && unit.getEnergy() >= TechType.EMP_Shockwave.energyCost()) {
                 for (UnitInfo u : empTargets) {
-                    if (!u.visible || u.unit instanceof Building || u.unit instanceof Worker
-                            || (u.unit instanceof MobileUnit && (u.unit.isIrradiated() || ((MobileUnit) u.unit).isStasised())))
+                    if (!u.visible || u.unitType.isBuilding() || u.unitType.isWorker()
+                            || u.unit.isIrradiated() || u.unit.isStasised())
                         continue;
                     if (getGs().wizard.isUnitEMPed(u.unit)) continue;
                     double closeShieldScore = 0;
                     for (UnitInfo close : empTargets) {
                         if (u.equals(close)) continue;
-                        if (close.lastPosition.getDistance(u.lastPosition) <= WeaponType.EMP_Shockwave.innerSplashRadius())
+                        if (close.lastPosition.getApproxDistance(u.lastPosition) <= WeaponType.EMP_Shockwave.innerSplashRadius())
                             closeShieldScore += close.shields * 0.15;
                     }
                     double score = scoreEmpTarget(u.unitType, u.energy, u.shields, u.percentShield, closeShieldScore);
@@ -475,8 +472,8 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             Set<UnitInfo> matrixTargets = new TreeSet<>(mySimMix.allies);
             if (!matrixTargets.isEmpty() && unit.getEnergy() >= TechType.Defensive_Matrix.energyCost()) {
                 for (UnitInfo u : matrixTargets) {
-                    if (!(u.unit instanceof MobileUnit)) continue;
-                    if (((MobileUnit) u.unit).isDefenseMatrixed() || getGs().wizard.isDefenseMatrixed((MobileUnit) u.unit))
+                    if (u.unitType.isBuilding()) continue;
+                    if (u.unit.isDefenseMatrixed() || getGs().wizard.isDefenseMatrixed(u.unit))
                         continue;
                     boolean enemyInRange = false;
                     for (UnitInfo e : mySimMix.enemies) {
@@ -545,7 +542,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
 
     @Override
     public int compareTo(Unit v1) {
-        return this.unit.getId() - v1.getId();
+        return this.unit.getID() - v1.getID();
     }
 
     public enum Status {DMATRIX, KITE, FOLLOW, IDLE, RETREAT, IRRADIATE, HOVER, EMP}

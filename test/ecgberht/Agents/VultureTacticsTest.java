@@ -3,7 +3,7 @@ package ecgberht.Agents;
 import ecgberht.Agents.VultureTactics.VultureAction;
 import ecgberht.Agents.VultureTactics.VultureDecisionContext;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 import static org.junit.jupiter.api.Assertions.*;
 

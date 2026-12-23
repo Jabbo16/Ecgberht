@@ -1,10 +1,10 @@
 package ecgberht;
 
 import ecgberht.Openings.OpeningPlan;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.type.UpgradeType;
+import bwapi.Race;
+import bwapi.TechType;
+import bwapi.UnitType;
+import bwapi.UpgradeType;
 
 import java.util.HashSet;
 import java.util.Objects;

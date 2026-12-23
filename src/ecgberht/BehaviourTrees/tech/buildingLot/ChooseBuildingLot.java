@@ -4,9 +4,8 @@ import ecgberht.brain.*;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.unit.Building;
-import org.openbw.bwapi4j.unit.Bunker;
-import org.openbw.bwapi4j.unit.MissileTurret;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseBuildingLot extends BrainAction {
 
@@ -18,14 +17,14 @@ public class ChooseBuildingLot extends BrainAction {
     public BrainStatus execute() {
         try {
             gameState.tech.chosenBuildingLot = null;
-            Building savedTurret = null;
-            for (Building b : gameState.tech.buildingLot) {
+            Unit savedTurret = null;
+            for (Unit b : gameState.tech.buildingLot) {
                 if (!b.isUnderAttack()) {
-                    if (b instanceof Bunker) {
+                    if (b.getType() == UnitType.Terran_Bunker) {
                         gameState.tech.chosenBuildingLot = b;
                         return BrainStatus.SUCCESS;
                     }
-                    if (b instanceof MissileTurret) savedTurret = b;
+                    if (b.getType() == UnitType.Terran_Missile_Turret) savedTurret = b;
                     gameState.tech.chosenBuildingLot = b;
                 }
             }

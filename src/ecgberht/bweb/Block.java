@@ -2,10 +2,10 @@ package ecgberht.bweb;
 
 import bwem.Area;
 import ecgberht.Ecgberht;
-import org.openbw.bwapi4j.BWMap;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Game;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.UnitType;
 
 import java.util.*;
 
@@ -119,7 +119,7 @@ public class Block {
 
             Area mainArea = main.getBase().getArea();
             TilePosition start = main.getBase().getLocation();
-            BWMap bwMap = Ecgberht.getGs().getGame().getBWMap();
+            Game bwMap = Ecgberht.getGs().getGame();
 
             // Collect all buildable anchor tiles inside our main base Area, sorted away from choke and near CC
             List<TilePosition> candidates = new ArrayList<>();
@@ -142,8 +142,8 @@ public class Block {
             Position chokePos = main.getChoke() != null ? main.getChoke().getCenter().toPosition() : null;
             candidates.sort(Comparator.comparingDouble(t -> {
                 Position p = t.toPosition();
-                double dCC = p.getDistance(mainCenter);
-                double chokePenalty = (chokePos != null && p.getDistance(chokePos) < 220) ? 400.0 : 0.0;
+                double dCC = p.getApproxDistance(mainCenter);
+                double chokePenalty = (chokePos != null && p.getApproxDistance(chokePos) < 220) ? 400.0 : 0.0;
                 return dCC + chokePenalty;
             }));
 
@@ -197,7 +197,7 @@ public class Block {
         }
 
         private static boolean canPlaceBlock(TilePosition origin, int width, int height, Area requiredArea) {
-            BWMap bwMap = Ecgberht.getGs().getGame().getBWMap();
+            Game bwMap = Ecgberht.getGs().getGame();
             // Ensure 1-tile walkable margin around block so units never get trapped
             if (origin.getX() < 1 || origin.getY() < 1
                     || origin.getX() + width >= bwMap.mapWidth() - 1
@@ -208,7 +208,7 @@ public class Block {
             for (int x = origin.getX(); x < origin.getX() + width; x++) {
                 for (int y = origin.getY(); y < origin.getY() + height; y++) {
                     TilePosition tile = new TilePosition(x, y);
-                    if (!bwMap.isValidPosition(tile) || !bwMap.isBuildable(tile, false)) return false;
+                    if (!tile.isValid(bwMap) || !bwMap.isBuildable(tile, false)) return false;
                     if (BWEB.isUsed(tile, 1, 1) != null || BWEB.isReserved(tile, 1, 1)) return false;
                     if (blockGrid[x][y] != BlockType.None) return false;
                     Area a = BWEB.mapBWEM.getMap().getArea(tile);

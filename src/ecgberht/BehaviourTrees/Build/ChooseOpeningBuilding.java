@@ -5,7 +5,7 @@ import ecgberht.Openings.OpeningExecutor;
 import ecgberht.Openings.OpeningSnapshot;
 import ecgberht.brain.BrainAction;
 import ecgberht.brain.BrainStatus;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 /**
  * Selects the next building dictated by the active {@link ecgberht.Openings.OpeningPlan}.

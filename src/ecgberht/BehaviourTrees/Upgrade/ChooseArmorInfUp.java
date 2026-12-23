@@ -4,9 +4,9 @@ import ecgberht.brain.*;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.UpgradeType;
-import org.openbw.bwapi4j.unit.EngineeringBay;
-import org.openbw.bwapi4j.unit.ResearchingFacility;
+import bwapi.Unit;
+import bwapi.UnitType;
+import bwapi.UpgradeType;
 
 public class ChooseArmorInfUp extends BrainAction {
 
@@ -21,8 +21,8 @@ public class ChooseArmorInfUp extends BrainAction {
             if (!ChooseWeaponInfUp.canUpgradeInfantryInCurrentGame(gameState, UpgradeType.Terran_Infantry_Armor)) {
                 return BrainStatus.FAILURE;
             }
-            for (ResearchingFacility u : gameState.tech.UBs) {
-                if (!(u instanceof EngineeringBay)) continue;
+            for (Unit u : gameState.tech.UBs) {
+                if (u.getType() != UnitType.Terran_Engineering_Bay) continue;
                 if (u.canUpgrade(UpgradeType.Terran_Infantry_Armor) && !u.isResearching() && !u.isUpgrading() && gameState.getPlayer().getUpgradeLevel(UpgradeType.Terran_Infantry_Armor) < 3) {
                     gameState.tech.chosenUnitUpgrader = u;
                     gameState.chosenUpgrade = UpgradeType.Terran_Infantry_Armor;

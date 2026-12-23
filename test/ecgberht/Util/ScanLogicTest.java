@@ -3,8 +3,8 @@ package ecgberht.Util;
 import ecgberht.Util.ScanLogic.CloakedScanContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Position;
+import bwapi.UnitType;
 
 import static org.junit.jupiter.api.Assertions.*;
 

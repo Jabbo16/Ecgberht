@@ -4,8 +4,8 @@ import org.bk.ass.path.Jps;
 import org.bk.ass.path.PPMap;
 import org.bk.ass.path.Position;
 import org.bk.ass.path.Result;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.WalkPosition;
+import bwapi.TilePosition;
+import bwapi.WalkPosition;
 
 import static ecgberht.Ecgberht.getGs;
 
@@ -38,12 +38,12 @@ public class Cartographer {
     private void initWalkableGrids() {
         for (int ii = 0; ii < mapTileWidth * 4; ii++) {
             for (int jj = 0; jj < mapTileHeight * 4; jj++) {
-                walkableGrid[ii][jj] = getGs().getGame().getBWMap().isWalkable(ii, jj);
+                walkableGrid[ii][jj] = getGs().getGame().isWalkable(ii, jj);
             }
         }
         for (int ii = 0; ii < mapTileWidth; ii++) {
             for (int jj = 0; jj < mapTileHeight; jj++) {
-                tileWalkableGrid[ii][jj] = getGs().getGame().getBWMap().isWalkable(ii * 4, jj * 4);
+                tileWalkableGrid[ii][jj] = getGs().getGame().isWalkable(ii * 4, jj * 4);
             }
         }
         if (getGs().bwem != null && getGs().bwem.getMap() != null

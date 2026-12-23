@@ -4,8 +4,7 @@ import ecgberht.brain.*;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.unit.GasMiningFacility;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Unit;
 
 import java.util.Map.Entry;
 
@@ -19,13 +18,13 @@ public class CollectGas extends BrainAction {
     public BrainStatus execute() {
         try {
             if (gameState.getPlayer().gas() >= 400 * Math.max(1, gameState.CCs.size())) return BrainStatus.FAILURE;
-            Worker chosen = gameState.chosenWorker;
+            Unit chosen = gameState.chosenWorker;
             if (!gameState.eco.refineriesAssigned.isEmpty()) {
-                GasMiningFacility closestGeyser = null;
+                Unit closestGeyser = null;
                 int workerGas = gameState.getStrat().workerGas == 0 ? 3 : gameState.getStrat().workerGas;
                 bwem.Area workerArea = gameState.bwem.getMap().getArea(chosen.getTilePosition());
                 if (workerArea == null) workerArea = gameState.bwem.getMap().getNearestArea(chosen.getTilePosition());
-                for (Entry<GasMiningFacility, Integer> g : gameState.eco.refineriesAssigned.entrySet()) {
+                for (Entry<Unit, Integer> g : gameState.eco.refineriesAssigned.entrySet()) {
                     bwem.Area geyserArea = gameState.bwem.getMap().getArea(g.getKey().getTilePosition());
                     if (geyserArea == null) geyserArea = gameState.bwem.getMap().getNearestArea(g.getKey().getTilePosition());
                     if (workerArea != null && geyserArea != null && !workerArea.isAccessibleFrom(geyserArea))

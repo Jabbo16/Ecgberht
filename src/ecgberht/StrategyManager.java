@@ -3,8 +3,10 @@ package ecgberht;
 import ecgberht.Strategies.*;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Race;
+import bwapi.TechType;
+import bwapi.UnitType;
+import bwapi.UpgradeType;
 
 import java.util.*;
 import java.util.function.Consumer;
@@ -66,7 +68,7 @@ public class StrategyManager {
     }
 
     private void AddSpecialUnitsIfParticularMap() {
-        if (getGs().getGame().getBWMap().mapHash().equals("666dd28cd3c85223ebc749a481fc281e58221e4a")) { // GoldRush
+        if (getGs().getGame().mapHash().equals("666dd28cd3c85223ebc749a481fc281e58221e4a")) { // GoldRush
             this.strat.trainUnits.add(UnitType.Terran_Wraith);
         }
     }
@@ -279,8 +281,8 @@ public class StrategyManager {
     void syncUnitTech() {
         boolean hasVultures = strat.trainUnits.contains(UnitType.Terran_Vulture) || getGs().unitStorage.getAllyUnits().values().stream().anyMatch(u -> u.unitType == UnitType.Terran_Vulture);
         if (hasVultures) {
-            strat.techToResearch.add(org.openbw.bwapi4j.type.TechType.Spider_Mines);
-            strat.upgradesToResearch.add(org.openbw.bwapi4j.type.UpgradeType.Ion_Thrusters);
+            strat.techToResearch.add(TechType.Spider_Mines);
+            strat.upgradesToResearch.add(UpgradeType.Ion_Thrusters);
         }
 
         boolean wantsCloak = ecgberht.BehaviourTrees.Upgrade.ChooseWraithCloak.shouldResearchCloakingField(
@@ -289,12 +291,12 @@ public class StrategyManager {
                 getGs().mil.wraithsTrained,
                 !getGs().islandBases.isEmpty());
         if (wantsCloak) {
-            strat.techToResearch.add(org.openbw.bwapi4j.type.TechType.Cloaking_Field);
+            strat.techToResearch.add(TechType.Cloaking_Field);
         }
 
         if (getGs().enemyRace == Race.Zerg
                 && strat.buildUnits.contains(UnitType.Terran_Science_Facility)) {
-            strat.techToResearch.add(org.openbw.bwapi4j.type.TechType.Irradiate);
+            strat.techToResearch.add(TechType.Irradiate);
         }
     }
 
@@ -455,7 +457,7 @@ public class StrategyManager {
                 return this.getRandomStrategy();
             }
             if (getGs().enemyRace == Race.Zerg && EI.naughty) return twoRaxAcademy;
-            if (getGs().bw.getBWMap().mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67")) { // Plasma!!!
+            if (getGs().bw.mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67")) { // Plasma!!!
                 getGs().maxWraiths = 200; // HELL
                 return new PlasmaWraithHell();
             }
@@ -514,7 +516,7 @@ public class StrategyManager {
             strategies.remove(strat.name);
             nameStrat.remove(strat.name);
         };
-        if (getGs().getGame().getBWMap().mapHash().equals("666dd28cd3c85223ebc749a481fc281e58221e4a")) { // GoldRush
+        if (getGs().getGame().mapHash().equals("666dd28cd3c85223ebc749a481fc281e58221e4a")) { // GoldRush
             removeStrat.accept(pER);
             removeStrat.accept(bbs);
             removeStrat.accept(tNK);

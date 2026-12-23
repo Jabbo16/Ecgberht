@@ -6,7 +6,7 @@ import ecgberht.BehaviourTrees.Build.ChooseExpand;
 import ecgberht.BehaviourTrees.Build.ChooseBunker;
 import ecgberht.Modules.MacroManager;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.type.Race;
+import bwapi.Race;
 
 import java.util.Arrays;
 import java.util.Collections;

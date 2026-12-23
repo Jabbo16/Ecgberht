@@ -29,11 +29,13 @@ repositories {
 }
 
 dependencies {
-    compile fileTree(dir: 'lib', include: ['*.jar'], exclude: ['*-javadoc.jar'])
+    implementation('com.github.JavaBWAPI:JBWAPI:c0512d85d7')
     implementation('com.google.code.gson:gson:2.8.6')
     implementation('com.github.luben:zstd-jni:1.4.4-4:win_x86')
     implementation('javazoom:jlayer:1.0.1')
-    implementation('com.github.Bytekeeper:ass:1.1')
+    implementation('com.github.Bytekeeper:ass:1.2') {
+        exclude group: 'com.github.JavaBWAPI' // it brings a second, old copy of JBWAPI
+    }
     testImplementation('org.junit.jupiter:junit-jupiter-api:5.8.2')
     testRuntimeOnly('org.junit.jupiter:junit-jupiter-engine:5.8.2')
 }
@@ -56,15 +58,12 @@ tasks {
         from('src/') {
             include '*.mp3'
         }
-        from(file('BWAPI4JBridge.dll'))
         manifest {
             attributes 'Main-Class': 'ecgberht.Ecgberht'
         }
         from({ configurations.compile.collect { it.isDirectory() ? it : zipTree(it) } }) {
-            exclude 'BWAPI4JBridge.dll'
         }
         from({ configurations.compileClasspath.collect { it.isDirectory() ? it : zipTree(it) } }) {
-            exclude 'BWAPI4JBridge.dll'
         }
         with jar
     }

@@ -6,9 +6,7 @@ import bwem.ChokePoint;
 import ecgberht.BaseManager;
 import ecgberht.ConfigManager;
 import ecgberht.UnitInfo;
-import org.openbw.bwapi4j.*;
-import org.openbw.bwapi4j.type.*;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -48,7 +46,7 @@ public class Util {
 
     public static List<Unit> getUnitsInRectangle(Position topLeft, Position bottomRight) { //TODO test
         List<Unit> units = new ArrayList<>();
-        if (!getGs().getGame().getBWMap().isVisible(topLeft.toTilePosition()) || !getGs().getGame().getBWMap().isVisible(bottomRight.toTilePosition()))
+        if (!getGs().getGame().isVisible(topLeft.toTilePosition()) || !getGs().getGame().isVisible(bottomRight.toTilePosition()))
             return units;
         for (Unit u : getGs().bw.getAllUnits()) {
             if (!u.exists() || !u.isVisible()) continue;
@@ -62,7 +60,7 @@ public class Util {
 
     public static List<Unit> getUnitsOnTile(TilePosition tile) { //TODO test
         List<Unit> units = new ArrayList<>();
-        if (!getGs().getGame().getBWMap().isVisible(tile)) return units;
+        if (!getGs().getGame().isVisible(tile)) return units;
         for (Unit u : getGs().bw.getAllUnits()) {
             if (!u.exists()) continue;
             if (u.getTilePosition().equals(tile)) units.add(u);
@@ -72,11 +70,11 @@ public class Util {
 
     public static int countUnitTypeSelf(UnitType type) {
         int count = 0;
-        for (Unit u : getGs().bw.getUnits(getGs().getPlayer())) {
+        for (Unit u : getGs().getPlayer().getUnits()) {
             if (!u.exists()) continue;
-            if (!type.isBuilding() && type != UnitType.Terran_Science_Vessel && type != UnitType.Terran_Valkyrie && !((PlayerUnit) u).isCompleted())
+            if (!type.isBuilding() && type != UnitType.Terran_Science_Vessel && type != UnitType.Terran_Valkyrie && !u.isCompleted())
                 continue;
-            if (type == UnitType.Terran_Siege_Tank_Tank_Mode && u instanceof SiegeTank) count++;
+            if (type == UnitType.Terran_Siege_Tank_Tank_Mode && Util.isSiegeTank(u.getType())) count++;
             else if (u.getType() == type) count++;
         }
         return count;
@@ -191,7 +189,7 @@ public class Util {
         boolean specialAttacker = attacker.unitType == UnitType.Terran_Bunker
                 || attacker.unitType == UnitType.Protoss_Carrier
                 || attacker.unitType == UnitType.Protoss_Reaver;
-        if (!(attacker.unit instanceof Attacker) && !specialAttacker) return false;
+        if (!isAttacker(attacker.unitType) && !specialAttacker) return false;
         WeaponType weapon = getWeapon(attacker, target);
         return weapon != null && weapon != WeaponType.None;
     }
@@ -213,7 +211,7 @@ public class Util {
     }
 
     public static void sendText(String text) {
-        if (!ConfigManager.getConfig().ecgConfig.humanMode) getIH().sendText(text);
+        if (!ConfigManager.getConfig().ecgConfig.humanMode) getGs().getGame().sendText(text);
     }
 
     public static int getGroundDistance(Position start, Position end) {
@@ -358,13 +356,13 @@ public class Util {
             }
         }
         for (UnitInfo b : enemyBuildings) {
-            if (avoidTargetPos != null && b.lastPosition.getDistance(avoidTargetPos) <= 512.0) continue;
-            double dist = flying ? b.lastPosition.getDistance(p) : Util.getGroundDistance(p, b.lastPosition);
+            if (avoidTargetPos != null && b.lastPosition.getApproxDistance(avoidTargetPos) <= 512.0) continue;
+            double dist = flying ? b.lastPosition.getApproxDistance(p) : Util.getGroundDistance(p, b.lastPosition);
             if (!flying && dist == Integer.MAX_VALUE) continue;
             int nearbyStaticDef = 0;
             int nearbyCombat = 0;
             for (UnitInfo e : relevantEnemies) {
-                if (e.lastPosition.getDistance(b.lastPosition) > 384.0) continue;
+                if (e.lastPosition.getApproxDistance(b.lastPosition) > 384.0) continue;
                 if (isStaticDefense(e.unitType)) {
                     nearbyStaticDef++;
                 } else {
@@ -404,8 +402,8 @@ public class Util {
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
                 if (e == null || e.lastPosition == null || !e.lastPositionValid) continue;
                 if (e.unitType == UnitType.Zerg_Larva || e.unitType == UnitType.Zerg_Egg) continue;
-                double dist = flying ? e.lastPosition.getDistance(p) : Util.getGroundDistance(p, e.lastPosition);
-                if (!flying && dist == Integer.MAX_VALUE) dist = e.lastPosition.getDistance(p);
+                double dist = flying ? e.lastPosition.getApproxDistance(p) : Util.getGroundDistance(p, e.lastPosition);
+                if (!flying && dist == Integer.MAX_VALUE) dist = e.lastPosition.getApproxDistance(p);
                 boolean isCombat = e.unitType.canAttack() || e.unitType.isSpellcaster() || isStaticDefense(e.unitType);
                 if (isCombat && dist < bestCombatDist) {
                     bestCombatDist = dist;
@@ -425,18 +423,11 @@ public class Util {
     }
 
     private static double getScoreAttackPosition(UnitInfo info) {
-        if (info.unit != null && info.unit instanceof Building) {
-            Building unit = (Building) info.unit;
-            if (unit instanceof ResourceDepot) return 8;
-            if (unit instanceof ResearchingFacility || unit instanceof TrainingFacility) return 4;
-            if (unit.getType().canAttack() || unit instanceof Bunker) return 6;
-            return 3;
-        } else {
-            if (info.unitType.isResourceDepot()) return 8;
-            if (info.unitType.canAttack() || info.unitType == org.openbw.bwapi4j.type.UnitType.Terran_Bunker) return 6;
-            if (info.unitType.canProduce()) return 4;
-            return 3;
-        }
+        UnitType type = info.unitType;
+        if (type.isResourceDepot()) return 8;
+        if (type.canProduce() || !type.researchesWhat().isEmpty() || !type.upgradesWhat().isEmpty()) return 4;
+        if (type.canAttack() || type == UnitType.Terran_Bunker) return 6;
+        return 3;
     }
 
     public static UnitInfo getClosestUnit(UnitInfo unit, Set<UnitInfo> enemies, boolean ignoreAir) {
@@ -455,8 +446,8 @@ public class Util {
 
     public static MutablePair<Double, Double> cropPosition(MutablePair<Double, Double> unitV) {
         MutablePair<Double, Double> cropped = new MutablePair<>(unitV.first, unitV.second);
-        double sizeX = getGs().getGame().getBWMap().mapWidth() * 32.0;
-        double sizeY = getGs().getGame().getBWMap().mapHeight() * 32.0;
+        double sizeX = getGs().getGame().mapWidth() * 32.0;
+        double sizeY = getGs().getGame().mapHeight() * 32.0;
         if (cropped.first < 0.0) cropped.first = 0.0;
         else if (cropped.first >= sizeX) cropped.first = sizeX - 1;
         if (cropped.second < 0.0) cropped.second = 0.0;
@@ -466,8 +457,8 @@ public class Util {
 
     public static Position cropPosition(Position pos) {
         MutablePair<Integer, Integer> cropped = new MutablePair<>(pos.getX(), pos.getY());
-        int sizeX = getGs().getGame().getBWMap().mapWidth() * 32;
-        int sizeY = getGs().getGame().getBWMap().mapHeight() * 32;
+        int sizeX = getGs().getGame().mapWidth() * 32;
+        int sizeY = getGs().getGame().mapHeight() * 32;
         if (cropped.first < 0.0) cropped.first = 0;
         else if (cropped.first >= sizeX) cropped.first = sizeX - 1;
         if (cropped.second < 0.0) cropped.second = 0;
@@ -475,7 +466,7 @@ public class Util {
         return new Position(cropped.first, cropped.second);
     }
 
-    public static Position choosePatrolPositionVulture(Vulture myUnit, UnitInfo attackUnit) {
+    public static Position choosePatrolPositionVulture(Unit myUnit, UnitInfo attackUnit) {
         try {
             Position myUnitPos = myUnit.getPosition();
             Position attackUnitPos = attackUnit.lastPosition;
@@ -483,8 +474,8 @@ public class Util {
             int[] pt = ecgberht.Agents.VultureTactics.computePatrolPosition30Deg(
                     myUnitPos.getX(), myUnitPos.getY(),
                     attackUnitPos.getX(), attackUnitPos.getY(),
-                    ((MobileUnit) myUnit).getVelocityX(), ((MobileUnit) myUnit).getVelocityY(),
-                    myUnit.getGroundWeaponMaxRange());
+                    myUnit.getVelocityX(), myUnit.getVelocityY(),
+                    myUnit.getPlayer().weaponMaxRange(myUnit.getType().groundWeapon()));
             return cropPosition(new Position(pt[0], pt[1]));
         } catch (Exception e) {
             System.err.println("choosePatrolPositionVulture Exception");
@@ -502,7 +493,7 @@ public class Util {
     public static double getSpeed(UnitInfo unit) {
         if (unit.unitType.isBuilding() && !unit.flying) return 0.0;
         if (unit.burrowed) return 0.0;
-        return unit.player.getUnitStatCalculator().topSpeed(unit.unitType);
+        return unit.player.topSpeed(unit.unitType);
     }
 
     private static MutablePair<Double, Double> rotatePosition(MutablePair<Double, Double> pos, double angle) {
@@ -512,15 +503,15 @@ public class Util {
     }
 
     public static boolean isPositionMapEdge(Position pos) {
-        return pos.getX() <= 0 || pos.getY() <= 0 || pos.getX() >= getGs().getGame().getBWMap().mapWidth() * 32
-                || pos.getY() >= getGs().getGame().getBWMap().mapHeight() * 32;
+        return pos.getX() <= 0 || pos.getY() <= 0 || pos.getX() >= getGs().getGame().mapWidth() * 32
+                || pos.getY() >= getGs().getGame().mapHeight() * 32;
     }
 
     public static Position improveMapEdgePosition(Position unitPos, Position pos) {
         //double angle = Math.atan2(unitPos.getY(), unitPos.getX()) - Math.atan2(pos.getY(), pos.getX());
         MutablePair<Integer, Integer> improved = new MutablePair<>(pos.getX(), pos.getY());
-        int mapHeight = getGs().getGame().getBWMap().mapHeight() * 32;
-        int mapWidth = getGs().getGame().getBWMap().mapWidth() * 32;
+        int mapHeight = getGs().getGame().mapHeight() * 32;
+        int mapWidth = getGs().getGame().mapWidth() * 32;
         if (improved.first <= 0 && improved.second <= 0) {
             if (Math.random() < 0.5) improved.first = 5 * 32;
             else improved.second = 5 * 32;
@@ -555,7 +546,7 @@ public class Util {
             if (getSquareTiles(b.getLocation(), UnitType.Terran_Command_Center).contains(pos.toTilePosition()))
                 return false;
         }
-        return getGs().mainChoke == null || getGs().mainChoke.getCenter().toPosition().getDistance(pos) > 32 * 2;
+        return getGs().mainChoke == null || getGs().mainChoke.getCenter().toPosition().getApproxDistance(pos) > 32 * 2;
     }
 
     private static Set<TilePosition> getSquareTiles(TilePosition pos, UnitType type) {
@@ -577,7 +568,7 @@ public class Util {
 
     public static double getChokeWidth(ChokePoint choke) {
         List<WalkPosition> walks = choke.getGeometry();
-        return walks.get(0).toPosition().getDistance(walks.get(walks.size() - 1).toPosition());
+        return walks.get(0).toPosition().getApproxDistance(walks.get(walks.size() - 1).toPosition());
     }
 
     public static boolean isStaticDefense(UnitInfo u) {
@@ -588,12 +579,38 @@ public class Util {
         return u.isBuilding() && (u.canAttack() || u == UnitType.Terran_Bunker || u == UnitType.Zerg_Creep_Colony);
     }
 
+    public static boolean isSiegeTank(UnitType u) {
+        return u == UnitType.Terran_Siege_Tank_Tank_Mode || u == UnitType.Terran_Siege_Tank_Siege_Mode;
+    }
+
+    /** Spider Mines and Scarabs have a weapon, but the bot handles them as projectiles. */
+    private static boolean isProjectile(UnitType u) {
+        return u == UnitType.Terran_Vulture_Spider_Mine || u == UnitType.Protoss_Scarab;
+    }
+
+    public static boolean isGroundAttacker(UnitType u) {
+        return u.groundWeapon() != WeaponType.None && !isProjectile(u);
+    }
+
+    public static boolean isAirAttacker(UnitType u) {
+        return u.airWeapon() != WeaponType.None;
+    }
+
+    public static boolean isAttacker(UnitType u) {
+        return isGroundAttacker(u) || isAirAttacker(u);
+    }
+
+    public static boolean isBuildingAddon(Unit building) {
+        Unit addon = building.getAddon();
+        return addon != null && !addon.isCompleted();
+    }
+
     public static boolean isGroundStaticDefense(Unit u) {
-        return u instanceof Bunker || u instanceof SunkenColony || u instanceof PhotonCannon;
+        return u.getType() == UnitType.Terran_Bunker || u.getType() == UnitType.Zerg_Sunken_Colony || u.getType() == UnitType.Protoss_Photon_Cannon;
     }
 
     public static boolean isAirStaticDefense(Unit u) {
-        return u instanceof Bunker || u instanceof MissileTurret || u instanceof SporeColony || u instanceof PhotonCannon;
+        return u.getType() == UnitType.Terran_Bunker || u.getType() == UnitType.Terran_Missile_Turret || u.getType() == UnitType.Zerg_Spore_Colony || u.getType() == UnitType.Protoss_Photon_Cannon;
     }
 
     public static int countBuildingAll(UnitType type) {
@@ -606,9 +623,9 @@ public class Util {
     }
 
     public static boolean hasFreePatches(Base base) {
-        List<MineralPatch> minerals = base.getMinerals().stream().map(u -> (MineralPatch) u.getUnit()).collect(Collectors.toList());
+        List<Unit> minerals = base.getMinerals().stream().map(u -> u.getUnit()).collect(Collectors.toList());
         int count = 0;
-        for (MineralPatch m : minerals) {
+        for (Unit m : minerals) {
             if (getGs().eco.mineralsAssigned.containsKey(m)) count += getGs().eco.mineralsAssigned.get(m);
         }
         return count < 2 * minerals.size();
@@ -621,10 +638,10 @@ public class Util {
     public static boolean checkSiege() {
         boolean machineShop = false;
         if (getGs().tech.Fs.isEmpty()) return false;
-        int mS = (int) getGs().tech.UBs.stream().filter(u -> u instanceof MachineShop).count();
+        int mS = (int) getGs().tech.UBs.stream().filter(u -> u.getType() == UnitType.Terran_Machine_Shop).count();
         if (mS == 0) {
-            for (Factory f : getGs().tech.Fs) {
-                if (f.getMachineShop() != null) {
+            for (Unit f : getGs().tech.Fs) {
+                if (f.getAddon() != null) {
                     machineShop = true;
                     break;
                 }
@@ -632,10 +649,6 @@ public class Util {
             return !machineShop;
         }
         return mS >= 1;
-    }
-
-    public static InteractionHandler getIH() {
-        return getGs().getIH();
     }
 
     public static UnitInfo getTankTarget(UnitInfo t, Set<UnitInfo> tankTargets) {
@@ -666,9 +679,9 @@ public class Util {
         for (UnitInfo enemy : enemies) {
             if (enemy.unit == null || enemy.isUndetected())
                 continue;
-            if (enemy.flying && !(rangedUnit.unit instanceof AirAttacker)) continue;
-            if (!enemy.flying && !(rangedUnit.unit instanceof GroundAttacker)) continue;
-            boolean underSwarm = enemy.visible && enemy.unit instanceof MobileUnit && ((MobileUnit) enemy.unit).isUnderDarkSwarm();
+            if (enemy.flying && !isAirAttacker(rangedUnit.unitType)) continue;
+            if (!enemy.flying && !isGroundAttacker(rangedUnit.unitType)) continue;
+            boolean underSwarm = enemy.visible && !enemy.unitType.isBuilding() && enemy.unit.isUnderDarkSwarm();
             if (isIneffectiveUnderDarkSwarm(rangedUnit.unitType, enemy.flying, underSwarm)) continue;
             int priority = getRangedAttackPriority(rangedUnit, enemy);
             int distance = rangedUnit.getDistance(enemy);
@@ -681,17 +694,17 @@ public class Util {
             if (isThreat) {
                 if (canShootBack) score += 7 * 32;
                 else {
-                    double weaponDist = enemy.player.getUnitStatCalculator().weaponMaxRange(getWeapon(enemy, rangedUnit));
+                    double weaponDist = enemy.player.weaponMaxRange(getWeapon(enemy, rangedUnit));
                     if (distance < weaponDist) score += 6 * 32;
                     else score += 5 * 32;
                 }
-            } else if (enemy.unit instanceof MobileUnit && !((MobileUnit) enemy.unit).isMoving()) {
-                if ((enemy.unit instanceof SiegeTank && ((SiegeTank) enemy.unit).isSieged()) || enemy.currentOrder == Order.Sieging ||
+            } else if (enemy.visible && !enemy.unitType.isBuilding() && !enemy.unit.isMoving()) {
+                if (enemy.unitType == UnitType.Terran_Siege_Tank_Siege_Mode || enemy.currentOrder == Order.Sieging ||
                         enemy.currentOrder == Order.Unsieging ||
                         (enemy.burrowed)) {
                     score += 48;
                 } else score += 24;
-            } else if (enemy.unit instanceof MobileUnit && ((MobileUnit) enemy.unit).isBraking()) score += 16;
+            } else if (!enemy.unitType.isBuilding() && enemy.unit.isBraking()) score += 16;
             else if (enemy.speed >= rangedUnit.speed) {
                 score -= 4 * 32;
             }
@@ -748,9 +761,9 @@ public class Util {
         for (UnitInfo enemy : enemies) {
             if (enemy.unit == null || enemy.isUndetected())
                 continue;
-            if (enemy.flying && !(rangedUnit.unit instanceof AirAttacker)) continue;
-            if (!enemy.flying && !(rangedUnit.unit instanceof GroundAttacker)) continue;
-            boolean underSwarm = enemy.visible && enemy.unit instanceof MobileUnit && ((MobileUnit) enemy.unit).isUnderDarkSwarm();
+            if (enemy.flying && !isAirAttacker(rangedUnit.unitType)) continue;
+            if (!enemy.flying && !isGroundAttacker(rangedUnit.unitType)) continue;
+            boolean underSwarm = enemy.visible && !enemy.unitType.isBuilding() && enemy.unit.isUnderDarkSwarm();
             if (isIneffectiveUnderDarkSwarm(rangedUnit.unitType, enemy.flying, underSwarm)) continue;
             int priority = getRangedAttackPriority(rangedUnit, enemy);
             int distance = rangedUnit.getDistance(enemy);
@@ -761,16 +774,16 @@ public class Util {
             if (isThreat) {
                 if (canShootBack) score += 7 * 32;
                 else {
-                    double weaponDist = enemy.player.getUnitStatCalculator().weaponMaxRange(getWeapon(enemy, rangedUnit));
+                    double weaponDist = enemy.player.weaponMaxRange(getWeapon(enemy, rangedUnit));
                     if (distance < weaponDist) score += 6 * 32;
                     else score += 5 * 32;
                 }
-            } else if (enemy.unit instanceof MobileUnit && !((MobileUnit) enemy.unit).isMoving()) {
-                if ((enemy.unit instanceof SiegeTank && ((SiegeTank) enemy.unit).isSieged()) || enemy.currentOrder == Order.Sieging ||
+            } else if (enemy.visible && !enemy.unitType.isBuilding() && !enemy.unit.isMoving()) {
+                if (enemy.unitType == UnitType.Terran_Siege_Tank_Siege_Mode || enemy.currentOrder == Order.Sieging ||
                         enemy.currentOrder == Order.Unsieging || enemy.burrowed) {
                     score += 48;
                 } else score += 24;
-            } else if (enemy.unit instanceof MobileUnit && ((MobileUnit) enemy.unit).isBraking()) score += 16;
+            } else if (!enemy.unitType.isBuilding() && enemy.unit.isBraking()) score += 16;
             else if (enemy.speed >= rangedUnit.speed) {
                 score -= 4 * 32;
             }
@@ -808,8 +821,8 @@ public class Util {
                 && (target.currentOrder == Order.ConstructingBuilding
                 || target.currentOrder == Order.PlaceBuilding
                 || target.currentOrder == Order.Repair
-                || (target.visible && target.unit instanceof SCV
-                && (((SCV) target.unit).isConstructing() || ((SCV) target.unit).isRepairing())));
+                || (target.visible && target.unitType == UnitType.Terran_SCV
+                && (target.unit.isConstructing() || target.unit.isRepairing())));
         return base + FocusFire.getPriorityBoost(target.unitType, workerBuildingOrRepairing, !target.isUndetected());
     }
 
@@ -838,7 +851,7 @@ public class Util {
             if (target.flying) return targetType.isFlyingBuilding() ? 5 : 11;
         } else if (rangedType == UnitType.Terran_Goliath && target.flying)
             return targetType.isFlyingBuilding() ? 8 : 10;
-        if (rangedType.isFlyer() && target.unit instanceof SiegeTank) return 10;
+        if (rangedType.isFlyer() && Util.isSiegeTank(target.unitType)) return 10;
         if (targetType == UnitType.Zerg_Lurker && target.detected) return 13;
         if (targetType == UnitType.Protoss_High_Templar || targetType == UnitType.Zerg_Defiler) return 12;
         if (targetType == UnitType.Protoss_Reaver || targetType == UnitType.Protoss_Arbiter) return 11;
@@ -859,12 +872,12 @@ public class Util {
         }
         if (targetType.isWorker()) {
             if (rangedType == UnitType.Terran_Vulture) return 11;
-            if (target.unit instanceof SCV) {
-                if (((SCV) target.unit).isRepairing()) return 11;
-                if (((SCV) target.unit).isConstructing()) {
+            if (target.unitType == UnitType.Terran_SCV) {
+                if (target.unit.isRepairing()) return 11;
+                if (target.unit.isConstructing()) {
                     if (getGs().getStrat().proxy) {
                         Unit build = target.unit.getBuildUnit();
-                        if ((build instanceof Bunker || build instanceof Factory)) return 15;
+                        if (build != null && (build.getType() == UnitType.Terran_Bunker || build.getType() == UnitType.Terran_Factory)) return 15;
                         return 13;
                     }
                     return 10;
@@ -887,7 +900,7 @@ public class Util {
         }
         if (targetType == UnitType.Protoss_Pylon) return 5;
         if (targetType == UnitType.Terran_Factory || targetType == UnitType.Terran_Armory) return 5;
-        if (targetType.isBuilding() && (!target.completed || !target.unit.isPowered()) && !(targetType.isResourceDepot()
+        if (targetType.isBuilding() && (!target.completed || (target.visible && !target.unit.isPowered())) && !(targetType.isResourceDepot()
                 || targetType.groundWeapon() != WeaponType.None || targetType.airWeapon() != WeaponType.None)) {
             return 2;
         }
@@ -902,11 +915,11 @@ public class Util {
         if (attackerType == UnitType.Protoss_Reaver && !target.flying) return 8 * 32;
         if (attackerType == UnitType.Protoss_Carrier) return 8 * 32;
         if (attackerType == UnitType.Terran_Bunker) {
-            return attacker.player.getUnitStatCalculator().weaponMaxRange(WeaponType.Gauss_Rifle) + 32;
+            return attacker.player.weaponMaxRange(WeaponType.Gauss_Rifle) + 32;
         }
         WeaponType weapon = getWeapon(attacker, target);
         if (weapon == WeaponType.None) return 0;
-        return attacker.player.getUnitStatCalculator().weaponMaxRange(weapon);
+        return attacker.player.weaponMaxRange(weapon);
     }
 
     public static boolean isInOurBases(UnitInfo u) {
@@ -937,7 +950,7 @@ public class Util {
             yDist = target.getY() - (unit.getBottom() + 1);
             if (yDist < 0) yDist = 0;
         }
-        return new Position(0, 0).getDistance(new Position(xDist, yDist));
+        return new Position(0, 0).getApproxDistance(new Position(xDist, yDist));
     }
 }
 

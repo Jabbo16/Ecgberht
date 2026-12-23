@@ -1,6 +1,6 @@
 package ecgberht.CherryVis;
 
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 import java.util.*;
 
@@ -75,7 +75,7 @@ class TraceData {
 
     TraceData() {
         for (UnitType it : UnitType.values()) {
-            types_names.put(String.valueOf(it.getId()), it.name());
+            types_names.put(String.valueOf(it.id), it.name());
         }
     }
 }

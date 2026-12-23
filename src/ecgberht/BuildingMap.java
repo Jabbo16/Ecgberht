@@ -5,12 +5,7 @@ import bwem.BWEM;
 import bwem.Base;
 import bwem.ChokePoint;
 import ecgberht.Util.Util;
-import org.openbw.bwapi4j.BW;
-import org.openbw.bwapi4j.Player;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 import java.io.FileWriter;
 import java.io.IOException;
@@ -78,15 +73,15 @@ public class BuildingMap implements Cloneable {
      */
     public static void markKilledBuildingZone(TilePosition tp, UnitType type, int currentFrame, int cooldownFrames) {
         if (tp == null || type == null || cooldownFrames <= 0) return;
-        String sectorKey = (tp.getX() / 4) + "," + (tp.getY() / 4) + ":" + type.getId();
+        String sectorKey = (tp.getX() / 4) + "," + (tp.getY() / 4) + ":" + type.id;
         int repeatCount = killedZoneCounts.merge(sectorKey, 1, Integer::sum);
         int effectiveDuration = computeBackoffDuration(repeatCount, cooldownFrames);
-        killedBuildingZones.put(placementKey(tp, type), new int[]{tp.getX(), tp.getY(), type.getId(), currentFrame + effectiveDuration});
+        killedBuildingZones.put(placementKey(tp, type), new int[]{tp.getX(), tp.getY(), type.id, currentFrame + effectiveDuration});
     }
 
     public static boolean isNearKilledBuildingZone(TilePosition tp, UnitType type, int currentFrame, double radiusTiles) {
         if (tp == null || type == null || killedBuildingZones.isEmpty()) return false;
-        int typeId = type.getId();
+        int typeId = type.id;
         double maxDistSq = radiusTiles * radiusTiles;
         Iterator<Map.Entry<String, int[]>> it = killedBuildingZones.entrySet().iterator();
         while (it.hasNext()) {
@@ -120,7 +115,7 @@ public class BuildingMap implements Cloneable {
     }
 
     private static String placementKey(TilePosition tp, UnitType type) {
-        return tp.getX() + "," + tp.getY() + ":" + type.getId();
+        return tp.getX() + "," + tp.getY() + ":" + type.id;
     }
 
     private static int currentFrameSafe() {
@@ -130,20 +125,20 @@ public class BuildingMap implements Cloneable {
     private int height;
     private int width;
     private String[][] map;
-    private BW bw;
+    private Game bw;
     private BWEM bwem;
 
-    BuildingMap(BW bw, Player self, BWEM bwem) {
+    BuildingMap(Game bw, Player self, BWEM bwem) {
         this.bw = bw;
         this.self = self;
-        this.height = bw.getBWMap().mapHeight();
-        this.width = bw.getBWMap().mapWidth();
+        this.height = bw.mapHeight();
+        this.width = bw.mapWidth();
         this.map = new String[this.height][this.width];
         this.bwem = bwem;
         if (tilesArea.isEmpty()) initTilesArea();
     }
 
-    private BuildingMap(BW bw, Player self, int height, int width, String[][] map, BWEM bwem) {
+    private BuildingMap(Game bw, Player self, int height, int width, String[][] map, BWEM bwem) {
         this.bw = bw;
         this.self = self;
         this.height = height;
@@ -158,7 +153,7 @@ public class BuildingMap implements Cloneable {
         boolean startOrdered = false;
         boolean naturalOrdered = false;
         TilePosition startTile = self != null ? self.getStartLocation() : null;
-        Area startArea = (startTile != null && bw.getBWMap().isValidPosition(startTile))
+        Area startArea = (startTile != null && startTile.isValid(bw))
                 ? bwem.getMap().getArea(startTile) : null;
         Area natArea = getGs() != null ? getGs().naturalArea : null;
         TilePosition natTile = (getGs() != null && getGs().BLs.size() > 1)
@@ -211,14 +206,14 @@ public class BuildingMap implements Cloneable {
             for (int ii = 0; ii < width; ii++) {
                 TilePosition x = new TilePosition(ii, jj);
                 //if (bw.getBWMap().isBuildable(x, false)) map[jj][ii] = "6";
-                if (bw.getBWMap().isBuildable(x, true)) map[jj][ii] = "6";
+                if (bw.isBuildable(x, true)) map[jj][ii] = "6";
                 else map[jj][ii] = "0";
             }
         }
         // Finds minerals
-        for (MineralPatch resource : bw.getMineralPatches()) {
-            TilePosition resourceTile = resource.getTilePosition();
-            TilePosition resourceSize = resource.getType().tileSize();
+        for (Unit resource : bw.getMinerals()) {
+            TilePosition resourceTile = resource.getInitialTilePosition();
+            TilePosition resourceSize = resource.getInitialType().tileSize();
             for (int i = resourceTile.getY(); i < resourceTile.getY() + resourceSize.getY(); i++) {
                 for (int j = resourceTile.getX(); j < resourceTile.getX() + resourceSize.getX(); j++) {
                     if (i < 0 || i >= height || j < 0 || j >= width) continue;
@@ -227,9 +222,9 @@ public class BuildingMap implements Cloneable {
             }
         }
         // Finds geysers
-        for (VespeneGeyser resource : bw.getVespeneGeysers()) {
-            TilePosition resourceTile = resource.getTilePosition();
-            TilePosition resourceSize = resource.getType().tileSize();
+        for (Unit resource : bw.getGeysers()) {
+            TilePosition resourceTile = resource.getInitialTilePosition();
+            TilePosition resourceSize = resource.getInitialType().tileSize();
             for (int i = resourceTile.getY(); i < resourceTile.getY() + resourceSize.getY(); i++) {
                 for (int j = resourceTile.getX(); j < resourceTile.getX() + resourceSize.getX(); j++) {
                     if (i < 0 || i >= height || j < 0 || j >= width) continue;
@@ -239,7 +234,7 @@ public class BuildingMap implements Cloneable {
         }
         // Finds weird neutral buildings
         for (Unit resource : bw.getAllUnits()) {
-            if (!(resource instanceof SpecialBuilding)) continue;
+            if (!resource.getType().isSpecialBuilding()) continue;
             TilePosition resourceTile = resource.getTilePosition();
             TilePosition resourceSize = resource.getType().tileSize();
             for (int i = resourceTile.getY(); i < resourceTile.getY() + resourceSize.getY(); i++) {
@@ -441,7 +436,7 @@ public class BuildingMap implements Cloneable {
     public TilePosition findPositionNew(UnitType buildingType, TilePosition starting) {
         if (buildingType == UnitType.Terran_Bunker || buildingType == UnitType.Terran_Missile_Turret)
             return findPosition(buildingType, starting);
-        if (starting == null || bwem == null || bwem.getMap() == null || !bw.getBWMap().isValidPosition(starting))
+        if (starting == null || bwem == null || bwem.getMap() == null || !starting.isValid(bw))
             return findPosition(buildingType, starting);
         Area find = bwem.getMap().getArea(starting);
         if (find == null) return findPosition(buildingType, starting);
@@ -537,7 +532,7 @@ public class BuildingMap implements Cloneable {
                     if (map[y][x].equals("M") || map[y][x].equals("V") || map[y][x].equals("E") || map[y][x].equals("0")) {
                         return false;
                     }
-                    if (!bw.getBWMap().isBuildable(x, y, true)) {
+                    if (!bw.isBuildable(x, y, true)) {
                         return false;
                     }
                 }
@@ -546,7 +541,7 @@ public class BuildingMap implements Cloneable {
                 return false;
             }
         }
-        if (bw.getBWMap().isVisible(pos) && !bw.canBuildHere(pos, type)) {
+        if (bw.isVisible(pos) && !bw.canBuildHere(pos, type)) {
             return false;
         }
         return true;
@@ -606,8 +601,8 @@ public class BuildingMap implements Cloneable {
             if (blockers.size() > 1) return false;
             else {
                 Unit blocker = blockers.get(0);
-                return blocker instanceof PlayerUnit && ((PlayerUnit) blocker).getPlayer().getId() == self.getId() && blocker instanceof Worker &&
-                        ((Worker) blocker).getBuildType() == type;
+                return blocker.getPlayer().getID() == self.getID() && blocker.getType().isWorker() &&
+                        blocker.getBuildType() == type;
             }
         } catch (Exception e) {
             e.printStackTrace();

@@ -4,9 +4,9 @@ import ecgberht.brain.*;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.unit.MineralPatch;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.Unit;
 
 import java.util.Map.Entry;
 
@@ -19,11 +19,11 @@ public class ChooseBlotWorker extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            Worker closestWorker = null;
+            Unit closestWorker = null;
             Position chosen = gameState.tech.chosenBuildingLot.getPosition();
-            org.openbw.bwapi4j.TilePosition chosenTile = gameState.tech.chosenBuildingLot.getTilePosition();
+            TilePosition chosenTile = gameState.tech.chosenBuildingLot.getTilePosition();
             if (!gameState.workerIdle.isEmpty()) {
-                for (Worker u : gameState.workerIdle) {
+                for (Unit u : gameState.workerIdle) {
                     if (!ecgberht.Util.Util.isConnected(u.getTilePosition(), chosenTile)) continue;
                     if ((closestWorker == null || u.getDistance(chosen) < closestWorker.getDistance(chosen))) {
                         closestWorker = u;
@@ -31,7 +31,7 @@ public class ChooseBlotWorker extends BrainAction {
                 }
             }
             if (!gameState.eco.workerMining.isEmpty()) {
-                for (Entry<Worker, MineralPatch> u : gameState.eco.workerMining.entrySet()) {
+                for (Entry<Unit, Unit> u : gameState.eco.workerMining.entrySet()) {
                     if (!ecgberht.Util.Util.isConnected(u.getKey().getTilePosition(), chosenTile)) continue;
                     if ((closestWorker == null || u.getKey().getDistance(chosen) < closestWorker.getDistance(chosen)) && !u.getKey().isCarryingMinerals()) {
                         closestWorker = u.getKey();

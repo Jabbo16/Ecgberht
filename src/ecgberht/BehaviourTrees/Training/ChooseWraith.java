@@ -6,8 +6,8 @@ import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainAction;
 import ecgberht.brain.BrainStatus;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Starport;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseWraith extends BrainAction {
 
@@ -104,7 +104,7 @@ public class ChooseWraith extends BrainAction {
                         enemyDragoons,
                         enemyHeavyAA);
                 if (Util.countUnitTypeSelf(UnitType.Terran_Wraith) < effectiveMax) {
-                    for (Starport b : gameState.tech.Ps) {
+                    for (Unit b : gameState.tech.Ps) {
                         if (gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Wraith)) {
                             gameState.chosenUnit = UnitType.Terran_Wraith;
                             gameState.chosenTrainingFacility = b;

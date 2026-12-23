@@ -7,9 +7,9 @@ import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.Player;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Player;
+import bwapi.TechType;
+import bwapi.UnitType;
 
 import ecgberht.Modules.MacroManager;
 

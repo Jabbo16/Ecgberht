@@ -1,6 +1,6 @@
 package ecgberht.Agents;
 
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 import java.util.HashMap;
 import java.util.Iterator;

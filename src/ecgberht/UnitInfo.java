@@ -2,14 +2,7 @@ package ecgberht;
 
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
-import org.openbw.bwapi4j.Player;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.WalkPosition;
-import org.openbw.bwapi4j.type.Order;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 import java.util.Objects;
 import java.util.Set;
@@ -21,11 +14,14 @@ public class UnitInfo implements Comparable<UnitInfo> {
 
     private static final int PROTOSSSHIELDREGEN = 7;
     private static final int ZERGREGEN = 4;
+    private static final int START_ENERGY = 50;
+    private static final int FRAMES_PER_ENERGY = 32;
     public int id = -1;
     public double groundRange = 0.0;
     public double airRange = 0.0;
     public double speed = 0.0;
     public int firstSeenFrame = 0;
+    private int drainedFrame = -1;
     public int lastAttackFrame = 0;
     public int lastVisibleFrame = 0;
     public int lastBurrowingFrame = -1;
@@ -47,7 +43,7 @@ public class UnitInfo implements Comparable<UnitInfo> {
     private boolean lastPositionVisiblePrevFrame = false;
     public boolean completed = false;
     public Player player = null;
-    public PlayerUnit unit;
+    public Unit unit;
     public UnitType unitType = UnitType.None;
     public Position position = null;
     public TilePosition tileposition = null;
@@ -58,9 +54,9 @@ public class UnitInfo implements Comparable<UnitInfo> {
     public Unit target = null;
     public Order currentOrder;
 
-    public UnitInfo(PlayerUnit u) {
+    public UnitInfo(Unit u) {
         unit = u;
-        id = u.getId();
+        id = u.getID();
         player = u.getPlayer();
         position = u.getPosition();
         lastPosition = position;
@@ -77,7 +73,7 @@ public class UnitInfo implements Comparable<UnitInfo> {
         completed = u.isCompleted();
         cloaked = u.isCloaked();
         detected = u.isDetected();
-        if (u instanceof Burrowable) burrowed = ((Burrowable) u).isBurrowed();
+        if (u.getType().isBurrowable()) burrowed = u.isBurrowed();
         int frame = getGs() != null ? getGs().frameCount : 0;
         firstSeenFrame = frame;
         lastVisibleFrame = frame;
@@ -111,6 +107,17 @@ public class UnitInfo implements Comparable<UnitInfo> {
     public static int resolveVisibleVital(boolean undetected, int rawValue, int previousValue, int maxValue) {
         if (!undetected) return rawValue;
         return previousValue > 0 ? previousValue : maxValue;
+    }
+
+    /**
+     * BWAPI does not give the energy of enemies since 4.3.0. An EMP also takes the shields, so units without shields
+     * count as drained. shortcut: the spells they cast are not subtracted, count their casts if EMPs get wasted.
+     */
+    public static int estimateEnemyEnergy(int firstSeenFrame, int drainedFrame, int currentFrame, int maxEnergy) {
+        int energy = drainedFrame >= 0
+                ? (currentFrame - drainedFrame) / FRAMES_PER_ENERGY
+                : START_ENERGY + (currentFrame - firstSeenFrame) / FRAMES_PER_ENERGY;
+        return Math.min(maxEnergy, energy);
     }
 
     /**
@@ -242,16 +249,21 @@ public class UnitInfo implements Comparable<UnitInfo> {
             if (unit.isStartingAttack()) lastAttackFrame = currentFrame;
             cloaked = unit.isCloaked();
             detected = unit.isDetected();
-            if (unit instanceof Burrowable) burrowed = ((Burrowable) unit).isBurrowed();
+            if (unit.getType().isBurrowable()) burrowed = unit.isBurrowed();
             if (currentOrder == Order.Burrowing) lastBurrowingFrame = currentFrame;
             boolean undetected = isUndetected(cloaked, burrowed, detected);
             lastSeenHealth = resolveVisibleVital(undetected, unit.getHitPoints(), lastSeenHealth, unitType.maxHitPoints());
             lastSeenShields = resolveVisibleVital(undetected, unit.getShields(), lastSeenShields, unitType.maxShields());
             health = lastSeenHealth;
             shields = lastSeenShields;
-            if (unit instanceof SpellCaster) energy = ((SpellCaster) unit).getEnergy();
+            if (unitType.isSpellcaster()) {
+                if (unitType.maxShields() > 0 && shields <= 1) drainedFrame = currentFrame;
+                energy = getGs().getPlayer().isEnemy(player)
+                        ? estimateEnemyEnergy(firstSeenFrame, drainedFrame, currentFrame, unitType.maxEnergy())
+                        : unit.getEnergy();
+            }
             flying = unit.isFlying();
-            target = unit instanceof Attacker ? ((Attacker) unit).getTargetUnit() : unit.getOrderTarget();
+            target = Util.isAttacker(unitType) ? unit.getTarget() : unit.getOrderTarget();
             if (completed) {
                 estimatedCompletionFrame = -1;
             } else if (unitType.isBuilding() && !undetected) {
@@ -259,11 +271,11 @@ public class UnitInfo implements Comparable<UnitInfo> {
                         currentFrame, unitType.buildTime(), unitType.maxHitPoints(), lastSeenHealth, estimatedCompletionFrame);
             }
             if (player != null) {
-                if (unit instanceof GroundAttacker)
-                    groundRange = player.getUnitStatCalculator().weaponMaxRange(unitType.groundWeapon());
-                if (unit instanceof AirAttacker)
-                    airRange = player.getUnitStatCalculator().weaponMaxRange(unitType.airWeapon());
-                if (unit instanceof Bunker) {
+                if (Util.isGroundAttacker(unitType))
+                    groundRange = player.weaponMaxRange(unitType.groundWeapon());
+                if (Util.isAirAttacker(unitType))
+                    airRange = player.weaponMaxRange(unitType.airWeapon());
+                if (unitType == UnitType.Terran_Bunker) {
                     airRange = 5 * 32;
                     groundRange = 5 * 32;
                 }
@@ -303,18 +315,18 @@ public class UnitInfo implements Comparable<UnitInfo> {
 
     public int getDistance(Position pos) {
         if (this.visible) return Util.getDistance(this.unit, pos);
-        return this.lastPosition.getDistance(pos);
+        return this.lastPosition.getApproxDistance(pos);
     }
 
     public int getDistance(Unit u) {
         if (this.visible) return this.unit.getDistance(u);
-        return this.lastPosition.getDistance(u.getPosition());
+        return this.lastPosition.getApproxDistance(u.getPosition());
     }
 
     public int getDistance(UnitInfo target) {
         if (this.visible)
             return target.visible ? this.unit.getDistance(target.unit) : this.getDistance(target.lastPosition);
-        return target.visible ? target.getDistance(this.lastPosition) : target.lastPosition.getDistance(this.lastPosition);
+        return target.visible ? target.getDistance(this.lastPosition) : target.lastPosition.getApproxDistance(this.lastPosition);
     }
 
     public double getPredictedDistance(UnitInfo target) {

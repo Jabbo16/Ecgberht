@@ -4,9 +4,8 @@ import ecgberht.Simulation.SimInfo;
 import ecgberht.UnitInfo;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.unit.MobileUnit;
-import org.openbw.bwapi4j.unit.Unit;
+import bwapi.Position;
+import bwapi.Unit;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -80,7 +79,7 @@ public class BaseScoutAgent extends Agent {
                 Position CC = getGs().getNearestCC(myUnit.getPosition(), true);
                 Position dest = CC != null ? CC : getGs().getPlayer().getStartLocation().toPosition();
                 Position nav = unitInfo.flying ? dest : UtilMicro.resolveGroundWaypoint(myUnit.getPosition(), dest);
-                UtilMicro.move((MobileUnit) myUnit, nav != null ? nav : dest);
+                UtilMicro.move(myUnit, nav != null ? nav : dest);
                 return false;
             } else if (status == Status.COMBAT) {
                 UnitInfo target = Util.getRangedTarget(unitInfo, mySim.enemies);
@@ -90,7 +89,7 @@ public class BaseScoutAgent extends Agent {
                     UnitInfo closest = Util.getClosestUnit(unitInfo, mySim.enemies, false);
                     Position kite = closest != null ? UtilMicro.kiteAwayAlt(myUnit.getPosition(), closest.lastPosition) : null;
                     if (kite != null)
-                        UtilMicro.move((MobileUnit) myUnit, kite);
+                        UtilMicro.move(myUnit, kite);
                 }
                 return false;
             } else if (status == Status.KITE) {
@@ -100,13 +99,13 @@ public class BaseScoutAgent extends Agent {
                     kite = UtilMicro.kiteAway(myUnit, mySim.enemies);
                 }
                 if (kite != null) {
-                    UtilMicro.move((MobileUnit) myUnit, kite);
+                    UtilMicro.move(myUnit, kite);
                 } else {
                     Position CC = getGs().getNearestCC(myUnit.getPosition(), true);
                     if (CC != null)
-                        UtilMicro.move((MobileUnit) myUnit, CC);
+                        UtilMicro.move(myUnit, CC);
                     else
-                        UtilMicro.move((MobileUnit) myUnit,
+                        UtilMicro.move(myUnit,
                                 getGs().getPlayer().getStartLocation().toPosition());
                 }
                 return false;
@@ -125,13 +124,13 @@ public class BaseScoutAgent extends Agent {
                     Position dest = getGs().mapCenter;
                     if (dest != null && myUnit.getDistance(dest) > 220) {
                         Position nav = unitInfo.flying ? dest : UtilMicro.resolveGroundWaypoint(myUnit.getPosition(), dest);
-                        UtilMicro.move((MobileUnit) myUnit, nav != null ? nav : dest);
+                        UtilMicro.move(myUnit, nav != null ? nav : dest);
                     }
                     return false;
                 }
 
                 ecgberht.BaseManager.Garrison targetGarrison = bases.get(0);
-                if (getGs().getGame().getBWMap().isVisible(targetGarrison.tile)) {
+                if (getGs().getGame().isVisible(targetGarrison.tile)) {
                     targetGarrison.lastFrameVisible = getGs().frameCount;
                     if (bases.size() > 1) {
                         targetGarrison = bases.get(1);
@@ -139,14 +138,14 @@ public class BaseScoutAgent extends Agent {
                         Position dest = getGs().mapCenter;
                         if (dest != null && myUnit.getDistance(dest) > 220) {
                             Position nav = unitInfo.flying ? dest : UtilMicro.resolveGroundWaypoint(myUnit.getPosition(), dest);
-                            UtilMicro.move((MobileUnit) myUnit, nav != null ? nav : dest);
+                            UtilMicro.move(myUnit, nav != null ? nav : dest);
                         }
                         return false;
                     }
                 }
                 Position dest = targetGarrison.tile.toPosition();
                 Position nav = unitInfo.flying ? dest : UtilMicro.resolveGroundWaypoint(myUnit.getPosition(), dest);
-                UtilMicro.move((MobileUnit) myUnit, nav != null ? nav : dest);
+                UtilMicro.move(myUnit, nav != null ? nav : dest);
             }
         } catch (Exception e) {
             e.printStackTrace();

@@ -1,9 +1,6 @@
 package ecgberht;
 
-import org.openbw.bwapi4j.unit.MobileUnit;
-import org.openbw.bwapi4j.unit.PlayerUnit;
-import org.openbw.bwapi4j.unit.ScienceVessel;
-import org.openbw.bwapi4j.unit.SpellCaster;
+import bwapi.Unit;
 
 import java.util.Map;
 import java.util.TreeMap;
@@ -13,12 +10,12 @@ import static ecgberht.Ecgberht.getGs;
 public class SpellsManager {
     private static final int SPELL_RESERVATION_TIMEOUT_FRAMES = 24 * 6;
 
-    public Map<ScienceVessel, PlayerUnit> irradiatedUnits = new TreeMap<>();
-    public Map<ScienceVessel, MobileUnit> defenseMatrixedUnits = new TreeMap<>();
-    public Map<ScienceVessel, PlayerUnit> EMPedUnits = new TreeMap<>();
-    private Map<ScienceVessel, Integer> irradiatedFrames = new TreeMap<>();
-    private Map<ScienceVessel, Integer> matrixFrames = new TreeMap<>();
-    private Map<ScienceVessel, Integer> empFrames = new TreeMap<>();
+    public Map<Unit, Unit> irradiatedUnits = new TreeMap<>();
+    public Map<Unit, Unit> defenseMatrixedUnits = new TreeMap<>();
+    public Map<Unit, Unit> EMPedUnits = new TreeMap<>();
+    private Map<Unit, Integer> irradiatedFrames = new TreeMap<>();
+    private Map<Unit, Integer> matrixFrames = new TreeMap<>();
+    private Map<Unit, Integer> empFrames = new TreeMap<>();
 
     void onFrameSpellManager() {
         try {
@@ -31,7 +28,7 @@ public class SpellsManager {
         }
     }
 
-    private boolean isExpired(Map<ScienceVessel, Integer> frames, ScienceVessel vessel) {
+    private boolean isExpired(Map<Unit, Integer> frames, Unit vessel) {
         if (getGs() == null) return false;
         Integer castFrame = frames.get(vessel);
         return castFrame != null && (getGs().frameCount - castFrame) > SPELL_RESERVATION_TIMEOUT_FRAMES;
@@ -57,40 +54,38 @@ public class SpellsManager {
 
     private void updateEMPed() {
         EMPedUnits.entrySet().removeIf(u -> {
-            PlayerUnit target = u.getValue();
+            Unit target = u.getValue();
             boolean shieldsDepleted = target.getType().maxShields() > 0 && target.getShields() <= 1;
-            boolean energyDepleted = target.getType().maxShields() == 0
-                    && target instanceof SpellCaster && ((SpellCaster) target).getEnergy() <= 1;
             boolean remove = !target.exists() || !u.getKey().exists()
-                    || shieldsDepleted || energyDepleted || isExpired(empFrames, u.getKey());
+                    || shieldsDepleted || isExpired(empFrames, u.getKey());
             if (remove) empFrames.remove(u.getKey());
             return remove;
         });
     }
 
-    public boolean isUnitIrradiated(PlayerUnit u) {
+    public boolean isUnitIrradiated(Unit u) {
         return irradiatedUnits.containsValue(u);
     }
 
-    public boolean isDefenseMatrixed(MobileUnit u) {
+    public boolean isDefenseMatrixed(Unit u) {
         return defenseMatrixedUnits.containsValue(u);
     }
 
-    public boolean isUnitEMPed(PlayerUnit u) {
+    public boolean isUnitEMPed(Unit u) {
         return EMPedUnits.containsValue(u);
     }
 
-    public void addIrradiated(ScienceVessel vessel, PlayerUnit unit) {
+    public void addIrradiated(Unit vessel, Unit unit) {
         irradiatedUnits.put(vessel, unit);
         if (getGs() != null) irradiatedFrames.put(vessel, getGs().frameCount);
     }
 
-    public void addDefenseMatrixed(ScienceVessel vessel, MobileUnit unit) {
+    public void addDefenseMatrixed(Unit vessel, Unit unit) {
         defenseMatrixedUnits.put(vessel, unit);
         if (getGs() != null) matrixFrames.put(vessel, getGs().frameCount);
     }
 
-    public void addEMPed(ScienceVessel vessel, PlayerUnit unit) {
+    public void addEMPed(Unit vessel, Unit unit) {
         EMPedUnits.put(vessel, unit);
         if (getGs() != null) empFrames.put(vessel, getGs().frameCount);
     }

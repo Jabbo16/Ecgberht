@@ -8,10 +8,9 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.MineralPatch;
-import org.openbw.bwapi4j.unit.SCV;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.util.Map.Entry;
 
@@ -24,15 +23,15 @@ public class WorkerWalkBuild extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            for (Entry<SCV, MutablePair<UnitType, TilePosition>> u : gameState.eco.workerBuild.entrySet()) {
-                SCV chosen = u.getKey();
+            for (Entry<Unit, MutablePair<UnitType, TilePosition>> u : gameState.eco.workerBuild.entrySet()) {
+                Unit chosen = u.getKey();
                 if (gameState.frameCount - chosen.getLastCommandFrame() < 8) continue;
                 if (u.getValue().first != UnitType.Terran_Command_Center
-                        || gameState.getGame().getBWMap().isVisible(u.getValue().second)
+                        || gameState.getGame().isVisible(u.getValue().second)
                         || !gameState.fortressSpecialBLsTiles.contains(u.getValue().second))
                     continue;
                 Base myBase = Util.getClosestBaseLocation(u.getValue().second.toPosition());
-                MutablePair<MineralPatch, MineralPatch> minerals = gameState.fortressSpecialBLs.get(myBase);
+                MutablePair<Unit, Unit> minerals = gameState.fortressSpecialBLs.get(myBase);
                 Area scvArea = gameState.bwem.getMap().getArea(chosen.getTilePosition());
                 if (!u.getValue().second.equals(new TilePosition(7, 118))) {
                     if (scvArea != null && scvArea.equals(myBase.getArea())) {

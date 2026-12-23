@@ -12,10 +12,7 @@ import ecgberht.UnitInfo;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.type.Order;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -130,49 +127,48 @@ public class CheckBuildingFlames extends BrainAction {
         return (underAttack || currentHp < (maxHp * 70) / 100) ? 2 : 1;
     }
 
-    private boolean isNearOwnBase(Mechanical target, int maxRadiusPx) {
+    private boolean isNearOwnBase(Unit target, int maxRadiusPx) {
         if (target == null || !target.exists()) return false;
         Position pos = target.getPosition();
         Area unitArea = gameState.bwem.getMap().getArea(target.getTilePosition());
-        for (Entry<Base, CommandCenter> entry : gameState.CCs.entrySet()) {
+        for (Entry<Base, Unit> entry : gameState.CCs.entrySet()) {
             Base b = entry.getKey();
-            CommandCenter cc = entry.getValue();
+            Unit cc = entry.getValue();
             if (unitArea != null && b.getArea() != null && b.getArea().equals(unitArea)) {
                 return true;
             }
-            if (cc != null && cc.exists() && cc.getPosition().getDistance(pos) <= maxRadiusPx) {
+            if (cc != null && cc.exists() && cc.getPosition().getApproxDistance(pos) <= maxRadiusPx) {
                 return true;
             }
         }
-        for (Entry<Base, CommandCenter> entry : gameState.islandCCs.entrySet()) {
+        for (Entry<Base, Unit> entry : gameState.islandCCs.entrySet()) {
             Base b = entry.getKey();
-            CommandCenter cc = entry.getValue();
+            Unit cc = entry.getValue();
             if (unitArea != null && b.getArea() != null && b.getArea().equals(unitArea)) {
                 return true;
             }
-            if (cc != null && cc.exists() && cc.getPosition().getDistance(pos) <= maxRadiusPx) {
+            if (cc != null && cc.exists() && cc.getPosition().getApproxDistance(pos) <= maxRadiusPx) {
                 return true;
             }
         }
         if (gameState.naturalChoke != null && gameState.naturalChoke.getCenter() != null
-                && gameState.naturalChoke.getCenter().toPosition().getDistance(pos) <= maxRadiusPx) {
+                && gameState.naturalChoke.getCenter().toPosition().getApproxDistance(pos) <= maxRadiusPx) {
             return true;
         }
         return false;
     }
 
-    private boolean hasWalkableGroundBelow(Mechanical target) {
+    private boolean hasWalkableGroundBelow(Unit target) {
         if (target == null || !target.exists()) return false;
-        boolean flying = (target instanceof Building && ((Building) target).isFlying())
-                || (target instanceof MobileUnit && ((MobileUnit) target).isFlying());
+        boolean flying = target.isFlying();
         if (!flying) return true;
-        org.openbw.bwapi4j.BWMap bwMap = gameState.getGame().getBWMap();
-        org.openbw.bwapi4j.TilePosition tp = target.getTilePosition();
+        Game bwMap = gameState.getGame();
+        TilePosition tp = target.getTilePosition();
         if (tp == null) return false;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dy = -1; dy <= 1; dy++) {
-                org.openbw.bwapi4j.TilePosition p = new org.openbw.bwapi4j.TilePosition(tp.getX() + dx, tp.getY() + dy);
-                if (bwMap.isValidPosition(p) && bwMap.isWalkable(p.toWalkPosition())) {
+                TilePosition p = new TilePosition(tp.getX() + dx, tp.getY() + dy);
+                if (p.isValid(bwMap) && bwMap.isWalkable(p.toWalkPosition())) {
                     return true;
                 }
             }
@@ -180,36 +176,36 @@ public class CheckBuildingFlames extends BrainAction {
         return false;
     }
 
-    private int countAssignedRepairers(Mechanical target) {
+    private int countAssignedRepairers(Unit target) {
         int count = 0;
-        for (Mechanical r : gameState.eco.repairerTask.values()) {
+        for (Unit r : gameState.eco.repairerTask.values()) {
             if (target.equals(r)) count++;
         }
         return count;
     }
 
-    private boolean isTargetOnCooldown(Mechanical target) {
+    private boolean isTargetOnCooldown(Unit target) {
         if (target == null) return true;
-        Integer until = failedRepairTargets.get(target.getId());
+        Integer until = failedRepairTargets.get(target.getID());
         if (until == null) return false;
         if (gameState.frameCount >= until) {
-            failedRepairTargets.remove(target.getId());
+            failedRepairTargets.remove(target.getID());
             return false;
         }
         return true;
     }
 
-    private boolean hasConnectedRepairer(Mechanical target, int maxDistPx) {
+    private boolean hasConnectedRepairer(Unit target, int maxDistPx) {
         if (target == null || !target.exists()) return false;
         if (!hasWalkableGroundBelow(target)) return false;
         Position tPos = target.getPosition();
-        org.openbw.bwapi4j.TilePosition tTile = target.getTilePosition();
-        for (Worker w : gameState.workerIdle) {
+        TilePosition tTile = target.getTilePosition();
+        for (Unit w : gameState.workerIdle) {
             if (w == null || !w.exists() || w.getLastCommandFrame() == gameState.frameCount) continue;
             if (!Util.isConnected(w.getTilePosition(), tTile)) continue;
             if (w.getDistance(tPos) <= maxDistPx) return true;
         }
-        for (Worker w : gameState.eco.workerMining.keySet()) {
+        for (Unit w : gameState.eco.workerMining.keySet()) {
             if (w == null || !w.exists() || w.getLastCommandFrame() == gameState.frameCount) continue;
             if (!Util.isConnected(w.getTilePosition(), tTile)) continue;
             double dist = w.getDistance(tPos);
@@ -217,8 +213,8 @@ public class CheckBuildingFlames extends BrainAction {
             // Align with ChooseRepairer: only accept carrying SCVs within 320px
             if (!w.isCarryingMinerals() || dist <= 320.0) return true;
         }
-        if (target instanceof Bunker || target instanceof CommandCenter || target instanceof Dropship) {
-            for (Worker w : gameState.eco.workerGas.keySet()) {
+        if (target.getType() == UnitType.Terran_Bunker || target.getType() == UnitType.Terran_Command_Center || target.getType() == UnitType.Terran_Dropship) {
+            for (Unit w : gameState.eco.workerGas.keySet()) {
                 if (w == null || !w.exists() || w.getLastCommandFrame() == gameState.frameCount) continue;
                 if (!Util.isConnected(w.getTilePosition(), tTile)) continue;
                 if (w.getDistance(tPos) <= maxDistPx) return true;
@@ -227,22 +223,22 @@ public class CheckBuildingFlames extends BrainAction {
         return false;
     }
 
-    private boolean isNonBunkerTargetUnderLethalFire(Mechanical target) {
-        if (target == null || !target.exists() || target instanceof Bunker) return false;
+    private boolean isNonBunkerTargetUnderLethalFire(Unit target) {
+        if (target == null || !target.exists() || target.getType() == UnitType.Terran_Bunker) return false;
         Position pos = target.getPosition();
         if (pos == null) return false;
         for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
             if (e == null || !e.lastPositionValid || e.lastPosition == null || e.unitType == null) continue;
             if (gameState.frameCount - e.lastVisibleFrame > 24 * 6) continue;
-            if (e.unitType == UnitType.Zerg_Lurker && e.lastPosition.getDistance(pos) <= 224.0) return true;
-            if (e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode && e.lastPosition.getDistance(pos) <= 384.0) return true;
-            if (e.unitType == UnitType.Protoss_Carrier && e.lastPosition.getDistance(pos) <= 320.0) return true;
-            if (e.unitType == UnitType.Protoss_Reaver && e.lastPosition.getDistance(pos) <= 288.0) return true;
-            if (e.unitType == UnitType.Protoss_Dragoon && e.lastPosition.getDistance(pos) <= 224.0) return true;
-            if (e.unitType == UnitType.Zerg_Hydralisk && e.lastPosition.getDistance(pos) <= 192.0) return true;
-            if (e.unitType == UnitType.Protoss_Dark_Templar && !(target instanceof MissileTurret) && e.lastPosition.getDistance(pos) <= 128.0) return true;
-            if (e.unitType == UnitType.Zerg_Ultralisk && e.lastPosition.getDistance(pos) <= 128.0) return true;
-            if (e.unitType == UnitType.Protoss_Archon && e.lastPosition.getDistance(pos) <= 160.0) return true;
+            if (e.unitType == UnitType.Zerg_Lurker && e.lastPosition.getApproxDistance(pos) <= 224.0) return true;
+            if (e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode && e.lastPosition.getApproxDistance(pos) <= 384.0) return true;
+            if (e.unitType == UnitType.Protoss_Carrier && e.lastPosition.getApproxDistance(pos) <= 320.0) return true;
+            if (e.unitType == UnitType.Protoss_Reaver && e.lastPosition.getApproxDistance(pos) <= 288.0) return true;
+            if (e.unitType == UnitType.Protoss_Dragoon && e.lastPosition.getApproxDistance(pos) <= 224.0) return true;
+            if (e.unitType == UnitType.Zerg_Hydralisk && e.lastPosition.getApproxDistance(pos) <= 192.0) return true;
+            if (e.unitType == UnitType.Protoss_Dark_Templar && target.getType() != UnitType.Terran_Missile_Turret && e.lastPosition.getApproxDistance(pos) <= 128.0) return true;
+            if (e.unitType == UnitType.Zerg_Ultralisk && e.lastPosition.getApproxDistance(pos) <= 128.0) return true;
+            if (e.unitType == UnitType.Protoss_Archon && e.lastPosition.getApproxDistance(pos) <= 160.0) return true;
         }
         return false;
     }
@@ -289,8 +285,8 @@ public class CheckBuildingFlames extends BrainAction {
         return targetMovingAway && targetSpeedPxPerFrame > 1.5 && distToTargetPx > 48.0;
     }
 
-    private boolean isDepartingMobileTarget(SCV repairer, Mechanical target) {
-        if (target instanceof Barracks && ((Barracks) target).isFlying()) {
+    private boolean isDepartingMobileTarget(Unit repairer, Unit target) {
+        if (target.getType() == UnitType.Terran_Barracks && target.isFlying()) {
             Agent ag = gameState.mil.agents.get(target);
             if (ag instanceof ecgberht.Agents.FloatingBarracksAgent) {
                 ecgberht.Agents.FloatingBarracksAgent fba = (ecgberht.Agents.FloatingBarracksAgent) ag;
@@ -298,16 +294,15 @@ public class CheckBuildingFlames extends BrainAction {
             }
             return !isNearOwnBase(target, MOBILE_REPAIR_RELEASE_RADIUS_PX);
         }
-        if (!(target instanceof MobileUnit)) return false;
-        MobileUnit mu = (MobileUnit) target;
-        if (mu.getTransport() != null) return true;
-        double speed = Math.hypot(mu.getVelocityX(), mu.getVelocityY());
-        double dist = repairer.getDistance(mu);
+        if (target.getType().isBuilding()) return false;
+        if (target.getTransport() != null) return true;
+        double speed = Math.hypot(target.getVelocityX(), target.getVelocityY());
+        double dist = repairer.getDistance(target);
         boolean movingAway = ecgberht.Util.RangedMicro.isTargetFleeing(
                 repairer.getPosition().getX(), repairer.getPosition().getY(),
-                mu.getPosition().getX(), mu.getPosition().getY(),
-                mu.getVelocityX(), mu.getVelocityY());
-        Agent ag = gameState.mil.agents.get(mu);
+                target.getPosition().getX(), target.getPosition().getY(),
+                target.getVelocityX(), target.getVelocityY());
+        Agent ag = gameState.mil.agents.get(target);
         boolean agentActiveNonRetreat = false;
         if (ag != null) {
             String st = ag.statusToString();
@@ -320,7 +315,7 @@ public class CheckBuildingFlames extends BrainAction {
                         && s.status != Squad.Status.DEFENSE
                         && s.status != Squad.Status.REGROUP) {
                     for (UnitInfo m : s.members) {
-                        if (m != null && mu.equals(m.unit)) {
+                        if (m != null && target.equals(m.unit)) {
                             squadNotIdle = true;
                             break;
                         }
@@ -333,7 +328,7 @@ public class CheckBuildingFlames extends BrainAction {
                 true, agentActiveNonRetreat, squadNotIdle, movingAway, speed, dist);
     }
 
-    private boolean canAffordTargetRepair(Mechanical mech) {
+    private boolean canAffordTargetRepair(Unit mech) {
         if (mech == null) return false;
         boolean costsGas = mech.getType().gasPrice() > 0;
         boolean hasGasIncome = !gameState.eco.workerGas.isEmpty();
@@ -341,15 +336,14 @@ public class CheckBuildingFlames extends BrainAction {
                 gameState.getPlayer().minerals(), gameState.getPlayer().gas(), costsGas, hasGasIncome);
     }
 
-    private boolean canAssignBuildingRepair(Building b, int desiredCount, int maxDistPx) {
-        if (b == null || !b.exists() || !b.isCompleted() || b.isFlying() || !(b instanceof Mechanical)) return false;
+    private boolean canAssignBuildingRepair(Unit b, int desiredCount, int maxDistPx) {
+        if (b == null || !b.exists() || !b.isCompleted() || b.isFlying() || !b.getType().isMechanical()) return false;
         if (desiredCount <= 0) return false;
-        Mechanical mech = (Mechanical) b;
-        if (!canAffordTargetRepair(mech)) return false;
-        if (countAssignedRepairers(mech) >= desiredCount) return false;
-        if (isTargetOnCooldown(mech)) return false;
-        if (isNonBunkerTargetUnderLethalFire(mech)) return false;
-        return hasConnectedRepairer(mech, maxDistPx);
+        if (!canAffordTargetRepair(b)) return false;
+        if (countAssignedRepairers(b) >= desiredCount) return false;
+        if (isTargetOnCooldown(b)) return false;
+        if (isNonBunkerTargetUnderLethalFire(b)) return false;
+        return hasConnectedRepairer(b, maxDistPx);
     }
 
     private int countNearbyEnemyType(Position pos, UnitType type, double radiusPx) {
@@ -358,7 +352,7 @@ public class CheckBuildingFlames extends BrainAction {
         for (UnitInfo e : gameState.unitStorage.getEnemyUnitsWithValidPosition()) {
             if (e != null && e.unitType == type && e.lastPosition != null
                     && gameState.frameCount - e.lastVisibleFrame <= 24 * 8
-                    && e.lastPosition.getDistance(pos) <= radiusPx) {
+                    && e.lastPosition.getApproxDistance(pos) <= radiusPx) {
                 count++;
             }
         }
@@ -369,7 +363,7 @@ public class CheckBuildingFlames extends BrainAction {
     public BrainStatus execute() {
         try {
             int frame = gameState.frameCount;
-            repairAssignFrame.keySet().removeIf(id -> gameState.eco.repairerTask.keySet().stream().noneMatch(s -> s.getId() == id));
+            repairAssignFrame.keySet().removeIf(id -> gameState.eco.repairerTask.keySet().stream().noneMatch(s -> s.getID() == id));
             failedRepairTargets.entrySet().removeIf(e -> frame >= e.getValue());
 
             boolean cheesed = isEarlyRushRepairWindow(frame);
@@ -377,17 +371,17 @@ public class CheckBuildingFlames extends BrainAction {
                     && Util.countBuildingAll(UnitType.Terran_Command_Center) == 2
                     && gameState.CCs.size() < 2 && gameState.firstExpand;
 
-            List<SCV> toRemove = new ArrayList<>();
-            for (Entry<SCV, Mechanical> u : gameState.eco.repairerTask.entrySet()) {
-                SCV repairer = u.getKey();
-                Mechanical target = u.getValue();
+            List<Unit> toRemove = new ArrayList<>();
+            for (Entry<Unit, Unit> u : gameState.eco.repairerTask.entrySet()) {
+                Unit repairer = u.getKey();
+                Unit target = u.getValue();
                 if (repairer == null || !repairer.exists()) {
                     toRemove.add(repairer);
                     continue;
                 }
-                int assignedAt = repairAssignFrame.computeIfAbsent(repairer.getId(), k -> frame);
+                int assignedAt = repairAssignFrame.computeIfAbsent(repairer.getID(), k -> frame);
                 if (target == null || !target.exists()
-                        || (target instanceof Building && ((Building) target).isFlying() && !isNearOwnBase(target, MOBILE_REPAIR_RELEASE_RADIUS_PX))) {
+                        || (target.getType().isBuilding() && target.isFlying() && !isNearOwnBase(target, MOBILE_REPAIR_RELEASE_RADIUS_PX))) {
                     if (!repairer.isIdle() && !repairer.isGatheringMinerals()) {
                         ecgberht.Util.UtilMicro.stop(repairer);
                     }
@@ -395,24 +389,23 @@ public class CheckBuildingFlames extends BrainAction {
                     toRemove.add(repairer);
                     continue;
                 }
-                boolean mobileLeftBase = (target instanceof MobileUnit
-                        || (target instanceof Building && ((Building) target).isFlying()))
+                boolean mobileLeftBase = (!target.getType().isBuilding() || target.isFlying())
                         && !isNearOwnBase(target, MOBILE_REPAIR_RELEASE_RADIUS_PX);
                 boolean mobileDeparting = isDepartingMobileTarget(repairer, target);
                 boolean outOfMinerals = shouldReleaseRepairerForLowMinerals(
-                        gameState.getPlayer().minerals(), target instanceof Bunker, frame - assignedAt)
+                        gameState.getPlayer().minerals(), target.getType() == UnitType.Terran_Bunker, frame - assignedAt)
                         || shouldReleaseExcessBunkerRepairerAtZeroMinerals(
-                        gameState.getPlayer().minerals(), target instanceof Bunker, frame - assignedAt,
+                        gameState.getPlayer().minerals(), target.getType() == UnitType.Terran_Bunker, frame - assignedAt,
                         gameState.eco.workerMining.size());
-                boolean keepBunkerPrePos = target instanceof Bunker
+                boolean keepBunkerPrePos = target.getType() == UnitType.Terran_Bunker
                         && ((cheesed && Util.countBuildingAll(UnitType.Terran_Command_Center) < 2) || fastExpanding);
-                boolean stuckRepairer = target.maxHitPoints() != target.getHitPoints()
+                boolean stuckRepairer = target.getType().maxHitPoints() != target.getHitPoints()
                         && isRepairerStuck(frame - assignedAt, repairer.isRepairing(), repairer.isIdle(), repairer.getDistance(target));
                 if (mobileLeftBase || mobileDeparting || outOfMinerals || stuckRepairer) {
                     if (stuckRepairer) {
-                        failedRepairTargets.put(target.getId(), frame + FAILED_TARGET_COOLDOWN_FRAMES);
+                        failedRepairTargets.put(target.getID(), frame + FAILED_TARGET_COOLDOWN_FRAMES);
                     } else if (mobileDeparting) {
-                        failedRepairTargets.put(target.getId(), frame + 24 * 4);
+                        failedRepairTargets.put(target.getID(), frame + 24 * 4);
                     }
                     if (!repairer.isIdle() && !repairer.isGatheringMinerals()) {
                         ecgberht.Util.UtilMicro.stop(repairer);
@@ -421,9 +414,9 @@ public class CheckBuildingFlames extends BrainAction {
                     toRemove.add(repairer);
                     continue;
                 }
-                boolean targetDamaged = target.maxHitPoints() != target.getHitPoints();
+                boolean targetDamaged = target.getType().maxHitPoints() != target.getHitPoints();
                 if (shouldResetStuckTimer(targetDamaged, repairer.isRepairing())) {
-                    repairAssignFrame.put(repairer.getId(), frame);
+                    repairAssignFrame.put(repairer.getID(), frame);
                 }
                 if (targetDamaged) {
                     if (repairer.getDistance(target) > 128
@@ -435,7 +428,7 @@ public class CheckBuildingFlames extends BrainAction {
                             (repairer.getOrder() == Order.Follow || repairer.getOrder() == Order.Repair)
                                     && target.equals(repairer.getOrderTarget()) && !repairer.isIdle(),
                             frame - repairer.getLastCommandFrame())) {
-                        ecgberht.Util.UnitCommands.repair(repairer, target);
+                        repairer.repair(target);
                     }
                 } else if (keepBunkerPrePos) {
                     if (repairer.getDistance(target) > 3 * 32)
@@ -448,14 +441,14 @@ public class CheckBuildingFlames extends BrainAction {
                     toRemove.add(repairer);
                 }
             }
-            for (SCV s : toRemove) {
+            for (Unit s : toRemove) {
                 gameState.eco.repairerTask.remove(s);
-                if (s != null) repairAssignFrame.remove(s.getId());
+                if (s != null) repairAssignFrame.remove(s.getID());
             }
 
             // 1. Bunkers (highest priority)
             boolean anyBunkerUnderAttack = false;
-            for (Bunker w : gameState.tech.DBs.keySet()) {
+            for (Unit w : gameState.tech.DBs.keySet()) {
                 if (w == null || !w.exists() || !w.isCompleted()) continue;
                 if (w.isUnderAttack()) anyBunkerUnderAttack = true;
                 boolean prePos = (cheesed && Util.countBuildingAll(UnitType.Terran_Command_Center) < 2) || fastExpanding;
@@ -480,7 +473,7 @@ public class CheckBuildingFlames extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             // 2. Missile Turrets (scales up to 4 SCVs vs Muta packs or DTs)
-            for (MissileTurret b : gameState.tech.Ts) {
+            for (Unit b : gameState.tech.Ts) {
                 if (b == null || !b.exists() || !b.isCompleted()) continue;
                 int nearbyMutas = countNearbyEnemyType(b.getPosition(), UnitType.Zerg_Mutalisk, 256.0);
                 int nearbyDts = countNearbyEnemyType(b.getPosition(), UnitType.Protoss_Dark_Templar, 256.0);
@@ -493,7 +486,7 @@ public class CheckBuildingFlames extends BrainAction {
                 }
             }
             // 3. Command Centers (including island CCs)
-            for (CommandCenter b : gameState.CCs.values()) {
+            for (Unit b : gameState.CCs.values()) {
                 if (b == null || !b.exists() || !b.isCompleted() || b.isFlying()) continue;
                 int desired = computeDesiredRepairers(
                         false, false, true,
@@ -504,9 +497,9 @@ public class CheckBuildingFlames extends BrainAction {
                     return BrainStatus.SUCCESS;
                 }
             }
-            for (CommandCenter b : gameState.islandCCs.values()) {
+            for (Unit b : gameState.islandCCs.values()) {
                 if (b == null || !b.exists() || !b.isCompleted() || b.isFlying()) continue;
-                if (b.getHitPoints() >= b.maxHitPoints() / 2) continue;
+                if (b.getHitPoints() >= b.getType().maxHitPoints() / 2) continue;
                 int desired = computeDesiredRepairers(
                         false, false, true,
                         b.getHitPoints(), UnitType.Terran_Command_Center.maxHitPoints(),
@@ -519,10 +512,10 @@ public class CheckBuildingFlames extends BrainAction {
             // 4. Mechanical Agents (Vultures, Wraiths, Vessels, Dropships, Floating Rax) near our bases
             for (Agent agent : gameState.mil.agents.values()) {
                 if (agent == null || agent.myUnit == null || !agent.myUnit.exists()) continue;
-                if (!(agent.myUnit instanceof Mechanical)) continue;
-                if (agent.myUnit instanceof MobileUnit && ((MobileUnit) agent.myUnit).getTransport() != null) continue;
-                Mechanical mech = (Mechanical) agent.myUnit;
-                if (mech.getHitPoints() >= mech.maxHitPoints()) continue;
+                if (!agent.myUnit.getType().isMechanical()) continue;
+                if (agent.myUnit.getTransport() != null) continue;
+                Unit mech = agent.myUnit;
+                if (mech.getHitPoints() >= mech.getType().maxHitPoints()) continue;
                 if (!canAffordTargetRepair(mech)) continue;
                 if (agent instanceof ecgberht.Agents.FloatingBarracksAgent
                         && !((ecgberht.Agents.FloatingBarracksAgent) agent).isWaitingForRepair()) {
@@ -531,8 +524,8 @@ public class CheckBuildingFlames extends BrainAction {
                 // Don't assign an SCV to chase an active departing agent (only repair hovering/idle/retreating agents)
                 String st = agent.statusToString();
                 boolean agentWantsToLeave = !("Retreat".equalsIgnoreCase(st) || "Idle".equalsIgnoreCase(st));
-                if (agentWantsToLeave && agent.myUnit instanceof MobileUnit) {
-                    MobileUnit mu = (MobileUnit) agent.myUnit;
+                if (agentWantsToLeave && !agent.myUnit.getType().isBuilding()) {
+                    Unit mu = agent.myUnit;
                     if (Math.hypot(mu.getVelocityX(), mu.getVelocityY()) > 1.2) continue;
                 }
                 if (!isNearOwnBase(mech, BASE_REPAIR_RADIUS_PX)) continue;
@@ -547,8 +540,8 @@ public class CheckBuildingFlames extends BrainAction {
                     continue;
                 }
                 for (UnitInfo u : s.members) {
-                    if (u.unit instanceof Mechanical && u.health < u.unitType.maxHitPoints()) {
-                        Mechanical mech = (Mechanical) u.unit;
+                    if (u.unitType.isMechanical() && u.health < u.unitType.maxHitPoints()) {
+                        Unit mech = u.unit;
                         if (!canAffordTargetRepair(mech)) continue;
                         if (countAssignedRepairers(mech) > 0 || isTargetOnCooldown(mech)) continue;
                         if (isNonBunkerTargetUnderLethalFire(mech)) continue;
@@ -561,17 +554,16 @@ public class CheckBuildingFlames extends BrainAction {
             }
             // 5b. Refineries
             for (Unit ref : gameState.eco.refineriesAssigned.keySet()) {
-                if (!(ref instanceof Building) || !(ref instanceof Mechanical)) continue;
-                Building bld = (Building) ref;
-                if (bld.getHitPoints() >= bld.maxHitPoints()) continue;
-                if (canAssignBuildingRepair(bld, 1, 600)) {
-                    gameState.chosenUnitRepair = (Mechanical) bld;
+                if (!ref.getType().isBuilding() || !ref.getType().isMechanical()) continue;
+                if (ref.getHitPoints() >= ref.getType().maxHitPoints()) continue;
+                if (canAssignBuildingRepair(ref, 1, 600)) {
+                    gameState.chosenUnitRepair = ref;
                     return BrainStatus.SUCCESS;
                 }
             }
             // 6. Production, Tech & Supply buildings
             if (!gameState.getStrat().proxy) {
-                for (Barracks b : gameState.tech.MBs) {
+                for (Unit b : gameState.tech.MBs) {
                     if (b == null || gameState.mil.agents.containsKey(b)) continue;
                     int desired = computeDesiredRepairers(false, false, false,
                             b.getHitPoints(), UnitType.Terran_Barracks.maxHitPoints(), b.isUnderAttack(), false, false);
@@ -581,7 +573,7 @@ public class CheckBuildingFlames extends BrainAction {
                     }
                 }
             }
-            for (Factory b : gameState.tech.Fs) {
+            for (Unit b : gameState.tech.Fs) {
                 if (b == null || b.equals(gameState.proxyBuilding)) continue;
                 int desired = computeDesiredRepairers(false, false, false,
                         b.getHitPoints(), UnitType.Terran_Factory.maxHitPoints(), b.isUnderAttack(), false, false);
@@ -590,17 +582,16 @@ public class CheckBuildingFlames extends BrainAction {
                     return BrainStatus.SUCCESS;
                 }
             }
-            for (ResearchingFacility b : gameState.tech.UBs) {
-                if (b == null || !(b instanceof Building)) continue;
-                Building bld = (Building) b;
+            for (Unit b : gameState.tech.UBs) {
+                if (b == null || !b.getType().isBuilding()) continue;
                 int desired = computeDesiredRepairers(false, false, false,
-                        bld.getHitPoints(), bld.getType().maxHitPoints(), bld.isUnderAttack(), false, false);
-                if (canAssignBuildingRepair(bld, desired, 900)) {
-                    gameState.chosenUnitRepair = (Mechanical) b;
+                        b.getHitPoints(), b.getType().maxHitPoints(), b.isUnderAttack(), false, false);
+                if (canAssignBuildingRepair(b, desired, 900)) {
+                    gameState.chosenUnitRepair = b;
                     return BrainStatus.SUCCESS;
                 }
             }
-            for (SupplyDepot b : gameState.SBs) {
+            for (Unit b : gameState.SBs) {
                 if (b == null) continue;
                 int desired = computeDesiredRepairers(false, false, false,
                         b.getHitPoints(), UnitType.Terran_Supply_Depot.maxHitPoints(), b.isUnderAttack(), false, false);
@@ -609,7 +600,7 @@ public class CheckBuildingFlames extends BrainAction {
                     return BrainStatus.SUCCESS;
                 }
             }
-            for (ComsatStation b : gameState.tech.CSs) {
+            for (Unit b : gameState.tech.CSs) {
                 if (b == null) continue;
                 int desired = computeDesiredRepairers(false, false, false,
                         b.getHitPoints(), UnitType.Terran_Comsat_Station.maxHitPoints(), b.isUnderAttack(), false, false);
@@ -618,7 +609,7 @@ public class CheckBuildingFlames extends BrainAction {
                     return BrainStatus.SUCCESS;
                 }
             }
-            for (Starport b : gameState.tech.Ps) {
+            for (Unit b : gameState.tech.Ps) {
                 if (b == null) continue;
                 int desired = computeDesiredRepairers(false, false, false,
                         b.getHitPoints(), UnitType.Terran_Starport.maxHitPoints(), b.isUnderAttack(), false, false);

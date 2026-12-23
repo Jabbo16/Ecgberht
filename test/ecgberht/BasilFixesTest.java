@@ -7,9 +7,12 @@ import ecgberht.BehaviourTrees.Build.ChooseTurret;
 import ecgberht.BehaviourTrees.Training.ChooseFireBat;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Order;
+import bwapi.Race;
+import bwapi.TechType;
+import bwapi.TilePosition;
+import bwapi.UnitType;
+import bwapi.UpgradeType;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -236,9 +239,9 @@ public class BasilFixesTest {
         assertTrue(SquadManager.shouldUnloadBunker(4, false, 120, 48, 0));
 
         // Mineral-locking gives clearance Move orders 36f grace so Build.java doesn't fight gather()
-        assertTrue(GameState.shouldDelayMineralLockForMove(org.openbw.bwapi4j.type.Order.Move, 10));
-        assertFalse(GameState.shouldDelayMineralLockForMove(org.openbw.bwapi4j.type.Order.Move, 36));
-        assertFalse(GameState.shouldDelayMineralLockForMove(org.openbw.bwapi4j.type.Order.MoveToMinerals, 10));
+        assertTrue(GameState.shouldDelayMineralLockForMove(Order.Move, 10));
+        assertFalse(GameState.shouldDelayMineralLockForMove(Order.Move, 36));
+        assertFalse(GameState.shouldDelayMineralLockForMove(Order.MoveToMinerals, 10));
         assertFalse(SquadManager.shouldUnloadBunker(4, false, 200, 80, 1),
                 "1 failed unload backs off to 120f");
         assertTrue(SquadManager.shouldUnloadBunker(4, false, 200, 120, 1));
@@ -299,7 +302,7 @@ public class BasilFixesTest {
         ecgberht.Strategies.TwoPortWraith tpw = new ecgberht.Strategies.TwoPortWraith();
         assertTrue(tpw.buildAddons.contains(UnitType.Terran_Control_Tower),
                 "TwoPortWraith must include Control Tower in buildAddons");
-        assertTrue(tpw.techToResearch.contains(org.openbw.bwapi4j.type.TechType.Cloaking_Field),
+        assertTrue(tpw.techToResearch.contains(TechType.Cloaking_Field),
                 "TwoPortWraith must include Cloaking Field in techToResearch");
         assertTrue(ecgberht.BehaviourTrees.AddonBuild.ChooseTower.shouldBuildAnotherControlTower("TwoPortWraith", 0, false));
         assertFalse(ecgberht.BehaviourTrees.AddonBuild.ChooseTower.shouldBuildAnotherControlTower("TwoPortWraith", 1, false),
@@ -346,8 +349,8 @@ public class BasilFixesTest {
         assertEquals(1, fastCC.raxPerCC, "14CC should stay on 1 Barracks before transitioning");
 
         ecgberht.Strategies.FullMech fm = new ecgberht.Strategies.FullMech();
-        assertTrue(fm.techToResearch.contains(org.openbw.bwapi4j.type.TechType.Spider_Mines));
-        assertTrue(fm.upgradesToResearch.contains(org.openbw.bwapi4j.type.UpgradeType.Ion_Thrusters));
+        assertTrue(fm.techToResearch.contains(TechType.Spider_Mines));
+        assertTrue(fm.upgradesToResearch.contains(UpgradeType.Ion_Thrusters));
 
         // FullMech starts Armory once Siege Mode is researching (doesn't wait for completion)
         assertTrue(ecgberht.BehaviourTrees.Build.ChooseArmory.canStartStandardArmory(

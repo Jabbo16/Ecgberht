@@ -5,11 +5,10 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.Player;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Barracks;
+import bwapi.Race;
+import bwapi.TechType;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 
 public class ChooseMarine extends BrainAction {
@@ -73,7 +72,7 @@ public class ChooseMarine extends BrainAction {
                     return BrainStatus.FAILURE;
                 if (strat.equals("JoyORush") && Util.countBuildingAll(UnitType.Terran_Factory) < 2)
                     return BrainStatus.FAILURE;
-                for (Barracks b : gameState.tech.MBs) {
+                for (Unit b : gameState.tech.MBs) {
                     if (!gameState.mil.agents.containsKey(b)
                             && gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Marine)) {
                         gameState.chosenUnit = UnitType.Terran_Marine;

@@ -3,13 +3,11 @@ package ecgberht.BehaviourTrees.Harass;
 import ecgberht.GameState;
 import ecgberht.IntelligenceAgency;
 import ecgberht.UnitInfo;
+import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.unit.Attacker;
-import org.openbw.bwapi4j.unit.Building;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Position;
 
 import java.util.Comparator;
 import java.util.Optional;
@@ -29,18 +27,15 @@ public class CheckHarasserAttacked extends BrainAction {
                 gameState.chosenHarasser = null;
                 return BrainStatus.FAILURE;
             }
-            if (gameState.chosenUnitToHarass != null) {
-                if (!gameState.bw.getBWMap().isValidPosition(gameState.chosenUnitToHarass.getPosition())) {
-                    gameState.chosenUnitToHarass = null;
-                }
-            }
+            UnitInfo chosen = gameState.unitStorage.getEnemyUnit(gameState.chosenUnitToHarass);
+            if (chosen == null || !chosen.lastPositionValid) gameState.chosenUnitToHarass = null;
             UnitInfo attacker = null;
             int workers = 0;
             Set<UnitInfo> attackers = new TreeSet<>();
             //Thanks to @N00byEdge for cleaner code
             for (UnitInfo u : gameState.unitStorage.getAllyUnits().get(gameState.chosenHarasser).attackers) {
-                if (!(u.unit instanceof Building) && u.unit instanceof Attacker && u.unit.exists()) {
-                    if (u.unit instanceof Worker) {
+                if (!u.unitType.isBuilding() && Util.isAttacker(u.unitType) && u.unit.exists()) {
+                    if (u.unitType.isWorker()) {
                         workers++;
                         attacker = u;
                     }
@@ -53,7 +48,7 @@ public class CheckHarasserAttacked extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             if (attackers.isEmpty()) {
-                if (!gameState.getGame().getBWMap().isVisible(gameState.enemyMainBase.getLocation()) &&
+                if (!gameState.getGame().isVisible(gameState.enemyMainBase.getLocation()) &&
                         gameState.chosenUnitToHarass == null) {
                     UtilMicro.moveSCV(gameState.chosenHarasser, gameState.enemyMainBase.getLocation().toPosition());
                 }
@@ -81,12 +76,12 @@ public class CheckHarasserAttacked extends BrainAction {
                         //Position kite = UtilMicro.kiteAway(gameState.chosenHarasser, attackers);
                         Optional<UnitInfo> closestUnit = attackers.stream().min(Comparator.comparing(u -> u.getDistance(gameState.chosenHarasser)));
                         Position kite = closestUnit.map(unit1 -> UtilMicro.kiteAwayAlt(gameState.chosenHarasser.getPosition(), unit1.position)).orElse(null);
-                        if (kite != null && gameState.bw.getBWMap().isValidPosition(kite)) {
+                        if (kite != null && kite.isValid(gameState.bw)) {
                             UtilMicro.move(gameState.chosenHarasser, kite);
                             gameState.chosenUnitToHarass = null;
                         } else {
                             kite = UtilMicro.kiteAway(gameState.chosenHarasser, attackers);
-                            if (kite != null && gameState.bw.getBWMap().isValidPosition(kite)) {
+                            if (kite != null && kite.isValid(gameState.bw)) {
                                 UtilMicro.move(gameState.chosenHarasser, kite);
                                 gameState.chosenUnitToHarass = null;
                             }

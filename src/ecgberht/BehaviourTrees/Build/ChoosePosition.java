@@ -11,12 +11,7 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.Player;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.*;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -100,8 +95,8 @@ public class ChoosePosition extends BrainAction {
         List<Base> remove = new ArrayList<>();
         for (Base b : valid) {
             boolean isNatBase = gameState.naturalArea != null && gameState.naturalArea.equals(b.getArea());
-            boolean isVisible = gameState.getGame().getBWMap().isVisible(b.getLocation());
-            boolean isBuildable = !isVisible || gameState.getGame().getBWMap().isBuildable(b.getLocation(), true);
+            boolean isVisible = gameState.getGame().isVisible(b.getLocation());
+            boolean isBuildable = !isVisible || gameState.getGame().isBuildable(b.getLocation(), true);
             boolean hasEnemyBuildingOnSite = isNatBase && !isBuildable
                     && hasEnemyBuildingOnBaseFootprint(b.getLocation());
             boolean recentlyDestroyed = isNatBase
@@ -116,7 +111,7 @@ public class ChoosePosition extends BrainAction {
                 for (UnitInfo ui : gameState.unitStorage.getEnemyUnits().values()) {
                     if (ui == null || ui.unitType == null || !ui.lastPositionValid) continue;
                     TilePosition uTile = ui.visible && ui.tileposition != null ? ui.tileposition : ui.lastTileposition;
-                    if (uTile == null || !gameState.getGame().getBWMap().isValidPosition(uTile)) continue;
+                    if (uTile == null || !uTile.isValid(gameState.getGame())) continue;
                     bwem.Area uArea = gameState.bwem.getMap().getArea(uTile);
                     if (uArea == null || !uArea.equals(b.getArea())) continue;
                     boolean isEnemyBuilding = ui.unitType.isBuilding();
@@ -276,7 +271,7 @@ public class ChoosePosition extends BrainAction {
             return 1;
         }
         if (!type.isFlyer()) return 0;
-        if (type.groundWeapon() != null && type.groundWeapon() != org.openbw.bwapi4j.type.WeaponType.None) {
+        if (type.groundWeapon() != null && type.groundWeapon() != WeaponType.None) {
             return 1;
         }
         return 0;
@@ -308,7 +303,7 @@ public class ChoosePosition extends BrainAction {
         for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
             if (e == null || e.lastPosition == null || e.unitType == null || !e.lastPositionValid) continue;
             if (isTileUnderEnemyGroundThreat(
-                    e.lastPosition.getDistance(bCenter), e.unitType, gameState.frameCount - e.lastVisibleFrame)) {
+                    e.lastPosition.getApproxDistance(bCenter), e.unitType, gameState.frameCount - e.lastVisibleFrame)) {
                 return false;
             }
         }
@@ -351,12 +346,12 @@ public class ChoosePosition extends BrainAction {
             TilePosition origin;
             if (gameState.chosenToBuild.isRefinery()) {
                 if (!gameState.vespeneGeysers.isEmpty()) {
-                    for (Entry<VespeneGeyser, Boolean> g : gameState.vespeneGeysers.entrySet()) {
+                    for (Entry<Unit, Boolean> g : gameState.vespeneGeysers.entrySet()) {
                         if (!g.getValue()
                                 && !ecgberht.BuildingMap.isPlacementBlacklisted(
-                                        g.getKey().getTilePosition(), gameState.chosenToBuild, gameState.frameCount)
-                                && isTileSafeFromEnemyGround(g.getKey().getTilePosition(), gameState.chosenToBuild)) {
-                            gameState.chosenPosition = g.getKey().getTilePosition();
+                                        g.getKey().getInitialTilePosition(), gameState.chosenToBuild, gameState.frameCount)
+                                && isTileSafeFromEnemyGround(g.getKey().getInitialTilePosition(), gameState.chosenToBuild)) {
+                            gameState.chosenPosition = g.getKey().getInitialTilePosition();
                             return BrainStatus.SUCCESS;
                         }
                     }
@@ -435,18 +430,18 @@ public class ChoosePosition extends BrainAction {
                 valid.sort(Comparator.comparingDouble(b -> {
                     Position bCenter = b.getCenter();
                     double distMyMain = Util.getGroundDistance(myMainPos, bCenter);
-                    if (distMyMain == Integer.MAX_VALUE) distMyMain = myMainPos.getDistance(bCenter);
-                    double distEnemyMain = enemyMainPos != null ? enemyMainPos.getDistance(bCenter) : 2000.0;
+                    if (distMyMain == Integer.MAX_VALUE) distMyMain = myMainPos.getApproxDistance(bCenter);
+                    double distEnemyMain = enemyMainPos != null ? enemyMainPos.getApproxDistance(bCenter) : 2000.0;
                     double distClosestEnemy = distEnemyMain;
                     for (Position ep : enemyBasePositions) {
-                        distClosestEnemy = Math.min(distClosestEnemy, ep.getDistance(bCenter));
+                        distClosestEnemy = Math.min(distClosestEnemy, ep.getApproxDistance(bCenter));
                     }
                     int nearbyThreats = 0;
                     for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
                         if (e == null || e.lastPosition == null || e.unitType == null || !e.lastPositionValid) continue;
                         if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
                         if (gameState.frameCount - e.lastVisibleFrame > 24 * 30) continue;
-                        if ((e.unitType.canAttack() || e.unitType.isBuilding()) && e.lastPosition.getDistance(bCenter) <= 450.0) {
+                        if ((e.unitType.canAttack() || e.unitType.isBuilding()) && e.lastPosition.getApproxDistance(bCenter) <= 450.0) {
                             nearbyThreats++;
                         }
                     }
@@ -487,9 +482,9 @@ public class ChoosePosition extends BrainAction {
 
                 // 2. BWEB Wall Bunker behind wall only when the wall matches the area we want to defend
                 boolean defendPosIsMainChoke = gameState.mainChoke != null && gameState.mil.defendPosition != null
-                        && gameState.mil.defendPosition.getDistance(gameState.mainChoke.getCenter().toPosition()) <= 96;
+                        && gameState.mil.defendPosition.getApproxDistance(gameState.mainChoke.getCenter().toPosition()) <= 96;
                 boolean defendPosIsNaturalChoke = gameState.naturalChoke != null && gameState.mil.defendPosition != null
-                        && gameState.mil.defendPosition.getDistance(gameState.naturalChoke.getCenter().toPosition()) <= 96;
+                        && gameState.mil.defendPosition.getApproxDistance(gameState.naturalChoke.getCenter().toPosition()) <= 96;
                 boolean isGreedyOr14CC = gameState.getStrat().name.equals("MechGreedyFE")
                         || gameState.getStrat().name.equals("BioGreedyFE")
                         || gameState.getStrat().name.equals("14CC")
@@ -497,16 +492,16 @@ public class ChoosePosition extends BrainAction {
                         || gameState.getStrat().isFastExpandOpening();
                 boolean enemyThreatAtNatural = false;
                 if (gameState.naturalChoke != null) {
-                    org.openbw.bwapi4j.Position natChokePos = gameState.naturalChoke.getCenter().toPosition();
+                    Position natChokePos = gameState.naturalChoke.getCenter().toPosition();
                     for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
                         if (e == null || e.lastPosition == null || e.unitType == null || !e.lastPositionValid) continue;
                         if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
                         if (!e.unitType.canAttack()) continue;
                         if (gameState.frameCount - e.lastVisibleFrame > 24 * 10) continue;
-                        bwem.Area eArea = (e.lastTileposition != null && gameState.getGame().getBWMap().isValidPosition(e.lastTileposition))
+                        bwem.Area eArea = (e.lastTileposition != null && e.lastTileposition.isValid(gameState.getGame()))
                                 ? gameState.bwem.getMap().getArea(e.lastTileposition) : null;
                         if ((gameState.naturalArea != null && gameState.naturalArea.equals(eArea))
-                                || e.lastPosition.getDistance(natChokePos) <= 384.0) {
+                                || e.lastPosition.getApproxDistance(natChokePos) <= 384.0) {
                             enemyThreatAtNatural = true;
                             break;
                         }
@@ -553,7 +548,7 @@ public class ChoosePosition extends BrainAction {
                         bwem.ChokePoint closest = Util.getClosestChokepoint(self.getStartLocation().toPosition());
                         chokeOrigin = closest != null ? closest.getCenter().toTilePosition() : self.getStartLocation();
                     } else {
-                        chokeOrigin = gameState.tech.DBs.keySet().stream().findFirst().map(UnitImpl::getTilePosition).orElse(self.getStartLocation());
+                        chokeOrigin = gameState.tech.DBs.keySet().stream().findFirst().map(Unit::getTilePosition).orElse(self.getStartLocation());
                     }
 
                     TilePosition mainBaseTile = (gameState.mainCC != null && gameState.mainCC.first != null)
@@ -666,7 +661,7 @@ public class ChoosePosition extends BrainAction {
                         origin = self.getStartLocation();
                     }
                 } else {
-                    origin = gameState.tech.Ts.stream().findFirst().map(UnitImpl::getTilePosition).orElse(self.getStartLocation());
+                    origin = gameState.tech.Ts.stream().findFirst().map(Unit::getTilePosition).orElse(self.getStartLocation());
                 }
 
                 // 3. BWEB Main Base Production & Supply Blocks (always falls back to legacy findPositionNew below)
@@ -707,8 +702,8 @@ public class ChoosePosition extends BrainAction {
         for (Unit turret : gameState.tech.Ts) {
             if (turret != null && turret.exists()) list.add(turret.getTilePosition());
         }
-        for (Building w : gameState.eco.workerTask.values()) {
-            if (w instanceof MissileTurret && w.exists()) list.add(w.getTilePosition());
+        for (Unit w : gameState.eco.workerTask.values()) {
+            if (w.getType() == UnitType.Terran_Missile_Turret && w.exists()) list.add(w.getTilePosition());
         }
         for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
             if (w.first == UnitType.Terran_Missile_Turret && w.second != null) list.add(w.second);
@@ -718,8 +713,8 @@ public class ChoosePosition extends BrainAction {
 
     private boolean isValidTurretTile(TilePosition tp, List<TilePosition> existingTurrets, double minSpacingTiles) {
         if (tp == null) return false;
-        if (!gameState.getGame().getBWMap().isValidPosition(tp)) return false;
-        if (gameState.getGame().getBWMap().hasCreep(tp)) return false;
+        if (!tp.isValid(gameState.getGame())) return false;
+        if (gameState.getGame().hasCreep(tp)) return false;
         if (!isWellSpacedFromTurrets(tp, existingTurrets, minSpacingTiles)) return false;
         if (isTurretBlockingMapChokeOrRamp(tp)) return false;
         if (!isTileSafeFromEnemyGround(tp, UnitType.Terran_Missile_Turret)) return false;
@@ -738,7 +733,7 @@ public class ChoosePosition extends BrainAction {
             chokes.add(new int[]{nc.getX(), nc.getY()});
         }
         List<int[]> chokeBunkers = new ArrayList<>();
-        for (Bunker b : gameState.tech.DBs.keySet()) {
+        for (Unit b : gameState.tech.DBs.keySet()) {
             if (b == null || !b.exists()) continue;
             TilePosition bt = b.getTilePosition();
             if (isNearAnyChoke(bt, chokes, 7.5)) {
@@ -759,7 +754,7 @@ public class ChoosePosition extends BrainAction {
         bwem.ChokePoint[] keyChokes = {gameState.mainChoke, gameState.naturalChoke};
         for (bwem.ChokePoint cp : keyChokes) {
             if (cp == null || cp.getGeometry() == null) continue;
-            for (org.openbw.bwapi4j.WalkPosition wp : cp.getGeometry()) {
+            for (WalkPosition wp : cp.getGeometry()) {
                 double gx = wp.getX() / 4.0;
                 double gy = wp.getY() / 4.0;
                 if (Math.hypot(cx - gx, cy - gy) < 2.5) {
@@ -768,14 +763,14 @@ public class ChoosePosition extends BrainAction {
             }
         }
         // Avoid ramp lips: reject if walkable tiles in a 1-tile halo around the 2x2 turret change elevation
-        org.openbw.bwapi4j.BWMap bwMap = gameState.getGame().getBWMap();
+        Game bwMap = gameState.getGame();
         int baseHeight = bwMap.getGroundHeight(tp);
         for (int dx = -1; dx <= 2; dx++) {
             for (int dy = -1; dy <= 2; dy++) {
                 TilePosition n = new TilePosition(tp.getX() + dx, tp.getY() + dy);
-                if (!bwMap.isValidPosition(n)) continue;
-                org.openbw.bwapi4j.WalkPosition w = new org.openbw.bwapi4j.WalkPosition(n.getX() * 4 + 2, n.getY() * 4 + 2);
-                if (bwMap.isValidPosition(w) && bwMap.isWalkable(w) && bwMap.getGroundHeight(n) != baseHeight) {
+                if (!n.isValid(bwMap)) continue;
+                WalkPosition w = new WalkPosition(n.getX() * 4 + 2, n.getY() * 4 + 2);
+                if (w.isValid(bwMap) && bwMap.isWalkable(w) && bwMap.getGroundHeight(n) != baseHeight) {
                     return true;
                 }
             }
@@ -802,15 +797,15 @@ public class ChoosePosition extends BrainAction {
             if (gameState.frameCount - e.lastVisibleFrame > 24 * 12) continue;
             double radius = (e.unitType == UnitType.Protoss_Carrier || e.unitType == UnitType.Zerg_Guardian)
                     ? 352.0 : 256.0;
-            if (e.lastPosition.getDistance(bCenter) <= radius) airThreatScore += weight;
+            if (e.lastPosition.getApproxDistance(bCenter) <= radius) airThreatScore += weight;
         }
         if (airThreatScore < 4) return false;
         int friendlyAA = 0;
         for (UnitInfo a : gameState.unitStorage.getAllyUnits().values()) {
             if (a == null || a.unit == null || !a.unit.exists() || a.unitType == null) continue;
-            if (a.unitType.airWeapon() == null || a.unitType.airWeapon() == org.openbw.bwapi4j.type.WeaponType.None) continue;
+            if (a.unitType.airWeapon() == null || a.unitType.airWeapon() == WeaponType.None) continue;
             if (a.unitType.isBuilding() && !a.unit.isCompleted()) continue;
-            if (a.unit.getPosition().getDistance(bCenter) <= 288.0) friendlyAA++;
+            if (a.unit.getPosition().getApproxDistance(bCenter) <= 288.0) friendlyAA++;
         }
         return isTileUnderHeavyAirFlock(airThreatScore, friendlyAA);
     }
@@ -821,10 +816,10 @@ public class ChoosePosition extends BrainAction {
             double minSpacingTiles,
             int maxRadius) {
         if (anchor == null) return null;
-        int mapW = gameState.getGame().getBWMap().mapWidth();
-        int mapH = gameState.getGame().getBWMap().mapHeight();
+        int mapW = gameState.getGame().mapWidth();
+        int mapH = gameState.getGame().mapHeight();
         bwem.Area anchorArea = (gameState.bwem != null && gameState.bwem.getMap() != null
-                && gameState.getGame().getBWMap().isValidPosition(anchor))
+                && anchor.isValid(gameState.getGame()))
                 ? gameState.bwem.getMap().getArea(anchor) : null;
         TilePosition best = null;
         double bestScore = Double.MAX_VALUE;
@@ -849,13 +844,13 @@ public class ChoosePosition extends BrainAction {
 
     private boolean isBaseUnderGroundAttack(Base base) {
         if (base == null) return false;
-        org.openbw.bwapi4j.Position center = base.getCenter();
+        Position center = base.getCenter();
         int enemyGround = 0;
         for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
             if (e == null || e.lastPosition == null || e.flying || e.unitType == null || !e.lastPositionValid) continue;
             if (e.unitType.isWorker() || !e.unitType.canAttack()) continue;
             if (gameState.frameCount - e.lastVisibleFrame > 24 * 12) continue;
-            if (e.lastPosition.getDistance(center) <= 384.0) enemyGround++;
+            if (e.lastPosition.getApproxDistance(center) <= 384.0) enemyGround++;
         }
         return enemyGround >= 2;
     }
@@ -863,23 +858,23 @@ public class ChoosePosition extends BrainAction {
     private List<TilePosition> collectExposedBaseAndProductionAnchors() {
         List<TilePosition> anchors = new ArrayList<>();
         for (Unit u : gameState.tech.MBs) {
-            if (u != null && u.exists() && !(u instanceof Building && ((Building) u).isFlying())) {
+            if (u != null && u.exists() && !(u.getType().isBuilding() && u.isFlying())) {
                 anchors.add(u.getTilePosition());
             }
         }
         for (Unit u : gameState.tech.Fs) {
-            if (u != null && u.exists() && !(u instanceof Building && ((Building) u).isFlying())) {
+            if (u != null && u.exists() && !(u.getType().isBuilding() && u.isFlying())) {
                 anchors.add(u.getTilePosition());
             }
         }
         for (Unit u : gameState.tech.Ps) {
-            if (u != null && u.exists() && !(u instanceof Building && ((Building) u).isFlying())) {
+            if (u != null && u.exists() && !(u.getType().isBuilding() && u.isFlying())) {
                 anchors.add(u.getTilePosition());
             }
         }
-        for (ResearchingFacility u : gameState.tech.UBs) if (u != null && u.exists()) anchors.add(u.getTilePosition());
+        for (Unit u : gameState.tech.UBs) if (u != null && u.exists()) anchors.add(u.getTilePosition());
         for (Unit u : gameState.SBs) if (u != null && u.exists()) anchors.add(u.getTilePosition());
-        for (CommandCenter cc : gameState.CCs.values()) {
+        for (Unit cc : gameState.CCs.values()) {
             if (cc != null && cc.exists() && cc.isCompleted() && !cc.isFlying()) anchors.add(cc.getTilePosition());
         }
         return anchors;
@@ -891,8 +886,8 @@ public class ChoosePosition extends BrainAction {
         for (Unit turret : gameState.tech.Ts) {
             if (turret.getTilePosition().getDistance(pos) < radiusTiles) count++;
         }
-        for (Building w : gameState.eco.workerTask.values()) {
-            if (w instanceof MissileTurret && w.getTilePosition().getDistance(pos) < radiusTiles) count++;
+        for (Unit w : gameState.eco.workerTask.values()) {
+            if (w.getType() == UnitType.Terran_Missile_Turret && w.getTilePosition().getDistance(pos) < radiusTiles) count++;
         }
         for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
             if (w.first == UnitType.Terran_Missile_Turret && w.second != null && w.second.getDistance(pos) < radiusTiles) count++;

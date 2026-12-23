@@ -7,11 +7,10 @@ import ecgberht.UnitInfo;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.MachineShop;
-import org.openbw.bwapi4j.unit.ResearchingFacility;
+import bwapi.Race;
+import bwapi.TechType;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseSiegeMode extends BrainAction {
 
@@ -47,8 +46,8 @@ public class ChooseSiegeMode extends BrainAction {
     public static boolean shouldPreferMinesOverSiegeVsProtoss(GameState gs) {
         if (gs == null || gs.getStrat() == null || gs.getPlayer() == null) return false;
         int machineShops = 0;
-        for (ResearchingFacility u : gs.tech.UBs) {
-            if (u instanceof MachineShop && u.exists() && u.isCompleted()) machineShops++;
+        for (Unit u : gs.tech.UBs) {
+            if (u.getType() == UnitType.Terran_Machine_Shop && u.exists() && u.isCompleted()) machineShops++;
         }
         int tanks = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
         int enemyGateways = 0;
@@ -112,8 +111,8 @@ public class ChooseSiegeMode extends BrainAction {
                     gameState.macro.getAvailableGas(gameState))) {
                 return BrainStatus.FAILURE;
             }
-            for (ResearchingFacility u : gameState.tech.UBs) {
-                if (!(u instanceof MachineShop)) continue;
+            for (Unit u : gameState.tech.UBs) {
+                if (u.getType() != UnitType.Terran_Machine_Shop) continue;
                 if (!gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode) && u.canResearch(TechType.Tank_Siege_Mode) && !u.isResearching() && !u.isUpgrading()) {
                     gameState.tech.chosenUnitUpgrader = u;
                     gameState.chosenResearch = TechType.Tank_Siege_Mode;

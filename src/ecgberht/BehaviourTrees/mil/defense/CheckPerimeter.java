@@ -9,9 +9,9 @@ import ecgberht.UnitInfo;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.*;
+import bwapi.Position;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -70,7 +70,7 @@ public class CheckPerimeter extends BrainAction {
                 if (isThreatMobile && (ui.cloaked || ui.burrowed) && !ui.detected && !canDetect) continue;
 
                 Position uPos = ui.visible && ui.position != null ? ui.position : ui.lastPosition;
-                if (uPos == null || !gameState.getGame().getBWMap().isValidPosition(uPos)) continue;
+                if (uPos == null || !uPos.isValid(gameState.getGame())) continue;
 
                 Area enemyArea = gameState.bwem.getMap().getArea(uPos.toTilePosition());
                 if (enemyArea != null) {
@@ -86,8 +86,8 @@ public class CheckPerimeter extends BrainAction {
                         break;
                     }
                 }
-                for (Map.Entry<SCV, Building> c : gameState.eco.workerTask.entrySet()) {
-                    int dist = c.getValue() instanceof CommandCenter ? 500 : 200;
+                for (Map.Entry<Unit, Unit> c : gameState.eco.workerTask.entrySet()) {
+                    int dist = c.getValue().getType() == UnitType.Terran_Command_Center ? 500 : 200;
                     if (Util.broodWarDistance(uPos, c.getValue().getPosition()) <= dist) {
                         gameState.enemyInBase.add(ui);
                         break;
@@ -111,7 +111,7 @@ public class CheckPerimeter extends BrainAction {
                         break;
                     }
                 }
-                for (ResearchingFacility c : gameState.tech.UBs) {
+                for (Unit c : gameState.tech.UBs) {
                     if (Util.broodWarDistance(uPos, c.getPosition()) <= 200) {
                         gameState.enemyInBase.add(ui);
                         break;
@@ -131,8 +131,8 @@ public class CheckPerimeter extends BrainAction {
                 UnitInfo invader = gameState.enemyInBase.iterator().next();
                 if (gameState.enemyInBase.size() == 1 && invader.unitType.isWorker()) gameState.scoutInBase = invader;
                 // Miners do not cross the map to help the builder of a proxy
-                boolean fightsInOurBase = invader.unit instanceof MobileUnit && Util.isInOurBases(invader)
-                        && isFighting(((MobileUnit) invader.unit).isMoving(), invader.lastAttackFrame, gameState.frameCount);
+                boolean fightsInOurBase = !invader.unitType.isBuilding() && Util.isInOurBases(invader)
+                        && isFighting(invader.unit.isMoving(), invader.lastAttackFrame, gameState.frameCount);
                 if (shouldIgnoreScout(gameState.enemyInBase.size(), invader.unitType.isWorker(), fightsInOurBase)) {
                     gameState.enemyInBase.clear();
                 }
@@ -142,13 +142,13 @@ public class CheckPerimeter extends BrainAction {
                 return BrainStatus.SUCCESS;
             }
             int cFrame = gameState.frameCount;
-            List<Worker> toDelete = new ArrayList<>();
-            for (Worker u : gameState.eco.workerDefenders.keySet()) {
+            List<Unit> toDelete = new ArrayList<>();
+            for (Unit u : gameState.eco.workerDefenders.keySet()) {
                 if (u.getLastCommandFrame() == cFrame)
                     continue;
                 toDelete.add(u);
             }
-            for (Worker u : toDelete) {
+            for (Unit u : toDelete) {
                 gameState.eco.workerDefenders.remove(u);
                 if (u.exists()) {
                     u.stop(false);

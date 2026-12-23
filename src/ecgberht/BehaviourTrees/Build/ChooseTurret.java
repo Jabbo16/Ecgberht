@@ -6,13 +6,10 @@ import ecgberht.IntelligenceAgency;
 import ecgberht.Util.MutablePair;
 import ecgberht.brain.BrainAction;
 import ecgberht.brain.BrainStatus;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Armory;
-import org.openbw.bwapi4j.unit.Building;
-import org.openbw.bwapi4j.unit.EngineeringBay;
-import org.openbw.bwapi4j.unit.MissileTurret;
-import org.openbw.bwapi4j.unit.ResearchingFacility;
+import bwapi.Race;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseTurret extends BrainAction {
 
@@ -67,7 +64,7 @@ public class ChooseTurret extends BrainAction {
      * (prevents unscouted Fast Dark Templars or early Lurkers from wiping an expansion).
      */
     public static boolean needsProactiveChokeTurret(
-            org.openbw.bwapi4j.type.Race enemyRace,
+            Race enemyRace,
             boolean isProxy,
             int frameCount,
             int existingOrPlannedTurrets) {
@@ -75,16 +72,16 @@ public class ChooseTurret extends BrainAction {
     }
 
     public static boolean needsProactiveChokeTurret(
-            org.openbw.bwapi4j.type.Race enemyRace,
+            Race enemyRace,
             boolean isProxy,
             int frameCount,
             int existingOrPlannedTurrets,
             boolean protossFastExpandedOrRoboNoCitadel) {
         if (isProxy || existingOrPlannedTurrets > 0) return false;
-        if (enemyRace == org.openbw.bwapi4j.type.Race.Protoss) {
+        if (enemyRace == Race.Protoss) {
             return frameCount >= (protossFastExpandedOrRoboNoCitadel ? 24 * 390 : 24 * 315);
         }
-        if (enemyRace == org.openbw.bwapi4j.type.Race.Zerg) {
+        if (enemyRace == Race.Zerg) {
             return frameCount >= 24 * 270;
         }
         return false;
@@ -105,11 +102,11 @@ public class ChooseTurret extends BrainAction {
             for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
                 if (w.first == UnitType.Terran_Missile_Turret) existingOrPlannedTurrets++;
             }
-            for (Building w : gameState.eco.workerTask.values()) {
-                if (w instanceof MissileTurret) existingOrPlannedTurrets++;
+            for (Unit w : gameState.eco.workerTask.values()) {
+                if (w.getType() == UnitType.Terran_Missile_Turret) existingOrPlannedTurrets++;
             }
-            for (Building w : gameState.tech.buildingLot) {
-                if (w instanceof MissileTurret) existingOrPlannedTurrets++;
+            for (Unit w : gameState.tech.buildingLot) {
+                if (w.getType() == UnitType.Terran_Missile_Turret) existingOrPlannedTurrets++;
             }
             boolean protossFEOrRobo = !IntelligenceAgency.enemyHasType(
                     UnitType.Protoss_Citadel_of_Adun, UnitType.Protoss_Templar_Archives)
@@ -144,7 +141,7 @@ public class ChooseTurret extends BrainAction {
             }
             boolean underGroundOnlyAttack = underAttack && !hasThreat && !proactiveChoke;
             boolean mobileAAUnlocked = !gameState.tech.Ps.isEmpty()
-                    || gameState.tech.UBs.stream().anyMatch(u -> u instanceof Armory);
+                    || gameState.tech.UBs.stream().anyMatch(u -> u.getType() == UnitType.Terran_Armory);
             int requiredTurrets = computeRequiredTurrets(
                     Math.max(1, establishedBases),
                     hasThreat,
@@ -159,8 +156,8 @@ public class ChooseTurret extends BrainAction {
             }
 
             boolean tech = false;
-            for (ResearchingFacility ub : gameState.tech.UBs) {
-                if (ub instanceof EngineeringBay) {
+            for (Unit ub : gameState.tech.UBs) {
+                if (ub.getType() == UnitType.Terran_Engineering_Bay) {
                     tech = true;
                     break;
                 }
@@ -171,11 +168,11 @@ public class ChooseTurret extends BrainAction {
                 for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
                     if (w.first == UnitType.Terran_Missile_Turret) building++;
                 }
-                for (Building w : gameState.eco.workerTask.values()) {
-                    if (w instanceof MissileTurret) building++;
+                for (Unit w : gameState.eco.workerTask.values()) {
+                    if (w.getType() == UnitType.Terran_Missile_Turret) building++;
                 }
-                for (Building w : gameState.tech.buildingLot) {
-                    if (w instanceof MissileTurret) building++;
+                for (Unit w : gameState.tech.buildingLot) {
+                    if (w.getType() == UnitType.Terran_Missile_Turret) building++;
                 }
 
                 if (gameState.tech.Ts.size() + building < requiredTurrets) {

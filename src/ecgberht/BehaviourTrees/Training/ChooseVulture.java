@@ -5,8 +5,8 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Factory;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 
 public class ChooseVulture extends BrainAction {
@@ -19,9 +19,9 @@ public class ChooseVulture extends BrainAction {
     public BrainStatus execute() {
         try {
             if (!gameState.tech.Fs.isEmpty() && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Vulture)) {
-                Factory addonFreeIdle = null;
-                Factory anyIdle = null;
-                for (Factory b : gameState.tech.Fs) {
+                Unit addonFreeIdle = null;
+                Unit anyIdle = null;
+                for (Unit b : gameState.tech.Fs) {
                     if (gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Vulture)) {
                         if (b.getAddon() == null && addonFreeIdle == null) addonFreeIdle = b;
                         if (anyIdle == null) anyIdle = b;

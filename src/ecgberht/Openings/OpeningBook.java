@@ -1,6 +1,6 @@
 package ecgberht.Openings;
 
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 import java.util.Arrays;
 import java.util.Collections;

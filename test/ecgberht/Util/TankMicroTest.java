@@ -6,7 +6,7 @@ import ecgberht.Util.TankMicro.TankDecisionContext;
 import ecgberht.Util.TankMicro.WithdrawGuardCandidate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 import java.util.Arrays;
 import java.util.Collections;

@@ -5,10 +5,8 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.GasMiningFacility;
-import org.openbw.bwapi4j.unit.MineralPatch;
-import org.openbw.bwapi4j.unit.MobileUnit;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class Repair extends BrainAction {
 
@@ -21,9 +19,9 @@ public class Repair extends BrainAction {
         try {
             boolean cheesed = CheckBuildingFlames.isEarlyRushRepairWindow(gameState.frameCount);
             boolean fastExpanding = gameState.getStrat().name.contains("GreedyFE") && Util.countBuildingAll(UnitType.Terran_Command_Center) == 2 && gameState.CCs.size() < 2 && gameState.firstExpand;
-            boolean targetUndamaged = gameState.chosenUnitRepair.getHitPoints() >= gameState.chosenUnitRepair.maxHitPoints();
+            boolean targetUndamaged = gameState.chosenUnitRepair.getHitPoints() >= gameState.chosenUnitRepair.getType().maxHitPoints();
             boolean bunkerPrePosition = (cheesed || fastExpanding)
-                    && gameState.chosenUnitRepair instanceof org.openbw.bwapi4j.unit.Bunker
+                    && gameState.chosenUnitRepair.getType() == UnitType.Terran_Bunker
                     && targetUndamaged;
             if (bunkerPrePosition
                     || (gameState.chosenRepairer.getDistance(gameState.chosenUnitRepair) > 128
@@ -32,7 +30,7 @@ public class Repair extends BrainAction {
                     assignRepairer();
                     return BrainStatus.SUCCESS;
                 }
-            } else if (ecgberht.Util.UnitCommands.repair(gameState.chosenRepairer, gameState.chosenUnitRepair)) {
+            } else if (gameState.chosenRepairer.repair(gameState.chosenUnitRepair)) {
                 assignRepairer();
                 return BrainStatus.SUCCESS;
             }
@@ -50,14 +48,14 @@ public class Repair extends BrainAction {
         if (gameState.workerIdle.contains(gameState.chosenRepairer)) {
             gameState.workerIdle.remove(gameState.chosenRepairer);
         } else if (gameState.eco.workerMining.containsKey(gameState.chosenRepairer)) {
-            MineralPatch mineral = gameState.eco.workerMining.get(gameState.chosenRepairer);
+            Unit mineral = gameState.eco.workerMining.get(gameState.chosenRepairer);
             gameState.eco.workerMining.remove(gameState.chosenRepairer);
             if (gameState.eco.mineralsAssigned.containsKey(mineral)) {
                 gameState.eco.mining--;
                 gameState.eco.mineralsAssigned.put(mineral, gameState.eco.mineralsAssigned.get(mineral) - 1);
             }
         } else {
-            GasMiningFacility refinery = gameState.eco.workerGas.remove(gameState.chosenRepairer);
+            Unit refinery = gameState.eco.workerGas.remove(gameState.chosenRepairer);
             if (refinery != null) {
                 gameState.eco.refineriesAssigned.computeIfPresent(refinery, (r, workers) -> Math.max(0, workers - 1));
             }

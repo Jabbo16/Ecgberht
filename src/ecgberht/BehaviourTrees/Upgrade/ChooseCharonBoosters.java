@@ -5,10 +5,9 @@ import ecgberht.GameState;
 import ecgberht.IntelligenceAgency;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.type.UpgradeType;
-import org.openbw.bwapi4j.unit.MachineShop;
-import org.openbw.bwapi4j.unit.ResearchingFacility;
+import bwapi.Unit;
+import bwapi.UnitType;
+import bwapi.UpgradeType;
 
 public class ChooseCharonBoosters extends BrainAction {
 
@@ -43,8 +42,8 @@ public class ChooseCharonBoosters extends BrainAction {
                     || ecgberht.Util.Util.countUnitTypeSelf(UnitType.Terran_Goliath) == 0) {
                 return BrainStatus.FAILURE;
             }
-            for (ResearchingFacility u : gameState.tech.UBs) {
-                if (!(u instanceof MachineShop)) continue;
+            for (Unit u : gameState.tech.UBs) {
+                if (u.getType() != UnitType.Terran_Machine_Shop) continue;
                 if (gameState.getPlayer().getUpgradeLevel(UpgradeType.Charon_Boosters) < 1 && u.canUpgrade(UpgradeType.Charon_Boosters) && !u.isResearching() && !u.isUpgrading()) {
                     gameState.tech.chosenUnitUpgrader = u;
                     gameState.chosenUpgrade = UpgradeType.Charon_Boosters;

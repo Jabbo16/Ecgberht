@@ -3,9 +3,9 @@ package ecgberht.bweb;
 import bwem.Area;
 import bwem.ChokePoint;
 import ecgberht.Strategy;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.UnitType;
 
 import java.util.*;
 

@@ -1,7 +1,7 @@
 package ecgberht;
 
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -38,6 +38,14 @@ public class UnitStorageAndInfoTest {
         assertTrue(UnitInfo.shouldInferCompletedInFog(false, est, 2500));
         assertFalse(UnitInfo.shouldInferCompletedInFog(true, est, 2600));
         assertFalse(UnitInfo.shouldInferCompletedInFog(false, -1, 5000));
+    }
+
+    @Test
+    void estimateEnemyEnergyStartsAt50AndRestartsFromZeroWhenDrained() {
+        assertEquals(50, UnitInfo.estimateEnemyEnergy(1000, -1, 1000, 200));
+        assertEquals(75, UnitInfo.estimateEnemyEnergy(1000, -1, 1800, 200));
+        assertEquals(200, UnitInfo.estimateEnemyEnergy(0, -1, 20000, 200));
+        assertEquals(25, UnitInfo.estimateEnemyEnergy(1000, 5000, 5800, 200));
     }
 
     @Test

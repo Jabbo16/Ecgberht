@@ -2,7 +2,7 @@ package ecgberht.Agents;
 
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.ThreatMap;
-import org.openbw.bwapi4j.Position;
+import bwapi.Position;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -170,8 +170,8 @@ public class VultureDropTactics {
 
     /** True when one of the raid points this drop already gave up on belongs to that base. */
     public static boolean isTriedBase(Position baseCenter, List<Position> baseCenters, List<Position> triedRaidPoints) {
-        return triedRaidPoints.stream().anyMatch(p -> p.getDistance(baseCenter) <= BASE_RAID_POINT_RADIUS_PX
-                && baseCenters.stream().noneMatch(c -> p.getDistance(c) < p.getDistance(baseCenter)));
+        return triedRaidPoints.stream().anyMatch(p -> p.getApproxDistance(baseCenter) <= BASE_RAID_POINT_RADIUS_PX
+                && baseCenters.stream().noneMatch(c -> p.getApproxDistance(c) < p.getApproxDistance(baseCenter)));
     }
 
     /**

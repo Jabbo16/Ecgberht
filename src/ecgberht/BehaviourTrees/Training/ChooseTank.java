@@ -5,8 +5,8 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Factory;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 
 public class ChooseTank extends BrainAction {
@@ -34,7 +34,7 @@ public class ChooseTank extends BrainAction {
                 if (ecgberht.Modules.MacroManager.canTrainTankByRatio(strat, totalTanks, marines)) {
                     if (!gameState.macro.canAffordUnit(gameState, UnitType.Terran_Siege_Tank_Tank_Mode)
                             || gameState.macro.shouldSaveGasForTankTraining(gameState, totalTanks)) return BrainStatus.FAILURE;
-                    for (Factory b : gameState.tech.Fs) {
+                    for (Unit b : gameState.tech.Fs) {
                         if (gameState.macro.canFacilityTrainNow(gameState, b, UnitType.Terran_Siege_Tank_Tank_Mode)) {
                             gameState.chosenUnit = UnitType.Terran_Siege_Tank_Tank_Mode;
                             gameState.chosenTrainingFacility = b;

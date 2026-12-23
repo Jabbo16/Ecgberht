@@ -4,8 +4,8 @@ import ecgberht.brain.*;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Position;
+import bwapi.Unit;
 
 public class ChooseWorkerDrop extends BrainAction {
 
@@ -24,7 +24,7 @@ public class ChooseWorkerDrop extends BrainAction {
                 gameState.chosenIsland = null;
                 return BrainStatus.FAILURE;
             }
-            Worker closestWorker = null;
+            Unit closestWorker = null;
             int frame = gameState.frameCount;
             Position chosen = gameState.mil.chosenDropShip.unit.getPosition();
             bwem.Area startArea = (gameState.bwem != null && gameState.bwem.getMap() != null
@@ -33,7 +33,7 @@ public class ChooseWorkerDrop extends BrainAction {
             int totalAreas = (gameState.bwem != null && gameState.bwem.getMap() != null)
                     ? gameState.bwem.getMap().getAreas().size() : 0;
             if (!gameState.workerIdle.isEmpty()) {
-                for (Worker u : gameState.workerIdle) {
+                for (Unit u : gameState.workerIdle) {
                     if (u == null || !u.exists() || u.getTransport() != null) continue;
                     if (u.isCarryingMinerals() || u.isCarryingGas()) continue;
                     if (u.getLastCommandFrame() == frame) continue;
@@ -44,7 +44,7 @@ public class ChooseWorkerDrop extends BrainAction {
                 }
             }
             if (!gameState.eco.workerMining.isEmpty()) {
-                for (Worker u : gameState.eco.workerMining.keySet()) {
+                for (Unit u : gameState.eco.workerMining.keySet()) {
                     if (u == null || !u.exists() || u.getTransport() != null) continue;
                     if (u.isCarryingMinerals() || u.isCarryingGas()) continue;
                     if (u.getLastCommandFrame() == frame) continue;
@@ -69,7 +69,7 @@ public class ChooseWorkerDrop extends BrainAction {
         }
     }
 
-    private boolean isWorkerOnIsland(Worker u, int totalAreas, bwem.Area startArea) {
+    private boolean isWorkerOnIsland(Unit u, int totalAreas, bwem.Area startArea) {
         if (gameState.bwem == null || gameState.bwem.getMap() == null || totalAreas <= 1) return false;
         bwem.Area area = gameState.bwem.getMap().getArea(u.getTilePosition());
         if (area == null) return false;

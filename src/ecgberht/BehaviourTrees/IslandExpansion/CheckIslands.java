@@ -4,7 +4,7 @@ import bwem.Base;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Unit;
 
 
 public class CheckIslands extends BrainAction {
@@ -35,7 +35,7 @@ public class CheckIslands extends BrainAction {
             for (Base b : gameState.islandBases) {
                 if (!gameState.isIslandBaseEligible(b)) continue;
                 // Pass 1: reuse an SCV already stranded/idle on this island instead of sending a second Dropship/SCV
-                Worker stranded = gameState.findAvailableWorkerOnIsland(b);
+                Unit stranded = gameState.findAvailableWorkerOnIsland(b);
                 if (stranded != null) {
                     gameState.workerIdle.remove(stranded);
                     gameState.chosenIsland = b;

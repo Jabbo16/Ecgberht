@@ -2,14 +2,12 @@ package ecgberht.bweb;
 
 import bwem.BWEM;
 import bwem.ChokePoint;
-import org.openbw.bwapi4j.BWMap;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.WalkPosition;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.MineralPatch;
-import org.openbw.bwapi4j.unit.Unit;
-import org.openbw.bwapi4j.unit.VespeneGeyser;
+import bwapi.Game;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
+import bwapi.WalkPosition;
 
 import java.util.*;
 
@@ -61,7 +59,7 @@ public class BWEB {
     }
 
     private static void initializeGrids() {
-        BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         int width = bwMap.mapWidth();
         int height = bwMap.mapHeight();
 
@@ -71,7 +69,7 @@ public class BWEB {
                 for (int dx = x * 4; dx < (x * 4) + 4; dx++) {
                     for (int dy = y * 4; dy < (y * 4) + 4; dy++) {
                         WalkPosition w = new WalkPosition(dx, dy);
-                        if (bwMap.isValidPosition(w) && bwMap.isWalkable(w)) {
+                        if (w.isValid(bwMap) && bwMap.isWalkable(w)) {
                             cnt++;
                         }
                     }
@@ -82,24 +80,24 @@ public class BWEB {
             }
         }
 
-        for (VespeneGeyser gas : getGs().getGame().getVespeneGeysers()) {
-            TilePosition t = gas.getTilePosition();
+        for (Unit gas : getGs().getGame().getGeysers()) {
+            TilePosition t = gas.getInitialTilePosition();
             for (int x = t.getX(); x < t.getX() + 4; x++) {
                 for (int y = t.getY(); y < t.getY() + 2; y++) {
                     if (x >= 0 && x < width && y >= 0 && y < height) {
-                        usedGrid[x][y] = gas.getType();
+                        usedGrid[x][y] = gas.getInitialType();
                         walkGridFull[x][y] = false;
                     }
                 }
             }
         }
 
-        for (MineralPatch mineral : getGs().getGame().getMineralPatches()) {
-            TilePosition t = mineral.getTilePosition();
+        for (Unit mineral : getGs().getGame().getMinerals()) {
+            TilePosition t = mineral.getInitialTilePosition();
             for (int x = t.getX(); x < t.getX() + 2; x++) {
                 for (int y = t.getY(); y < t.getY() + 1; y++) {
                     if (x >= 0 && x < width && y >= 0 && y < height) {
-                        usedGrid[x][y] = mineral.getType();
+                        usedGrid[x][y] = mineral.getInitialType();
                         walkGridFull[x][y] = false;
                     }
                 }
@@ -118,12 +116,12 @@ public class BWEB {
         }
     }
 
-    private static boolean isWalkable(BWMap map, WalkPosition w) {
+    private static boolean isWalkable(Game map, WalkPosition w) {
         if (w.getX() < 0 || w.getX() >= map.mapWidth() * 4 || w.getY() < 0 || w.getY() >= map.mapHeight() * 4) return false;
         return map.isWalkable(w);
     }
 
-    private static boolean isLargeWalkable(TilePosition t, BWMap map) {
+    private static boolean isLargeWalkable(TilePosition t, Game map) {
         int wx = t.getX() * 4;
         int wy = t.getY() * 4;
         WalkPosition w = new WalkPosition(wx, wy);
@@ -138,7 +136,7 @@ public class BWEB {
         return (offset1 && offset2 && cornersWalkable) || (cornersWalkable && offset3 && offset4);
     }
 
-    private static boolean isMediumWalkable(TilePosition t, BWMap map) {
+    private static boolean isMediumWalkable(TilePosition t, Game map) {
         int wx = t.getX() * 4;
         int wy = t.getY() * 4;
         boolean offset1 = isWalkable(map, new WalkPosition(wx - 2, wy)) && isWalkable(map, new WalkPosition(wx - 2, wy + 1)) && isWalkable(map, new WalkPosition(wx - 2, wy + 2)) && isWalkable(map, new WalkPosition(wx - 2, wy + 3));
@@ -149,7 +147,7 @@ public class BWEB {
         return (offset1 && offset2) || (offset2 && offset3) || (offset3 && offset4);
     }
 
-    private static boolean isSmallWalkable(TilePosition t, BWMap map) {
+    private static boolean isSmallWalkable(TilePosition t, Game map) {
         return true; // As long as tile is walkable
     }
 
@@ -185,11 +183,10 @@ public class BWEB {
             TilePosition oldTile = entry.getValue();
             UnitType oldType = trackedBuildingTypes.get(u);
             if (u == null || !u.exists()) {
-                boolean foggedEnemy = u instanceof org.openbw.bwapi4j.unit.PlayerUnit
-                        && ((org.openbw.bwapi4j.unit.PlayerUnit) u).getPlayer() != null
-                        && ((org.openbw.bwapi4j.unit.PlayerUnit) u).getPlayer().isEnemy()
+                // BWAPI reports hidden units as neutral, so ask our own memory who owns it
+                boolean foggedEnemy = getGs().unitStorage.getEnemyUnits().containsKey(u)
                         && oldTile != null
-                        && !getGs().getGame().getBWMap().isVisible(oldTile);
+                        && !getGs().getGame().isVisible(oldTile);
                 if (foggedEnemy) continue;
                 if (oldTile != null && oldType != null && !oldType.isRefinery()) {
                     removeUsed(oldTile, oldType.tileWidth(), oldType.tileHeight());
@@ -260,7 +257,7 @@ public class BWEB {
             }
             if (type.isMineralField()) {
                 removeReserve(tile, type.tileWidth(), type.tileHeight());
-                BWMap bwMap = getGs().getGame().getBWMap();
+                Game bwMap = getGs().getGame();
                 for (int x = tile.getX(); x < tile.getX() + type.tileWidth(); x++) {
                     for (int y = tile.getY(); y < tile.getY() + type.tileHeight(); y++) {
                         if (x >= 0 && x < bwMap.mapWidth() && y >= 0 && y < bwMap.mapHeight()) {
@@ -275,7 +272,7 @@ public class BWEB {
 
     public static void addReserve(TilePosition t, int w, int h) {
         if (t == null) return;
-        BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         for (int x = t.getX(); x < t.getX() + w; x++) {
             for (int y = t.getY(); y < t.getY() + h; y++) {
                 if (x >= 0 && x < bwMap.mapWidth() && y >= 0 && y < bwMap.mapHeight()) {
@@ -287,7 +284,7 @@ public class BWEB {
 
     public static void removeReserve(TilePosition t, int w, int h) {
         if (t == null) return;
-        BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         for (int x = t.getX(); x < t.getX() + w; x++) {
             for (int y = t.getY(); y < t.getY() + h; y++) {
                 if (x >= 0 && x < bwMap.mapWidth() && y >= 0 && y < bwMap.mapHeight()) {
@@ -299,7 +296,7 @@ public class BWEB {
 
     public static boolean isReserved(TilePosition here, int width, int height) {
         if (here == null) return true;
-        BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         for (int x = here.getX(); x < here.getX() + width; x++) {
             for (int y = here.getY(); y < here.getY() + height; y++) {
                 if (x < 0 || y < 0 || x >= bwMap.mapWidth() || y >= bwMap.mapHeight())
@@ -312,7 +309,7 @@ public class BWEB {
 
     public static void addUsed(TilePosition t, UnitType type) {
         if (t == null || type == null) return;
-        BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         for (int x = t.getX(); x < t.getX() + type.tileWidth(); x++) {
             for (int y = t.getY(); y < t.getY() + type.tileHeight(); y++) {
                 if (x >= 0 && x < bwMap.mapWidth() && y >= 0 && y < bwMap.mapHeight()) {
@@ -324,7 +321,7 @@ public class BWEB {
 
     public static void removeUsed(TilePosition t, int w, int h) {
         if (t == null) return;
-        BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         for (int x = t.getX(); x < t.getX() + w; x++) {
             for (int y = t.getY(); y < t.getY() + h; y++) {
                 if (x >= 0 && x < bwMap.mapWidth() && y >= 0 && y < bwMap.mapHeight()) {
@@ -336,7 +333,7 @@ public class BWEB {
 
     public static UnitType isUsed(TilePosition here, int width, int height) {
         if (here == null) return null;
-        BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         for (int x = here.getX(); x < here.getX() + width; x++) {
             for (int y = here.getY(); y < here.getY() + height; y++) {
                 if (x < 0 || y < 0 || x >= bwMap.mapWidth() || y >= bwMap.mapHeight())
@@ -350,7 +347,7 @@ public class BWEB {
 
     public static boolean isWalkableTerrain(TilePosition here) {
         if (here == null) return false;
-        BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         if (here.getX() < 0 || here.getY() < 0 || here.getX() >= bwMap.mapWidth() || here.getY() >= bwMap.mapHeight())
             return false;
         return walkGridFull[here.getX()][here.getY()];
@@ -358,7 +355,7 @@ public class BWEB {
 
     public static boolean isWalkable(TilePosition here, UnitType type) {
         if (here == null || type == null) return false;
-        BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         if (here.getX() < 0 || here.getY() < 0 || here.getX() >= bwMap.mapWidth() || here.getY() >= bwMap.mapHeight())
             return false;
         if (type.width() >= 30 || type.height() >= 30)
@@ -376,13 +373,13 @@ public class BWEB {
 
     public static boolean isPlaceable(UnitType type, TilePosition location, boolean ignoreReserve) {
         if (type == null || location == null) return false;
-        BWMap bwMap = getGs().getGame().getBWMap();
+        Game bwMap = getGs().getGame();
         if (type.isResourceDepot() && !bwMap.isBuildable(location, true)) return false;
 
         for (int x = location.getX(); x < location.getX() + type.tileWidth(); x++) {
             for (int y = location.getY(); y < location.getY() + type.tileHeight(); y++) {
                 TilePosition tile = new TilePosition(x, y);
-                if (!bwMap.isValidPosition(tile)
+                if (!tile.isValid(bwMap)
                         || !bwMap.isBuildable(tile, false)
                         || isUsed(tile, 1, 1) != null
                         || (!ignoreReserve && isReserved(tile, 1, 1))) {
@@ -397,7 +394,7 @@ public class BWEB {
             for (int x = ax; x < ax + 2; x++) {
                 for (int y = ay; y < ay + 2; y++) {
                     TilePosition tile = new TilePosition(x, y);
-                    if (!bwMap.isValidPosition(tile)
+                    if (!tile.isValid(bwMap)
                             || !bwMap.isBuildable(tile, false)
                             || isUsed(tile, 1, 1) != null
                             || (!ignoreReserve && isReserved(tile, 1, 1))) {
@@ -420,7 +417,7 @@ public class BWEB {
         if (tiles != null) {
             for (TilePosition tile : tiles) {
                 Position p = new Position(tile.getX() * 32 + 16, tile.getY() * 32 + 16);
-                double dist = p.getDistance(here);
+                double dist = p.getApproxDistance(here);
                 if (dist < best) {
                     posBest = p;
                     best = dist;

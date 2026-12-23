@@ -6,9 +6,9 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.TrainingFacility;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class TrainUnit extends BrainAction {
 
@@ -20,7 +20,7 @@ public class TrainUnit extends BrainAction {
     public BrainStatus execute() {
         try {
             if (gameState.chosenUnit == UnitType.None || gameState.chosenTrainingFacility == null) return BrainStatus.FAILURE;
-            TrainingFacility chosen = gameState.chosenTrainingFacility;
+            Unit chosen = gameState.chosenTrainingFacility;
             UnitType toTrain = gameState.chosenUnit;
             if (gameState.getStrat().name.equals("ProxyBBS")) {
                 if (Util.countBuildingAll(UnitType.Terran_Barracks) == 2 &&
@@ -32,7 +32,7 @@ public class TrainUnit extends BrainAction {
                 if (gameState.getSupply() >= toTrain.supplyRequired()) {
                     if (chosen.train(toTrain)) {
                         gameState.eco.recordFrameSpend(toTrain.mineralPrice(), toTrain.gasPrice());
-                        gameState.macro.recordFacilityTrainOrder(chosen.getId(), gameState.frameCount);
+                        gameState.macro.recordFacilityTrainOrder(chosen.getID(), gameState.frameCount);
                         gameState.chosenTrainingFacility = null;
                         gameState.chosenUnit = UnitType.None;
                         return BrainStatus.SUCCESS;
@@ -52,7 +52,7 @@ public class TrainUnit extends BrainAction {
                 if (gameState.getSupply() >= toTrain.supplyRequired()) {
                     if (chosen.train(toTrain)) {
                         gameState.eco.recordFrameSpend(toTrain.mineralPrice(), toTrain.gasPrice());
-                        gameState.macro.recordFacilityTrainOrder(chosen.getId(), gameState.frameCount);
+                        gameState.macro.recordFacilityTrainOrder(chosen.getID(), gameState.frameCount);
                         gameState.chosenTrainingFacility = null;
                         gameState.chosenUnit = UnitType.None;
                         return BrainStatus.SUCCESS;
@@ -89,7 +89,7 @@ public class TrainUnit extends BrainAction {
                 }
                 if (chosen.train(toTrain)) {
                     gameState.eco.recordFrameSpend(toTrain.mineralPrice(), toTrain.gasPrice());
-                    gameState.macro.recordFacilityTrainOrder(chosen.getId(), gameState.frameCount);
+                    gameState.macro.recordFacilityTrainOrder(chosen.getID(), gameState.frameCount);
                     gameState.chosenTrainingFacility = null;
                     gameState.chosenUnit = UnitType.None;
                     return BrainStatus.SUCCESS;

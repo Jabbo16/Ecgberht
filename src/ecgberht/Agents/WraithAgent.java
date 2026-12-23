@@ -9,14 +9,14 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.type.WeaponType;
-import org.openbw.bwapi4j.unit.Unit;
-import org.openbw.bwapi4j.unit.Weapon;
-import org.openbw.bwapi4j.unit.Wraith;
+import bwapi.Bullet;
+import bwapi.BulletType;
+import bwapi.Position;
+import bwapi.TechType;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
+import bwapi.WeaponType;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -32,7 +32,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
     private static final int GOAL_RECALC_FRAMES = 36;
     private static final int STEER_MOVE_COOLDOWN_FRAMES = 4;
 
-    public Wraith unit;
+    public Unit unit;
     public String name;
 
     private int lastCloakFrame = -1000;
@@ -51,7 +51,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
 
     public WraithAgent(Unit unit, String name) {
         super(unit);
-        this.unit = (Wraith) unit;
+        this.unit = unit;
         this.name = name;
     }
 
@@ -75,8 +75,8 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                         stormThreat.getX(), stormThreat.getY(),
                         home != null ? home.getX() : getGs().mapCenter.getX(),
                         home != null ? home.getY() : getGs().mapCenter.getY(),
-                        getGs().getGame().getBWMap().mapWidth() * 32,
-                        getGs().getGame().getBWMap().mapHeight() * 32,
+                        getGs().getGame().mapWidth() * 32,
+                        getGs().getGame().mapHeight() * 32,
                         144.0);
                 UtilMicro.move(unit, Util.cropPosition(new Position(esc[0], esc[1])));
                 status = Status.RETREAT;
@@ -99,7 +99,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                 candidates.addAll(mixSim.enemies);
             }
             for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
-                if (e != null && e.visible && e.lastPosition != null && myPos.getDistance(e.lastPosition) <= 450) {
+                if (e != null && e.visible && e.lastPosition != null && myPos.getApproxDistance(e.lastPosition) <= 450) {
                     candidates.add(e);
                 }
             }
@@ -171,7 +171,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             Squad supportSquad = findActiveCombatSquadToSupport();
 
             // Evaluate best harass mineral-line raid point or isolated Overlord on a staggered cadence
-            int staggerOffset = Math.abs(unit.getId()) % GOAL_RECALC_FRAMES;
+            int staggerOffset = Math.abs(unit.getID()) % GOAL_RECALC_FRAMES;
             if (cachedGoal == null || (actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES
                     && (actualFrame % GOAL_RECALC_FRAMES == staggerOffset || actualFrame - lastGoalEvalFrame >= GOAL_RECALC_FRAMES * 2))) {
                 refreshBestHarassGoalAndPath(threatMap, safelyCloaked, cloakResearched, nearbyAlliedWraiths);
@@ -186,9 +186,9 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             }
             Position raidGoal = cachedGoal;
             Position homeRepairPos = getHomeRepairPosition();
-            boolean enRouteToMineralRaid = raidGoal != null && myPos.getDistance(raidGoal) > 240
+            boolean enRouteToMineralRaid = raidGoal != null && myPos.getApproxDistance(raidGoal) > 240
                     && !supportingWinningSquad
-                    && !(getGs().mil.defense && homeRepairPos != null && myPos.getDistance(homeRepairPos) <= 900.0);
+                    && !(getGs().mil.defense && homeRepairPos != null && myPos.getApproxDistance(homeRepairPos) <= 900.0);
             boolean selfDefenseMode = !hasStaticAirDefenseNearby && (canWinLocalAirFight || attackedByAirThreat);
             UnitInfo bestTarget = chooseBestTarget(candidates, threatMap, safelyCloaked, enRouteToMineralRaid,
                     cloakResearched, nearbyAlliedWraiths, selfDefenseMode,
@@ -221,11 +221,11 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             ctx.hasActiveSquadToSupport = (supportSquad != null);
 
             if (bestTarget != null) {
-                Weapon myWeapon = bestTarget.flying ? unit.getAirWeapon() : unit.getGroundWeapon();
-                int wRange = myWeapon != null ? myWeapon.maxRange() : 160;
+                WeaponType myWeapon = bestTarget.flying ? unitInfo.unitType.airWeapon() : unitInfo.unitType.groundWeapon();
+                int wRange = myWeapon.maxRange();
                 ctx.hasValidTarget = true;
                 ctx.targetInWeaponRange = unitInfo.getDistance(bestTarget) <= wRange;
-                ctx.weaponReady = myWeapon == null || myWeapon.cooldown() == 0;
+                ctx.weaponReady = (bestTarget.flying ? unit.getAirWeaponCooldown() : unit.getGroundWeaponCooldown()) == 0;
                 ctx.targetTileAirThreat = threatMap != null ? threatMap.getAirThreatAtPos(bestTarget.lastPosition) : 0.0;
                 ctx.targetIsHighValue = WraithTactics.isHighValueHarassType(bestTarget.unitType);
             }
@@ -272,8 +272,8 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                                 myPos.getX(), myPos.getY(),
                                 threatRef.getX(), threatRef.getY(),
                                 homeRef.getX(), homeRef.getY(),
-                                getGs().getGame().getBWMap().mapWidth() * 32,
-                                getGs().getGame().getBWMap().mapHeight() * 32,
+                                getGs().getGame().mapWidth() * 32,
+                                getGs().getGame().mapHeight() * 32,
                                 144.0);
                         UtilMicro.move(unit, Util.cropPosition(new Position(blend[0], blend[1])));
                         lastSteerMoveFrame = actualFrame;
@@ -328,7 +328,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                                 ? supportSquad.getSquadCenter()
                                 : supportSquad.attack;
                         if (goal != null) {
-                            if (myPos.getDistance(goal) <= 320.0) {
+                            if (myPos.getApproxDistance(goal) <= 320.0) {
                                 UtilMicro.attack(unit, goal);
                             } else if (threatMap != null) {
                                 if (actualFrame - lastSteerMoveFrame >= STEER_MOVE_COOLDOWN_FRAMES) {
@@ -348,7 +348,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     status = Status.ATTACK;
                     if (cachedPath != null && cachedPath.reachable) {
                         Position wp = cachedPath.getLookaheadWaypoint(myPos, 7);
-                        if (wp != null && wp.getDistance(myPos) > 48) {
+                        if (wp != null && wp.getApproxDistance(myPos) > 48) {
                             if (actualFrame - lastSteerMoveFrame >= STEER_MOVE_COOLDOWN_FRAMES) {
                                 UtilMicro.move(unit, wp);
                                 lastSteerMoveFrame = actualFrame;
@@ -366,7 +366,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                                 return false;
                             }
                         }
-                        if (raidGoal.getDistance(myPos) >= 32 * 4) UtilMicro.move(unit, raidGoal);
+                        if (raidGoal.getApproxDistance(myPos) >= 32 * 4) UtilMicro.move(unit, raidGoal);
                         else UtilMicro.attack(unit, raidGoal);
                     }
                     break;
@@ -383,7 +383,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         Position home = getHomeRepairPosition();
         if (home == null) return;
         Position myPos = unit.getPosition();
-        if (myPos.getDistance(home) <= 180) {
+        if (myPos.getApproxDistance(home) <= 180) {
             int hp = unit.getHitPoints();
             if (hp >= WraithTactics.REPAIRED_RESUME_THRESHOLD) {
                 retreatingForRepair = false;
@@ -391,7 +391,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                 lastRepairCheckHp = -1;
                 return;
             }
-            if (myPos.getDistance(home) > 96) {
+            if (myPos.getApproxDistance(home) > 96) {
                 UtilMicro.moveExact(unit, home);
             }
             if (atHomeRepairWaitStartFrame < 0 || hp > lastRepairCheckHp) {
@@ -408,7 +408,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         }
         atHomeRepairWaitStartFrame = -1;
         lastRepairCheckHp = -1;
-        if (myPos.getDistance(home) <= 280) {
+        if (myPos.getApproxDistance(home) <= 280) {
             UtilMicro.moveExact(unit, home);
             return;
         }
@@ -433,15 +433,15 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         Position bestCCWithSCVs = null;
         double bestDist = Double.MAX_VALUE;
         Position myPos = unit.getPosition();
-        for (org.openbw.bwapi4j.unit.CommandCenter cc : getGs().CCs.values()) {
+        for (Unit cc : getGs().CCs.values()) {
             if (cc == null || !cc.exists()) continue;
             Position ccPos = cc.getPosition();
             boolean hasNearbySCV = getGs().eco.workerMining.keySet().stream()
-                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getDistance(ccPos) <= 400)
+                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getApproxDistance(ccPos) <= 400)
                     || getGs().workerIdle.stream()
-                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getDistance(ccPos) <= 400);
+                    .anyMatch(w -> w != null && w.exists() && w.getPosition().getApproxDistance(ccPos) <= 400);
             if (hasNearbySCV) {
-                double d = myPos.getDistance(ccPos);
+                double d = myPos.getApproxDistance(ccPos);
                 if (d < bestDist) {
                     bestDist = d;
                     bestCCWithSCVs = ccPos;
@@ -466,7 +466,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                 continue;
             }
             Position center = s.getSquadCenter();
-            if (center != null && countCombatMembers(s) > 0 && center.getDistance(myPos) <= radiusPx) {
+            if (center != null && countCombatMembers(s) > 0 && center.getApproxDistance(myPos) <= radiusPx) {
                 return true;
             }
         }
@@ -513,7 +513,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         int count = 0;
         for (Agent ag : getGs().mil.agents.values()) {
             if (ag instanceof WraithAgent && ag.myUnit != null && ag.myUnit.exists()) {
-                if (ag.myUnit.getPosition().getDistance(pos) <= radius) {
+                if (ag.myUnit.getPosition().getApproxDistance(pos) <= radius) {
                     count++;
                 }
             }
@@ -546,7 +546,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
                     Position pt = raidPoints.get(i);
                     threats[i] = threatMap.getAirThreatAtPos(pt);
                     detected[i] = threatMap.isDetectedAtPos(pt);
-                    dists[i] = myPos.getDistance(pt);
+                    dists[i] = myPos.getApproxDistance(pt);
                 }
                 int bestPtIdx = WraithTactics.selectBestRaidPointIndex(threats, detected, dists, safelyCloaked);
                 Position raidPt = raidPoints.get(bestPtIdx);
@@ -578,7 +578,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             for (UnitInfo ov : getGs().unitStorage.getEnemyUnitsOfType(UnitType.Zerg_Overlord)) {
                 if (ov == null || ov.lastPosition == null || !ov.lastPositionValid) continue;
                 double ovThreat = threatMap.getAirThreatAtPos(ov.lastPosition);
-                double ovDist = myPos.getDistance(ov.lastPosition);
+                double ovDist = myPos.getApproxDistance(ov.lastPosition);
                 double ovScore = WraithTactics.scoreOverlordHuntTarget(ovDist, ovThreat, cloakResearched, alliedWraithCount);
                 if (ovScore > bestOvBaseScore) {
                     bestOvBaseScore = ovScore;
@@ -621,7 +621,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         int count = 0;
         for (UnitInfo e : getGs().unitStorage.getEnemyUnits().values()) {
             if (e == null || e.lastPosition == null || !e.lastPositionValid || !e.unitType.isWorker()) continue;
-            if (e.lastPosition.getDistance(center) <= radius) count++;
+            if (e.lastPosition.getApproxDistance(center) <= radius) count++;
         }
         return count;
     }
@@ -641,7 +641,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
         Position myPos = unit.getPosition();
         for (Agent ag : getGs().mil.agents.values()) {
             if (ag instanceof WraithAgent && ag != this && ag.myUnit != null && ag.myUnit.exists()
-                    && ag.attackUnit != null && ag.myUnit.getPosition().getDistance(myPos) <= 224) {
+                    && ag.attackUnit != null && ag.myUnit.getPosition().getApproxDistance(myPos) <= 224) {
                 allyFocusTargets.add(ag.attackUnit);
             }
         }
@@ -679,9 +679,9 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
     }
 
     private Position findPredictiveStormForFlyer(Position myPos, double velX, double velY) {
-        if (myPos == null || getGs().getGame() == null || getGs().getGame().getBullets() == null) return null;
-        for (org.openbw.bwapi4j.Bullet b : getGs().getGame().getBullets()) {
-            if (b == null || !b.isExists() || b.getType() != org.openbw.bwapi4j.type.BulletType.Psionic_Storm) {
+        if (myPos == null || getGs().getGame() == null) return null;
+        for (Bullet b : getGs().getGame().getBullets()) {
+            if (b == null || !b.exists() || b.getType() != BulletType.Psionic_Storm) {
                 continue;
             }
             Position bp = b.getPosition();
@@ -703,11 +703,11 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
 
     @Override
     public int hashCode() {
-        return Objects.hash(unit.getId());
+        return Objects.hash(unit.getID());
     }
 
     @Override
     public int compareTo(Unit v1) {
-        return this.unit.getId() - v1.getId();
+        return this.unit.getID() - v1.getID();
     }
 }

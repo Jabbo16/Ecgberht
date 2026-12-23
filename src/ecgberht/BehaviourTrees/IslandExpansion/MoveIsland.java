@@ -6,11 +6,10 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.SCV;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Position;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class MoveIsland extends BrainAction {
 
@@ -21,7 +20,7 @@ public class MoveIsland extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            Worker chosen = gameState.chosenWorkerDrop;
+            Unit chosen = gameState.chosenWorkerDrop;
             if (chosen == null || !chosen.exists() || gameState.chosenIsland == null) return BrainStatus.FAILURE;
             UnitType chosenType = UnitType.Terran_Command_Center;
             TilePosition chosenTile = gameState.chosenIsland.getLocation();
@@ -30,14 +29,14 @@ public class MoveIsland extends BrainAction {
             if (movedOrNear) {
                 gameState.workerIdle.remove(chosen);
                 if (gameState.eco.workerMining.containsKey(chosen)) {
-                    org.openbw.bwapi4j.unit.MineralPatch mineral = gameState.eco.workerMining.remove(chosen);
+                    Unit mineral = gameState.eco.workerMining.remove(chosen);
                     if (mineral != null && gameState.eco.mineralsAssigned.containsKey(mineral)) {
                         gameState.eco.mining = Math.max(0, gameState.eco.mining - 1);
                         gameState.eco.mineralsAssigned.put(mineral,
                                 Math.max(0, gameState.eco.mineralsAssigned.get(mineral) - 1));
                     }
                 }
-                gameState.eco.workerBuild.put((SCV) chosen, new MutablePair<>(chosenType, chosenTile));
+                gameState.eco.workerBuild.put(chosen, new MutablePair<>(chosenType, chosenTile));
                 gameState.eco.deltaCash.first += chosenType.mineralPrice();
                 gameState.eco.deltaCash.second += chosenType.gasPrice();
                 gameState.chosenWorkerDrop = null;

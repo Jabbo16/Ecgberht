@@ -7,8 +7,6 @@ import ecgberht.Util.BaseLocationComparator;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.unit.PlayerUnit;
-import org.openbw.bwapi4j.unit.Worker;
 
 import java.util.HashSet;
 import java.util.List;
@@ -23,15 +21,15 @@ public class CheckEnemyBaseVisible extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.chosenScout == null || gameState.getIH().enemy() == null) return BrainStatus.FAILURE;
+            if (gameState.chosenScout == null || gameState.getGame().enemy() == null) return BrainStatus.FAILURE;
             if (!gameState.unitStorage.getEnemyUnits().isEmpty()) {
                 for (UnitInfo u : gameState.unitStorage.getEnemyUnitsWithValidPosition()) {
                     if (u.unitType == null || !u.unitType.isBuilding()) continue;
                     if (Util.broodWarDistance(gameState.chosenScout.getPosition(), u.lastPosition) <= 500) {
                         gameState.enemyMainBase = Util.getClosestBaseLocation(u.lastPosition);
                         gameState.scoutSLs = new HashSet<>();
-                        if (!gameState.getStrat().name.equals("PlasmaWraithHell") && gameState.chosenScout instanceof Worker) {
-                            gameState.chosenHarasser = (Worker) gameState.chosenScout;
+                        if (!gameState.getStrat().name.equals("PlasmaWraithHell") && gameState.chosenScout.getType().isWorker()) {
+                            gameState.chosenHarasser = gameState.chosenScout;
                         }
                         gameState.chosenScout = null;
                         Util.sendText("!");

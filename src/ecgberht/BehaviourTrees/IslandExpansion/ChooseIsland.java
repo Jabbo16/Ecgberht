@@ -6,7 +6,7 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.Position;
+import bwapi.Position;
 
 public class ChooseIsland extends BrainAction {
 

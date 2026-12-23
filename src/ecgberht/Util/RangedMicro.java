@@ -1,6 +1,6 @@
 package ecgberht.Util;
 
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 import java.util.List;
 

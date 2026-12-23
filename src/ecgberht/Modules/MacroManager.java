@@ -6,22 +6,11 @@ import ecgberht.Strategy;
 import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Academy;
-import org.openbw.bwapi4j.unit.Barracks;
-import org.openbw.bwapi4j.unit.Building;
-import org.openbw.bwapi4j.unit.EngineeringBay;
-import org.openbw.bwapi4j.unit.ExtendibleByAddon;
-import org.openbw.bwapi4j.unit.Factory;
-import org.openbw.bwapi4j.unit.MachineShop;
-import org.openbw.bwapi4j.unit.ResearchingFacility;
-import org.openbw.bwapi4j.unit.ScienceFacility;
-import org.openbw.bwapi4j.unit.Starport;
-import org.openbw.bwapi4j.unit.TrainingFacility;
-import org.openbw.bwapi4j.unit.Unit;
+import bwapi.Race;
+import bwapi.TechType;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -53,13 +42,13 @@ public class MacroManager {
         return currentFrame >= last && (currentFrame - last) < guard;
     }
 
-    public boolean canFacilityTrainNow(GameState gs, TrainingFacility f, UnitType type) {
+    public boolean canFacilityTrainNow(GameState gs, Unit f, UnitType type) {
         if (gs == null || f == null || type == null || type == UnitType.None) return false;
         if (!f.exists() || !f.isCompleted() || f.isTraining()) return false;
-        if (f instanceof Building && ((Building) f).isFlying()) return false;
-        if (f instanceof ExtendibleByAddon && ((ExtendibleByAddon) f).isBuildingAddon()) return false;
-        int remLat = gs.getIH() != null ? gs.getIH().getRemainingLatencyFrames() : 2;
-        if (isFacilityRecentlyOrdered(f.getId(), gs.frameCount, remLat)) return false;
+        if (f.getType().isBuilding() && f.isFlying()) return false;
+        if (f.getType().canBuildAddon() && Util.isBuildingAddon(f)) return false;
+        int remLat = gs.getGame() != null ? gs.getGame().getRemainingLatencyFrames() : 2;
+        if (isFacilityRecentlyOrdered(f.getID(), gs.frameCount, remLat)) return false;
         if (gs.getSupply() < type.supplyRequired()) return false;
         return f.canTrain(type);
     }
@@ -155,7 +144,7 @@ public class MacroManager {
 
     public int countIdleBarracks(GameState gs) {
         int idle = 0;
-        for (Barracks b : gs.tech.MBs) {
+        for (Unit b : gs.tech.MBs) {
             if (!b.isTraining() && !b.isFlying() && !gs.mil.agents.containsKey(b)) idle++;
         }
         return idle;
@@ -163,16 +152,16 @@ public class MacroManager {
 
     public int countIdleFactories(GameState gs) {
         int idle = 0;
-        for (Factory f : gs.tech.Fs) {
-            if (!f.isTraining() && !f.isBuildingAddon()) idle++;
+        for (Unit f : gs.tech.Fs) {
+            if (!f.isTraining() && !Util.isBuildingAddon(f)) idle++;
         }
         return idle;
     }
 
     public int countIdleStarports(GameState gs) {
         int idle = 0;
-        for (Starport p : gs.tech.Ps) {
-            if (!p.isTraining() && !p.isBuildingAddon()) idle++;
+        for (Unit p : gs.tech.Ps) {
+            if (!p.isTraining() && !Util.isBuildingAddon(p)) idle++;
         }
         return idle;
     }
@@ -182,10 +171,10 @@ public class MacroManager {
         for (MutablePair<UnitType, TilePosition> w : gs.eco.workerBuild.values()) {
             if (w.first == type) pending++;
         }
-        for (Building b : gs.eco.workerTask.values()) {
+        for (Unit b : gs.eco.workerTask.values()) {
             if (b.getType() == type && !b.isCompleted()) pending++;
         }
-        for (Building b : gs.tech.buildingLot) {
+        for (Unit b : gs.tech.buildingLot) {
             if (b.getType() == type && !b.isCompleted()) pending++;
         }
         return pending;
@@ -310,7 +299,7 @@ public class MacroManager {
         ctx.busyFactories = ctx.completedFactories - ctx.idleFactories;
         ctx.pendingFactories = countPendingBuildings(gs, UnitType.Terran_Factory);
         int shops = 0;
-        for (Factory f : gs.tech.Fs) {
+        for (Unit f : gs.tech.Fs) {
             if (f.getAddon() != null) shops++;
         }
         ctx.machineShops = shops;
@@ -320,8 +309,8 @@ public class MacroManager {
         ctx.pendingStarports = countPendingBuildings(gs, UnitType.Terran_Starport);
 
         int bays = 0;
-        for (ResearchingFacility rf : gs.tech.UBs) {
-            if (rf instanceof EngineeringBay) bays++;
+        for (Unit rf : gs.tech.UBs) {
+            if (rf.getType() == UnitType.Terran_Engineering_Bay) bays++;
         }
         ctx.completedBays = bays;
 
@@ -332,7 +321,7 @@ public class MacroManager {
         ctx.enemyHasAirOrCloaked = IntelligenceAgency.enemyHasAirOrCloakedThreats();
 
         int knownBases = Math.max(
-                IntelligenceAgency.getNumEnemyBases(gs.getIH().enemy()),
+                IntelligenceAgency.getNumEnemyBases(gs.getGame().enemy()),
                 gs.baseManager != null ? gs.baseManager.getEnemyBases().size() : 0
         );
         ctx.enemyBases = Math.max(1, knownBases);
@@ -622,8 +611,8 @@ public class MacroManager {
                 && Util.getNumberCCs() >= 2 && Util.countUnitTypeSelf(UnitType.Terran_Vulture) >= 3) return true;
         if (!gs.islandBases.isEmpty() && !gs.getStrat().name.equals("TwoPortWraith")) return true;
         if (Util.countBuildingAll(UnitType.Terran_Science_Facility) > 0) return true;
-        for (ResearchingFacility rf : gs.tech.UBs) {
-            if (rf instanceof ScienceFacility) return true;
+        for (Unit rf : gs.tech.UBs) {
+            if (rf.getType() == UnitType.Terran_Science_Facility) return true;
         }
         return false;
     }
@@ -808,8 +797,8 @@ public class MacroManager {
     }
 
     public boolean hasIdleAcademy(GameState gs) {
-        for (ResearchingFacility rf : gs.tech.UBs) {
-            if (rf instanceof Academy && rf.exists() && rf.isCompleted() && !rf.isResearching() && !rf.isUpgrading()) {
+        for (Unit rf : gs.tech.UBs) {
+            if (rf.getType() == UnitType.Terran_Academy && rf.exists() && rf.isCompleted() && !rf.isResearching() && !rf.isUpgrading()) {
                 return true;
             }
         }
@@ -817,8 +806,8 @@ public class MacroManager {
     }
 
     public boolean hasIdleMachineShop(GameState gs) {
-        for (ResearchingFacility rf : gs.tech.UBs) {
-            if (rf instanceof MachineShop && rf.exists() && rf.isCompleted() && !rf.isResearching() && !rf.isUpgrading()) {
+        for (Unit rf : gs.tech.UBs) {
+            if (rf.getType() == UnitType.Terran_Machine_Shop && rf.exists() && rf.isCompleted() && !rf.isResearching() && !rf.isUpgrading()) {
                 return true;
             }
         }
@@ -947,9 +936,9 @@ public class MacroManager {
                 TechType.Stim_Packs.gasPrice());
         boolean idleShop = hasIdleMachineShop(gs);
         boolean hasFactoryReadyForShop = gs.tech.Fs.stream()
-                .anyMatch(f -> f != null && f.exists() && f.isCompleted() && !f.isFlying() && f.getAddon() == null && !f.isBuildingAddon());
+                .anyMatch(f -> f != null && f.exists() && f.isCompleted() && !f.isFlying() && f.getAddon() == null && !Util.isBuildingAddon(f));
         boolean canStartSiege = idleShop
-                || (gs.tech.UBs.stream().noneMatch(u -> u instanceof MachineShop) && hasFactoryReadyForShop);
+                || (gs.tech.UBs.stream().noneMatch(u -> u.getType() == UnitType.Terran_Machine_Shop) && hasFactoryReadyForShop);
         boolean savingSiege = shouldSaveGasForTech(
                 shouldConsiderSiegeModeSaving(
                         strat.techToResearch.contains(TechType.Tank_Siege_Mode),
@@ -984,9 +973,9 @@ public class MacroManager {
         }
         boolean idleShop = hasIdleMachineShop(gs);
         boolean hasFactoryReadyForShop = gs.tech.Fs.stream()
-                .anyMatch(f -> f != null && f.exists() && f.isCompleted() && !f.isFlying() && f.getAddon() == null && !f.isBuildingAddon());
+                .anyMatch(f -> f != null && f.exists() && f.isCompleted() && !f.isFlying() && f.getAddon() == null && !Util.isBuildingAddon(f));
         boolean canStartSiege = idleShop
-                || (gs.tech.UBs.stream().noneMatch(u -> u instanceof MachineShop) && hasFactoryReadyForShop);
+                || (gs.tech.UBs.stream().noneMatch(u -> u.getType() == UnitType.Terran_Machine_Shop) && hasFactoryReadyForShop);
         if (shouldSaveGasForTech(
                 shouldConsiderSiegeModeSaving(
                         strat.techToResearch.contains(TechType.Tank_Siege_Mode),

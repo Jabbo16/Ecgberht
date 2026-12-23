@@ -7,8 +7,8 @@ import ecgberht.BehaviourTrees.Build.Build;
 import ecgberht.Util.RangedMicro;
 import ecgberht.Util.ThreatMap;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Race;
+import bwapi.UnitType;
 
 import static org.junit.jupiter.api.Assertions.*;
 

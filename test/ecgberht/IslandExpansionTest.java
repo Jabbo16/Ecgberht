@@ -7,7 +7,7 @@ import ecgberht.BehaviourTrees.Training.ChooseSituationalUnit;
 import ecgberht.Modules.MacroManager;
 import ecgberht.Modules.MacroManager.MacroContext;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.type.Order;
+import bwapi.Order;
 
 import static org.junit.jupiter.api.Assertions.*;
 

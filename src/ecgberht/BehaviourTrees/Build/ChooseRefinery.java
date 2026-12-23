@@ -6,13 +6,10 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Barracks;
-import org.openbw.bwapi4j.unit.Building;
-import org.openbw.bwapi4j.unit.Refinery;
-import org.openbw.bwapi4j.unit.VespeneGeyser;
+import bwapi.TechType;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.util.Map.Entry;
 
@@ -76,8 +73,8 @@ public class ChooseRefinery extends BrainAction {
                         break;
                     }
                 }
-                for (Building w : gameState.eco.workerTask.values()) {
-                    if (w instanceof Barracks) {
+                for (Unit w : gameState.eco.workerTask.values()) {
+                    if (w.getType() == UnitType.Terran_Barracks) {
                         found = true;
                         break;
                     }
@@ -85,8 +82,8 @@ public class ChooseRefinery extends BrainAction {
                 if (gameState.tech.MBs.isEmpty() && !found) return BrainStatus.FAILURE;
             }
             int count = 0;
-            VespeneGeyser geyser = null;
-            for (Entry<VespeneGeyser, Boolean> r : gameState.vespeneGeysers.entrySet()) {
+            Unit geyser = null;
+            for (Entry<Unit, Boolean> r : gameState.vespeneGeysers.entrySet()) {
                 if (r.getValue()) {
                     count++;
                 } else geyser = r.getKey();
@@ -95,8 +92,8 @@ public class ChooseRefinery extends BrainAction {
             for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
                 if (w.first == UnitType.Terran_Refinery) return BrainStatus.FAILURE;
             }
-            for (Building w : gameState.eco.workerTask.values()) {
-                if (w instanceof Refinery && geyser != null && w.getTilePosition().equals(geyser.getTilePosition()))
+            for (Unit w : gameState.eco.workerTask.values()) {
+                if (w.getType() == UnitType.Terran_Refinery && geyser != null && w.getTilePosition().equals(geyser.getInitialTilePosition()))
                     return BrainStatus.FAILURE;
             }
             if ((strat.equals("BioGreedyFE") || strat.equals("MechGreedyFE") || strat.equals("BioMechGreedyFE")) &&

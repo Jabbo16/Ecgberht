@@ -4,7 +4,7 @@ import ecgberht.Util.RangedMicro.IrradiateAction;
 import ecgberht.Util.RangedMicro.RangedAction;
 import ecgberht.Util.RangedMicro.RangedDecisionContext;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.UnitType;
 
 import java.util.Arrays;
 import java.util.List;

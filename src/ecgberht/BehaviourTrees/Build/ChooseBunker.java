@@ -7,12 +7,11 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Building;
-import org.openbw.bwapi4j.unit.Bunker;
+import bwapi.Position;
+import bwapi.Race;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseBunker extends BrainAction {
 
@@ -37,15 +36,15 @@ public class ChooseBunker extends BrainAction {
     private boolean hasBunkerNearNatural() {
         if (gameState.naturalChoke == null) return false;
         Position natChokePos = gameState.naturalChoke.getCenter().toPosition();
-        for (Bunker b : gameState.tech.DBs.keySet()) {
-            if (b != null && b.exists() && b.getPosition().getDistance(natChokePos) <= 384.0) return true;
+        for (Unit b : gameState.tech.DBs.keySet()) {
+            if (b != null && b.exists() && b.getPosition().getApproxDistance(natChokePos) <= 384.0) return true;
         }
-        for (Building b : gameState.eco.workerTask.values()) {
-            if (b instanceof Bunker && b.exists() && b.getPosition().getDistance(natChokePos) <= 384.0) return true;
+        for (Unit b : gameState.eco.workerTask.values()) {
+            if (b.getType() == UnitType.Terran_Bunker && b.exists() && b.getPosition().getApproxDistance(natChokePos) <= 384.0) return true;
         }
         for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
             if (w.first == UnitType.Terran_Bunker && w.second != null
-                    && w.second.toPosition().getDistance(natChokePos) <= 384.0) return true;
+                    && w.second.toPosition().getApproxDistance(natChokePos) <= 384.0) return true;
         }
         return false;
     }
@@ -93,7 +92,7 @@ public class ChooseBunker extends BrainAction {
     }
 
     private static boolean isMapWithoutBunkers(GameState gameState) {
-        return gameState.getGame().getBWMap().mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67");
+        return gameState.getGame().mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67");
     }
 
     @Override

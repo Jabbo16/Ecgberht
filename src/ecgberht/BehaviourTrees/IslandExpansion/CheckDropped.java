@@ -4,8 +4,7 @@ import ecgberht.Agents.DropShipAgent;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
-import org.openbw.bwapi4j.unit.Unit;
-import org.openbw.bwapi4j.unit.Worker;
+import bwapi.Unit;
 
 
 public class CheckDropped extends BrainAction {
@@ -46,7 +45,7 @@ public class CheckDropped extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            Worker scv = gameState.chosenWorkerDrop;
+            Unit scv = gameState.chosenWorkerDrop;
             DropShipAgent ship = gameState.mil.chosenDropShip;
             boolean scvAlive = scv != null && scv.exists();
             boolean onIsland = scvAlive && gameState.chosenIsland != null

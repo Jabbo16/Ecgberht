@@ -8,10 +8,9 @@ import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Academy;
-import org.openbw.bwapi4j.unit.Building;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseAcademy extends BrainAction {
 
@@ -100,8 +99,8 @@ public class ChooseAcademy extends BrainAction {
                 for (MutablePair<UnitType, TilePosition> w : gameState.eco.workerBuild.values()) {
                     if (w.first == UnitType.Terran_Academy) return BrainStatus.FAILURE;
                 }
-                for (Building w : gameState.eco.workerTask.values()) {
-                    if (w instanceof Academy) return BrainStatus.FAILURE;
+                for (Unit w : gameState.eco.workerTask.values()) {
+                    if (w.getType() == UnitType.Terran_Academy) return BrainStatus.FAILURE;
                 }
                 gameState.chosenToBuild = UnitType.Terran_Academy;
                 return BrainStatus.SUCCESS;

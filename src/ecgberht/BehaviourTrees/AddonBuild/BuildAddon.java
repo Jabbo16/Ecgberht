@@ -1,12 +1,13 @@
 package ecgberht.BehaviourTrees.AddonBuild;
+import ecgberht.Util.Util;
 import ecgberht.brain.*;
 
 import ecgberht.GameState;
 import ecgberht.Util.MutablePair;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.TilePosition;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.TilePosition;
+import bwapi.UnitType;
 
 public class BuildAddon extends BrainAction {
 
@@ -47,11 +48,11 @@ public class BuildAddon extends BrainAction {
                 }
                 if (!found) return BrainStatus.FAILURE;
             }
-            int bid = gameState.tech.chosenBuildingAddon.getId();
+            int bid = gameState.tech.chosenBuildingAddon.getID();
             int lastAttempt = lastAddonAttemptFrame.getOrDefault(bid, -1000);
             if (!shouldIssueAddonBuild(
                     gameState.tech.chosenBuildingAddon.getAddon() != null,
-                    gameState.tech.chosenBuildingAddon.isBuildingAddon(),
+                    Util.isBuildingAddon(gameState.tech.chosenBuildingAddon),
                     gameState.frameCount,
                     lastAttempt,
                     gameState.tech.chosenBuildingAddon.getLastCommandFrame())) {
@@ -60,7 +61,7 @@ public class BuildAddon extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             lastAddonAttemptFrame.put(bid, gameState.frameCount);
-            if (gameState.tech.chosenBuildingAddon.build(gameState.chosenAddon)) {
+            if (gameState.tech.chosenBuildingAddon.buildAddon(gameState.chosenAddon)) {
                 gameState.eco.recordFrameSpend(gameState.chosenAddon.mineralPrice(), gameState.chosenAddon.gasPrice());
                 gameState.tech.chosenBuildingAddon = null;
                 gameState.chosenAddon = null;

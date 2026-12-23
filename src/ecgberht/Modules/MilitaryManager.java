@@ -3,8 +3,8 @@ package ecgberht.Modules;
 import ecgberht.Agents.Agent;
 import ecgberht.Agents.DropShipAgent;
 import ecgberht.UnitInfo;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.unit.Unit;
+import bwapi.Position;
+import bwapi.Unit;
 
 import java.util.Map;
 import java.util.Set;

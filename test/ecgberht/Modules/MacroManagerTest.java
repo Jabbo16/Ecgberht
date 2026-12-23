@@ -5,8 +5,8 @@ import ecgberht.Modules.MacroManager.MacroContext;
 import ecgberht.Modules.MacroManager.MacroPosture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Race;
+import bwapi.UnitType;
 
 import static org.junit.jupiter.api.Assertions.*;
 

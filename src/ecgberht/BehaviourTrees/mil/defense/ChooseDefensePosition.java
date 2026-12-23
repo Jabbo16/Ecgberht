@@ -5,8 +5,8 @@ import ecgberht.UnitInfo;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.*;
-import org.openbw.bwapi4j.Position;
-import org.openbw.bwapi4j.type.UnitType;
+import bwapi.Position;
+import bwapi.UnitType;
 
 public class ChooseDefensePosition extends BrainAction {
 
@@ -30,7 +30,7 @@ public class ChooseDefensePosition extends BrainAction {
         for (UnitInfo ui : gameState.enemyInBase) {
             if (ui == null) continue;
             Position pos = (ui.visible && ui.position != null) ? ui.position : ui.lastPosition;
-            if (pos == null || !gameState.getGame().getBWMap().isValidPosition(pos)) continue;
+            if (pos == null || !pos.isValid(gameState.getGame())) continue;
             double influence = getScore(ui);
             double dist = Util.getGroundDistance(defOrigin, pos);
             if (dist == Integer.MAX_VALUE) {

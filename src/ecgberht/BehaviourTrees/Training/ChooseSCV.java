@@ -6,10 +6,9 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.Race;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Barracks;
-import org.openbw.bwapi4j.unit.CommandCenter;
+import bwapi.Race;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 import java.util.Map;
 
@@ -47,7 +46,7 @@ public class ChooseSCV extends BrainAction {
             String strat = gameState.getStrat().name;
             if (strat.equals("ProxyBBS") || strat.equals("ProxyEightRax")) {
                 boolean notTraining = false;
-                for (Barracks b : gameState.tech.MBs) {
+                for (Unit b : gameState.tech.MBs) {
                     if (!b.isTraining()) {
                         notTraining = true;
                         break;
@@ -68,7 +67,7 @@ public class ChooseSCV extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             if (Util.countUnitTypeSelf(UnitType.Terran_SCV) <= 65 && Util.countUnitTypeSelf(UnitType.Terran_SCV) <= gameState.eco.mineralsAssigned.size() * 2 + gameState.eco.refineriesAssigned.size() * 3 + gameState.getStrat().extraSCVs && !gameState.CCs.isEmpty()) {
-                for (Map.Entry<Base, CommandCenter> b : gameState.islandCCs.entrySet()) {
+                for (Map.Entry<Base, Unit> b : gameState.islandCCs.entrySet()) {
                     if (gameState.macro.canFacilityTrainNow(gameState, b.getValue(), UnitType.Terran_SCV) && Util.hasFreePatches(b.getKey())) {
                         gameState.chosenUnit = UnitType.Terran_SCV;
                         gameState.chosenTrainingFacility = b.getValue();
@@ -77,18 +76,18 @@ public class ChooseSCV extends BrainAction {
                 }
                 boolean wantsComsat = gameState.getStrat().buildAddons.contains(UnitType.Terran_Comsat_Station);
                 boolean hasCompletedAcademy = gameState.tech.UBs.stream()
-                        .anyMatch(u -> u instanceof org.openbw.bwapi4j.unit.Academy && u.exists() && u.isCompleted());
+                        .anyMatch(u -> u.getType() == UnitType.Terran_Academy && u.exists() && u.isCompleted());
                 boolean hasAnyComsat = !gameState.tech.CSs.isEmpty()
-                        || gameState.CCs.values().stream().anyMatch(c -> c.getAddon() != null || c.isBuildingAddon());
+                        || gameState.CCs.values().stream().anyMatch(c -> c.getAddon() != null || Util.isBuildingAddon(c));
                 int scvCount = Util.countUnitTypeSelf(UnitType.Terran_SCV);
                 int availMin = gameState.macro.getAvailableMinerals(gameState);
                 int availGas = gameState.macro.getAvailableGas(gameState);
                 boolean hasGasIncome = !gameState.eco.workerGas.isEmpty() || !gameState.eco.refineriesAssigned.isEmpty();
-                for (Map.Entry<Base, CommandCenter> b : gameState.CCs.entrySet()) {
-                    CommandCenter cc = b.getValue();
+                for (Map.Entry<Base, Unit> b : gameState.CCs.entrySet()) {
+                    Unit cc = b.getValue();
                     if (shouldYieldCCForFirstComsat(
                             wantsComsat, hasCompletedAcademy,
-                            cc.getAddon() == null && !cc.isBuildingAddon(),
+                            cc.getAddon() == null && !Util.isBuildingAddon(cc),
                             hasAnyComsat, scvCount, availMin, availGas, hasGasIncome)) {
                         continue;
                     }

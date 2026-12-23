@@ -4,9 +4,9 @@ import ecgberht.brain.*;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.TechType;
-import org.openbw.bwapi4j.unit.ControlTower;
-import org.openbw.bwapi4j.unit.ResearchingFacility;
+import bwapi.TechType;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseWraithCloak extends BrainAction {
 
@@ -31,12 +31,12 @@ public class ChooseWraithCloak extends BrainAction {
         try {
             if (gameState.tech.UBs.isEmpty()) return BrainStatus.FAILURE;
             String stratName = gameState.getStrat() != null ? gameState.getStrat().name : "";
-            int wraithCount = ecgberht.Util.Util.countUnitTypeSelf(org.openbw.bwapi4j.type.UnitType.Terran_Wraith);
+            int wraithCount = ecgberht.Util.Util.countUnitTypeSelf(UnitType.Terran_Wraith);
             if (!shouldResearchCloakingField(stratName, wraithCount, gameState.mil.wraithsTrained, !gameState.islandBases.isEmpty())) {
                 return BrainStatus.FAILURE;
             }
-            for (ResearchingFacility u : gameState.tech.UBs) {
-                if (!(u instanceof ControlTower)) continue;
+            for (Unit u : gameState.tech.UBs) {
+                if (u.getType() != UnitType.Terran_Control_Tower) continue;
                 if (!gameState.getPlayer().hasResearched(TechType.Cloaking_Field) && u.canResearch(TechType.Cloaking_Field) && !u.isResearching() && !u.isUpgrading()) {
                     gameState.tech.chosenUnitUpgrader = u;
                     gameState.chosenResearch = TechType.Cloaking_Field;

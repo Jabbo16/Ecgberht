@@ -5,11 +5,9 @@ import ecgberht.GameState;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.type.UpgradeType;
-import org.openbw.bwapi4j.unit.Armory;
-import org.openbw.bwapi4j.unit.EngineeringBay;
-import org.openbw.bwapi4j.unit.ResearchingFacility;
+import bwapi.Unit;
+import bwapi.UnitType;
+import bwapi.UpgradeType;
 
 public class ChooseWeaponInfUp extends BrainAction {
 
@@ -47,7 +45,7 @@ public class ChooseWeaponInfUp extends BrainAction {
                 + Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Siege_Mode)
                 + Util.countUnitTypeSelf(UnitType.Terran_Vulture)
                 + Util.countUnitTypeSelf(UnitType.Terran_Goliath);
-        boolean hasArmory = gameState.tech.UBs.stream().anyMatch(u -> u instanceof Armory);
+        boolean hasArmory = gameState.tech.UBs.stream().anyMatch(u -> u.getType() == UnitType.Terran_Armory);
         int infLevel = gameState.getPlayer().getUpgradeLevel(upgradeType);
         int mechWeaponLevel = gameState.getPlayer().getUpgradeLevel(UpgradeType.Terran_Vehicle_Weapons);
         return shouldUpgradeInfantry(strat, bioUnits, mechUnits, infLevel, mechWeaponLevel, hasArmory);
@@ -60,8 +58,8 @@ public class ChooseWeaponInfUp extends BrainAction {
             if (!canUpgradeInfantryInCurrentGame(gameState, UpgradeType.Terran_Infantry_Weapons)) {
                 return BrainStatus.FAILURE;
             }
-            for (ResearchingFacility u : gameState.tech.UBs) {
-                if (!(u instanceof EngineeringBay)) continue;
+            for (Unit u : gameState.tech.UBs) {
+                if (u.getType() != UnitType.Terran_Engineering_Bay) continue;
                 if (u.canUpgrade(UpgradeType.Terran_Infantry_Weapons) && !u.isResearching() && !u.isUpgrading() && gameState.getPlayer().getUpgradeLevel(UpgradeType.Terran_Infantry_Weapons) < 3) {
                     gameState.tech.chosenUnitUpgrader = u;
                     gameState.chosenUpgrade = UpgradeType.Terran_Infantry_Weapons;

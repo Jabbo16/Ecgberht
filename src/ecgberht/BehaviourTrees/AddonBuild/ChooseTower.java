@@ -1,4 +1,5 @@
 package ecgberht.BehaviourTrees.AddonBuild;
+import ecgberht.Util.Util;
 import ecgberht.brain.*;
 
 import ecgberht.BehaviourTrees.Build.ChoosePosition;
@@ -6,8 +7,9 @@ import ecgberht.GameState;
 import ecgberht.IntelligenceAgency;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
-import org.openbw.bwapi4j.type.UnitType;
-import org.openbw.bwapi4j.unit.Starport;
+import bwapi.TilePosition;
+import bwapi.Unit;
+import bwapi.UnitType;
 
 public class ChooseTower extends BrainAction {
 
@@ -41,7 +43,7 @@ public class ChooseTower extends BrainAction {
     public BrainStatus execute() {
         try {
             if (urgentOnly) {
-                boolean hasAnyTower = gameState.tech.Ps.stream().anyMatch(p -> p.getAddon() != null || p.isBuildingAddon());
+                boolean hasAnyTower = gameState.tech.Ps.stream().anyMatch(p -> p.getAddon() != null || Util.isBuildingAddon(p));
                 if (hasAnyTower) {
                     gameState.tech.chosenBuildingAddon = null;
                     gameState.chosenAddon = null;
@@ -49,7 +51,7 @@ public class ChooseTower extends BrainAction {
                 }
             }
             int existingOrBuildingTowers = (int) gameState.tech.Ps.stream()
-                    .filter(p -> p != null && p.exists() && (p.getAddon() != null || p.isBuildingAddon()))
+                    .filter(p -> p != null && p.exists() && (p.getAddon() != null || Util.isBuildingAddon(p)))
                     .count();
             boolean hasScience = ecgberht.Util.Util.countBuildingAll(UnitType.Terran_Science_Facility) > 0;
             if (!shouldBuildAnotherControlTower(
@@ -64,9 +66,9 @@ public class ChooseTower extends BrainAction {
                     && existingOrBuildingTowers == 0;
             if (gameState.macro.needsControlTower(gameState)
                     && (urgentDtTower || !gameState.macro.shouldSaveGasForCriticalTech(gameState))) {
-                for (Starport c : gameState.tech.Ps) {
-                    if (c.exists() && !c.isFlying() && !c.isTraining() && !c.isBuildingAddon() && c.getAddon() == null) {
-                        org.openbw.bwapi4j.TilePosition addonTile = new org.openbw.bwapi4j.TilePosition(
+                for (Unit c : gameState.tech.Ps) {
+                    if (c.exists() && !c.isFlying() && !c.isTraining() && !Util.isBuildingAddon(c) && c.getAddon() == null) {
+                        TilePosition addonTile = new TilePosition(
                                 c.getTilePosition().getX() + c.getType().tileWidth(),
                                 c.getTilePosition().getY() + c.getType().tileHeight() - 2);
                         if (!gameState.getGame().canBuildHere(addonTile, UnitType.Terran_Control_Tower)) continue;
