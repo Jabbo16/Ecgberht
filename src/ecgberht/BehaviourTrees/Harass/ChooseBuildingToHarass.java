@@ -19,7 +19,7 @@ public class ChooseBuildingToHarass extends BrainAction {
         try {
             if (gameState.chosenUnitToHarass != null) return BrainStatus.FAILURE;
             for (UnitInfo u : gameState.unitStorage.getEnemyUnits().values().stream().filter(u -> u.unitType.isBuilding()).collect(Collectors.toSet())) {
-                if (gameState.enemyMainBase != null && gameState.bwem.getMap().getArea(u.tileposition).equals(gameState.bwem.getMap().getArea(gameState.enemyMainBase.getLocation()))) {
+                if (gameState.enemyMainBase != null && gameState.enemyMainBase.getArea().equals(gameState.bwem.getMap().getArea(u.tileposition))) {
                     gameState.chosenUnitToHarass = u.unit;
                     return BrainStatus.SUCCESS;
                 }

@@ -1040,7 +1040,8 @@ public class IntelligenceAgency {
             boolean foundGas = enemyHasType(UnitType.Protoss_Assimilator);
             if (exploredMinerals) {
                 for (UnitInfo u : getGs().unitStorage.getEnemyUnits().values().stream().filter(u -> u.unitType.isBuilding()).collect(Collectors.toSet())) {
-                    if (u.unitType == UnitType.Protoss_Forge && getGs().bwem.getMap().getArea(u.tileposition).equals(getGs().enemyMainArea)) {
+                    if (u.unitType == UnitType.Protoss_Forge && getGs().enemyMainArea != null
+                            && getGs().enemyMainArea.equals(getGs().bwem.getMap().getArea(u.tileposition))) {
                         foundForge = true;
                         break;
                     }
