@@ -22,6 +22,11 @@ public class CheckPerimeter extends BrainAction {
         super(name, gh);
     }
 
+    /** Defending against a lone scout calls the proxy squads home and stops the rush. */
+    public static boolean shouldIgnoreScout(boolean proxy, int enemiesInBase, boolean isWorker) {
+        return proxy && enemiesInBase == 1 && isWorker;
+    }
+
     @Override
     public BrainStatus execute() {
 
@@ -105,6 +110,10 @@ public class CheckPerimeter extends BrainAction {
                         }
                     }
                 }
+            }
+            if (!gameState.enemyInBase.isEmpty() && shouldIgnoreScout(gameState.getStrat().proxy,
+                    gameState.enemyInBase.size(), gameState.enemyInBase.iterator().next().unitType.isWorker())) {
+                gameState.enemyInBase.clear();
             }
             if (!gameState.enemyInBase.isEmpty()) {
                 gameState.mil.defense = true;

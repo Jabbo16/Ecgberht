@@ -6,6 +6,7 @@ import ecgberht.BehaviourTrees.Build.ChooseBunker;
 import ecgberht.BehaviourTrees.Build.ChoosePosition;
 import ecgberht.BehaviourTrees.Build.ChooseSupply;
 import ecgberht.BehaviourTrees.Repair.CheckBuildingFlames;
+import ecgberht.BehaviourTrees.mil.defense.CheckPerimeter;
 import ecgberht.BehaviourTrees.mil.defense.SendDefenders;
 import ecgberht.Util.RangedMicro;
 import ecgberht.Util.Util;
@@ -26,6 +27,14 @@ public class ScoutBunkerTurretRaidTest {
     @AfterEach
     void cleanup() {
         BuildingMap.resetStaticState();
+    }
+
+    @Test
+    void proxyRushIgnoresALoneWorkerScoutInOurBase() {
+        assertTrue(CheckPerimeter.shouldIgnoreScout(true, 1, true));
+        assertFalse(CheckPerimeter.shouldIgnoreScout(false, 1, true));
+        assertFalse(CheckPerimeter.shouldIgnoreScout(true, 2, true));
+        assertFalse(CheckPerimeter.shouldIgnoreScout(true, 1, false));
     }
 
     @Test
