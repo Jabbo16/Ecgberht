@@ -255,7 +255,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             Position myPos = unit.getPosition();
             if (handleEmergencyUnload(myPos)) return false;
             if (getGs().getGame() != null && myPos != null) {
-                for (Bullet b : getGs().getGame().getBullets()) {
+                for (Bullet b : getGs().bullets) {
                     if (b == null || !b.exists()
                             || b.getType() != BulletType.Psionic_Storm) {
                         continue;

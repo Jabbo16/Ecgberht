@@ -473,7 +473,7 @@ public class ChoosePosition extends BrainAction {
                         if (entry.getValue() == gameState.chosenToBuild
                                 && gameState.testMap.tileBuildableExact(entry.getKey(), gameState.chosenToBuild)
                                 && isTileSafeFromEnemyGround(entry.getKey(), gameState.chosenToBuild)) {
-                            gameState.testMap = gameState.map.clone();
+                            gameState.resetTestMap();
                             gameState.chosenPosition = entry.getKey();
                             return BrainStatus.SUCCESS;
                         }
@@ -526,7 +526,7 @@ public class ChoosePosition extends BrainAction {
                         for (TilePosition def : bunkerWall.getDefenses()) {
                             if (gameState.testMap.tileBuildableExact(def, UnitType.Terran_Bunker)
                                     && isTileSafeFromEnemyGround(def, UnitType.Terran_Bunker)) {
-                                gameState.testMap = gameState.map.clone();
+                                gameState.resetTestMap();
                                 gameState.chosenPosition = def;
                                 return BrainStatus.SUCCESS;
                             }
@@ -559,7 +559,7 @@ public class ChoosePosition extends BrainAction {
                     if (getTurretsNear(chokeOrigin, 9.5) == 0) {
                         TilePosition chokeSpot = findSpacedTurretPosition(pulledChokeOrigin, allTurrets, 4.5, 12);
                         if (chokeSpot != null) {
-                            gameState.testMap = gameState.map.clone();
+                            gameState.resetTestMap();
                             gameState.chosenPosition = chokeSpot;
                             return BrainStatus.SUCCESS;
                         }
@@ -584,7 +584,7 @@ public class ChoosePosition extends BrainAction {
                             if (st != null && st.getDefenses() != null) {
                                 for (TilePosition def : st.getDefenses()) {
                                     if (isValidTurretTile(def, allTurrets, 4.5)) {
-                                        gameState.testMap = gameState.map.clone();
+                                        gameState.resetTestMap();
                                         gameState.chosenPosition = def;
                                         return BrainStatus.SUCCESS;
                                     }
@@ -592,7 +592,7 @@ public class ChoosePosition extends BrainAction {
                             }
                             TilePosition mineralSpot = findSpacedTurretPosition(resAnchor, allTurrets, 4.5, 8);
                             if (mineralSpot != null) {
-                                gameState.testMap = gameState.map.clone();
+                                gameState.resetTestMap();
                                 gameState.chosenPosition = mineralSpot;
                                 return BrainStatus.SUCCESS;
                             }
@@ -605,7 +605,7 @@ public class ChoosePosition extends BrainAction {
                     if (exposedAnchor != null) {
                         TilePosition perimSpot = findSpacedTurretPosition(exposedAnchor, allTurrets, 4.8, 7);
                         if (perimSpot != null) {
-                            gameState.testMap = gameState.map.clone();
+                            gameState.resetTestMap();
                             gameState.chosenPosition = perimSpot;
                             return BrainStatus.SUCCESS;
                         }
@@ -614,25 +614,25 @@ public class ChoosePosition extends BrainAction {
                         // Fallback spaced search near choke / main
                         TilePosition fallbackSpot = findSpacedTurretPosition(origin, allTurrets, 4.0, 12);
                         if (fallbackSpot != null) {
-                            gameState.testMap = gameState.map.clone();
+                            gameState.resetTestMap();
                             gameState.chosenPosition = fallbackSpot;
                             return BrainStatus.SUCCESS;
                         }
                     }
                     // Never fall through to legacy findPositionNew for Turrets (which bypasses spacing & air-flock guards)
-                    gameState.testMap = gameState.map.clone();
+                    gameState.resetTestMap();
                     gameState.chosenToBuild = UnitType.None;
                     return BrainStatus.FAILURE;
                 } else if (gameState.learningManager.isNaughty() && gameState.enemyRace == Race.Zerg) {
                     origin = gameState.getBunkerPositionAntiPool();
                     if (origin != null && isTileSafeFromEnemyGround(origin, UnitType.Terran_Bunker)) {
-                        gameState.testMap = gameState.map.clone();
+                        gameState.resetTestMap();
                         gameState.chosenPosition = origin;
                         return BrainStatus.SUCCESS;
                     } else {
                         origin = gameState.testMap.findBunkerPositionAntiPool();
                         if (origin != null && isTileSafeFromEnemyGround(origin, UnitType.Terran_Bunker)) {
-                            gameState.testMap = gameState.map.clone();
+                            gameState.resetTestMap();
                             gameState.chosenPosition = origin;
                             return BrainStatus.SUCCESS;
                         } else if (gameState.mainCC != null) origin = gameState.mainCC.second.getTilePosition();
@@ -641,7 +641,7 @@ public class ChoosePosition extends BrainAction {
                 } else if (wantNaturalBunker) {
                     origin = gameState.testMap.findBunkerPosition(gameState.naturalChoke);
                     if (origin != null && isTileSafeFromEnemyGround(origin, UnitType.Terran_Bunker)) {
-                        gameState.testMap = gameState.map.clone();
+                        gameState.resetTestMap();
                         gameState.chosenPosition = origin;
                         return BrainStatus.SUCCESS;
                     } else {
@@ -653,7 +653,7 @@ public class ChoosePosition extends BrainAction {
                     if (gameState.mainChoke != null) {
                         origin = gameState.testMap.findBunkerPosition(gameState.mainChoke);
                         if (origin != null && isTileSafeFromEnemyGround(origin, UnitType.Terran_Bunker)) {
-                            gameState.testMap = gameState.map.clone();
+                            gameState.resetTestMap();
                             gameState.chosenPosition = origin;
                             return BrainStatus.SUCCESS;
                         } else origin = gameState.mainChoke.getCenter().toTilePosition();
@@ -672,7 +672,7 @@ public class ChoosePosition extends BrainAction {
                         for (TilePosition placement : b.getPlacements(gameState.chosenToBuild)) {
                             if (gameState.testMap.tileBuildableExact(placement, gameState.chosenToBuild)
                                     && isTileSafeFromEnemyGround(placement, gameState.chosenToBuild)) {
-                                gameState.testMap = gameState.map.clone();
+                                gameState.resetTestMap();
                                 gameState.chosenPosition = placement;
                                 return BrainStatus.SUCCESS;
                             }
@@ -682,7 +682,7 @@ public class ChoosePosition extends BrainAction {
 
                 // 4. Universal legacy placement fallback for all building types
                 TilePosition position = gameState.testMap.findPositionNew(gameState.chosenToBuild, origin);
-                gameState.testMap = gameState.map.clone();
+                gameState.resetTestMap();
                 if (position != null && (isProxyRax || isTileSafeFromEnemyGround(position, gameState.chosenToBuild))) {
                     gameState.chosenPosition = position;
                     return BrainStatus.SUCCESS;

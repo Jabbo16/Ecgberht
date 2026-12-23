@@ -70,7 +70,7 @@ public class ChooseGoliath extends BrainAction {
                     || !gameState.macro.canAffordUnit(gameState, UnitType.Terran_Goliath)
                     || gameState.macro.shouldSaveGasForCriticalTech(gameState)) return BrainStatus.FAILURE;
             int count = 0;
-            for (Unit u : gameState.getPlayer().getUnits()) {
+            for (Unit u : gameState.myUnits) {
                 if (!u.exists()) continue;
                 if (u.getType() == UnitType.Terran_Goliath) count++;
                 if (count >= gameState.maxGoliaths) return BrainStatus.FAILURE;

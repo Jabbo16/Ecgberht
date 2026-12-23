@@ -125,6 +125,11 @@ public class GameState {
     public int maxVessels = 0;
     public BWEM bwem;
     protected Player self;
+    /** Read once per frame, because the library filters all the units or bullets of the game on each call. */
+    public List<Unit> myUnits;
+    public List<Bullet> bullets;
+    private final int[] myUnitCounts = new int[UnitType.values().length];
+    private final int[] myCompletedUnitCounts = new int[UnitType.values().length];
     public StrategyManager scipio;
     public UnitStorage unitStorage = new UnitStorage();
     Set<String> shipNames = new TreeSet<>(Arrays.asList("Adriatic", "Aegis Fate", "Agincourt", "Allegiance",
@@ -137,6 +142,7 @@ public class GameState {
     public GameState(Game bw, BWEM bwem) {
         this.bw = bw;
         this.self = bw.self();
+        readUnits();
         this.bwem = bwem;
         String enemyName = bw.enemy() != null ? bw.enemy().getName() : "Sandbox";
         Race enemyRaceInit = bw.enemy() != null ? bw.enemy().getRace() : Race.Unknown;
@@ -472,7 +478,7 @@ public class GameState {
                 eco.mineralsAssigned.put(p.getKey(), Math.toIntExact(p.getValue()));
         }
 
-        for (Unit u : self.getUnits()) {
+        for (Unit u : myUnits) {
             if (!u.exists() || !u.getType().isBuilding() || u.getType().isAddon() || u.equals(proxyBuilding)) continue;
             if (u.getBuildUnit() != null
                     || (enemyNaturalBase != null && u.getTilePosition().equals(enemyNaturalBase.getLocation())))
@@ -581,7 +587,7 @@ public class GameState {
         // Safety-net sweep: reclaim any orphan idle SCV that fell out of every worker pool/agent
         if (frameCount > 12 && frameCount % 12 == 0) {
             workerIdle.removeIf(w -> w == null || !w.exists());
-            for (Unit u : self.getUnits()) {
+            for (Unit u : myUnits) {
                 if (u.getType() != UnitType.Terran_SCV || !u.isCompleted()) continue;
                 UnitInfo ui = unitStorage.getAllyUnits().get(u);
                 boolean tracked = workerIdle.contains(u)
@@ -1694,7 +1700,7 @@ public class GameState {
     }
 
     private int getFramesToFinish(TilePosition tile, UnitType type) {
-        for (Unit u : self.getUnits()) {
+        for (Unit u : myUnits) {
             if (u.getType() != type || !u.getTilePosition().equals(tile)) continue;
             return u.isCompleted() ? 0 : u.getRemainingBuildTime();
         }
@@ -1705,6 +1711,29 @@ public class GameState {
         configureWalling(strat);
         scipio.strat = strat;
         if (frameCount > 0) openingFinished = true;
+    }
+
+    /** Removes the trial buildings from testMap. */
+    public void resetTestMap() {
+        if (testMap == null) testMap = map.clone();
+        else testMap.copyFrom(map);
+    }
+
+    void readUnits() {
+        myUnits = self.getUnits();
+        bullets = bw.getBullets();
+        Arrays.fill(myUnitCounts, 0);
+        Arrays.fill(myCompletedUnitCounts, 0);
+        for (Unit u : myUnits) {
+            if (!u.exists()) continue;
+            int type = u.getType().ordinal();
+            myUnitCounts[type]++;
+            if (u.isCompleted()) myCompletedUnitCounts[type]++;
+        }
+    }
+
+    public int countMyUnits(UnitType type, boolean onlyCompleted) {
+        return (onlyCompleted ? myCompletedUnitCounts : myUnitCounts)[type.ordinal()];
     }
 
     public boolean isOpeningActive() {
@@ -1894,7 +1923,7 @@ public class GameState {
     }
 
     private void cancelDyingAddons() {
-        for (Unit u : self.getUnits()) {
+        for (Unit u : myUnits) {
             if (!u.getType().canBuildAddon() || !Util.isBuildingAddon(u)) continue;
             Unit addon = u.getAddon();
             if (addon == null) continue;
@@ -2157,7 +2186,7 @@ public class GameState {
             if (isWorkerOnIsland(w, island)) return w;
         }
         if (bw == null || self == null) return null;
-        for (Unit u : self.getUnits()) {
+        for (Unit u : myUnits) {
             if (u.getType() != UnitType.Terran_SCV || !u.exists()) continue;
             if (eco.workerBuild.containsKey(u) || eco.workerTask.containsKey(u)
                     || eco.workerMining.containsKey(u) || eco.workerGas.containsKey(u)
@@ -2171,7 +2200,7 @@ public class GameState {
     public int countWorkersOnIsland(Base island) {
         if (island == null || bw == null || self == null) return 0;
         int count = 0;
-        for (Unit u : self.getUnits()) {
+        for (Unit u : myUnits) {
             if (u.getType() != UnitType.Terran_SCV) continue;
             if (isWorkerOnIsland(u, island)) count++;
         }

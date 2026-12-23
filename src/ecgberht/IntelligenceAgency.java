@@ -19,6 +19,7 @@ import static ecgberht.Ecgberht.getGs;
 public class IntelligenceAgency {
 
     static Map<Player, TreeSet<UnitInfo>> enemyBases;
+    private static final int RUSH_END_FRAME = 24 * 60 * 6;
     static Map<Player, HashSet<UnitType>> enemyTypes;
     private static Player mainEnemy;
     private static Set<Unit> enemyWorkers;
@@ -106,7 +107,10 @@ public class IntelligenceAgency {
     }
 
     public static boolean enemyHasType(UnitType type) {
-        return enemyTypes.values().stream().anyMatch(list -> list.contains(type));
+        for (Set<UnitType> known : enemyTypes.values()) {
+            if (known.contains(type)) return true;
+        }
+        return false;
     }
 
     public static boolean playerHasType(Player player, UnitType type) {
@@ -115,7 +119,10 @@ public class IntelligenceAgency {
     }
 
     public static boolean enemyHasType(UnitType... types) {
-        return enemyTypes.values().stream().anyMatch(list -> Arrays.stream(types).anyMatch(list::contains));
+        for (UnitType type : types) {
+            if (enemyHasType(type)) return true;
+        }
+        return false;
     }
 
     public static boolean mainEnemyHasType(UnitType type) {
@@ -1097,6 +1104,7 @@ public class IntelligenceAgency {
     }
 
     public static boolean enemyIsRushing() {
+        if (getGs().frameCount > RUSH_END_FRAME) return false;
         boolean rushStratDetected = enemyStrat == EnemyStrats.ZealotRush || enemyStrat == EnemyStrats.EarlyPool
                 || enemyStrat == EnemyStrats.CannonRush || enemyStrat == EnemyStrats.NinePool
                 || enemyStrat == EnemyStrats.MarineRush || getGs().learningManager.isNaughty();
@@ -1111,7 +1119,6 @@ public class IntelligenceAgency {
                 enemyTech)) {
             return true;
         }
-        boolean timeCheck = getGs().frameCount <= 24 * 60 * 6;
         boolean raceCheck = false;
         switch (getGs().enemyRace) {
             case Zerg:
@@ -1131,7 +1138,7 @@ public class IntelligenceAgency {
                     raceCheck = true;
                 break;
         }
-        return timeCheck && raceCheck;
+        return raceCheck;
     }
 
     public static boolean enemyHasAirOrCloakedThreats() {

@@ -680,7 +680,7 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
 
     private Position findPredictiveStormForFlyer(Position myPos, double velX, double velY) {
         if (myPos == null || getGs().getGame() == null) return null;
-        for (Bullet b : getGs().getGame().getBullets()) {
+        for (Bullet b : getGs().bullets) {
             if (b == null || !b.exists() || b.getType() != BulletType.Psionic_Storm) {
                 continue;
             }

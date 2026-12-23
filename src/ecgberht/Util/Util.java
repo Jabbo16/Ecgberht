@@ -69,13 +69,10 @@ public class Util {
     }
 
     public static int countUnitTypeSelf(UnitType type) {
-        int count = 0;
-        for (Unit u : getGs().getPlayer().getUnits()) {
-            if (!u.exists()) continue;
-            if (!type.isBuilding() && type != UnitType.Terran_Science_Vessel && type != UnitType.Terran_Valkyrie && !u.isCompleted())
-                continue;
-            if (type == UnitType.Terran_Siege_Tank_Tank_Mode && Util.isSiegeTank(u.getType())) count++;
-            else if (u.getType() == type) count++;
+        boolean onlyCompleted = !type.isBuilding() && type != UnitType.Terran_Science_Vessel && type != UnitType.Terran_Valkyrie;
+        int count = getGs().countMyUnits(type, onlyCompleted);
+        if (type == UnitType.Terran_Siege_Tank_Tank_Mode) {
+            count += getGs().countMyUnits(UnitType.Terran_Siege_Tank_Siege_Mode, onlyCompleted);
         }
         return count;
     }

@@ -316,7 +316,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
         if (myPos == null || getGs().getGame() == null) return null;
         double vx = unit.getVelocityX();
         double vy = unit.getVelocityY();
-        for (Bullet b : getGs().getGame().getBullets()) {
+        for (Bullet b : getGs().bullets) {
             if (b == null || !b.exists() || b.getType() != BulletType.Psionic_Storm) {
                 continue;
             }

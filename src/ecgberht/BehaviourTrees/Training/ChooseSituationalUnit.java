@@ -39,7 +39,7 @@ public class ChooseSituationalUnit extends BrainAction {
         try {
             // Dropships for island expansions OR offensive Vulture drops in Mech/BioMech
             int existingDropships = 0;
-            for (Unit u : gameState.getPlayer().getUnits()) {
+            for (Unit u : gameState.myUnits) {
                 if (!u.exists()) continue;
                 if (u.getType() == UnitType.Terran_Dropship) existingDropships++;
             }

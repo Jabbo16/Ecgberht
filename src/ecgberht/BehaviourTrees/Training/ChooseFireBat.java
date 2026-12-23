@@ -45,7 +45,7 @@ public class ChooseFireBat extends BrainAction {
                 for (Unit r : gameState.tech.UBs) {
                     if (r.getType() == UnitType.Terran_Academy) {
                         int count = 0;
-                        for (Unit u : gameState.getPlayer().getUnits()) {
+                        for (Unit u : gameState.myUnits) {
                             if (!u.exists()) continue;
                             if (u.getType() == UnitType.Terran_Firebat) count++;
                         }

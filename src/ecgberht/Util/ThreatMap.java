@@ -15,10 +15,8 @@ import bwapi.UnitType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
-import java.util.PriorityQueue;
 import java.util.Map;
 
 /**
@@ -56,6 +54,7 @@ public class ThreatMap {
     private final double[] gScoreBuf;
     private final int[] parentBuf;
     private final boolean[] closedBuf;
+    private final IndexHeap openHeap = new IndexHeap();
 
     private int lastUpdateFrame = -100;
     private int astarBudgetFrame = -1;
@@ -570,17 +569,16 @@ public class ThreatMap {
         // Slightly weighted heuristic keeps long detours around blocked bridges fast on 128x128 maps
         double heuristicWeight = flying ? (preferMapEdges ? 1.25 : 1.0) : 1.15;
 
-        PriorityQueue<double[]> open = new PriorityQueue<>(Comparator.comparingDouble(a -> a[1]));
-        open.add(new double[]{startIdx, heuristicWeight * octileHeuristic(startTx, startTy, goalTx, goalTy)});
+        openHeap.clear();
+        openHeap.add(startIdx, heuristicWeight * octileHeuristic(startTx, startTy, goalTx, goalTy));
 
         int expansions = 0;
         int bestIdx = startIdx;
         double bestH = octileHeuristic(startTx, startTy, goalTx, goalTy);
 
         int maxExpansions = (flying && preferMapEdges) ? MAX_ASTAR_EDGE_AIR_EXPANSIONS : MAX_ASTAR_EXPANSIONS;
-        while (!open.isEmpty() && expansions < maxExpansions) {
-            double[] cur = open.poll();
-            int curIdx = (int) cur[0];
+        while (!openHeap.isEmpty() && expansions < maxExpansions) {
+            int curIdx = openHeap.poll();
             if (closed[curIdx]) continue;
             closed[curIdx] = true;
             expansions++;
@@ -627,7 +625,7 @@ public class ThreatMap {
                     gScore[nIdx] = tentativeG;
                     parent[nIdx] = curIdx;
                     double f = tentativeG + heuristicWeight * octileHeuristic(nx, ny, goalTx, goalTy);
-                    open.add(new double[]{nIdx, f});
+                    openHeap.add(nIdx, f);
                 }
             }
         }

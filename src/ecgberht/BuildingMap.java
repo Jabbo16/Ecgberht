@@ -182,6 +182,13 @@ public class BuildingMap implements Cloneable {
         return tilesArea.get(area);
     }
 
+    /** Copies the content of another map of the same size without creating new arrays. */
+    void copyFrom(BuildingMap other) {
+        for (int ii = 0; ii < map.length; ii++) {
+            System.arraycopy(other.map[ii], 0, map[ii], 0, map[ii].length);
+        }
+    }
+
     private String[][] copyMap(String[][] map) {
         String[][] copiedMap = new String[map.length][map[0].length];
         for (int ii = 0; ii < map.length; ii++) {

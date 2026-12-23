@@ -355,7 +355,7 @@ public class Build extends BrainAction {
         int h = type.tileHeight();
         Unit closest = null;
         double bestDist = Double.MAX_VALUE;
-        for (Unit u : gameState.getPlayer().getUnits()) {
+        for (Unit u : gameState.myUnits) {
             if (u == null || !u.exists() || u.getType() != UnitType.Terran_Vulture_Spider_Mine) continue;
             Position mPos = u.getPosition();
             if (mPos != null && isMineBlockingFootprint(mPos.getX(), mPos.getY(), tp.getX(), tp.getY(), w, h)) {

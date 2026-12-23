@@ -43,6 +43,7 @@ public class UtilMicro {
     }
 
     public static final int MOVE_COOLDOWN_FRAMES = 6;
+    private static final double MAX_MINERAL_WALK_DISTANCE = 768.0;
     public static final int ATTACK_POS_COOLDOWN_FRAMES = 14;
     public static final int ATTACK_UNIT_SAME_COOLDOWN_FRAMES = 8;
     public static final int ATTACK_UNIT_SWITCH_COOLDOWN_FRAMES = 8;
@@ -673,7 +674,7 @@ public class UtilMicro {
         if (distPT <= 96.0 || distPM <= 96.0) return false;
         if (groundDist == Integer.MAX_VALUE) return false;
         if (crossingWall) {
-            if (distPM > 768.0) return false;
+            if (distPM > MAX_MINERAL_WALK_DISTANCE) return false;
             if (cosTarget < 0.05 && !(distToWall <= 220.0 && cosWall >= 0.35)) return false;
             return groundDist <= distPM * 1.55;
         }
@@ -713,7 +714,7 @@ public class UtilMicro {
             if (m == null || !m.exists() || !m.isVisible()) continue;
             Position mPos = m.getInitialPosition();
             double distPM = scvPos.getApproxDistance(mPos);
-            if (distPM <= 96.0) continue;
+            if (distPM <= 96.0 || distPM > MAX_MINERAL_WALK_DISTANCE) continue;
 
             if (hasCrossingWall) {
                 Area mArea = getAreaSafe(mPos);

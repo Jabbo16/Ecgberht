@@ -66,7 +66,7 @@ public class FloatingBarracksAgent extends Agent implements Comparable<Unit> {
             if (flying && !mapClearedAfterLift) {
                 if (pendingLiftTile != null) {
                     getGs().map.updateMap(pendingLiftTile, UnitType.Terran_Barracks, true);
-                    getGs().testMap = getGs().map.clone();
+                    getGs().resetTestMap();
                     pendingLiftTile = null;
                 }
                 mapClearedAfterLift = true;

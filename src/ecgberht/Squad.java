@@ -1771,7 +1771,7 @@ public class Squad implements Comparable<Squad> {
 
         // Also capture live Subterranean Spines bullets in flight for immediate perpendicular sidestep
         if (getGs().getGame() != null) {
-            for (Bullet b : getGs().getGame().getBullets()) {
+            for (Bullet b : getGs().bullets) {
                 if (b == null || !b.exists()
                         || b.getType() != BulletType.Subterranean_Spines) {
                     continue;
@@ -1902,7 +1902,7 @@ public class Squad implements Comparable<Squad> {
         Position stormCenter = null;
         double closestStorm = 104.0;
         if (getGs().getGame() != null) {
-            for (Bullet b : getGs().getGame().getBullets()) {
+            for (Bullet b : getGs().bullets) {
                 if (b == null || !b.exists() || b.getType() != BulletType.Psionic_Storm) {
                     continue;
                 }

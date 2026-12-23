@@ -818,7 +818,7 @@ public class Ecgberht extends DefaultBWListener {
             }
             gs.map = new BuildingMap(bw, bw.self(), bwem);
             gs.map.initMap();
-            gs.testMap = gs.map.clone();            // Trees Initializations
+            gs.resetTestMap();            // Trees Initializations
             initCollectTree();
             initTrainTree();
             initBuildTree();
@@ -875,6 +875,7 @@ public class Ecgberht extends DefaultBWListener {
             }
             if (gs == null || mainTree == null) return;
             gs.frameCount = bw.getFrameCount();
+            gs.readUnits();
             if (maxFramesLimit > 0 && gs.frameCount >= maxFramesLimit) {
                 bw.leaveGame();
                 return;
@@ -966,7 +967,7 @@ public class Ecgberht extends DefaultBWListener {
                         gs.unitStorage.onUnitCreate(arg0);
                         if (arg0.getType() != UnitType.Terran_Command_Center) {
                             gs.map.updateMap(arg0.getTilePosition(), type, false);
-                            gs.testMap = gs.map.clone();
+                            gs.resetTestMap();
                         } else if (getGs().iReallyWantToExpand) getGs().iReallyWantToExpand = false;
                         if (arg0.getType().isAddon()) return;
                         if (arg0.getType() == UnitType.Terran_Command_Center && bw.getFrameCount() == 0) return;
@@ -1148,7 +1149,7 @@ public class Ecgberht extends DefaultBWListener {
             if (type.isMineralField()) {
                 if (gs.eco.mineralsAssigned.containsKey(arg0)) {
                     gs.map.updateMap(arg0.getTilePosition(), type, true);
-                    gs.testMap = gs.map.clone();
+                    gs.resetTestMap();
                     List<Unit> aux = new ArrayList<>();
                     for (Entry<Unit, Unit> w : gs.eco.workerMining.entrySet()) {
                         if (arg0.equals(w.getValue())) {
@@ -1372,7 +1373,7 @@ public class Ecgberht extends DefaultBWListener {
                                 if (g.getInitialTilePosition().equals(arg0.getTilePosition())) gs.vespeneGeysers.put(g, false);
                             }
                         }
-                        gs.testMap = gs.map.clone();
+                        gs.resetTestMap();
                     }
                     java.util.Iterator<Entry<Unit, Unit>> anyRepIt = gs.eco.repairerTask.entrySet().iterator();
                     while (anyRepIt.hasNext()) {
@@ -1435,7 +1436,7 @@ public class Ecgberht extends DefaultBWListener {
                 for (Entry<Unit, Integer> r : gs.eco.refineriesAssigned.entrySet()) {
                     if (r.getKey().getTilePosition().equals(arg0.getTilePosition())) {
                         gs.map.updateMap(arg0.getTilePosition(), type, false);
-                        gs.testMap = gs.map.clone();
+                        gs.resetTestMap();
                         break;
                     }
                 }
