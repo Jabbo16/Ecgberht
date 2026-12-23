@@ -1824,7 +1824,22 @@ public class GameState {
             int currentFrame,
             int localLastCancelFrame,
             int bwapiLastCommandFrame) {
-        if (completed || !underAttack || hitPoints > 30) return false;
+        return shouldIssueCancelConstruction(completed, underAttack, hitPoints, 30,
+                currentFrame, localLastCancelFrame, bwapiLastCommandFrame);
+    }
+
+    // New addons have about 50 HP and one sieged Tank shot deals 70
+    static final int ADDON_CANCEL_HP = 100;
+
+    public static boolean shouldIssueCancelConstruction(
+            boolean completed,
+            boolean underAttack,
+            int hitPoints,
+            int maxCancelHitPoints,
+            int currentFrame,
+            int localLastCancelFrame,
+            int bwapiLastCommandFrame) {
+        if (completed || !underAttack || hitPoints > maxCancelHitPoints) return false;
         if (currentFrame - localLastCancelFrame < 12) return false;
         return currentFrame - bwapiLastCommandFrame >= 8;
     }
@@ -1883,6 +1898,21 @@ public class GameState {
                 }
                 lastCancelCommandFrame.put(b.getId(), frameCount);
                 b.cancelConstruction();
+            }
+        }
+        cancelDyingAddons();
+    }
+
+    private void cancelDyingAddons() {
+        for (PlayerUnit u : bw.getUnits(self)) {
+            if (!(u instanceof ExtendibleByAddon) || !((ExtendibleByAddon) u).isBuildingAddon()) continue;
+            Addon addon = ((ExtendibleByAddon) u).getAddon();
+            if (addon == null) continue;
+            int localLast = lastCancelCommandFrame.getOrDefault(addon.getId(), -1000);
+            if (shouldIssueCancelConstruction(addon.isCompleted(), addon.isUnderAttack(), addon.getHitPoints(),
+                    ADDON_CANCEL_HP, frameCount, localLast, u.getLastCommandFrame())) {
+                lastCancelCommandFrame.put(addon.getId(), frameCount);
+                ((ExtendibleByAddon) u).cancelAddon();
             }
         }
     }

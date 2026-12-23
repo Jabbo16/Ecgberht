@@ -144,6 +144,14 @@ public class BasilFixesTest {
     }
 
     @Test
+    void dyingAddonsAreCancelledWithMoreHitPointsThanBuildings() {
+        assertTrue(GameState.shouldIssueCancelConstruction(false, true, 90, GameState.ADDON_CANCEL_HP, 1000, -1000, 0));
+        assertFalse(GameState.shouldIssueCancelConstruction(false, false, 90, GameState.ADDON_CANCEL_HP, 1000, -1000, 0));
+        assertFalse(GameState.shouldIssueCancelConstruction(true, true, 90, GameState.ADDON_CANCEL_HP, 1000, -1000, 0));
+        assertFalse(GameState.shouldIssueCancelConstruction(false, true, 90, 1000, -1000, 0));
+    }
+
+    @Test
     void islandCheckDropped_releasesOnDeadShipOrIdleAbortAndProceedsOnceOnIsland() {
         // SCV unloaded on island -> immediately ready to build even before ship transitions to RETREAT
         assertEquals(

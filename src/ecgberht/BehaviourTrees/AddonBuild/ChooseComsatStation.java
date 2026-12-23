@@ -1,6 +1,7 @@
 package ecgberht.BehaviourTrees.AddonBuild;
 import ecgberht.brain.*;
 
+import ecgberht.BehaviourTrees.Build.ChoosePosition;
 import ecgberht.GameState;
 import ecgberht.IntelligenceAgency;
 import ecgberht.Util.Util;
@@ -65,6 +66,7 @@ public class ChooseComsatStation extends BrainAction {
                                 c.getTilePosition().getX() + c.getType().tileWidth(),
                                 c.getTilePosition().getY() + c.getType().tileHeight() - 2);
                         if (!gameState.getGame().canBuildHere(addonTile, UnitType.Terran_Comsat_Station)) continue;
+                        if (!ChoosePosition.isTileSafeFromEnemyGround(gameState, addonTile, UnitType.Terran_Comsat_Station)) continue;
                         for (ResearchingFacility u : gameState.tech.UBs) {
                             if (u instanceof Academy) {
                                 gameState.tech.chosenBuildingAddon = c;

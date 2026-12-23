@@ -1,6 +1,7 @@
 package ecgberht.BehaviourTrees.AddonBuild;
 import ecgberht.brain.*;
 
+import ecgberht.BehaviourTrees.Build.ChoosePosition;
 import ecgberht.GameState;
 import ecgberht.IntelligenceAgency;
 import ecgberht.brain.BrainStatus;
@@ -69,6 +70,7 @@ public class ChooseTower extends BrainAction {
                                 c.getTilePosition().getX() + c.getType().tileWidth(),
                                 c.getTilePosition().getY() + c.getType().tileHeight() - 2);
                         if (!gameState.getGame().canBuildHere(addonTile, UnitType.Terran_Control_Tower)) continue;
+                        if (!ChoosePosition.isTileSafeFromEnemyGround(gameState, addonTile, UnitType.Terran_Control_Tower)) continue;
                         gameState.tech.chosenBuildingAddon = c;
                         gameState.chosenAddon = UnitType.Terran_Control_Tower;
                         return BrainStatus.SUCCESS;

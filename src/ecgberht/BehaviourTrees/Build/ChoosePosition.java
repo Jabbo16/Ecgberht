@@ -291,6 +291,10 @@ public class ChoosePosition extends BrainAction {
     }
 
     private boolean isTileSafeFromEnemyGround(TilePosition tp, UnitType buildingType) {
+        return isTileSafeFromEnemyGround(gameState, tp, buildingType);
+    }
+
+    public static boolean isTileSafeFromEnemyGround(GameState gameState, TilePosition tp, UnitType buildingType) {
         if (tp == null || buildingType == null) return false;
         if (buildingType != UnitType.Terran_Command_Center) {
             double killedRadius = (buildingType == UnitType.Terran_Supply_Depot) ? 3.5 : 4.5;

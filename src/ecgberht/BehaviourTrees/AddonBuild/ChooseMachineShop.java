@@ -1,6 +1,7 @@
 package ecgberht.BehaviourTrees.AddonBuild;
 import ecgberht.brain.*;
 
+import ecgberht.BehaviourTrees.Build.ChoosePosition;
 import ecgberht.GameState;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
@@ -39,6 +40,7 @@ public class ChooseMachineShop extends BrainAction {
                                 c.getTilePosition().getX() + c.getType().tileWidth(),
                                 c.getTilePosition().getY() + c.getType().tileHeight() - 2);
                         if (!gameState.getGame().canBuildHere(addonTile, UnitType.Terran_Machine_Shop)) continue;
+                        if (!ChoosePosition.isTileSafeFromEnemyGround(gameState, addonTile, UnitType.Terran_Machine_Shop)) continue;
                         gameState.tech.chosenBuildingAddon = c;
                         gameState.chosenAddon = UnitType.Terran_Machine_Shop;
                         return BrainStatus.SUCCESS;
