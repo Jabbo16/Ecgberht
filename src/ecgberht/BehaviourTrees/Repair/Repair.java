@@ -6,6 +6,7 @@ import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
 import org.openbw.bwapi4j.type.UnitType;
+import org.openbw.bwapi4j.unit.GasMiningFacility;
 import org.openbw.bwapi4j.unit.MineralPatch;
 import org.openbw.bwapi4j.unit.MobileUnit;
 
@@ -28,39 +29,11 @@ public class Repair extends BrainAction {
                     || (gameState.chosenRepairer.getDistance(gameState.chosenUnitRepair) > 128
                     && ecgberht.Util.UtilMicro.shouldMineralWalkNow(gameState.chosenRepairer, gameState.chosenUnitRepair.getPosition()))) {
                 if (ecgberht.Util.UtilMicro.moveSCV(gameState.chosenRepairer, gameState.chosenUnitRepair.getPosition())) {
-                    if (gameState.workerIdle.contains(gameState.chosenRepairer)) {
-                        gameState.workerIdle.remove(gameState.chosenRepairer);
-                    } else if (gameState.eco.workerMining.containsKey(gameState.chosenRepairer)) {
-                        MineralPatch mineral = gameState.eco.workerMining.get(gameState.chosenRepairer);
-                        gameState.eco.workerMining.remove(gameState.chosenRepairer);
-                        if (gameState.eco.mineralsAssigned.containsKey(mineral)) {
-                            gameState.eco.mining--;
-                            gameState.eco.mineralsAssigned.put(mineral, gameState.eco.mineralsAssigned.get(mineral) - 1);
-                        }
-                    } else {
-                        gameState.eco.workerGas.remove(gameState.chosenRepairer);
-                    }
-                    gameState.eco.repairerTask.put(gameState.chosenRepairer, gameState.chosenUnitRepair);
-                    gameState.chosenUnitRepair = null;
-                    gameState.chosenRepairer = null;
+                    assignRepairer();
                     return BrainStatus.SUCCESS;
                 }
             } else if (ecgberht.Util.UnitCommands.repair(gameState.chosenRepairer, gameState.chosenUnitRepair)) {
-                if (gameState.workerIdle.contains(gameState.chosenRepairer)) {
-                    gameState.workerIdle.remove(gameState.chosenRepairer);
-                } else if (gameState.eco.workerMining.containsKey(gameState.chosenRepairer)) {
-                    MineralPatch mineral = gameState.eco.workerMining.get(gameState.chosenRepairer);
-                    gameState.eco.workerMining.remove(gameState.chosenRepairer);
-                    if (gameState.eco.mineralsAssigned.containsKey(mineral)) {
-                        gameState.eco.mining--;
-                        gameState.eco.mineralsAssigned.put(mineral, gameState.eco.mineralsAssigned.get(mineral) - 1);
-                    }
-                } else {
-                    gameState.eco.workerGas.remove(gameState.chosenRepairer);
-                }
-                gameState.eco.repairerTask.put(gameState.chosenRepairer, gameState.chosenUnitRepair);
-                gameState.chosenUnitRepair = null;
-                gameState.chosenRepairer = null;
+                assignRepairer();
                 return BrainStatus.SUCCESS;
             }
             gameState.chosenUnitRepair = null;
@@ -71,6 +44,27 @@ public class Repair extends BrainAction {
             e.printStackTrace();
             return BrainStatus.ERROR;
         }
+    }
+
+    private void assignRepairer() {
+        if (gameState.workerIdle.contains(gameState.chosenRepairer)) {
+            gameState.workerIdle.remove(gameState.chosenRepairer);
+        } else if (gameState.eco.workerMining.containsKey(gameState.chosenRepairer)) {
+            MineralPatch mineral = gameState.eco.workerMining.get(gameState.chosenRepairer);
+            gameState.eco.workerMining.remove(gameState.chosenRepairer);
+            if (gameState.eco.mineralsAssigned.containsKey(mineral)) {
+                gameState.eco.mining--;
+                gameState.eco.mineralsAssigned.put(mineral, gameState.eco.mineralsAssigned.get(mineral) - 1);
+            }
+        } else {
+            GasMiningFacility refinery = gameState.eco.workerGas.remove(gameState.chosenRepairer);
+            if (refinery != null) {
+                gameState.eco.refineriesAssigned.computeIfPresent(refinery, (r, workers) -> Math.max(0, workers - 1));
+            }
+        }
+        gameState.eco.repairerTask.put(gameState.chosenRepairer, gameState.chosenUnitRepair);
+        gameState.chosenUnitRepair = null;
+        gameState.chosenRepairer = null;
     }
 }
 
