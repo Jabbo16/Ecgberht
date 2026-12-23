@@ -30,6 +30,7 @@ public class OpeningSnapshot {
     public int freeGeysers;
     public boolean underRealAttack;
     public boolean enemyIsRushing;
+    public boolean wallStopsRush;
     public boolean naturalThreatened;
     public boolean ccCancelCooldown;
     public boolean hasAvailableExpansion;

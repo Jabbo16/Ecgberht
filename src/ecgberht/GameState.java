@@ -1659,17 +1659,56 @@ public class GameState {
 
     public void configureWalling(Strategy strat) {
         if (strat == null) return;
+        // StrategyManager calls this from its constructor
+        boolean wallingMain = scipio != null && getStrat() != null && getStrat().wallMain;
         strat.wallMain = false;
         strat.wallNatural = false;
         if (!strat.proxy && !strat.name.toLowerCase().contains("proxy")
                 && !strat.name.toLowerCase().contains("bbs") && !learningManager.isNaughty()) {
-            boolean isFastExpand = strat.isFastExpandOpening();
             if (enemyRace == Race.Zerg || enemyRace == Race.Unknown || enemyRace == Race.Protoss) {
                 strat.wallMain = true;
-            } else if (enemyRace == Race.Terran && isFastExpand) {
+            } else if (IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.MarineRush) {
+                strat.wallNatural = strat.expandsBeforeFactory() && canFinishNaturalWall();
+                // With a Barracks already at the natural, the rest goes to the main without a wall
+                strat.wallMain = !strat.wallNatural
+                        && (wallingMain || Util.countBuildingAll(UnitType.Terran_Barracks) == 0);
+            } else if (enemyRace == Race.Terran && strat.expandsBeforeFactory()) {
                 strat.wallNatural = true;
             }
         }
+    }
+
+    public static boolean canFinishNaturalWall(int wallFrames, int bunkerFrames, double enemyDist, double enemySpeed) {
+        return wallFrames + bunkerFrames < enemyDist / enemySpeed;
+    }
+
+    private boolean canFinishNaturalWall() {
+        ecgberht.bweb.Wall wall = ecgberht.bweb.Wall.Walls.getNaturalWall();
+        if (wall == null || naturalChoke == null) return false;
+        Map<TilePosition, UnitType> pieces = new HashMap<>(wall.getLargeDisplays());
+        pieces.putAll(wall.getMediumDisplays());
+        int wallFrames = 0;
+        for (Entry<TilePosition, UnitType> piece : pieces.entrySet()) {
+            wallFrames = Math.max(wallFrames, getFramesToFinish(piece.getKey(), piece.getValue()));
+        }
+        int bunkerFrames = UnitType.Terran_Bunker.buildTime();
+        for (TilePosition tile : wall.getDefenses()) {
+            bunkerFrames = Math.min(bunkerFrames, getFramesToFinish(tile, UnitType.Terran_Bunker));
+        }
+        double enemyDist = Double.MAX_VALUE;
+        for (UnitInfo u : unitStorage.getEnemyUnitsWithValidPosition()) {
+            if (u.unitType != UnitType.Terran_Marine) continue;
+            enemyDist = Math.min(enemyDist, Util.getGroundDistance(u.lastPosition, naturalChoke.getCenter().toPosition()));
+        }
+        return canFinishNaturalWall(wallFrames, bunkerFrames, enemyDist, UnitType.Terran_Marine.topSpeed());
+    }
+
+    private int getFramesToFinish(TilePosition tile, UnitType type) {
+        for (PlayerUnit u : bw.getUnits(self)) {
+            if (u.getType() != type || !u.getTilePosition().equals(tile)) continue;
+            return u.isCompleted() ? 0 : ((Building) u).getRemainingBuildTime();
+        }
+        return type.buildTime();
     }
 
     public void setStrat(Strategy strat) {
@@ -1718,6 +1757,8 @@ public class GameState {
 
         snap.underRealAttack = ecgberht.Modules.MacroManager.isUnderRealBaseAttack(this);
         snap.enemyIsRushing = IntelligenceAgency.enemyIsRushing();
+        snap.wallStopsRush = getStrat().wallNatural
+                && IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.MarineRush;
 
         boolean natThreatened = false;
         if (cachedNatThreatFrame == frameCount) {
@@ -1871,6 +1912,7 @@ public class GameState {
     }
 
     private static final int GAS_EVICT_MIN = 300;
+    private static final int RUSH_GAS_EVICT_MIN = 100;
 
     /**
      * Pure gas-worker scaling with hysteresis & cooldown: prevents Venator's 91x Return Cargo
@@ -1883,8 +1925,22 @@ public class GameState {
             int currentWorkerGas,
             boolean pureBioStimOnly,
             int framesSinceLastAdjust) {
+        return computeTargetGasWorkers(availableGas, availableMinerals, refineries, currentWorkerGas,
+                pureBioStimOnly, framesSinceLastAdjust, false);
+    }
+
+    public static int computeTargetGasWorkers(
+            int availableGas,
+            int availableMinerals,
+            int refineries,
+            int currentWorkerGas,
+            boolean pureBioStimOnly,
+            int framesSinceLastAdjust,
+            boolean enemyIsRushing) {
         int safeCurrent = Math.max(1, Math.min(3, currentWorkerGas <= 0 ? 3 : currentWorkerGas));
         if (framesSinceLastAdjust < 24 * 8) return safeCurrent;
+        // Marines and the Bunker only cost minerals
+        if (enemyIsRushing && availableGas >= RUSH_GAS_EVICT_MIN * refineries) return 1;
         // Banked gas is useless while minerals are the bottleneck
         if (availableMinerals < 100 && availableGas >= GAS_EVICT_MIN * refineries) return 1;
         int evictThreshold = pureBioStimOnly ? 300 : 450;
@@ -1906,10 +1962,11 @@ public class GameState {
             if (refineries == 0) return;
             boolean pureBioStimOnly = getStrat().techToResearch.contains(TechType.Stim_Packs)
                     && !getStrat().techToResearch.contains(TechType.Tank_Siege_Mode);
+            boolean enemyIsRushing = IntelligenceAgency.enemyIsRushing();
             int currentTarget = getStrat().workerGas <= 0 ? 3 : getStrat().workerGas;
             int newTarget = computeTargetGasWorkers(
                     getCash().second, getCash().first, refineries, currentTarget, pureBioStimOnly,
-                    frameCount - lastVespeneAdjustFrame);
+                    frameCount - lastVespeneAdjustFrame, enemyIsRushing);
             if (newTarget < currentTarget) {
                 getStrat().workerGas = newTarget;
                 lastVespeneAdjustFrame = frameCount;
@@ -1919,7 +1976,7 @@ public class GameState {
                 return;
             }
             int activeTarget = getStrat().workerGas <= 0 ? 3 : getStrat().workerGas;
-            if (getCash().second >= GAS_EVICT_MIN) {
+            if (getCash().second >= (enemyIsRushing ? RUSH_GAS_EVICT_MIN : GAS_EVICT_MIN)) {
                 Iterator<Entry<Worker, GasMiningFacility>> iterGas = eco.workerGas.entrySet().iterator();
                 while (iterGas.hasNext()) {
                     Entry<Worker, GasMiningFacility> w = iterGas.next();

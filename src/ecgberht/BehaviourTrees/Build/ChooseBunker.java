@@ -70,10 +70,37 @@ public class ChooseBunker extends BrainAction {
         return frameCount >= 24 * 210 && friendlyBioCount == 0;
     }
 
+    // Marine rushes arrive from 03:02, and a Bunker that is not finished by then only costs SCVs
+    private static final int RUSH_BUNKER_LAST_FRAME = 24 * 165;
+
+    public static boolean isTooLateForRushBunker(boolean marineRush, int bunkers, int frame) {
+        return marineRush && bunkers < 1 && frame >= RUSH_BUNKER_LAST_FRAME && frame < 24 * 210;
+    }
+
+    public static boolean shouldBuildRushBunkerFirst(boolean marineRush, int barracks, int depots, int bunkers, int frame) {
+        return marineRush && barracks >= 1 && depots >= 1 && bunkers < 1 && frame < RUSH_BUNKER_LAST_FRAME;
+    }
+
+    static boolean isRushBunkerPending(GameState gameState, int barracks) {
+        return !isMapWithoutBunkers(gameState) && shouldBuildRushBunkerFirst(
+                isMarineRush(), barracks,
+                Util.countBuildingAll(UnitType.Terran_Supply_Depot),
+                Util.countBuildingAll(UnitType.Terran_Bunker), gameState.frameCount);
+    }
+
+    private static boolean isMarineRush() {
+        return IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.MarineRush;
+    }
+
+    private static boolean isMapWithoutBunkers(GameState gameState) {
+        return gameState.getGame().getBWMap().mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67");
+    }
+
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.getGame().getBWMap().mapHash().equals("6f5295624a7e3887470f3f2e14727b1411321a67")) {
+            if (isMapWithoutBunkers(gameState) || isTooLateForRushBunker(
+                    isMarineRush(), Util.countBuildingAll(UnitType.Terran_Bunker), gameState.frameCount)) {
                 return BrainStatus.FAILURE;
             }
             int friendlyBio = Util.countUnitTypeSelf(UnitType.Terran_Marine)

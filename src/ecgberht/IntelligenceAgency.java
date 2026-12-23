@@ -374,13 +374,17 @@ public class IntelligenceAgency {
     }
 
     private static int countEnemyZerglingsNearOurBase() {
+        return countEnemiesNearOurBase(UnitType.Zerg_Zergling);
+    }
+
+    private static int countEnemiesNearOurBase(UnitType type) {
         int count = 0;
         org.openbw.bwapi4j.Position mainPos = !getGs().BLs.isEmpty() && getGs().BLs.get(0) != null
                 ? getGs().BLs.get(0).getCenter() : null;
         org.openbw.bwapi4j.Position natPos = getGs().BLs.size() > 1 && getGs().BLs.get(1) != null
                 ? getGs().BLs.get(1).getCenter() : null;
         for (UnitInfo u : getGs().unitStorage.getEnemyUnitsWithValidPosition()) {
-            if (u == null || u.unitType != UnitType.Zerg_Zergling || u.lastPosition == null) continue;
+            if (u == null || u.unitType != type || u.lastPosition == null) continue;
             if (getGs().enemyInBase.contains(u)
                     || (mainPos != null && u.lastPosition.getDistance(mainPos) <= 1000.0)
                     || (natPos != null && u.lastPosition.getDistance(natPos) <= 900.0)) {
@@ -585,25 +589,29 @@ public class IntelligenceAgency {
                 enemyStrat = EnemyStrats.ZealotRush;
                 Util.sendText("Nice gates you got there");
                 getGs().playSound("rushed.mp3");
-                String strat = getGs().getStrat().name;
-                String pivot = chooseAntiZealotRushStrategyName(strat);
-                if ("BioMech".equals(pivot)) {
-                    getGs().openingFinished = true;
-                    boolean underImmediateThreat = getGs().mil.defense || !getGs().enemyInBase.isEmpty();
-                    cleanupAbortedNaturalCommandCenter(underImmediateThreat);
-                    Util.sendText("Aborting opening " + strat + " to BioMech due to zealot rush");
-                    getGs().setStrat(new BioMech());
-                    getGs().mil.defendPosition = getRushDefenseAnchor();
-                    Ecgberht.transition();
-                } else if (strat.equals("BioMech") || strat.equals("BioMechFE")) {
-                    getGs().mil.defendPosition = getRushDefenseAnchor();
-                }
-                // += 13 left BioMech at 31 and blocked its 3rd base for the whole game
-                getGs().getStrat().armyForExpand = Math.max(getGs().getStrat().armyForExpand, 21);
+                pivotAgainstEarlyRush("zealot rush");
                 return true;
             }
         }
         return false;
+    }
+
+    private static void pivotAgainstEarlyRush(String rush) {
+        String strat = getGs().getStrat().name;
+        String pivot = chooseAntiZealotRushStrategyName(strat);
+        if ("BioMech".equals(pivot)) {
+            getGs().openingFinished = true;
+            boolean underImmediateThreat = getGs().mil.defense || !getGs().enemyInBase.isEmpty();
+            cleanupAbortedNaturalCommandCenter(underImmediateThreat);
+            Util.sendText("Aborting opening " + strat + " to BioMech due to " + rush);
+            getGs().setStrat(new BioMech());
+            getGs().mil.defendPosition = getRushDefenseAnchor();
+            Ecgberht.transition();
+        } else if (strat.equals("BioMech") || strat.equals("BioMechFE")) {
+            getGs().mil.defendPosition = getRushDefenseAnchor();
+        }
+        // += 13 left BioMech at 31 and blocked its 3rd base for the whole game
+        getGs().getStrat().armyForExpand = Math.max(getGs().getStrat().armyForExpand, 21);
     }
 
     /**
@@ -636,7 +644,42 @@ public class IntelligenceAgency {
         return false;
     }
 
+    /**
+     * Marines from a very early Barracks, or Marines that come to our base with SCVs.
+     * Standard openings show their first Marine from 02:27.
+     */
+    public static boolean isMarineRush(int frame, int enemyMarines, int marinesNearBase, int scvsNearBase) {
+        if (enemyMarines >= 1 && frame <= 24 * 140) return true;
+        // A normal Barracks can have its third Marine at 02:57
+        if (enemyMarines >= 3 && frame <= 24 * 175) return true;
+        return marinesNearBase >= 1 && scvsNearBase >= 2 && frame <= 24 * 240;
+    }
+
+    private static boolean detectMarineRush() {
+        // Our own proxy meets the enemy Marines early, and it needs Marines, not a Bunker
+        if (getGs().getStrat().proxy) return false;
+        if (!isMarineRush(getGs().frameCount, getNumberEnemyType(UnitType.Terran_Marine),
+                countEnemiesNearOurBase(UnitType.Terran_Marine), countEnemiesNearOurBase(UnitType.Terran_SCV))) {
+            return false;
+        }
+        enemyStrat = EnemyStrats.MarineRush;
+        Util.sendText("Marine rush detected");
+        getGs().playSound("rushed.mp3");
+        getGs().configureWalling(getGs().getStrat());
+        if (getGs().getStrat().wallNatural) {
+            getGs().mil.defendPosition = getGs().naturalChoke.getCenter().toPosition();
+            return true;
+        }
+        pivotAgainstEarlyRush("marine rush");
+        if (getGs().CCs.size() < 2) {
+            getGs().mil.defendPosition = getRushDefenseAnchor();
+        }
+        return true;
+    }
+
     private static void detectEnemyStrategy() {
+        // The rush can show after the buildings already gave another strategy
+        if (getGs().enemyRace == Race.Terran && enemyStrat != EnemyStrats.MarineRush && detectMarineRush()) return;
         if (enemyStrat != EnemyStrats.Unknown) return;
         if (!exploredMinerals && getGs().enemyStartBase != null) exploredMinerals = checkExploredEnemyMinerals();
         switch (getGs().enemyRace) {
@@ -1005,7 +1048,8 @@ public class IntelligenceAgency {
 
     public static boolean enemyIsRushing() {
         boolean rushStratDetected = enemyStrat == EnemyStrats.ZealotRush || enemyStrat == EnemyStrats.EarlyPool
-                || enemyStrat == EnemyStrats.CannonRush || enemyStrat == EnemyStrats.NinePool || getGs().learningManager.isNaughty();
+                || enemyStrat == EnemyStrats.CannonRush || enemyStrat == EnemyStrats.NinePool
+                || enemyStrat == EnemyStrats.MarineRush || getGs().learningManager.isNaughty();
         boolean enemyTech = enemyHasType(
                 UnitType.Zerg_Lair, UnitType.Zerg_Spire, UnitType.Zerg_Hydralisk_Den,
                 UnitType.Protoss_Cybernetics_Core, UnitType.Terran_Factory);
@@ -1064,7 +1108,7 @@ public class IntelligenceAgency {
         return cloakedThreats;
     }
 
-    public enum EnemyStrats {Unknown, EarlyPool, ZealotRush, CannonRush, ProtossFE, NinePool, FastHatch, BioPush, MechRush, MutaliskRush, LurkerRush}
+    public enum EnemyStrats {Unknown, EarlyPool, ZealotRush, MarineRush, CannonRush, ProtossFE, NinePool, FastHatch, BioPush, MechRush, MutaliskRush, LurkerRush}
 }
 
 

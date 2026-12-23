@@ -3,6 +3,7 @@ package ecgberht;
 import ecgberht.BehaviourTrees.Build.ChooseAcademy;
 import ecgberht.BehaviourTrees.Build.ChooseBarracks;
 import ecgberht.BehaviourTrees.Build.ChooseExpand;
+import ecgberht.BehaviourTrees.Build.ChooseBunker;
 import ecgberht.Modules.MacroManager;
 import org.junit.jupiter.api.Test;
 import org.openbw.bwapi4j.type.Race;
@@ -27,6 +28,43 @@ public class EarlyRushAndOpeningGuardTest {
                 IntelligenceAgency.classifyUnscoutedZerglingRush(24 * 200, 1, 1));
         assertEquals(IntelligenceAgency.EnemyStrats.Unknown,
                 IntelligenceAgency.classifyUnscoutedZerglingRush(24 * 215, 6, 4));
+    }
+
+    @Test
+    void isMarineRush_detectsEarlyMarinesAndMarinesWithSCVs() {
+        // First Marine at 02:09, or 4 Marines at 02:55
+        assertTrue(IntelligenceAgency.isMarineRush(24 * 129, 1, 0, 0));
+        assertTrue(IntelligenceAgency.isMarineRush(24 * 175, 4, 0, 0));
+        // Marines that come with SCVs
+        assertTrue(IntelligenceAgency.isMarineRush(24 * 200, 2, 1, 2));
+        // Standard openings show their first Marine from 02:27
+        assertFalse(IntelligenceAgency.isMarineRush(24 * 147, 1, 0, 0));
+        assertFalse(IntelligenceAgency.isMarineRush(24 * 177, 3, 0, 0));
+        // One scouting SCV
+        assertFalse(IntelligenceAgency.isMarineRush(24 * 200, 1, 1, 1));
+        assertFalse(IntelligenceAgency.isMarineRush(24 * 300, 6, 4, 4));
+    }
+
+    @Test
+    void naturalWallIsKeptInARushOnlyWhenItAndItsBunkerFinishFirst() {
+        assertTrue(GameState.canFinishNaturalWall(0, 300, 2400.0, 4.0));
+        assertFalse(GameState.canFinishNaturalWall(400, 450, 2000.0, 4.0));
+        assertFalse(GameState.canFinishNaturalWall(0, 0, 0.0, 4.0));
+    }
+
+    @Test
+    void bunkerGoesBeforeTheSecondDepotAndTheAcademyInAMarineRush() {
+        assertTrue(ChooseBunker.shouldBuildRushBunkerFirst(true, 1, 1, 0, 24 * 145));
+        assertFalse(ChooseBunker.shouldBuildRushBunkerFirst(false, 1, 1, 0, 24 * 145));
+        assertFalse(ChooseBunker.shouldBuildRushBunkerFirst(true, 1, 0, 0, 24 * 145));
+        assertFalse(ChooseBunker.shouldBuildRushBunkerFirst(true, 1, 1, 1, 24 * 145));
+        // From 02:45 the Bunker is not ready in time, so nothing waits for it
+        assertFalse(ChooseBunker.shouldBuildRushBunkerFirst(true, 1, 1, 0, 24 * 165));
+        assertFalse(ChooseBunker.isTooLateForRushBunker(true, 0, 24 * 164));
+        assertTrue(ChooseBunker.isTooLateForRushBunker(true, 0, 24 * 165));
+        assertFalse(ChooseBunker.isTooLateForRushBunker(true, 1, 24 * 165));
+        assertFalse(ChooseBunker.isTooLateForRushBunker(false, 0, 24 * 165));
+        assertFalse(ChooseBunker.isTooLateForRushBunker(true, 0, 24 * 210));
     }
 
     @Test

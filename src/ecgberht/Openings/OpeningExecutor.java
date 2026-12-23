@@ -109,7 +109,7 @@ public final class OpeningExecutor {
         return plan != null
                 && snap != null
                 && plan.abortOnRushOrAttack
-                && (snap.underRealAttack || snap.enemyIsRushing || snap.ccCancelCooldown);
+                && (snap.underRealAttack || (snap.enemyIsRushing && !snap.wallStopsRush) || snap.ccCancelCooldown);
     }
 
     public static boolean isOpeningComplete(OpeningPlan plan, OpeningSnapshot snap) {

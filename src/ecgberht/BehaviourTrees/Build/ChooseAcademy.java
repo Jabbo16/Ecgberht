@@ -66,6 +66,9 @@ public class ChooseAcademy extends BrainAction {
             if (Util.countBuildingAll(UnitType.Terran_Refinery) == 0 || Util.countBuildingAll(UnitType.Terran_Academy) > 0) {
                 return BrainStatus.FAILURE;
             }
+            if (ChooseBunker.isRushBunkerPending(gameState, Util.countBuildingAll(UnitType.Terran_Barracks))) {
+                return BrainStatus.FAILURE;
+            }
             Strategy strat = gameState.getStrat();
             boolean urgentCloakThreat = IntelligenceAgency.enemyHasType(
                     UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives, UnitType.Protoss_Arbiter,

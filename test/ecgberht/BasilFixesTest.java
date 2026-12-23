@@ -137,6 +137,13 @@ public class BasilFixesTest {
     }
 
     @Test
+    void rushKeepsOneGasWorkerOnceTheFirstHundredGasIsBanked() {
+        assertEquals(1, GameState.computeTargetGasWorkers(100, 150, 1, 3, false, 24 * 10, true));
+        assertEquals(3, GameState.computeTargetGasWorkers(80, 50, 1, 3, false, 24 * 10, true));
+        assertEquals(3, GameState.computeTargetGasWorkers(100, 50, 1, 3, false, 24 * 10, false));
+    }
+
+    @Test
     void islandCheckDropped_releasesOnDeadShipOrIdleAbortAndProceedsOnceOnIsland() {
         // SCV unloaded on island -> immediately ready to build even before ship transitions to RETREAT
         assertEquals(

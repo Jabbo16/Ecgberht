@@ -365,6 +365,8 @@ public class OpeningExecutorTest {
         s.underRealAttack = false;
         s.enemyIsRushing = true;
         assertTrue(OpeningExecutor.shouldAbortOpening(bio, s));
+        s.wallStopsRush = true;
+        assertFalse(OpeningExecutor.shouldAbortOpening(bio, s));
         s.enemyIsRushing = false;
         s.ccCancelCooldown = true;
         assertTrue(OpeningExecutor.shouldAbortOpening(bio, s));

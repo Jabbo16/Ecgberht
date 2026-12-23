@@ -93,6 +93,10 @@ public abstract class Strategy implements Comparable<Strategy> {
                 || (name != null && name.contains("FE"));
     }
 
+    public boolean expandsBeforeFactory() {
+        return "14CC".equals(name) || "OneRaxFE".equals(name) || (name != null && name.contains("GreedyFE"));
+    }
+
     public boolean isMechStrategy() {
         return "FullMech".equals(name)
                 || "MechGreedyFE".equals(name)

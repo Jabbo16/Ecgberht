@@ -112,6 +112,8 @@ public class ChooseSupply extends BrainAction {
                     && Util.countBuildingAll(UnitType.Terran_Bunker) < 1) {
                 return BrainStatus.FAILURE;
             }
+            // The Bunker needs a finished Barracks, and holding the Depot before that only blocks the supply
+            if (ChooseBunker.isRushBunkerPending(gameState, gameState.tech.MBs.size())) return BrainStatus.FAILURE;
             int workerDepots = (int) (gameState.eco.workerBuild.values().stream()
                     .filter(u -> u.first == UnitType.Terran_Supply_Depot).count()
                     + gameState.eco.workerTask.values().stream().filter(u -> u instanceof SupplyDepot).count());

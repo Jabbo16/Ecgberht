@@ -121,6 +121,13 @@ public class StrategiesAndEconomyTest {
         assertFalse(twoFacVultureTank.isFastExpandOpening());
         assertFalse(oneOneOne.isFastExpandOpening());
 
+        // Only these place the Command Center before the Factory, so only these wall the natural
+        assertTrue(fastCC.expandsBeforeFactory());
+        assertTrue(oneRaxFE.expandsBeforeFactory());
+        assertFalse(oneFacFE.expandsBeforeFactory());
+        assertFalse(siegeExpand.expandsBeforeFactory());
+        assertFalse(bioMechFE.expandsBeforeFactory());
+
         // Archetype flags: isMechStrategy()
         assertTrue(new FullMech().isMechStrategy());
         assertTrue(new MechGreedyFE().isMechStrategy());

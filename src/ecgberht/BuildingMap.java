@@ -562,6 +562,8 @@ public class BuildingMap implements Cloneable {
         int i = 10;
         int j = 10;
         boolean expandBunker = choke.equals(getGs().naturalChoke);
+        Area mainArea = bwem.getMap().getArea(self.getStartLocation());
+        boolean keepInMain = !expandBunker && mainArea != null && mainArea.getChokePoints().contains(choke);
         // Finds the first valid tileposition starting around the given tileposition
         TilePosition position = null;
         double dist = Double.MAX_VALUE;
@@ -572,6 +574,7 @@ public class BuildingMap implements Cloneable {
                             && !map[ii][jj].equals("B")) && Integer.parseInt(map[ii][jj]) >= size) {
                         Area area = bwem.getMap().getArea(new TilePosition(jj, ii));
                         if (area != null && area.equals(getGs().naturalArea) && !expandBunker) continue;
+                        if (area != null && keepInMain && !area.equals(mainArea)) continue;
                         if (area != null && !area.equals(getGs().naturalArea) && expandBunker) continue;
                         TilePosition candBunk = new TilePosition(jj, ii);
                         if (!isPlacementBlacklisted(candBunk, UnitType.Terran_Bunker, currentFrameSafe())
