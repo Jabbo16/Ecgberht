@@ -230,6 +230,14 @@ public class ScoutBunkerTurretRaidTest {
         double raidSoft = Util.scoreAttackTarget(8.0, 2600.0, 0, 1, true, true);
         assertTrue(raidSoft > raidFortified, "Raid squad should strongly prefer soft outer expansion");
 
+        // Floating buildings: never for Vultures and Tanks, last for squads that can shoot up
+        double floating = Util.scoreAttackTarget(8.0, 128.0, 0, 0, true, false);
+        double farDepot = Util.scoreAttackTarget(3.0, 6000.0, 4, 10, false, false);
+        assertEquals(0.0, Util.scoreFloatingBuilding(floating, false, false));
+        assertTrue(Util.scoreFloatingBuilding(floating, false, true) > 0.0);
+        assertTrue(Util.scoreFloatingBuilding(floating, false, true) < farDepot);
+        assertEquals(floating, Util.scoreFloatingBuilding(floating, true, true));
+
         // Multi-prong raid dispatch conditions
         assertTrue(GameState.shouldDispatchRaidSquad(2, 6, 18, 3, false, false));
         assertFalse(GameState.shouldDispatchRaidSquad(1, 6, 18, 3, false, false));

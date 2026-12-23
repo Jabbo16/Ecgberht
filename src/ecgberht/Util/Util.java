@@ -292,7 +292,13 @@ public class Util {
     }
 
     public static Position chooseAttackPosition(Position p, boolean flying) {
-        return chooseAttackPosition(p, flying, false, null);
+        return chooseAttackPosition(p, flying, flying, false, null);
+    }
+
+    /** Ground squads leave floating buildings for last, and never follow them when they cannot shoot up. */
+    public static double scoreFloatingBuilding(double score, boolean flyingSquad, boolean canShootUp) {
+        if (flyingSquad) return score;
+        return canShootUp ? score * 1e-6 : 0.0;
     }
 
     private static final class CachedAttackPos {
@@ -309,7 +315,7 @@ public class Util {
     private static int attackPosCacheLastFrame = -1;
     private static final int ATTACK_POS_CACHE_FRAMES = 24;
 
-    public static Position chooseAttackPosition(Position p, boolean flying, boolean preferSoftTargets, Position avoidTargetPos) {
+    public static Position chooseAttackPosition(Position p, boolean flying, boolean canShootUp, boolean preferSoftTargets, Position avoidTargetPos) {
         if (p == null) return null;
         int nowFrame = getGs().frameCount;
         if (nowFrame < attackPosCacheLastFrame || attackPosCache.size() > 64) {
@@ -322,6 +328,7 @@ public class Util {
                 | (((long) (p.getY() / 128) & 0x3FFL) << 22)
                 | ((long) ax << 12)
                 | ((long) ay << 2)
+                | (canShootUp ? 1L << 42 : 0L)
                 | (flying ? 2L : 0L)
                 | (preferSoftTargets ? 1L : 0L);
         CachedAttackPos cached = attackPosCache.get(key);
@@ -337,6 +344,8 @@ public class Util {
         for (UnitInfo u : allEnemyUnits) {
             if (u == null || u.unitType == null || u.lastPosition == null) continue;
             if (u.unitType.isBuilding()) {
+                // Lifted off while we did not see it, so it is no longer there
+                if (!u.lastPositionValid) continue;
                 enemyBuildings.add(u);
                 if (isStaticDefense(u.unitType)) {
                     relevantEnemies.add(u);
@@ -365,6 +374,7 @@ public class Util {
             double influence = getScoreAttackPosition(b);
             boolean isDepot = b.unitType.isResourceDepot();
             double score = scoreAttackTarget(influence, dist, nearbyStaticDef, nearbyCombat, isDepot, preferSoftTargets);
+            if (b.flying) score = scoreFloatingBuilding(score, flying, canShootUp && avoidTargetPos == null);
             if (score > maxScore) {
                 chosen = b.lastPosition;
                 maxScore = score;
@@ -372,7 +382,7 @@ public class Util {
         }
         // If avoidTargetPos filtered out all buildings, fall back without the exclusion
         if (chosen == null && avoidTargetPos != null) {
-            Position fallback = chooseAttackPosition(p, flying, preferSoftTargets, null);
+            Position fallback = chooseAttackPosition(p, flying, canShootUp, preferSoftTargets, null);
             attackPosCache.put(key, new CachedAttackPos(nowFrame, fallback));
             return fallback;
         }

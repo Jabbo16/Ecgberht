@@ -338,6 +338,10 @@ public class Squad implements Comparable<Squad> {
         }
     }
 
+    boolean canShootUp() {
+        return members.stream().anyMatch(m -> m.unit instanceof AirAttacker);
+    }
+
     public void giveAttackOrder(Position pos) {
         if (pos != null && !pos.equals(attack))
             attack = pos;
@@ -361,6 +365,8 @@ public class Squad implements Comparable<Squad> {
             return;
         }
         Status desired = status;
+        Set<UnitInfo> landedEnemies = squadSim.enemies.stream()
+                .filter(e -> !e.isFloatingBuilding()).collect(Collectors.toSet());
         boolean pureMicroScenario = getGs().testScenarioMode && getGs().CCs.isEmpty() && !getGs().hasAnyOwnSCV();
         if (status != Status.IDLE && ((squadSim.lose && !pureMicroScenario) || medicOnly))
             desired = Status.REGROUP;
@@ -370,11 +376,11 @@ public class Squad implements Comparable<Squad> {
             desired = Status.ADVANCE;
         else if (status == Status.ADVANCE && !squadSim.enemies.isEmpty()) {
             desired = (!squadSim.lose || pureMicroScenario) ? Status.ATTACK : Status.REGROUP;
-        } else if (status == Status.IDLE && !squadSim.enemies.isEmpty() && !IntelligenceAgency.enemyIsRushing()
+        } else if (status == Status.IDLE && !landedEnemies.isEmpty() && !IntelligenceAgency.enemyIsRushing()
                 && (pureMicroScenario || getGs().mil.defendPosition == null || getGs().mil.defendPosition.getDistance(center) <= 350)) {
             desired = (!squadSim.lose || pureMicroScenario) ? Status.ATTACK : Status.REGROUP;
             if (desired == Status.ATTACK) {
-                UnitInfo closestE = Util.getClosestUnit(members.iterator().next(), squadSim.enemies, false);
+                UnitInfo closestE = Util.getClosestUnit(members.iterator().next(), landedEnemies, false);
                 if (closestE != null && closestE.lastPosition != null) {
                     attack = closestE.lastPosition;
                 }

@@ -1570,7 +1570,7 @@ public class GameState {
             int enemyKnownBases = baseManager != null ? baseManager.getEnemyBases().size() : 0;
             Position mainAttackPos = null;
             if (mainSquad != null && mainSquad.getSquadCenter() != null) {
-                mainAttackPos = Util.chooseAttackPosition(mainSquad.getSquadCenter(), false, false, null);
+                mainAttackPos = Util.chooseAttackPosition(mainSquad.getSquadCenter(), false, mainSquad.canShootUp(), false, null);
             }
             boolean raidDispatched = false;
             for (Squad u : sqManager.squads.values()) {
@@ -1597,14 +1597,14 @@ public class GameState {
                                 enemyKnownBases, getStrat().proxy, mil.defense);
                 Position attackPos;
                 if (isRaidSquad) {
-                    attackPos = Util.chooseAttackPosition(u.getSquadCenter(), false, true, mainAttackPos);
+                    attackPos = Util.chooseAttackPosition(u.getSquadCenter(), false, u.canShootUp(), true, mainAttackPos);
                     if (attackPos != null && attackPos.getDistance(mainAttackPos) > 512.0) {
                         raidDispatched = true;
                     }
                 } else {
                     attackPos = (u == mainSquad && mainAttackPos != null)
                             ? mainAttackPos
-                            : Util.chooseAttackPosition(u.getSquadCenter(), false, false, null);
+                            : Util.chooseAttackPosition(u.getSquadCenter(), false, u.canShootUp(), false, null);
                 }
                 if (attackPos == null && enemyMainBase == null) attackPos = scenarioAttackPosition();
                 if (attackPos != null) {

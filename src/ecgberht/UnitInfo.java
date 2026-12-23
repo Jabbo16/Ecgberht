@@ -297,6 +297,10 @@ public class UnitInfo implements Comparable<UnitInfo> {
         attackers.clear();
     }
 
+    public boolean isFloatingBuilding() {
+        return flying && unitType.isBuilding();
+    }
+
     public int getDistance(Position pos) {
         if (this.visible) return Util.getDistance(this.unit, pos);
         return this.lastPosition.getDistance(pos);
