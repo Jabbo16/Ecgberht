@@ -31,10 +31,17 @@ public class ScoutBunkerTurretRaidTest {
 
     @Test
     void proxyRushIgnoresALoneWorkerScoutInOurBase() {
-        assertTrue(CheckPerimeter.shouldIgnoreScout(true, 1, true));
-        assertFalse(CheckPerimeter.shouldIgnoreScout(false, 1, true));
-        assertFalse(CheckPerimeter.shouldIgnoreScout(true, 2, true));
-        assertFalse(CheckPerimeter.shouldIgnoreScout(true, 1, false));
+        assertTrue(CheckPerimeter.shouldIgnoreScout(true, 1, true, false));
+        assertFalse(CheckPerimeter.shouldIgnoreScout(false, 1, true, false));
+        assertFalse(CheckPerimeter.shouldIgnoreScout(true, 2, true, false));
+        assertFalse(CheckPerimeter.shouldIgnoreScout(true, 1, false, false));
+    }
+
+    @Test
+    void proxyRushDefendsAgainstAWorkerThatAttacksOurBase() {
+        assertFalse(CheckPerimeter.shouldIgnoreScout(true, 1, true, true));
+        assertTrue(CheckPerimeter.attackedRecently(1000, 1022), "Probes and Drones hit every 22 frames");
+        assertFalse(CheckPerimeter.attackedRecently(1000, 1048));
     }
 
     @Test

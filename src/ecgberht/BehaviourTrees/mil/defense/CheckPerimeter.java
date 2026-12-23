@@ -18,13 +18,20 @@ import java.util.stream.Collectors;
 
 public class CheckPerimeter extends BrainAction {
 
+    /** Longer than the 22 frames between two hits of a worker, so the defender does not stop during the fight. */
+    public static final int WORKER_ATTACK_MEMORY_FRAMES = 48;
+
     public CheckPerimeter(String name, GameState gh) {
         super(name, gh);
     }
 
     /** Defending against a lone scout calls the proxy squads home and stops the rush. */
-    public static boolean shouldIgnoreScout(boolean proxy, int enemiesInBase, boolean isWorker) {
-        return proxy && enemiesInBase == 1 && isWorker;
+    public static boolean shouldIgnoreScout(boolean proxy, int enemiesInBase, boolean isWorker, boolean attacksOurBase) {
+        return proxy && enemiesInBase == 1 && isWorker && !attacksOurBase;
+    }
+
+    public static boolean attackedRecently(int lastAttackFrame, int frame) {
+        return frame - lastAttackFrame < WORKER_ATTACK_MEMORY_FRAMES;
     }
 
     @Override
@@ -111,9 +118,15 @@ public class CheckPerimeter extends BrainAction {
                     }
                 }
             }
-            if (!gameState.enemyInBase.isEmpty() && shouldIgnoreScout(gameState.getStrat().proxy,
-                    gameState.enemyInBase.size(), gameState.enemyInBase.iterator().next().unitType.isWorker())) {
-                gameState.enemyInBase.clear();
+            if (!gameState.enemyInBase.isEmpty()) {
+                UnitInfo invader = gameState.enemyInBase.iterator().next();
+                // Miners do not cross the map to help the builder of a proxy
+                boolean attacksOurBase = attackedRecently(invader.lastAttackFrame, gameState.frameCount)
+                        && Util.isInOurBases(invader);
+                if (shouldIgnoreScout(gameState.getStrat().proxy, gameState.enemyInBase.size(),
+                        invader.unitType.isWorker(), attacksOurBase)) {
+                    gameState.enemyInBase.clear();
+                }
             }
             if (!gameState.enemyInBase.isEmpty()) {
                 gameState.mil.defense = true;

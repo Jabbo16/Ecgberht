@@ -89,10 +89,11 @@ public class SendDefenders extends BrainAction {
             UnitInfo singleInvader = gameState.enemyInBase.size() == 1 ? gameState.enemyInBase.iterator().next() : null;
             boolean singleScoutWorker = singleInvader != null && singleInvader.unitType != null && singleInvader.unitType.isWorker();
             if (singleScoutWorker) {
-                defenders = 1;
+                // Two SCVs kill an attacking worker before it kills one of ours
+                defenders = CheckPerimeter.attackedRecently(singleInvader.lastAttackFrame, gameState.frameCount) ? 2 : 1;
             }
             MutablePair<Boolean, Boolean> battleWin = new MutablePair<>(true, false);
-            if (defenders != 1 && IntelligenceAgency.enemyIsRushing()) {
+            if (!singleScoutWorker &&IntelligenceAgency.enemyIsRushing()) {
                 if (gameState.enemyInBase.size() + friends.size() < 40) {
                     battleWin = gameState.sim.simulateDefenseBattle(friends, gameState.enemyInBase, 150, bunker);
                 }
@@ -103,7 +104,7 @@ public class SendDefenders extends BrainAction {
                 battleWin.first = false;
             int frame = gameState.frameCount;
             int notFound = 0;
-            if (!air_only && ((!battleWin.first || battleWin.second) || defenders == 1)) {
+            if (!air_only && ((!battleWin.first || battleWin.second) || singleScoutWorker)) {
                 while (gameState.eco.workerDefenders.size() + notFound < defenders && !gameState.workerIdle.isEmpty()) {
                     Worker closestWorker = null;
                     Position chosen = gameState.mil.attackPosition;
@@ -190,7 +191,7 @@ public class SendDefenders extends BrainAction {
                     }
                 }
             }
-            if ((air_only || defenders != 1)
+            if ((air_only || !singleScoutWorker)
                     && !gameState.getStrat().name.equals("ProxyBBS")
                     && !gameState.getStrat().name.equals("ProxyEightRax")) {
                 if (gameState.mil.attackPosition != null) {
@@ -237,6 +238,8 @@ public class SendDefenders extends BrainAction {
                     }
                 }
             }
+            // SCVs are enough against a worker, and the defense mode would call the proxy squads home
+            if (singleScoutWorker && gameState.getStrat().proxy) gameState.mil.defense = false;
             gameState.mil.attackPosition = null;
             return BrainStatus.FAILURE;
         } catch (Exception e) {
