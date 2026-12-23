@@ -609,7 +609,7 @@ public class WorkerScoutAgent extends Agent {
             return Status.DISRUPTING;
         }
         if (status == Status.PROXYING) {
-            if (proxyTile == null) {
+            if (proxyTile == null || (proxier != null && !proxier.exists())) {
                 ableToProxy = false;
             } else {
                 if (proxier != null && proxier.isCompleted()) {
