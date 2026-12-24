@@ -3,7 +3,7 @@ package ecgberht.Simulation;
 import ecgberht.Clustering.Cluster;
 import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
-import org.bk.ass.sim.Agent;
+import ecgberht.ass.Agent;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -21,6 +21,8 @@ public class SimInfo {
     MutablePair<Collection<Agent>, Collection<Agent>> stateBefore = new MutablePair<>(new ArrayList<>(), new ArrayList<>());
     MutablePair<Collection<Agent>, Collection<Agent>> stateAfter = new MutablePair<>(new ArrayList<>(), new ArrayList<>());
     public boolean lose = false;
+    /** The simulation of the whole group, when this one has the same units. */
+    SimInfo repeated;
 
     SimInfo(Cluster friend) {
         this.allyCluster = friend;

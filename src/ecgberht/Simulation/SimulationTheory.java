@@ -7,10 +7,9 @@ import ecgberht.IntelligenceAgency;
 import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
-import org.bk.ass.sim.Agent;
-import org.bk.ass.sim.JBWAPIAgentFactory;
-import org.bk.ass.sim.Evaluator;
-import org.bk.ass.sim.Simulator;
+import ecgberht.ass.Agent;
+import ecgberht.ass.JBWAPIAgentFactory;
+import ecgberht.ass.Simulator;
 import bwapi.*;
 
 import java.util.ArrayList;
@@ -29,20 +28,18 @@ public class SimulationTheory {
     private List<SimInfo> simulations = new ArrayList<>();
     private Simulator simulator;
     private JBWAPIAgentFactory factory;
-    private Evaluator evaluator;
     private int radius = UnitType.Terran_Siege_Tank_Siege_Mode.groundWeapon().maxRange();
-    private int simFrames = 300;
+    private static final int SIM_FRAMES = 600;
     private int iterations = 4;
 
     private int lastSimFrame = -100;
     private static final int SIM_CACHE_INTERVAL_FRAMES = 6;
 
     public SimulationTheory(Game bw) {
-        simulator = new Simulator.Builder().build();
-        evaluator = new Evaluator();
+        // Steps of 4 frames guess as many fights right as steps of 1, in a quarter of the time
+        simulator = new Simulator.Builder().withFrameSkip(4).build();
         factory = new JBWAPIAgentFactory(bw);
         if (ConfigManager.getConfig().ecgConfig.sscait) {
-            simFrames = 300;
             iterations = 0;
         }
         Race enemyRace = bw.enemy() != null
@@ -286,6 +283,8 @@ public class SimulationTheory {
                     ground.enemies.add(u);
                 }
             }
+            if (air.allies.equals(s.allies) && air.enemies.equals(s.enemies)) air.repeated = s;
+            if (ground.allies.equals(s.allies) && ground.enemies.equals(s.enemies)) ground.repeated = s;
             air.type = SimInfo.SimType.AIR;
             newSims.add(air);
             ground.type = SimInfo.SimType.GROUND;
@@ -309,19 +308,28 @@ public class SimulationTheory {
                 simulator.getAgentsB().stream().mapToInt(score).sum());
     }
 
-    /** BWAPI gives no data of hidden units, so their agents use what UnitInfo remembers. */
     private Agent agentOf(UnitInfo u) {
-        if (u.visible) return factory.of(u.unit).setUserObject(u);
+        Agent agent = u.visible ? factory.of(u.unit) : hiddenAgentOf(u);
+        // The factory ignores armor upgrades, and BWAPI does not give the energy of enemies
+        if (u.unitType.isSpellcaster()) agent.setEnergy(u.energy);
+        return agent.setArmor(u.player.armor(u.unitType)).setUserObject(u);
+    }
+
+    /** BWAPI gives no data of hidden units, so their agents use what UnitInfo remembers. */
+    private Agent hiddenAgentOf(UnitInfo u) {
         UnitType type = u.unitType;
         boolean bunker = type == UnitType.Terran_Bunker;
         WeaponType ground = bunker ? WeaponType.Gauss_Rifle : type.groundWeapon();
         WeaponType air = bunker ? WeaponType.Gauss_Rifle : type.airWeapon();
         Agent agent = factory.of(type, u.player.getUpgradeLevel(ground.upgradeType()), u.player.getUpgradeLevel(air.upgradeType()),
                 u.player.weaponMaxRange(ground) - ground.maxRange(), u.player.weaponMaxRange(air) - air.maxRange(),
-                u.player.topSpeed(type) > type.topSpeed(), false, u.player.weaponDamageCooldown(type) < ground.damageCooldown());
+                u.player.topSpeed(type) > type.topSpeed(), u.player.maxEnergy(type) > type.maxEnergy(), u.player.weaponDamageCooldown(type) < type.groundWeapon().damageCooldown());
+        if (type == UnitType.Terran_Marine || type == UnitType.Terran_Firebat) {
+            agent.setCanStim(u.player.hasResearched(TechType.Stim_Packs));
+        }
         if (!u.flying) agent.setElevationLevel(getGs().getGame().getGroundHeight(u.lastTileposition));
         return agent.setX(u.lastPosition.getX()).setY(u.lastPosition.getY())
-                .setHealth(u.health).setShields(u.shields).setBurrowed(u.burrowed).setDetected(u.detected).setUserObject(u);
+                .setHealth(u.health).setShields(u.shields).setBurrowed(u.burrowed).setDetected(u.detected);
     }
 
     /**
@@ -333,6 +341,10 @@ public class SimulationTheory {
             try {
                 simulator.reset();
                 if (s.enemies.isEmpty()) continue;
+                if (s.repeated != null) {
+                    s.lose = s.repeated.lose;
+                    continue;
+                }
                 int simScans = totalScans;
                 for (UnitInfo u : s.allies) {
                     Agent jU = agentOf(u);
@@ -378,29 +390,10 @@ public class SimulationTheory {
                 }
                 if (s.lose) continue;
                 s.preSimScore = scores();
-                double estimate = evaluator.evaluate(s.stateBefore.first, s.stateBefore.second).value;
-                if (estimate < 0.1) {
-                    s.lose = true;
-                    continue;
-                }
-                if (estimate > 0.6) continue;
-                simulator.simulate(simFrames);
+                simulator.simulate(SIM_FRAMES);
                 s.postSimScore = scores();
                 s.stateAfter = new MutablePair<>(simulator.getAgentsA(), simulator.getAgentsB());
-                int ourLosses = s.preSimScore.first - s.postSimScore.first;
-                int enemyLosses = s.preSimScore.second - s.postSimScore.second;
-                if (s.stateAfter.first.isEmpty()) {
-                    s.lose = true;
-                    continue;
-                }
-                if (enemyLosses > ourLosses * 1.15) continue;
-                simulator.simulate(simFrames);
-                s.postSimScore = scores();
-                s.stateAfter = new MutablePair<>(simulator.getAgentsA(), simulator.getAgentsB());
-                if (s.stateAfter.first.isEmpty()) s.lose = true;
-                else if (getGs().getStrat().name.equals("ProxyBBS")) s.lose = !scoreCalcASS(s, 1.05);
-                else if (getGs().getStrat().name.equals("ProxyEightRax")) s.lose = !scoreCalcASS(s, 1.15);
-                else s.lose = !scoreCalcASS(s, 1.35);
+                s.lose = s.stateAfter.first.isEmpty() || losesBiggerShare(s.preSimScore, s.postSimScore);
             } catch (Exception e) {
                 System.err.println("Simulator ASS exception");
                 e.printStackTrace();
@@ -409,15 +402,11 @@ public class SimulationTheory {
         }
     }
 
-    /**
-     * Given a SimInfo and a rate deduces if a battle is won by the bot using ASS
-     *
-     * @param s    SimInfo simulated
-     * @param rate Rate or ratio for comparing enemy and ally units score
-     * @return True if the battle simulated is advantageous for the bot
-     */
-    private boolean scoreCalcASS(SimInfo s, double rate) {
-        return ((s.preSimScore.second - s.postSimScore.second) >= (s.preSimScore.first - s.postSimScore.first) * rate);
+    /** Win only when the enemy loses a share of its score 10% bigger than ours: closer guesses are wrong too often. */
+    static boolean losesBiggerShare(MutablePair<Integer, Integer> before, MutablePair<Integer, Integer> after) {
+        long ourLoss = (long) (before.first - after.first) * before.second;
+        long enemyLoss = (long) (before.second - after.second) * before.first;
+        return ourLoss * 11 > enemyLoss * 10;
     }
 
     /**
