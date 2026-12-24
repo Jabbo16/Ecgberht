@@ -596,16 +596,10 @@ public class ChoosePosition extends BrainAction {
                         TilePosition resAnchor = (st != null && st.getResourceCentroid() != null)
                                 ? st.getResourceCentroid().toTilePosition() : b.tile;
                         if (getTurretsNear(resAnchor, 8.5) < 2) {
-                            if (st != null && st.getDefenses() != null) {
-                                for (TilePosition def : st.getDefenses()) {
-                                    if (isValidTurretTile(def, allTurrets, 4.5)) {
-                                        gameState.resetTestMap();
-                                        gameState.chosenPosition = def;
-                                        return BrainStatus.SUCCESS;
-                                    }
-                                }
-                            }
-                            TilePosition mineralSpot = findSpacedTurretPosition(resAnchor, allTurrets, 4.5, 8);
+                            // Between the depot and its minerals, so it detects what attacks the SCVs
+                            TilePosition depotTile = b.base.getCenter().toTilePosition();
+                            TilePosition middle = new TilePosition((depotTile.getX() + resAnchor.getX()) / 2, (depotTile.getY() + resAnchor.getY()) / 2);
+                            TilePosition mineralSpot = findSpacedTurretPosition(middle, allTurrets, 4.5, 8, b.base);
                             if (mineralSpot != null) {
                                 gameState.resetTestMap();
                                 gameState.chosenPosition = mineralSpot;
@@ -825,11 +819,33 @@ public class ChoosePosition extends BrainAction {
         return isTileUnderHeavyAirFlock(airThreatScore, friendlyAA);
     }
 
+    /** SCVs that cross the place of a turret on their way to the minerals or the gas do not let the builder start. */
+    private static long countWorkerPathsAcross(TilePosition turret, Base base) {
+        List<Position> resources = new ArrayList<>();
+        base.getMinerals().forEach(m -> resources.add(m.getCenter()));
+        // Workers use the whole side of a Refinery
+        base.getGeysers().forEach(g -> {
+            for (int dx = -64; dx <= 64; dx += 32) resources.add(g.getCenter().add(new Position(dx, 0)));
+        });
+        Position depot = base.getCenter();
+        java.awt.Rectangle place = new java.awt.Rectangle(turret.getX() * 32 - 16, turret.getY() * 32 - 16, 96, 96);
+        return resources.stream().filter(r -> place.intersectsLine(r.getX(), r.getY(), depot.getX(), depot.getY())).count();
+    }
+
     private TilePosition findSpacedTurretPosition(
             TilePosition anchor,
             List<TilePosition> existingTurrets,
             double minSpacingTiles,
             int maxRadius) {
+        return findSpacedTurretPosition(anchor, existingTurrets, minSpacingTiles, maxRadius, null);
+    }
+
+    private TilePosition findSpacedTurretPosition(
+            TilePosition anchor,
+            List<TilePosition> existingTurrets,
+            double minSpacingTiles,
+            int maxRadius,
+            Base minedBase) {
         if (anchor == null) return null;
         int mapW = gameState.getGame().mapWidth();
         int mapH = gameState.getGame().mapHeight();
@@ -848,6 +864,7 @@ public class ChoosePosition extends BrainAction {
                 }
                 if (!isValidTurretTile(cand, existingTurrets, minSpacingTiles)) continue;
                 double dist = cand.getDistance(anchor);
+                if (minedBase != null) dist += 2 * maxRadius * countWorkerPathsAcross(cand, minedBase);
                 if (dist < bestScore) {
                     bestScore = dist;
                     best = cand;

@@ -28,6 +28,8 @@ public class Build extends BrainAction {
     private static final int MAX_STANDARD_UNBUILDABLE_ATTEMPTS = 2;
     private static final int MAX_NEAR_SITE_FRAMES = 24 * 25;
     private static final int MAX_LOCAL_ASSIGNMENT_FRAMES = 24 * 28;
+    private static final int TURRET_RETRY_FRAMES = 12;
+    private static final int MAX_TURRET_SITE_FRAMES = 24 * 5;
     private static final int MAX_TOTAL_ASSIGNMENT_FRAMES = 24 * 60;
 
     private final Map<Integer, Integer> buildAttemptCount = new HashMap<>();
@@ -252,6 +254,16 @@ public class Build extends BrainAction {
                 }
 
                 if (chosen.getOrder() != Order.PlaceBuilding && isVisible && canAfford) {
+                    if (type == UnitType.Terran_Missile_Turret) {
+                        if (framesAtSite(buildFirstAttemptFrame, scvId, gameState.frameCount) >= MAX_TURRET_SITE_FRAMES) {
+                            abortAndBlacklist(chosen, tp, type, toRemove);
+                        } else if (gameState.frameCount - buildLastAttemptFrame.getOrDefault(scvId, -1000) >= TURRET_RETRY_FRAMES) {
+                            buildLastAttemptFrame.put(scvId, gameState.frameCount);
+                            if (gameState.getGame().canBuildHere(tp, type, chosen)) chosen.build(type, tp);
+                            else moveAlliesAside(chosen, realEnd, type);
+                        }
+                        continue;
+                    }
                     // Clear any other friendly movable ground unit (or sieged tank) standing inside the building footprint
                     boolean allyBlocking = false;
                     int leftPx = tp.getX() * 32 - 8;
@@ -378,6 +390,21 @@ public class Build extends BrainAction {
             return gameState.naturalArea.equals(area);
         }
         return false;
+    }
+
+    /** Turrets go next to the minerals, where the SCVs that mine cross the place all the time. */
+    private void moveAlliesAside(Unit builder, Position center, UnitType type) {
+        int reach = type.tileWidth() * 16 + 16;
+        for (ecgberht.UnitInfo ally : gameState.unitStorage.getAllyUnits().values()) {
+            if (ally.unit.equals(builder) || ally.flying || ally.unitType.isBuilding() || !ally.unitType.canMove()) continue;
+            int dx = ally.unit.getX() - center.getX();
+            int dy = ally.unit.getY() - center.getY();
+            if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
+            double scale = (reach + 48) / Math.max(1.0, Math.hypot(dx, dy));
+            Position aside = ecgberht.Util.Util.cropPosition(new Position(
+                    center.getX() + (int) (dx * scale), center.getY() + (int) (dy * scale)));
+            ecgberht.Util.UtilMicro.move(ally.unit, aside);
+        }
     }
 
     private void abortAndBlacklist(Unit chosen, TilePosition tp, UnitType type, List<Unit> toRemove) {
