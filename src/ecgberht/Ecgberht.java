@@ -596,7 +596,9 @@ public class Ecgberht extends DefaultBWListener {
 
     private void run() {
         client = new BWClient(this);
-        client.startGame();
+        // On Linux the client would wait forever for the next game once StarCraft closes
+        boolean playManyGames = System.getProperty("os.name").startsWith("Windows");
+        client.startGame(new BWClientConfiguration.Builder().withAutoContinue(playManyGames).build());
     }
 
     private static void initScoutingTree() {
