@@ -102,9 +102,6 @@ public class ScoutBunkerTurretRaidTest {
         assertFalse(WorkerScoutAgent.shouldRepokeMain(24 * 30, 50, true, 24 * 180));
         assertFalse(WorkerScoutAgent.shouldRepokeMain(24 * 30, 25, false, 24 * 180));
 
-        int[] esc = WorkerScoutAgent.computeSafeEscapePoint(500, 500, 600, 500, 200, 500, 160);
-        assertTrue(esc[0] < 400, "Escape vector must move away from threat on the right");
-
         // Passive mining workers close to scout are NOT hostile (stops premature Venator retreat)
         assertFalse(WorkerScoutAgent.isEnemyWorkerHostileToScout(false, false, false, 48.0));
         assertTrue(WorkerScoutAgent.isEnemyWorkerHostileToScout(true, false, false, 120.0));

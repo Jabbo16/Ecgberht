@@ -44,6 +44,10 @@ public class WorkerScoutAgent extends Agent {
     private int lastMainScoutFrame = -1000;
     private int lastNaturalVisitFrame = -1000;
     private int blockDancePhase = 0;
+    private Position exploreTarget = null;
+    private int exploreTargetDist = 0;
+    private int exploreProgressFrame = 0;
+    private boolean wayBlocked = false;
 
     public static final int SCOUT_RETREAT_HP = 28;
     public static final int SCOUT_BLOCK_MIN_HP = 34;
@@ -51,6 +55,7 @@ public class WorkerScoutAgent extends Agent {
     public static final int REPOKE_INTERVAL_FRAMES = 24 * 22;   // ~22s between safe re-pokes into main
     public static final int ESCAPE_COMMIT_FRAMES = 28;          // ~1.2s commit after threat escape (stops 1-frame ping-pong)
     public static final double NATURAL_PEEK_THREAT_CLEAR_DIST = 320.0;
+    private static final int WAY_BLOCKED_FRAMES = 24 * 5;
 
     /**
      * Pure survival check: determines when the SCV scout should exit the enemy main
@@ -124,7 +129,7 @@ public class WorkerScoutAgent extends Agent {
      * so the SCV never 1-frame ping-pongs between escape vector and natural center.
      */
     public static boolean shouldPeekNaturalFromOutside(
-            boolean isZerg,
+            boolean raceAllowsPeek,
             int enemyBases,
             int framesSinceNaturalVisit,
             int hp,
@@ -132,7 +137,7 @@ public class WorkerScoutAgent extends Agent {
             double closestThreatDist,
             int frameCount,
             int escapeLockUntilFrame) {
-        if (!isZerg || enemyBases > 1) return false;
+        if (!raceAllowsPeek || enemyBases > 1) return false;
         if (hp <= SCOUT_RETREAT_HP) return false;
         if (anyThreatNearby || closestThreatDist <= NATURAL_PEEK_THREAT_CLEAR_DIST) return false;
         if (frameCount < escapeLockUntilFrame) return false;
@@ -147,54 +152,6 @@ public class WorkerScoutAgent extends Agent {
         if (threatsNearby || hp <= SCOUT_RETREAT_HP) return false;
         if (frameCount > 24 * 60 * 7) return false;
         return framesOutside >= REPOKE_INTERVAL_FRAMES;
-    }
-
-    /**
-     * Compute a safe escape/kite destination away from the closest threat, blended slightly
-     * toward an anchor (e.g. enemy natural choke / our base) to avoid cornering the SCV.
-     */
-    public static int[] computeSafeEscapePoint(
-            int myX, int myY,
-            int threatX, int threatY,
-            int anchorX, int anchorY,
-            int stepPx) {
-        double awayX = myX - threatX;
-        double awayY = myY - threatY;
-        double awayLen = Math.hypot(awayX, awayY);
-        if (awayLen < 1.0) {
-            awayX = anchorX - myX;
-            awayY = anchorY - myY;
-            awayLen = Math.hypot(awayX, awayY);
-        }
-        if (awayLen < 1.0) {
-            return new int[]{myX + stepPx, myY};
-        }
-        awayX /= awayLen;
-        awayY /= awayLen;
-
-        double toAnchorX = anchorX - myX;
-        double toAnchorY = anchorY - myY;
-        double anchorLen = Math.hypot(toAnchorX, toAnchorY);
-        if (anchorLen >= 1.0) {
-            toAnchorX /= anchorLen;
-            toAnchorY /= anchorLen;
-            // Only blend toward anchor if it doesn't point back into the threat
-            double dot = awayX * toAnchorX + awayY * toAnchorY;
-            if (dot > -0.25) {
-                double bx = awayX * 0.72 + toAnchorX * 0.28;
-                double by = awayY * 0.72 + toAnchorY * 0.28;
-                double bLen = Math.hypot(bx, by);
-                if (bLen >= 0.1) {
-                    awayX = bx / bLen;
-                    awayY = by / bLen;
-                }
-            }
-        }
-        int step = Math.max(96, stepPx);
-        return new int[]{
-                (int) Math.round(myX + awayX * step),
-                (int) Math.round(myY + awayY * step)
-        };
     }
 
     public WorkerScoutAgent(Unit unit, Base enemyBase) {
@@ -272,6 +229,7 @@ public class WorkerScoutAgent extends Agent {
                 lastMainScoutFrame = getGs().frameCount;
             }
             status = chooseNewStatus();
+            if (status != Status.EXPLORE) exploreTarget = null;
             cancelDisrupter();
             switch (status) {
                 case EXPLORE:
@@ -554,6 +512,8 @@ public class WorkerScoutAgent extends Agent {
         if (holdOutsideStartFrame < 0) holdOutsideStartFrame = frame;
         ThreatScan scan = scanThreats();
         Position myStart = getGs().getPlayer().getStartLocation().toPosition();
+        // A threat near us puts the next look at the natural off, so the scout does not go back and forth
+        if (scan.closestThreatDist <= NATURAL_PEEK_THREAT_CLEAR_DIST) lastNaturalVisitFrame = frame;
         boolean threatClose = scan.closestThreat != null && scan.closestThreatDist <= 224.0;
         boolean escapeCommitted = frame < escapeLockUntilFrame
                 && scan.closestThreat != null && scan.closestThreatDist <= 300.0;
@@ -561,24 +521,13 @@ public class WorkerScoutAgent extends Agent {
             if (threatClose) {
                 escapeLockUntilFrame = frame + ESCAPE_COMMIT_FRAMES;
             }
-            Position tp = scan.closestThreat.lastPosition;
-            int[] esc = computeSafeEscapePoint(
-                    unit.getPosition().getX(), unit.getPosition().getY(),
-                    tp.getX(), tp.getY(),
-                    myStart.getX(), myStart.getY(),
-                    160);
-            Position escPos = new Position(
-                    Math.max(32, Math.min(getGs().getGame().mapWidth() * 32 - 32, esc[0])),
-                    Math.max(32, Math.min(getGs().getGame().mapHeight() * 32 - 32, esc[1])));
-            if (escPos.isValid(getGs().getGame())) {
-                UtilMicro.move(unit, escPos);
-                return;
-            }
+            moveWithSafeScoutPath(getGs().threatMap, isInEnemyMain() ? getSafeOutsideWatchPosition() : myStart);
+            return;
         }
-        // Periodically peek at the enemy natural expansion if Zerg still has 1 base and threats are safely clear
+        // Periodically peek at the enemy natural expansion while the enemy has 1 base and threats are safely clear
         if (getGs().enemyNaturalBase != null
                 && shouldPeekNaturalFromOutside(
-                        getGs().enemyRace == Race.Zerg,
+                        getGs().enemyRace != Race.Terran,
                         IntelligenceAgency.getNumEnemyBases(getGs().getGame().enemy()),
                         frame - lastNaturalVisitFrame,
                         unit.getHitPoints(),
@@ -586,12 +535,12 @@ public class WorkerScoutAgent extends Agent {
                         scan.closestThreatDist,
                         frame,
                         escapeLockUntilFrame)) {
-            UtilMicro.move(unit, getGs().enemyNaturalBase.getCenter());
+            moveWithSafeScoutPath(getGs().threatMap, getGs().enemyNaturalBase.getCenter());
             return;
         }
         Position watch = getSafeOutsideWatchPosition();
         if (unit.getPosition().getApproxDistance(watch) > 96.0) {
-            UtilMicro.move(unit, watch);
+            moveWithSafeScoutPath(getGs().threatMap, watch);
         }
     }
 
@@ -642,7 +591,10 @@ public class WorkerScoutAgent extends Agent {
                 singleWorkerLowHp,
                 scan.enemyStaticDefClose);
 
-        if (mustRetreat) {
+        // The first Dragoon kills the scout a few seconds later
+        boolean dragoonOut = IntelligenceAgency.countKnownEnemies(UnitType.Protoss_Dragoon) > 0;
+        if (mustRetreat || wayBlocked || (dragoonOut && status == Status.EXPLORE)) {
+            wayBlocked = false;
             holdOutsideStartFrame = getGs().frameCount;
             blockStartFrame = -1;
             return Status.HOLD_OUTSIDE;
@@ -650,7 +602,7 @@ public class WorkerScoutAgent extends Agent {
 
         if (status == Status.HOLD_OUTSIDE) {
             int framesOutside = holdOutsideStartFrame >= 0 ? getGs().frameCount - holdOutsideStartFrame : 0;
-            if (shouldRepokeMain(framesOutside, hp, scan.anyThreatNearby, getGs().frameCount)) {
+            if (!dragoonOut && shouldRepokeMain(framesOutside, hp, scan.anyThreatNearby, getGs().frameCount)) {
                 holdOutsideStartFrame = -1;
                 return Status.EXPLORE;
             }
@@ -740,7 +692,19 @@ public class WorkerScoutAgent extends Agent {
     }
 
     private void followPerimeter() {
-        UtilMicro.move(unit, getNextPosition());
+        Position next = getNextPosition();
+        int dist = Util.getGroundDistance(unit.getPosition(), next);
+        if (!next.equals(exploreTarget) || dist < exploreTargetDist - 32) {
+            exploreTarget = next;
+            exploreTargetDist = dist;
+            exploreProgressFrame = getGs().frameCount;
+        }
+        wayBlocked = getGs().frameCount - exploreProgressFrame > WAY_BLOCKED_FRAMES;
+        UtilMicro.move(unit, next);
+    }
+
+    private boolean isInEnemyMain() {
+        return enemyBase != null && enemyBase.getArea().equals(getGs().bwem.getMap().getArea(unitInfo.tileposition));
     }
 
     private void updateBorders() {

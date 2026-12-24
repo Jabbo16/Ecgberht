@@ -30,7 +30,6 @@ import static ecgberht.Ecgberht.getGs;
 
 public class VultureAgent extends Agent implements Comparable<Unit> {
 
-    private static final int PATH_RECALC_FRAMES = 24;
     private static final int GOAL_RECALC_FRAMES = 36;
 
     public Unit unit;
@@ -63,9 +62,6 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private ThreatMap.SafePathResult cachedHomePath = null;
     private Position cachedHomeGoal = null;
     private int lastHomePathFrame = -100;
-    private ThreatMap.SafePathResult cachedScoutPath = null;
-    private Position cachedScoutGoal = null;
-    private int lastScoutPathFrame = -100;
     private Position lastProgressPos = null;
     private int lastProgressFrame = -1;
     private int unstickUntilFrame = -1000;
@@ -1604,30 +1600,6 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         } else {
             atRallyAnchor = true;
         }
-    }
-
-    private void moveWithSafeScoutPath(ThreatMap threatMap, Position targetPos) {
-        if (targetPos == null) return;
-        if (threatMap != null) {
-            boolean scoutGoalChanged = cachedScoutGoal == null || cachedScoutGoal.getApproxDistance(targetPos) > 160;
-            if (cachedScoutPath == null || scoutGoalChanged || actualFrame - lastScoutPathFrame >= PATH_RECALC_FRAMES) {
-                TilePosition s = threatMap.toTile(unit.getPosition());
-                TilePosition g = threatMap.toTile(targetPos);
-                ThreatMap.SafePathResult path = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
-                if (ThreatMap.shouldReplacePath(path, scoutGoalChanged, actualFrame - lastScoutPathFrame)) {
-                    cachedScoutPath = path;
-                    cachedScoutGoal = targetPos;
-                    lastScoutPathFrame = actualFrame;
-                }
-            }
-            Position wp = cachedScoutPath != null ? cachedScoutPath.getLookaheadWaypoint(unit.getPosition(), 6) : null;
-            if (wp != null && wp.getApproxDistance(unit.getPosition()) > 48) {
-                UtilMicro.move(unit, wp);
-                return;
-            }
-        }
-        Position wp = UtilMicro.resolveGroundWaypoint(unit.getPosition(), targetPos);
-        UtilMicro.move(unit, wp != null ? wp : targetPos);
     }
 
     private void scoutAndMineBases(ThreatMap threatMap) {
