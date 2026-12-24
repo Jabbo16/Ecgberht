@@ -190,17 +190,18 @@ def sync_ecgberht_to_scdocker(
     clean_learning: bool = False,
     enable_cherryvis: bool = True,
     test_scenario_mode: bool = False,
+    jar: Path | None = None,
 ) -> dict[str, Any]:
     """
-    Copy Ecgberht.jar, config.json, bot.json, and BASIL BWAPI 4.4.0 DLL into ~/.scbw/bots/<bot_name>/.
+    Copy Ecgberht.jar (or another `jar`), config.json, bot.json, and BASIL BWAPI 4.4.0 DLL into ~/.scbw/bots/<bot_name>/.
     """
-    if build_jar or not cfg.bot_jar.exists():
+    if jar is None and (build_jar or not cfg.bot_jar.exists()):
         build_res = build_ecgberht_jar(cfg)
         if not build_res.get("ok"):
             raise RuntimeError(f"Failed to build Ecgberht.jar: {build_res}")
 
     safe_bot = _sanitize_name(bot_name)
-    jar_wsl = _to_wsl_path(cfg.bot_jar)
+    jar_wsl = _to_wsl_path(jar or cfg.bot_jar)
     scbw_dir = cfg.scbw_dir
 
     bot_config = {
@@ -273,7 +274,7 @@ echo "SYNCED_ECGBERHT={safe_bot}"
     proc = _run_linux(script, wsl_distro=cfg.wsl_distro, timeout=60)
     if proc.returncode != 0:
         raise RuntimeError(f"Failed to sync Ecgberht to sc-docker:\n{proc.stderr or proc.stdout}")
-    return {"bot_name": safe_bot, "force_strat": force_strat or "", "jar": str(cfg.bot_jar)}
+    return {"bot_name": safe_bot, "force_strat": force_strat or "", "jar": str(jar or cfg.bot_jar)}
 
 
 def sync_opponent_and_map_to_scdocker(

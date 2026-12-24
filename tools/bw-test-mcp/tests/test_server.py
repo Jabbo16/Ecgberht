@@ -51,6 +51,7 @@ def test_server_imports_and_registers_expected_tools():
         "fetch_basil_read_archive",
         "run_scdocker_match",
         "run_scdocker_batch",
+        "compare_scdocker_versions",
         "list_scdocker_games",
         "analyze_scdocker_game",
     ):

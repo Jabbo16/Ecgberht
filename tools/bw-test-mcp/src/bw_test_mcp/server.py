@@ -22,6 +22,9 @@ from .basil import (
     fetch_basil_read_archive as _fetch_basil_read_archive,
 )
 from .cherryvis import query_trace
+from .compare import (
+    compare_scdocker_versions as _compare_scdocker_versions,
+)
 from .config import LOCAL_CONFIG_PATH, RUNS_DIR, resolve_config, save_local_config
 from .generated_maps import discover_generated_maps, summarize_bw_map_environment
 from .replay import analyze_replay_file
@@ -560,6 +563,40 @@ def run_scdocker_batch(
         game_speed=game_speed,
         stagger_seconds=stagger_seconds,
         nostart_retries=nostart_retries,
+    )
+
+
+@mcp.tool()
+def compare_scdocker_versions(
+    opponent_bot: str,
+    baseline_jar: str,
+    opponent_settings: list[str] | None = None,
+    settings_file: str = "Configuration.txt",
+    map_path: str | None = None,
+    games: int = 1,
+    parallel: int = 3,
+    max_frames: int = 24_000,
+    timeout_seconds: int = 600,
+    build_jar: bool = False,
+) -> dict[str, Any]:
+    """
+    Compare another Ecgberht jar (`baseline_jar`) with the current one in sc-docker, game by game.
+    Both versions play the same seeds. Each text of `opponent_settings` is written to `AI/<settings_file>` of the
+    opponent, for example to fix its opening. Returns the result, the supply, the base times and the workers of both
+    sides. Games that reach `max_frames` count as ahead, behind or even by their share of supply.
+    """
+    return _compare_scdocker_versions(
+        cfg=resolve_config(),
+        opponent_bot=opponent_bot,
+        baseline_jar=Path(baseline_jar).expanduser(),
+        opponent_settings=opponent_settings,
+        settings_file=settings_file,
+        map_path=map_path,
+        games=games,
+        parallel=parallel,
+        max_frames=max_frames,
+        timeout_seconds=timeout_seconds,
+        build_jar=build_jar,
     )
 
 
