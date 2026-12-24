@@ -79,9 +79,10 @@ public class ChooseTurret extends BrainAction {
             boolean protossFastExpandedNoCitadel,
             int dragoonsSeen) {
         if (isProxy) return false;
-        if (enemyRace == Race.Protoss && !protossFastExpandedNoCitadel && dragoonsSeen == 0) {
+        if (enemyRace == Race.Protoss && !protossFastExpandedNoCitadel
+                && (dragoonsSeen == 0 || existingOrPlannedTurrets == 1)) {
             // The second turret goes to the main, where a Shuttle can drop Dark Templar
-            return existingOrPlannedTurrets < 2 && frameCount >= ChooseBay.blindDarkTemplarFrame(0);
+            return existingOrPlannedTurrets < 2 && frameCount >= ChooseBay.blindDarkTemplarFrame(dragoonsSeen);
         }
         if (existingOrPlannedTurrets > 0) return false;
         if (enemyRace == Race.Protoss) {

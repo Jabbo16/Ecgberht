@@ -500,16 +500,18 @@ public class ScoutBunkerTurretRaidTest {
         // Proactive choke Missile Turret in TvP (05:15+) and TvZ (04:30+)
         assertTrue(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 315, 0));
         assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 240, 0));
-        assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 315, 1));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 315, 2));
         assertTrue(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Zerg, false, 24 * 270, 0));
         assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, true, 24 * 350, 0));
         // Nexus-first Protoss without Citadel: no blind choke turret at 05:15
         assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 330, 0, true, 0));
         assertTrue(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 390, 0, true, 0));
-        // Without Dragoons in sight: earlier, and a second one for the main, where a Shuttle can drop Dark Templar
+        // The first one comes earlier without Dragoons in sight, and the second one is for the main
         assertTrue(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 290, 1, false, 0));
         assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 290, 2, false, 0));
-        assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 320, 1, false, 1));
+        assertTrue(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 280, 1, false, 1));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 270, 1, false, 1));
+        assertFalse(ecgberht.BehaviourTrees.Build.ChooseTurret.needsProactiveChokeTurret(Race.Protoss, false, 24 * 280, 0, false, 1));
 
         // Urgent ComSat (allows 2nd ComSat under cloaked threat) & SCV yield for 1st ComSat
         assertTrue(ecgberht.BehaviourTrees.AddonBuild.ChooseComsatStation.shouldAllowUrgentComsat(false, false, 18));
