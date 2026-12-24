@@ -62,7 +62,6 @@ public class BuildAddon extends BrainAction {
             }
             lastAddonAttemptFrame.put(bid, gameState.frameCount);
             if (gameState.tech.chosenBuildingAddon.buildAddon(gameState.chosenAddon)) {
-                gameState.eco.recordFrameSpend(gameState.chosenAddon.mineralPrice(), gameState.chosenAddon.gasPrice());
                 gameState.tech.chosenBuildingAddon = null;
                 gameState.chosenAddon = null;
                 return BrainStatus.SUCCESS;

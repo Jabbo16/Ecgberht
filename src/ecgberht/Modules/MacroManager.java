@@ -122,11 +122,11 @@ public class MacroManager {
     }
 
     public int getAvailableMinerals(GameState gs) {
-        return gs.getPlayer().minerals() - gs.eco.deltaCash.first - gs.eco.frameSpentMinerals;
+        return gs.getPlayer().minerals() - gs.eco.deltaCash.first;
     }
 
     public int getAvailableGas(GameState gs) {
-        return gs.getPlayer().gas() - gs.eco.deltaCash.second - gs.eco.frameSpentGas;
+        return gs.getPlayer().gas() - gs.eco.deltaCash.second;
     }
 
     public boolean canAfford(GameState gs, int minerals, int gas) {

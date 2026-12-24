@@ -31,7 +31,6 @@ public class TrainUnit extends BrainAction {
                 }
                 if (gameState.getSupply() >= toTrain.supplyRequired()) {
                     if (chosen.train(toTrain)) {
-                        gameState.eco.recordFrameSpend(toTrain.mineralPrice(), toTrain.gasPrice());
                         gameState.macro.recordFacilityTrainOrder(chosen.getID(), gameState.frameCount);
                         gameState.chosenTrainingFacility = null;
                         gameState.chosenUnit = UnitType.None;
@@ -51,7 +50,6 @@ public class TrainUnit extends BrainAction {
                 }
                 if (gameState.getSupply() >= toTrain.supplyRequired()) {
                     if (chosen.train(toTrain)) {
-                        gameState.eco.recordFrameSpend(toTrain.mineralPrice(), toTrain.gasPrice());
                         gameState.macro.recordFacilityTrainOrder(chosen.getID(), gameState.frameCount);
                         gameState.chosenTrainingFacility = null;
                         gameState.chosenUnit = UnitType.None;
@@ -88,7 +86,6 @@ public class TrainUnit extends BrainAction {
                     }
                 }
                 if (chosen.train(toTrain)) {
-                    gameState.eco.recordFrameSpend(toTrain.mineralPrice(), toTrain.gasPrice());
                     gameState.macro.recordFacilityTrainOrder(chosen.getID(), gameState.frameCount);
                     gameState.chosenTrainingFacility = null;
                     gameState.chosenUnit = UnitType.None;

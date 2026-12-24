@@ -5,7 +5,6 @@ import ecgberht.BehaviourTrees.Build.ChooseExpand;
 import ecgberht.BehaviourTrees.Build.ChooseFactory;
 import ecgberht.BehaviourTrees.Build.ChoosePort;
 import ecgberht.BehaviourTrees.Build.ChooseScience;
-import ecgberht.Modules.EconomyManager;
 import ecgberht.Strategies.*;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
@@ -138,23 +137,6 @@ public class StrategiesAndEconomyTest {
         assertFalse(oneRaxFE.isMechStrategy());
         assertFalse(twoRaxAcademy.isMechStrategy());
         assertFalse(bioMechFE.isMechStrategy());
-    }
-
-    @Test
-    void economyManager_tracksAndResetsIntraFrameSpendCorrectly() {
-        EconomyManager eco = new EconomyManager();
-        assertEquals(0, eco.frameSpentMinerals);
-        assertEquals(0, eco.frameSpentGas);
-
-        eco.recordFrameSpend(50, 0);
-        eco.recordFrameSpend(150, 100);
-        eco.recordFrameSpend(-10, -5); // ignores negative values
-        assertEquals(200, eco.frameSpentMinerals);
-        assertEquals(100, eco.frameSpentGas);
-
-        eco.resetFrameSpend();
-        assertEquals(0, eco.frameSpentMinerals);
-        assertEquals(0, eco.frameSpentGas);
     }
 
     @Test

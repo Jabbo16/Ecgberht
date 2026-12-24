@@ -70,14 +70,13 @@ public class BrainTreeTest {
         AtomicInteger duplicateRaxBuilt = new AtomicInteger(0);
 
         BrainActionLambda preFrame = new BrainActionLambda("PreFrame", () -> {
-            eco.resetFrameSpend();
             pendingUrgent[0] = false;
             return BrainStatus.SUCCESS;
         });
 
         BrainActionLambda urgentBuild = new BrainActionLambda("UrgentBuild", () -> {
             if (!urgentNeeded[0]) return BrainStatus.FAILURE;
-            int avail = rawMinerals[0] - eco.deltaCash.first - eco.frameSpentMinerals;
+            int avail = rawMinerals[0] - eco.deltaCash.first;
             if (avail >= 100) {
                 eco.deltaCash.first += 100;
                 return BrainStatus.SUCCESS;
@@ -87,9 +86,9 @@ public class BrainTreeTest {
         });
 
         BrainActionLambda trainUnit = new BrainActionLambda("TrainUnit", () -> {
-            int avail = rawMinerals[0] - eco.deltaCash.first - eco.frameSpentMinerals;
+            int avail = rawMinerals[0] - eco.deltaCash.first;
             if (avail >= 50) {
-                eco.recordFrameSpend(50, 0);
+                rawMinerals[0] -= 50;
                 unitsTrained.incrementAndGet();
                 return BrainStatus.SUCCESS;
             }
@@ -99,7 +98,7 @@ public class BrainTreeTest {
         BrainSequence macroBuild = new BrainSequence("MacroBuild",
                 new BrainCondition("NoPendingUrgent", () -> !pendingUrgent[0]),
                 new BrainActionLambda("DuplicateRax", () -> {
-                    int avail = rawMinerals[0] - eco.deltaCash.first - eco.frameSpentMinerals;
+                    int avail = rawMinerals[0] - eco.deltaCash.first;
                     if (avail >= 150) {
                         eco.deltaCash.first += 150;
                         duplicateRaxBuilt.incrementAndGet();

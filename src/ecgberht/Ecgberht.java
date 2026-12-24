@@ -315,7 +315,6 @@ public class Ecgberht extends DefaultBWListener {
         });
 
         BrainActionLambda preFrameUpdates = new BrainActionLambda("Pre-Frame Updates", () -> {
-            gs.eco.resetFrameSpend();
             gs.macro.invalidateCache();
             gs.chosenToBuild = UnitType.None;
             gs.cancelDyingThings();

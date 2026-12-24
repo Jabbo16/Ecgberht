@@ -33,15 +33,12 @@ public class ResearchUpgrade extends BrainAction {
                 if (!found) return BrainStatus.FAILURE;
             }
             if (gameState.chosenUpgrade != null) {
-                int level = gameState.getPlayer().getUpgradeLevel(gameState.chosenUpgrade);
                 if (gameState.tech.chosenUnitUpgrader.upgrade(gameState.chosenUpgrade)) {
-                    gameState.eco.recordFrameSpend(gameState.chosenUpgrade.mineralPrice(level), gameState.chosenUpgrade.gasPrice(level));
                     gameState.chosenUpgrade = null;
                     return BrainStatus.SUCCESS;
                 }
             } else if (gameState.chosenResearch != null) {
                 if (gameState.tech.chosenUnitUpgrader.research(gameState.chosenResearch)) {
-                    gameState.eco.recordFrameSpend(gameState.chosenResearch.mineralPrice(), gameState.chosenResearch.gasPrice());
                     gameState.chosenResearch = null;
                     return BrainStatus.SUCCESS;
                 }
