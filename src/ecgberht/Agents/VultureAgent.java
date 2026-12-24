@@ -81,6 +81,12 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private boolean rallyingForRaidPack = true;
     private SimInfo mySim;
 
+    public static void resetStaticState() {
+        designatedScout = null;
+        secondaryScout = null;
+        watchedNatural = null;
+    }
+
     public VultureAgent(Unit unit) {
         super(unit);
         this.unit = unit;

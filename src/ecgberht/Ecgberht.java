@@ -722,8 +722,7 @@ public class Ecgberht extends DefaultBWListener {
             }
             first = false;
             path = null;
-            VultureAgent.designatedScout = null;
-            VultureAgent.secondaryScout = null;
+            VultureAgent.resetStaticState();
             ecgberht.Agents.VultureTactics.resetStaticState();
             BuildingMap.resetStaticState();
             Squad.resetStaticState();
