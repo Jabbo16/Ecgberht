@@ -576,6 +576,12 @@ public class Util {
         return u.isBuilding() && (u.canAttack() || u == UnitType.Terran_Bunker || u == UnitType.Zerg_Creep_Colony);
     }
 
+    /** Larvae, eggs and mines always stand still, so that says nothing about them. */
+    public static boolean isMobile(UnitType u) {
+        return !u.isBuilding() && u != UnitType.Zerg_Larva && u != UnitType.Zerg_Egg && u != UnitType.Zerg_Lurker_Egg
+                && u != UnitType.Zerg_Cocoon && u != UnitType.Terran_Vulture_Spider_Mine;
+    }
+
     public static boolean isSiegeTank(UnitType u) {
         return u == UnitType.Terran_Siege_Tank_Tank_Mode || u == UnitType.Terran_Siege_Tank_Siege_Mode;
     }
@@ -695,13 +701,13 @@ public class Util {
                     if (distance < weaponDist) score += 6 * 32;
                     else score += 5 * 32;
                 }
-            } else if (enemy.visible && !enemy.unitType.isBuilding() && !enemy.unit.isMoving()) {
+            } else if (enemy.visible && isMobile(enemy.unitType) && !enemy.unit.isMoving()) {
                 if (enemy.unitType == UnitType.Terran_Siege_Tank_Siege_Mode || enemy.currentOrder == Order.Sieging ||
                         enemy.currentOrder == Order.Unsieging ||
                         (enemy.burrowed)) {
                     score += 48;
                 } else score += 24;
-            } else if (!enemy.unitType.isBuilding() && enemy.unit.isBraking()) score += 16;
+            } else if (isMobile(enemy.unitType) && enemy.unit.isBraking()) score += 16;
             else if (enemy.speed >= rangedUnit.speed) {
                 score -= 4 * 32;
             }
@@ -775,12 +781,12 @@ public class Util {
                     if (distance < weaponDist) score += 6 * 32;
                     else score += 5 * 32;
                 }
-            } else if (enemy.visible && !enemy.unitType.isBuilding() && !enemy.unit.isMoving()) {
+            } else if (enemy.visible && isMobile(enemy.unitType) && !enemy.unit.isMoving()) {
                 if (enemy.unitType == UnitType.Terran_Siege_Tank_Siege_Mode || enemy.currentOrder == Order.Sieging ||
                         enemy.currentOrder == Order.Unsieging || enemy.burrowed) {
                     score += 48;
                 } else score += 24;
-            } else if (!enemy.unitType.isBuilding() && enemy.unit.isBraking()) score += 16;
+            } else if (isMobile(enemy.unitType) && enemy.unit.isBraking()) score += 16;
             else if (enemy.speed >= rangedUnit.speed) {
                 score -= 4 * 32;
             }

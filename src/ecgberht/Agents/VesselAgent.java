@@ -72,6 +72,11 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
         return score + multiplier * closeOrganicCount;
     }
 
+    /** SCVs are organic too, but they are not worth the energy. */
+    public static boolean isIrradiable(UnitType type) {
+        return type.isOrganic() && type != UnitType.Terran_SCV;
+    }
+
     /**
      * Pure scoring helper for EMP targets: prioritizes High Templar & Arbiter ENERGY (Storm/Stasis/Recall)
      * as well as Archon / cluster shields, preventing low-shield HTs with full energy from being ignored.
@@ -406,21 +411,21 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             for (UnitInfo t : mySimMix.allies) {
                 if (Util.isSiegeTank(t.unitType)) {
                     boolean nearFriendlyBio = mySimMix.allies.stream().anyMatch(ally ->
-                            ally != t && ally.unitType.isOrganic() && t.getDistance(ally) <= 64);
+                            ally != t && isIrradiable(ally.unitType) && t.getDistance(ally) <= 64);
                     if (!nearFriendlyBio) irradiateTargets.add(t);
                 }
             }
             if (!irradiateTargets.isEmpty() && getGs().getPlayer().hasResearched(TechType.Irradiate) && unit.getEnergy() >= TechType.Irradiate.energyCost()) {
                 for (UnitInfo u : irradiateTargets) {
                     if (!u.visible) continue;
-                    if (u.unitType.isBuilding() || (u.unitType == UnitType.Zerg_Egg || u.unitType == UnitType.Zerg_Lurker_Egg) || (!u.unitType.isOrganic() && !Util.isSiegeTank(u.unitType)))
+                    if (u.unitType.isBuilding() || (u.unitType == UnitType.Zerg_Egg || u.unitType == UnitType.Zerg_Lurker_Egg) || (!isIrradiable(u.unitType) && !Util.isSiegeTank(u.unitType)))
                         continue;
                     if (u.unit.isIrradiated() || u.unit.isStasised())
                         continue;
                     if (getGs().wizard.isUnitIrradiated(u.unit)) continue;
                     int closeUnits = 0;
                     for (UnitInfo close : irradiateTargets) {
-                        if (u.equals(close) || !close.unitType.isOrganic() || close.burrowed) continue;
+                        if (u.equals(close) || !isIrradiable(close.unitType) || close.burrowed) continue;
                         if (u.getDistance(close) <= 32) closeUnits++;
                     }
                     double score = scoreIrradiateTarget(u.unitType, u.burrowed, u.percentHealth, closeUnits);

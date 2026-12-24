@@ -40,6 +40,23 @@ public class BehaviorUpgradesTest {
     }
 
     @Test
+    void vesselAgent_doesNotIrradiateWorkersOrMachines() {
+        assertTrue(VesselAgent.isIrradiable(UnitType.Zerg_Lurker));
+        assertTrue(VesselAgent.isIrradiable(UnitType.Terran_Marine));
+        assertFalse(VesselAgent.isIrradiable(UnitType.Terran_SCV));
+        assertFalse(VesselAgent.isIrradiable(UnitType.Terran_Vulture));
+    }
+
+    @Test
+    void util_onlyUnitsThatCanMoveScoreForStandingStill() {
+        assertTrue(Util.isMobile(UnitType.Terran_Siege_Tank_Siege_Mode));
+        assertTrue(Util.isMobile(UnitType.Zerg_Lurker));
+        assertFalse(Util.isMobile(UnitType.Zerg_Lurker_Egg));
+        assertFalse(Util.isMobile(UnitType.Terran_Vulture_Spider_Mine));
+        assertFalse(Util.isMobile(UnitType.Terran_Bunker));
+    }
+
+    @Test
     void vesselAgent_prioritizesDefilersEmpEnergyAndEngagedDefensiveMatrix() {
         double defilerScore = VesselAgent.scoreIrradiateTarget(UnitType.Zerg_Defiler, false, 1.0, 0);
         double lurkerScore = VesselAgent.scoreIrradiateTarget(UnitType.Zerg_Lurker, true, 1.0, 0);
