@@ -34,7 +34,7 @@ public class Move extends BrainAction {
                 bwem.Area buildArea = (gameState.bwem != null && gameState.bwem.getMap() != null)
                         ? gameState.bwem.getMap().getArea(gameState.chosenPosition) : null;
                 if (gameState.chosenToBuild == UnitType.Terran_Command_Center
-                        && buildArea != null && buildArea.equals(gameState.naturalArea)
+                        && buildArea != null && (buildArea.equals(gameState.naturalArea) || gameState.CCs.size() == 1 && buildArea.equals(gameState.BLs.get(0).getArea()))
                         && gameState.naturalChoke != null) {
                     gameState.mil.defendPosition = gameState.naturalChoke.getCenter().toPosition();
                 }

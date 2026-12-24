@@ -48,6 +48,9 @@ public class GameState {
     public boolean iReallyWantToExpand = false;
     public boolean islandExpand;
     public boolean openingFinished = false;
+    /** Fast expansions show their second Nexus before 03:10. Later ones come behind an attack. */
+    private static final int FAST_NEXUS_LAST_FRAME = 24 * 190;
+    private boolean fastNexus = false;
     private int cachedNatThreatFrame = -1;
     private boolean cachedNatThreatValue = false;
     public boolean testScenarioMode = false;
@@ -1744,6 +1747,58 @@ public class GameState {
                         getStrat().getOpeningPlan(), buildOpeningSnapshot());
     }
 
+    public boolean isNaturalThreatened() {
+        boolean natThreatened = false;
+        if (cachedNatThreatFrame == frameCount) {
+            natThreatened = cachedNatThreatValue;
+        } else {
+            if (naturalArea != null && bwem != null && bwem.getMap() != null && unitStorage != null) {
+                Base natBase = BLs != null && BLs.size() > 1 ? BLs.get(1) : null;
+                for (UnitInfo e : unitStorage.getEnemyUnits().values()) {
+                    if (e == null || !e.lastPositionValid || e.lastPosition == null || e.unitType == null) continue;
+                    if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
+                    if (!e.unitType.isBuilding() && !Util.isAttacker(e.unitType)) continue;
+                    if (frameCount - e.lastVisibleFrame > 24 * 15) continue;
+                    Area eArea = e.lastTileposition != null && getGame() != null && getGame() != null
+                            && e.lastTileposition.isValid(getGame())
+                            ? bwem.getMap().getArea(e.lastTileposition) : null;
+                    if (naturalArea.equals(eArea)
+                            || (natBase != null && e.lastPosition.getApproxDistance(natBase.getCenter()) <= 384)) {
+                        natThreatened = true;
+                        break;
+                    }
+                }
+            }
+            cachedNatThreatFrame = frameCount;
+            cachedNatThreatValue = natThreatened;
+        }
+        return natThreatened;
+    }
+
+    private boolean canExpandAtHome() {
+        return enemyRace == Race.Protoss && CCs.size() == 1 && !tech.Fs.isEmpty() && naturalArea != null && mainChoke != null && !islandExpand;
+    }
+
+    /** Against a Protoss that may attack, the first expansion is built in our main and floats to the natural later. */
+    public boolean wantsHomeExpansion() {
+        return canExpandAtHome() && (!fastNexus || isNaturalThreatened());
+    }
+
+    public TilePosition findHomeExpansion() {
+        eco.workerBuild.values().forEach(w -> testMap.updateMap(w.second, w.first, false));
+        TilePosition home = testMap.findHomeCommandCenter(
+                BLs.get(0).getArea(), BLs.get(1).getLocation(), mainChoke.getCenter().toPosition());
+        resetTestMap();
+        return home;
+    }
+
+    /** Command Centers waiting to float do not stand on a base location. */
+    public boolean isHomeCommandCenter(Unit building) {
+        if (building.getType() != UnitType.Terran_Command_Center || CCs.isEmpty()) return false;
+        Base base = Util.getClosestBaseLocation(building.getPosition());
+        return base != null && !base.getLocation().equals(building.getTilePosition());
+    }
+
     public ecgberht.Openings.OpeningSnapshot buildOpeningSnapshot() {
         ecgberht.Openings.OpeningSnapshot snap = new ecgberht.Openings.OpeningSnapshot();
         snap.frameCount = frameCount;
@@ -1782,32 +1837,11 @@ public class GameState {
         snap.wallStopsRush = getStrat().wallNatural
                 && IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.MarineRush;
 
-        boolean natThreatened = false;
-        if (cachedNatThreatFrame == frameCount) {
-            natThreatened = cachedNatThreatValue;
-        } else {
-            if (naturalArea != null && bwem != null && bwem.getMap() != null && unitStorage != null) {
-                Base natBase = BLs != null && BLs.size() > 1 ? BLs.get(1) : null;
-                for (UnitInfo e : unitStorage.getEnemyUnits().values()) {
-                    if (e == null || !e.lastPositionValid || e.lastPosition == null || e.unitType == null) continue;
-                    if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
-                    if (!e.unitType.isBuilding() && !Util.isAttacker(e.unitType)) continue;
-                    if (frameCount - e.lastVisibleFrame > 24 * 15) continue;
-                    Area eArea = e.lastTileposition != null && getGame() != null && getGame() != null
-                            && e.lastTileposition.isValid(getGame())
-                            ? bwem.getMap().getArea(e.lastTileposition) : null;
-                    if (naturalArea.equals(eArea)
-                            || (natBase != null && e.lastPosition.getApproxDistance(natBase.getCenter()) <= 384)) {
-                        natThreatened = true;
-                        break;
-                    }
-                }
-            }
-            cachedNatThreatFrame = frameCount;
-            cachedNatThreatValue = natThreatened;
-        }
-        snap.naturalThreatened = natThreatened;
+        snap.naturalThreatened = isNaturalThreatened() && !canExpandAtHome();
         snap.ccCancelCooldown = frameCount - lastCancelledCCFrame < 24 * 60;
+        fastNexus |= frameCount <= FAST_NEXUS_LAST_FRAME && enemyRace == Race.Protoss
+                && IntelligenceAgency.getNumEnemyBases(getGame().enemy()) >= 2;
+        snap.fastNexus = fastNexus;
         snap.hasAvailableExpansion = BLs != null && BLs.size() > 1;
         return snap;
     }

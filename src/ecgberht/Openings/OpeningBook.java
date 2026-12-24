@@ -115,7 +115,8 @@ public final class OpeningBook {
                         step(15, UnitType.Terran_Supply_Depot, 2),
                         stepPause(16, UnitType.Terran_Factory, 1),
                         step(16, UnitType.Terran_Machine_Shop, 1),
-                        step(16, UnitType.Terran_Siege_Tank_Tank_Mode, 1),
+                        step(19, UnitType.Terran_Bunker, 1),
+                        step(19, UnitType.Terran_Siege_Tank_Tank_Mode, 1),
                         stepPause(21, UnitType.Terran_Command_Center, 2),
                         step(24, UnitType.Terran_Supply_Depot, 3),
                         step(26, UnitType.Terran_Factory, 2)

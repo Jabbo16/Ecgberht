@@ -15,6 +15,7 @@ import static ecgberht.Ecgberht.getGs;
 
 public class BuildingMap implements Cloneable {
 
+    private static final int HOME_CC_MIN_CHOKE_DISTANCE = 10 * 32;
     public final static Map<Area, Set<TilePosition>> tilesArea = new HashMap<>();
     private final static Map<String, Integer> failedPlacements = new HashMap<>();
     private final static Map<String, Integer> failedPlacementCounts = new HashMap<>();
@@ -437,6 +438,19 @@ public class BuildingMap implements Cloneable {
             }
         }
         return null;
+    }
+
+    /** Free place in our main for a Command Center, as near to the natural as possible but away from the choke. */
+    public TilePosition findHomeCommandCenter(Area main, TilePosition natural, Position choke) {
+        Set<TilePosition> tiles = tilesArea.get(main);
+        if (tiles == null) return null;
+        UnitType type = UnitType.Terran_Command_Center;
+        int size = type.tileWidth() + 2; // with its Comsat Station
+        return tiles.stream()
+                .filter(t -> map[t.getY()][t.getX()].matches("\\d") && Integer.parseInt(map[t.getY()][t.getX()]) >= size)
+                .filter(t -> t.toPosition().getDistance(choke) >= HOME_CC_MIN_CHOKE_DISTANCE)
+                .filter(t -> !isPlacementBlacklisted(t, type, currentFrameSafe()) && checkUnitsChosenBuildingGrid(t, type))
+                .min(Comparator.comparingDouble(t -> t.getDistance(natural))).orElse(null);
     }
 
     // Finds a valid position in the map for a specific building type starting with a given tileposition, searches owned areas

@@ -47,7 +47,8 @@ public final class OpeningExecutor {
         }
         for (OpeningStep step : plan.steps) {
             if (snap.countTotal(step.building) < step.targetCount) {
-                if (step.building == UnitType.Terran_Command_Center && !snap.hasAvailableExpansion) {
+                if (step.building == UnitType.Terran_Command_Center && !snap.hasAvailableExpansion
+                        || step.building == UnitType.Terran_Bunker && snap.fastNexus) {
                     continue;
                 }
                 return step;

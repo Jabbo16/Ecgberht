@@ -153,24 +153,6 @@ public class ChooseExpand extends BrainAction {
         return !hasSiegeTank || !hasResearchedSiege;
     }
 
-    private boolean isNaturalThreatened() {
-        if (gameState.naturalArea == null || gameState.bwem == null || gameState.bwem.getMap() == null) {
-            return false;
-        }
-        Base natBase = gameState.BLs.size() > 1 ? gameState.BLs.get(1) : null;
-        for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
-            if (e == null || e.lastPosition == null || e.unitType == null || !e.lastPositionValid) continue;
-            if (e.unitType.isWorker() || e.unitType == UnitType.Zerg_Overlord) continue;
-            if (!e.unitType.isBuilding() && !Util.isAttacker(e.unitType)) continue;
-            if (gameState.frameCount - e.lastVisibleFrame > 24 * 15) continue;
-            bwem.Area eArea = e.lastTileposition != null && e.lastTileposition.isValid(gameState.getGame())
-                    ? gameState.bwem.getMap().getArea(e.lastTileposition) : null;
-            if (gameState.naturalArea.equals(eArea)) return true;
-            if (natBase != null && e.lastPosition.getApproxDistance(natBase.getCenter()) <= 384) return true;
-        }
-        return false;
-    }
-
     @Override
     public BrainStatus execute() {
         try {
@@ -185,6 +167,11 @@ public class ChooseExpand extends BrainAction {
             for (Unit w : gameState.eco.workerTask.values()) {
                 if (w.getType() == UnitType.Terran_Command_Center) return BrainStatus.FAILURE;
             }
+            if (gameState.tech.buildingLot.stream().anyMatch(gameState::isHomeCommandCenter)
+                    || gameState.mil.agents.values().stream().anyMatch(ag -> ag instanceof ecgberht.Agents.FloatingCommandCenterAgent
+                    && !((ecgberht.Agents.FloatingCommandCenterAgent) ag).isStuck())) {
+                return BrainStatus.FAILURE;
+            }
             if (strat.equals("PlasmaWraithHell") && Util.countUnitTypeSelf(UnitType.Terran_Command_Center) > 2) {
                 return BrainStatus.FAILURE;
             }
@@ -193,7 +180,7 @@ public class ChooseExpand extends BrainAction {
             boolean hasTankOrBunker = !gameState.tech.DBs.isEmpty()
                     || gameState.mil.myArmy.stream().anyMatch(u -> Util.isSiegeTank(u.unitType));
             boolean simLosing = ctx.simLosing;
-            boolean natThreatened = isNaturalThreatened();
+            boolean natThreatened = gameState.isNaturalThreatened();
             boolean safeEarlyNat = isSafeToTakeEarlyNatural(
                     strat,
                     gameState.CCs.size(),

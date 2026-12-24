@@ -33,6 +33,8 @@ public class OpeningSnapshot {
     public boolean wallStopsRush;
     public boolean naturalThreatened;
     public boolean ccCancelCooldown;
+    /** The Protoss expanded first, so its attack comes later and the opening needs no Bunker. */
+    public boolean fastNexus;
     public boolean hasAvailableExpansion;
 
     public int countTotal(UnitType type) {

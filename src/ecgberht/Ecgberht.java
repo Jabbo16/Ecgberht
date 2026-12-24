@@ -973,7 +973,7 @@ public class Ecgberht extends DefaultBWListener {
                 if (arg0.getType().isBuilding()) {
                     if (arg0.getPlayer().getID() == self.getID()) {
                         gs.unitStorage.onUnitCreate(arg0);
-                        if (arg0.getType() != UnitType.Terran_Command_Center) {
+                        if (arg0.getType() != UnitType.Terran_Command_Center || gs.isHomeCommandCenter(arg0)) {
                             gs.map.updateMap(arg0.getTilePosition(), type, false);
                             gs.resetTestMap();
                         } else if (getGs().iReallyWantToExpand) getGs().iReallyWantToExpand = false;
@@ -1013,6 +1013,36 @@ public class Ecgberht extends DefaultBWListener {
         }
     }
 
+    /** Starts using a finished Command Center that stands on its base. */
+    public static void registerCommandCenter(Unit commandCenter) {
+        Base ccBase = Util.getClosestBaseLocation(commandCenter.getPosition());
+        if (ccBase != null) {
+            if (!gs.islandBases.isEmpty() && gs.islandBases.contains(ccBase))
+                gs.islandCCs.put(ccBase, commandCenter);
+            else gs.CCs.put(ccBase, commandCenter);
+            if (gs.getStrat().name.equals("BioMechGreedyFE") && Util.getNumberCCs() > 2)
+                gs.getStrat().raxPerCC = 3;
+            else if (gs.getStrat().name.equals("BioMechGreedyFE") && Util.getNumberCCs() < 3)
+                gs.getStrat().raxPerCC = 2;
+            gs.addNewResources(ccBase);
+            if (gs.frameCount != 0 && gs.firstExpand && ccBase.getArea() != null && ccBase.getArea().equals(gs.naturalArea) && !ecgberht.Modules.MacroManager.isUnderRealBaseAttack(gs))
+                gs.workerTransfer();
+            if (gs.frameCount == 0 && gs.mainCC == null) gs.mainCC = new MutablePair<>(ccBase, commandCenter);
+        }
+        if (gs.frameCount != 0 && gs.firstExpand) {
+            gs.firstExpand = false;
+            if (gs.getStrat().name.equals("14CC")) {
+                gs.scipio.choose14CCTransition();
+                transition();
+            }
+            if (gs.naturalChoke != null)
+                gs.mil.defendPosition = gs.naturalChoke.getCenter().toPosition();
+        }
+        if (commandCenter.getAddon() != null && !gs.tech.CSs.contains(commandCenter.getAddon())) {
+            gs.tech.CSs.add(commandCenter.getAddon());
+        }
+    }
+
     @Override
     public void onUnitComplete(Unit arg0) {
         try {
@@ -1049,31 +1079,10 @@ public class Ecgberht extends DefaultBWListener {
                         gs.tech.builtRefinery++;
                     } else {
                         if (type == UnitType.Terran_Command_Center) {
-                            Base ccBase = Util.getClosestBaseLocation(arg0.getPosition());
-                            if (ccBase != null) {
-                                if (!gs.islandBases.isEmpty() && gs.islandBases.contains(ccBase))
-                                    gs.islandCCs.put(ccBase, arg0);
-                                else gs.CCs.put(ccBase, arg0);
-                                if (gs.getStrat().name.equals("BioMechGreedyFE") && Util.getNumberCCs() > 2)
-                                    gs.getStrat().raxPerCC = 3;
-                                else if (gs.getStrat().name.equals("BioMechGreedyFE") && Util.getNumberCCs() < 3)
-                                    gs.getStrat().raxPerCC = 2;
-                                gs.addNewResources(ccBase);
-                                if (gs.frameCount != 0 && gs.firstExpand && ccBase.getArea() != null && ccBase.getArea().equals(gs.naturalArea) && !ecgberht.Modules.MacroManager.isUnderRealBaseAttack(gs))
-                                    gs.workerTransfer();
-                                if (gs.frameCount == 0 && gs.mainCC == null) gs.mainCC = new MutablePair<>(ccBase, arg0);
-                            }
-                            if (gs.frameCount != 0 && gs.firstExpand) {
-                                gs.firstExpand = false;
-                                if (gs.getStrat().name.equals("14CC")) {
-                                    gs.scipio.choose14CCTransition();
-                                    transition();
-                                }
-                                if (gs.naturalChoke != null)
-                                    gs.mil.defendPosition = gs.naturalChoke.getCenter().toPosition();
-                            }
-                            if (arg0.getAddon() != null && !gs.tech.CSs.contains(arg0.getAddon())) {
-                                gs.tech.CSs.add(arg0.getAddon());
+                            if (gs.isHomeCommandCenter(arg0)) {
+                                gs.mil.agents.put(arg0, new ecgberht.Agents.FloatingCommandCenterAgent(arg0));
+                            } else {
+                                registerCommandCenter(arg0);
                             }
                         }
                         if (type == UnitType.Terran_Comsat_Station) gs.tech.CSs.add(arg0);
@@ -1256,7 +1265,7 @@ public class Ecgberht extends DefaultBWListener {
                     } else if (type.isBuilding()) {
                         boolean wasFlyingBuilding = arg0.isFlying()
                                 || gs.mil.agents.get(arg0) instanceof ecgberht.Agents.FloatingBarracksAgent;
-                        if (type != UnitType.Terran_Command_Center && !wasFlyingBuilding) {
+                        if ((type != UnitType.Terran_Command_Center || gs.isHomeCommandCenter(arg0)) && !wasFlyingBuilding) {
                             gs.map.updateMap(arg0.getTilePosition(), type, true);
                             BuildingMap.markKilledBuildingZone(arg0.getTilePosition(), type, gs.frameCount, 24 * 25);
                         }

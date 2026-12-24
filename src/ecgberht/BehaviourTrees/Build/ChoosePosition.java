@@ -357,6 +357,17 @@ public class ChoosePosition extends BrainAction {
                     }
                 }
             } else if (gameState.chosenToBuild == UnitType.Terran_Command_Center) {
+                if (gameState.wantsHomeExpansion()) {
+                    TilePosition home = gameState.findHomeExpansion();
+                    if (home != null) {
+                        gameState.chosenPosition = home;
+                        return BrainStatus.SUCCESS;
+                    }
+                    if (gameState.isNaturalThreatened()) {
+                        gameState.chosenToBuild = UnitType.None;
+                        return BrainStatus.FAILURE;
+                    }
+                }
                 TilePosition main;
                 if (gameState.mainCC != null) main = gameState.mainCC.second.getTilePosition();
                 else main = gameState.getPlayer().getStartLocation();

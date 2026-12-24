@@ -349,7 +349,10 @@ public class OpeningExecutorTest {
         assertFalse(OpeningExecutor.shouldPauseTrainingForNextStep(plan, s));
         assertTrue(OpeningExecutor.isPending(plan, s, UnitType.Terran_Siege_Tank_Tank_Mode));
 
+        // A Protoss that expanded first needs no Bunker
         s.totalCounts.put(UnitType.Terran_Machine_Shop, 1);
+        assertEquals(UnitType.Terran_Bunker, OpeningExecutor.evaluateNextBuilding(plan, s));
+        s.fastNexus = true;
         assertEquals(UnitType.None, OpeningExecutor.evaluateNextBuilding(plan, s));
 
         s.totalCounts.put(UnitType.Terran_Siege_Tank_Tank_Mode, 1);
