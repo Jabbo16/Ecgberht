@@ -1618,6 +1618,13 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 threatMap.getGroundThreatAtPos(pos), threatMap.getStaticGroundThreatAtPos(pos)));
     }
 
+    /** In front of the enemy, who has to pay for an army before it can leave. */
+    private Position getFrontStage(ThreatMap threatMap) {
+        Position post = getWatchPost(threatMap);
+        if (post != null) return post;
+        return isRallyPointSafe(threatMap, getGs().mapCenter) ? getGs().mapCenter : getHomeRepairPosition();
+    }
+
     private void rallyForRaidPack(ThreatMap threatMap, Position raidGoal, boolean packComplete) {
         Position myPos = unit.getPosition();
         // Pick the non-scout Vulture closest to the raid goal (or map center) as the pack rally anchor
@@ -1640,17 +1647,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         if (packLeader != null && packLeader != this) {
             rallyPos = packLeader.unit.getPosition();
         } else {
-            // The pack waits in front of the enemy, who has to pay for an army before it can leave
-            Position stage = null;
-            if (packComplete) {
-                stage = getWatchPost(threatMap);
-                if (!isRallyPointSafe(threatMap, stage)) stage = getGs().mapCenter;
-            }
-            if (isRallyPointSafe(threatMap, stage)) {
-                rallyPos = stage;
-            } else {
-                rallyPos = getHomeRepairPosition();
-            }
+            rallyPos = packComplete ? getFrontStage(threatMap) : getHomeRepairPosition();
         }
         if (rallyPos != null && myPos.getApproxDistance(rallyPos) > 220) {
             atRallyAnchor = false;
@@ -1675,8 +1672,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                                 scoutHasMines))
                 .collect(Collectors.toList());
         if (bases.isEmpty()) {
-            // All expansions are freshly scouted or mined -> stage near map center instead of pacing empty bases
-            Position stage = getGs().mapCenter != null ? getGs().mapCenter : getHomeRepairPosition();
+            // All expansions are freshly scouted or mined -> watch the enemy with the others until one is due
+            Position stage = getFrontStage(threatMap);
             if (stage != null && unit.getDistance(stage) > 220) {
                 moveWithSafeScoutPath(threatMap, stage);
             }
