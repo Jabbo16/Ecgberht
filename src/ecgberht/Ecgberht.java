@@ -691,6 +691,7 @@ public class Ecgberht extends DefaultBWListener {
         collectTree.addSubNode(collect);
     }
 
+    // JBWAPI does not catch what the events throw, and a closed bot loses the game
     @Override
     public void onStart() {
         try {
@@ -850,7 +851,7 @@ public class Ecgberht extends DefaultBWListener {
                 } catch (NumberFormatException ignored) {
                 }
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             System.err.println("onStart Exception");
             e.printStackTrace();
         }
@@ -900,7 +901,7 @@ public class Ecgberht extends DefaultBWListener {
             mainTree.executeTree();
             debugManager.onFrame(gs);
             if (cherryVisDumper != null) cherryVisDumper.onFrame();
-        } catch (Exception e) {
+        } catch (Throwable e) {
             System.err.println("onFrame Exception");
             e.printStackTrace();
         }
@@ -922,7 +923,7 @@ public class Ecgberht extends DefaultBWListener {
                 gs.learningManager.onEnd(gs.getStrat().name, gs.mapSize, arg0, name, gs.enemyRace,
                         bw.mapFileName().replace(".scx", "").replace(".scm", ""), gs.enemyIsRandom, IntelligenceAgency.getEnemyOpening());
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             System.err.println("onEnd Exception");
             e.printStackTrace();
         }
@@ -950,7 +951,12 @@ public class Ecgberht extends DefaultBWListener {
 
     @Override
     public void onSendText(String arg0) {
-        debugManager.keyboardInteraction(arg0);
+        try {
+            debugManager.keyboardInteraction(arg0);
+        } catch (Throwable e) {
+            System.err.println("onSendText Exception");
+            e.printStackTrace();
+        }
     }
 
     @Override
@@ -1000,7 +1006,7 @@ public class Ecgberht extends DefaultBWListener {
                     }
                 }
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             System.err.println("onUnitCreate exception");
             e.printStackTrace();
         }
@@ -1122,7 +1128,7 @@ public class Ecgberht extends DefaultBWListener {
                     }
                 }
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             System.err.println("onUnitComplete exception");
             e.printStackTrace();
         }
@@ -1415,7 +1421,7 @@ public class Ecgberht extends DefaultBWListener {
                 }
                 gs.unitStorage.onUnitDestroy(arg0);
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             System.err.println("OnUnitDestroy Exception");
             e.printStackTrace();
         }
@@ -1451,7 +1457,7 @@ public class Ecgberht extends DefaultBWListener {
                     }
                 }
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             System.err.println("onUnitMorph Exception");
             e.printStackTrace();
         }
@@ -1466,7 +1472,7 @@ public class Ecgberht extends DefaultBWListener {
                 Player p = arg0.getPlayer();
                 if (p != null && self.isEnemy(p)) gs.baseManager.onCreate(arg0);
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             System.err.println("onUnitDiscover Exception");
             e.printStackTrace();
         }
@@ -1482,8 +1488,12 @@ public class Ecgberht extends DefaultBWListener {
 
     @Override
     public void onUnitRenegade(Unit arg0) {
-        if (arg0.getPlayer().equals(self))
-            gs.unitStorage.onUnitComplete(arg0);
+        try {
+            if (arg0.getPlayer().equals(self)) gs.unitStorage.onUnitComplete(arg0);
+        } catch (Throwable e) {
+            System.err.println("onUnitRenegade Exception");
+            e.printStackTrace();
+        }
     }
 
     @Override
@@ -1510,7 +1520,7 @@ public class Ecgberht extends DefaultBWListener {
                     gs.map.updateMap(arg0.getTilePosition(), type, false);
                 }
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             System.err.println("OnUnitShow Exception");
             e.printStackTrace();
         }
