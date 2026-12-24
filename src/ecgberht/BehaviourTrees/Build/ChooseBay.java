@@ -69,11 +69,11 @@ public class ChooseBay extends BrainAction {
             boolean enemyHasCitadelOrArchives,
             int numCCs) {
         return needsProactiveTvPBay(enemyRace, isProxy, frameCount, hasRefinery, hasFactoryOrAcademy,
-                enemyHasCitadelOrArchives, numCCs, false);
+                enemyHasCitadelOrArchives, numCCs, false, 2);
     }
 
     /**
-     * Same as above, but a Protoss that fast-expanded (Nexus first) or went Robotics without any
+     * Same as above, but a Protoss that fast-expanded (Nexus first) without any
      * scouted Citadel/Archives cannot field Dark Templars at the 1-base DT timing, so the blind
      * anti-DT Engineering Bay is delayed to 06:15 instead of wasting ~125-250 minerals at 05:00.
      */
@@ -85,12 +85,18 @@ public class ChooseBay extends BrainAction {
             boolean hasFactoryOrAcademy,
             boolean enemyHasCitadelOrArchives,
             int numCCs,
-            boolean enemyFastExpandedOrRoboNoCitadel) {
+            boolean enemyFastExpandedNoCitadel,
+            int dragoonsSeen) {
         if (enemyRace != Race.Protoss || isProxy || !hasRefinery) return false;
         if (enemyHasCitadelOrArchives && (hasFactoryOrAcademy || frameCount >= 24 * 240)) return true;
         if (!hasFactoryOrAcademy) return false;
-        if (enemyFastExpandedOrRoboNoCitadel) return frameCount >= 24 * 375;
-        return (numCCs >= 2 && frameCount >= 24 * 300) || frameCount >= 24 * 320;
+        if (enemyFastExpandedNoCitadel) return frameCount >= 24 * 375;
+        return (numCCs >= 2 && frameCount >= 24 * 300) || frameCount >= blindDarkTemplarFrame(dragoonsSeen);
+    }
+
+    /** Dragoons use the same gas as Dark Templar, so each one we see gives us 30 more seconds. */
+    static int blindDarkTemplarFrame(int dragoonsSeen) {
+        return 24 * Math.min(320, 245 + 30 * dragoonsSeen);
     }
 
     /**
@@ -122,13 +128,12 @@ public class ChooseBay extends BrainAction {
             boolean proactiveTvZ = needsProactiveTvZBay(
                     gameState.enemyRace, gameState.getStrat().proxy, gameState.frameCount,
                     hasAcademy, hasFactory, hasRefinery, enemyHasLair);
-            boolean enemyFEOrRobo = !enemyHasProtossCloakTech
-                    && (IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ProtossFE
-                    || IntelligenceAgency.enemyHasType(UnitType.Protoss_Robotics_Facility));
+            boolean enemyExpandedFirst = !enemyHasProtossCloakTech && gameState.protossExpandedFirst();
             boolean proactiveTvP = needsProactiveTvPBay(
                     gameState.enemyRace, gameState.getStrat().proxy, gameState.frameCount,
                     hasRefinery, hasAcademy || hasFactory, enemyHasProtossCloakTech, Util.getNumberCCs(),
-                    enemyFEOrRobo);
+                    enemyExpandedFirst,
+                    IntelligenceAgency.countKnownEnemies(UnitType.Protoss_Dragoon));
             boolean urgentNeed = airOrCloak || proactiveTvZ || proactiveTvP;
             // Do not starve Refinery / first production building for an early Engineering Bay before 04:00
             // unless confirmed cloaked/air combat units are already on the map.

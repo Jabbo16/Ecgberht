@@ -88,6 +88,10 @@ public class IntelligenceAgency {
      * @param player Player to check
      * @return Number of bases
      */
+    public static int countKnownEnemies(UnitType type) {
+        return (int) getGs().unitStorage.getEnemyUnits().values().stream().filter(u -> u.unitType == type).count();
+    }
+
     public static int getNumEnemyBases(Player player) {
         if (enemyBases.containsKey(player)) return enemyBases.get(player).size();
         return 0;

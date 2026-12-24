@@ -336,7 +336,7 @@ public class SimulationTheory {
      * Updates the SimInfos created with the results of the ASS simulations
      */
     private void doSimASS() {
-        int totalScans = getGs().tech.CSs.stream().filter(s -> s.getOrder() != Order.CastScannerSweep).mapToInt(s -> s.getEnergy() / 50).sum();
+        int totalScans = getGs().tech.availableScans();
         for (SimInfo s : simulations) {
             try {
                 simulator.reset();

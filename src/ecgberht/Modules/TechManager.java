@@ -1,6 +1,7 @@
 package ecgberht.Modules;
 
 import ecgberht.UnitInfo;
+import bwapi.Order;
 import bwapi.Unit;
 
 import java.util.Map;
@@ -24,8 +25,8 @@ public class TechManager {
     
     public int builtBuildings;
     public int builtRefinery;
+
+    public int availableScans() {
+        return CSs.stream().filter(s -> s.getOrder() != Order.CastScannerSweep).mapToInt(s -> s.getEnergy() / 50).sum();
+    }
 }
-
-
-
-

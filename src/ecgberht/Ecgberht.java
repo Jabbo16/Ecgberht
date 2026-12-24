@@ -411,14 +411,17 @@ public class Ecgberht extends DefaultBWListener {
         ChooseBarracks cBarUrg = new ChooseBarracks("Choose Urgent Barracks", gs, true);
 
         ChooseOpeningBuilding cOpen = new ChooseOpeningBuilding("Choose Opening Building", gs);
-        BrainSelector chooseUrgentBuilding = new BrainSelector("Choose Urgent Building", cSup, cBun, cTurUrg, cOpen);
+        // Without a free place, the selector goes on to the other buildings
+        ChoosePosition cpUrg = new ChoosePosition("Choose Position Urgent", gs);
+        BrainSelector chooseUrgentBuilding = new BrainSelector("Choose Urgent Building", cSup, cBun, cTurUrg);
+        chooseUrgentBuilding.addSubNode(new BrainSequence("Dark Templar Bay", new BrainCondition("First Tank Against Protoss", () -> gs.enemyRace == Race.Protoss
+                && gs.countMyUnits(UnitType.Terran_Siege_Tank_Tank_Mode, false) + gs.countMyUnits(UnitType.Terran_Siege_Tank_Siege_Mode, false) > 0), cBayUrg, cpUrg));
+        chooseUrgentBuilding.addSubNode(cOpen);
         BrainCondition bayGate = new BrainCondition("Urgent Bay Gate", () -> !gs.isOpeningActive() || IntelligenceAgency.enemyHasAirOrCloakedThreats());
         chooseUrgentBuilding.addSubNode(new BrainSequence("Gated Urgent Bay", bayGate, cBayUrg));
         chooseUrgentBuilding.addSubNode(new BrainSequence("Rush Second Barracks",
                 new BrainCondition("Zealot Rush", () -> !gs.isOpeningActive()
                         && IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ZealotRush), cBarUrg));
-        // Without a free base, the selector goes on to the other buildings
-        ChoosePosition cpUrg = new ChoosePosition("Choose Position Urgent", gs);
         BrainSequence expandUrg = new BrainSequence("Urgent Expansion With Base", cEUrg, cpUrg);
         BrainSelector standardUrgentSelector = new BrainSelector("Standard Urgent Selector", expandUrg, cRefUrg, cNB, cAcaUrg);
         if (gs.getStrat().buildUnits.contains(UnitType.Terran_Factory)) standardUrgentSelector.addSubNode(cFarUrg);

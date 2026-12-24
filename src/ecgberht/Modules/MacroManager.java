@@ -119,6 +119,7 @@ public class MacroManager {
         public boolean underAttack = false;
         public boolean enemyIsRushing = false;
         public boolean enemyHasAirOrCloaked = false;
+        public boolean cannotSeeDarkTemplars = false;
         public int enemyBases = 1;
         public int enemyArmySupply = 0;
         public int enemyProductionBuildings = 0;
@@ -328,6 +329,9 @@ public class MacroManager {
         ctx.underAttack = isUnderRealBaseAttack(gs);
         ctx.enemyIsRushing = IntelligenceAgency.enemyIsRushing();
         ctx.enemyHasAirOrCloaked = IntelligenceAgency.enemyHasAirOrCloakedThreats();
+        ctx.cannotSeeDarkTemplars = gs.unitStorage.getEnemyUnits().values().stream().anyMatch(u ->
+                u.unitType == UnitType.Protoss_Dark_Templar && gs.frameCount - u.lastVisibleFrame < 24 * 300)
+                && gs.countMyUnits(UnitType.Terran_Science_Vessel, true) == 0 && gs.tech.availableScans() < 2;
 
         int knownBases = Math.max(
                 IntelligenceAgency.getNumEnemyBases(gs.getGame().enemy()),
@@ -728,6 +732,7 @@ public class MacroManager {
         if ("ProxyBBS".equals(ctx.stratName) || "ProxyEightRax".equals(ctx.stratName)) {
             return ctx.myArmySize >= ctx.armyForAttack;
         }
+        if (ctx.cannotSeeDarkTemplars) return false;
         if (ctx.myArmySize >= ctx.armyForAttack * 0.85) {
             // Avoid suiciding into a clearly larger known enemy force unless we've exceeded 120% attack threshold
             if (ctx.enemyArmySupply > 0

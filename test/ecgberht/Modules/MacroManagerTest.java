@@ -382,6 +382,9 @@ public class MacroManagerTest {
         // Attack once exceeding 120% threshold
         ctx.myArmySize = 37;
         assertTrue(macro.shouldAttack(ctx, true));
+
+        ctx.cannotSeeDarkTemplars = true;
+        assertFalse(macro.shouldAttack(ctx, true));
     }
 
     @Test

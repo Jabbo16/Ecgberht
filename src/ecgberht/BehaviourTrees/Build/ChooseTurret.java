@@ -68,7 +68,7 @@ public class ChooseTurret extends BrainAction {
             boolean isProxy,
             int frameCount,
             int existingOrPlannedTurrets) {
-        return needsProactiveChokeTurret(enemyRace, isProxy, frameCount, existingOrPlannedTurrets, false);
+        return needsProactiveChokeTurret(enemyRace, isProxy, frameCount, existingOrPlannedTurrets, false, 2);
     }
 
     public static boolean needsProactiveChokeTurret(
@@ -76,10 +76,16 @@ public class ChooseTurret extends BrainAction {
             boolean isProxy,
             int frameCount,
             int existingOrPlannedTurrets,
-            boolean protossFastExpandedOrRoboNoCitadel) {
-        if (isProxy || existingOrPlannedTurrets > 0) return false;
+            boolean protossFastExpandedNoCitadel,
+            int dragoonsSeen) {
+        if (isProxy) return false;
+        if (enemyRace == Race.Protoss && !protossFastExpandedNoCitadel && dragoonsSeen == 0) {
+            // The second turret goes to the main, where a Shuttle can drop Dark Templar
+            return existingOrPlannedTurrets < 2 && frameCount >= ChooseBay.blindDarkTemplarFrame(0);
+        }
+        if (existingOrPlannedTurrets > 0) return false;
         if (enemyRace == Race.Protoss) {
-            return frameCount >= (protossFastExpandedOrRoboNoCitadel ? 24 * 390 : 24 * 315);
+            return frameCount >= (protossFastExpandedNoCitadel ? 24 * 390 : 24 * 315);
         }
         if (enemyRace == Race.Zerg) {
             return frameCount >= 24 * 270;
@@ -108,10 +114,9 @@ public class ChooseTurret extends BrainAction {
             for (Unit w : gameState.tech.buildingLot) {
                 if (w.getType() == UnitType.Terran_Missile_Turret) existingOrPlannedTurrets++;
             }
-            boolean protossFEOrRobo = !IntelligenceAgency.enemyHasType(
+            boolean protossExpandedFirst = !IntelligenceAgency.enemyHasType(
                     UnitType.Protoss_Citadel_of_Adun, UnitType.Protoss_Templar_Archives)
-                    && (IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ProtossFE
-                    || IntelligenceAgency.enemyHasType(UnitType.Protoss_Robotics_Facility));
+                    && gameState.protossExpandedFirst();
             boolean underAttack = gameState.macro.buildContext(gameState).underAttack;
             boolean enemyHasGasOrTech = hasThreat
                     || IntelligenceAgency.enemyHasType(
@@ -122,14 +127,14 @@ public class ChooseTurret extends BrainAction {
             boolean pureGroundUnderAttack = underAttack && !enemyHasGasOrTech;
             boolean proactiveChoke = !pureGroundUnderAttack && needsProactiveChokeTurret(
                     gameState.enemyRace, gameState.getStrat().proxy, gameState.frameCount, existingOrPlannedTurrets,
-                    protossFEOrRobo);
+                    protossExpandedFirst, IntelligenceAgency.countKnownEnemies(UnitType.Protoss_Dragoon));
 
             if (urgentOnly && !hasThreat && !proactiveChoke) {
                 return BrainStatus.FAILURE;
             }
             // For ground-cloak-only or proactive choke turrets (no Spire/Mutas yet), only 1 urgent choke turret
             // should preempt Refinery/Academy/Barracks/Factory; extra turrets wait for macro tier.
-            if (urgentOnly && !hasConfirmedAir && existingOrPlannedTurrets >= 1) {
+            if (urgentOnly && !hasConfirmedAir && !proactiveChoke && existingOrPlannedTurrets >= 1) {
                 return BrainStatus.FAILURE;
             }
             int establishedBases = 0;
@@ -150,6 +155,7 @@ public class ChooseTurret extends BrainAction {
                     underGroundOnlyAttack,
                     gameState.macro.getAvailableGas(gameState),
                     mobileAAUnlocked);
+            if (proactiveChoke) requiredTurrets = Math.max(requiredTurrets, existingOrPlannedTurrets + 1);
 
             if (requiredTurrets == 0) {
                 return BrainStatus.FAILURE;

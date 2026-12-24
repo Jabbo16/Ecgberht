@@ -146,6 +146,11 @@
         "min_count": 2
       },
       {
+        "unit": "Terran Missile Turret",
+        "min_count": 2,
+        "max_frame": 7850
+      },
+      {
         "unit": "Terran Bunker",
         "min_count": 1,
         "max_count": 1,
