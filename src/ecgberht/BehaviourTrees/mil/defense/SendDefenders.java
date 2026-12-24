@@ -8,6 +8,7 @@ import ecgberht.Squad;
 import ecgberht.Squad.Status;
 import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
+import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
 import ecgberht.brain.BrainAction;
 import bwapi.Position;
@@ -41,6 +42,11 @@ public class SendDefenders extends BrainAction {
     /** SCVs that defend an early rush. Six lose to a bigger group of zerglings. */
     public static int defendersAgainst(int zerglings) {
         return Math.max(6, (zerglings * 3 + 1) / 2);
+    }
+
+    /** Eight SCVs kill a detected Dark Templar in about two seconds. */
+    public static int defendersAgainstDarkTemplars(int detectedDarkTemplars) {
+        return 8 * detectedDarkTemplars;
     }
 
     /** The attacked SCV defends itself, unless it has a task such as a building. */
@@ -119,6 +125,13 @@ public class SendDefenders extends BrainAction {
             }
             if (cannon_rush)
                 battleWin.first = false;
+            int darkTemplars = (int) gameState.enemyInBase.stream()
+                    .filter(ui -> ui != null && ui.unitType == UnitType.Protoss_Dark_Templar && ui.visible && ui.detected && Util.isInOurBases(ui)).count();
+            if (darkTemplars > 0) {
+                air_only = false;
+                battleWin.first = false;
+                defenders = defendersAgainstDarkTemplars(darkTemplars);
+            }
             int frame = gameState.frameCount;
             int notFound = 0;
             if (!air_only && ((!battleWin.first || battleWin.second) || singleScoutWorker)) {

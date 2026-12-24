@@ -1049,7 +1049,7 @@ public class GameState {
         Set<UnitInfo> combatUnits = new TreeSet<>();
         UnitInfo worker = null;
         for (UnitInfo u : closeSim) {
-            if (u == null || !u.visible || u.unit == null || !u.unit.exists() || u.lastPosition == null) continue;
+            if (u == null || !u.visible || u.flying || u.isUndetected() || u.unit == null || !u.unit.exists() || u.lastPosition == null) continue;
             if (u.unitType != null && u.unitType.isWorker()) workers.add(u);
             else combatUnits.add(u);
         }

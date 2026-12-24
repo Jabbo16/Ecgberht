@@ -1,0 +1,115 @@
+{
+  "scenario_name": "reg_dark_templar_in_main",
+  "map": {
+    "name": "Reg: Dark Templar in the mineral line",
+    "description": "64x64 Terran base with SCVs, a Missile Turret and no army against 2 Dark Templar.",
+    "width": 64,
+    "height": 64,
+    "tileset": "Badlands",
+    "preset": "base_defense",
+    "preset_params": {
+      "base_tile_x": 16,
+      "base_tile_y": 32,
+      "mineral_side": "west",
+      "enemy_tile_x": 50,
+      "enemy_tile_y": 32,
+      "enemy_auto_attack": true,
+      "enemy_attack_delay_seconds": 4,
+      "end_on_elimination": true,
+      "grace_seconds": 5
+    },
+    "players": [
+      {
+        "id": 0,
+        "owner": "human",
+        "race": "terran",
+        "force": 0
+      },
+      {
+        "id": 1,
+        "owner": "computer",
+        "race": "protoss",
+        "force": 1
+      }
+    ],
+    "starting_resources": [
+      {
+        "player": 0,
+        "minerals": 50,
+        "gas": 0
+      }
+    ],
+    "units": [
+      {
+        "unit": "Terran Command Center",
+        "owner": 0,
+        "tile_x": 16,
+        "tile_y": 32
+      },
+      {
+        "unit": "Terran Supply Depot",
+        "owner": 0,
+        "tile_x": 20,
+        "tile_y": 27
+      },
+      {
+        "unit": "Terran Supply Depot",
+        "owner": 0,
+        "tile_x": 23,
+        "tile_y": 27
+      },
+      {
+        "unit": "Terran Engineering Bay",
+        "owner": 0,
+        "tile_x": 24,
+        "tile_y": 36
+      },
+      {
+        "unit": "Terran Missile Turret",
+        "owner": 0,
+        "tile_x": 12,
+        "tile_y": 29
+      },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "count": 20,
+        "tile_x": 13,
+        "tile_y": 32,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      {
+        "unit": "Protoss Dark Templar",
+        "owner": 1,
+        "count": 2,
+        "tile_x": 50,
+        "tile_y": 32,
+        "formation": "cluster",
+        "spacing_px": 28
+      }
+    ]
+  },
+  "scenario": {
+    "description": "Regression UMS: 20 SCVs next to a Missile Turret kill 2 Dark Templar",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Protoss",
+    "enemy_count": 1,
+    "max_frames": 3600,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "expected_win": true,
+    "forbidden_anomalies": [
+      "command_spam_spike"
+    ]
+  }
+}
