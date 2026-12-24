@@ -6,7 +6,6 @@ import ecgberht.Agents.Agent;
 import ecgberht.Agents.DropShipAgent;
 import ecgberht.BaseManager;
 import ecgberht.GameState;
-import ecgberht.IntelligenceAgency;
 import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
@@ -568,10 +567,8 @@ public class ChoosePosition extends BrainAction {
                     TilePosition pulledChokeOrigin = pullAnchorTowardBase(chokeOrigin, mainBaseTile, 3.0);
                     origin = pulledChokeOrigin;
                     // Tier 1: Front choke turret (anti-Lurker / DT / front air), pulled cleanly behind the ramp
-                    // Without Dragoons in sight, Dark Templar may come by Shuttle, straight to the mineral line
-                    boolean mineralLineFirst = allTurrets.isEmpty() && gameState.enemyRace == Race.Protoss
-                            && IntelligenceAgency.countKnownEnemies(UnitType.Protoss_Dragoon) == 0;
-                    if (!mineralLineFirst && getTurretsNear(chokeOrigin, 9.5) == 0) {
+                    // First, because Dark Templar that walk arrive before the ones in a Shuttle
+                    if (getTurretsNear(chokeOrigin, 9.5) == 0) {
                         TilePosition chokeSpot = findSpacedTurretPosition(pulledChokeOrigin, allTurrets, 4.5, 12);
                         if (chokeSpot != null) {
                             gameState.resetTestMap();
