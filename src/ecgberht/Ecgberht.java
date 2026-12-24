@@ -522,7 +522,7 @@ public class Ecgberht extends DefaultBWListener {
         ChooseVultureSpeed cVS = new ChooseVultureSpeed("Choose Vulture Speed", gs);
         ResearchUpgrade rU = new ResearchUpgrade("Research Upgrade", gs);
         BrainCondition allowSecondaryTech = new BrainCondition("Allow Secondary Upgrades", 
-                () -> !gs.macro.isSavingForTankAndBase(gs) && !gs.macro.shouldDelayNonEssentialTech(gs.macro.buildContext(gs)));
+                () -> !gs.macro.waitsForSiegeMode(gs) && !gs.macro.shouldDelayNonEssentialTech(gs.macro.buildContext(gs)));
         BrainSelector ChooseUP = new BrainSelector("Choose Upgrade");
         ChooseUP.addSubNode(new BrainSequence("Try Irr", cI, cRU));
         ChooseUP.addSubNode(new BrainSequence("Try EMP", cEMP, cRU));

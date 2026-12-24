@@ -964,12 +964,16 @@ public class MacroManager {
     }
 
     public boolean wantsSiegeMode(GameState gs) {
-        return gs.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode) && !isSavingForTankAndBase(gs);
+        return gs.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode)
+                && !(gs.isOpeningActive()
+                && OpeningExecutor.savesForTankAndBase(gs.getStrat().getOpeningPlan(), gs.buildOpeningSnapshot()));
     }
 
-    public boolean isSavingForTankAndBase(GameState gs) {
-        return gs.isOpeningActive()
-                && OpeningExecutor.savesForTankAndBase(gs.getStrat().getOpeningPlan(), gs.buildOpeningSnapshot());
+    /** Machine Shops research one thing at a time, so tank openings start Siege Mode before Spider Mines. */
+    public boolean waitsForSiegeMode(GameState gs) {
+        return gs.isOpeningActive() && OpeningExecutor.hasTankStep(gs.getStrat().getOpeningPlan())
+                && !gs.getPlayer().hasResearched(TechType.Tank_Siege_Mode)
+                && !gs.getPlayer().isResearching(TechType.Tank_Siege_Mode);
     }
 
     /**

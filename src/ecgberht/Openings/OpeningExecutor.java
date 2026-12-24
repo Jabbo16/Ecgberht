@@ -85,9 +85,12 @@ public final class OpeningExecutor {
 
     /** Openings with a tank step pay for that tank and the next base before any research, unless the base has to wait for enemies. */
     public static boolean savesForTankAndBase(OpeningPlan plan, OpeningSnapshot snap) {
-        if (plan == null || plan.steps.stream().noneMatch(s -> s.building == UnitType.Terran_Siege_Tank_Tank_Mode)) return false;
-        return isPending(plan, snap, UnitType.Terran_Siege_Tank_Tank_Mode)
-                || !snap.naturalThreatened && isPending(plan, snap, UnitType.Terran_Command_Center);
+        return hasTankStep(plan) && (isPending(plan, snap, UnitType.Terran_Siege_Tank_Tank_Mode)
+                || !snap.naturalThreatened && isPending(plan, snap, UnitType.Terran_Command_Center));
+    }
+
+    public static boolean hasTankStep(OpeningPlan plan) {
+        return plan != null && plan.steps.stream().anyMatch(s -> s.building == UnitType.Terran_Siege_Tank_Tank_Mode);
     }
 
     public static boolean shouldPauseTrainingForNextStep(OpeningPlan plan, OpeningSnapshot snap) {
