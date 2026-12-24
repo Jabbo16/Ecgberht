@@ -1,0 +1,159 @@
+{
+  "scenario_name": "reg_siege_expand_first_tank",
+  "map": {
+    "name": "Reg: Siege Expand first tank",
+    "description": "Siege Expand against a one-base Protoss: a Bunker and the first tank start before the second Command Center, which is built in the main to float later.",
+    "width": 96,
+    "height": 96,
+    "tileset": "Badlands",
+    "players": [
+      {
+        "id": 0,
+        "owner": "human",
+        "race": "terran",
+        "force": 0
+      },
+      {
+        "id": 1,
+        "owner": "computer",
+        "race": "protoss",
+        "force": 1
+      }
+    ],
+    "terrain": [
+      {
+        "op": "rect",
+        "x": 40,
+        "y": 0,
+        "width": 4,
+        "height": 96,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 0,
+        "y": 44,
+        "width": 44,
+        "height": 4,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 26,
+        "y": 44,
+        "width": 2,
+        "height": 4,
+        "terrain": "ramp"
+      },
+      {
+        "op": "rect",
+        "x": 40,
+        "y": 66,
+        "width": 4,
+        "height": 6,
+        "terrain": "ramp"
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 10,
+        "tile_y": 18,
+        "mineral_side": "west",
+        "owner_start_location": 0
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 10,
+        "tile_y": 70,
+        "mineral_side": "west"
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 80,
+        "tile_y": 20,
+        "mineral_side": "east",
+        "owner_start_location": 1
+      }
+    ],
+    "locations": [],
+    "starting_resources": [
+      {
+        "player": 0,
+        "minerals": 50,
+        "gas": 0
+      }
+    ],
+    "units": [
+      {
+        "unit": "Terran Command Center",
+        "owner": 0,
+        "tile_x": 10,
+        "tile_y": 18
+      },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "tile_x": 11,
+        "tile_y": 22,
+        "count": 4,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      {
+        "unit": "Protoss Nexus",
+        "owner": 1,
+        "tile_x": 80,
+        "tile_y": 20
+      }
+    ],
+    "triggers": []
+  },
+  "scenario": {
+    "description": "Siege Expand against a one-base Protoss: a Bunker and the first tank start before the second Command Center, which is built in the main to float later.",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Protoss",
+    "enemy_count": 1,
+    "max_frames": 8000,
+    "timeout_seconds": 180,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false,
+        "forceStrat": "SiegeExpand"
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "buildings": [
+      {
+        "unit": "Terran Machine Shop",
+        "max_frame": 6000
+      },
+      {
+        "unit": "Terran Siege Tank",
+        "max_frame": 6700
+      },
+      {
+        "unit": "Terran Command Center",
+        "region_tiles": [
+          0,
+          0,
+          40,
+          44
+        ],
+        "max_frame": 7600,
+        "min_count": 2
+      },
+      {
+        "unit": "Terran Bunker",
+        "min_count": 1,
+        "max_count": 1,
+        "max_frame": 6000
+      }
+    ],
+    "forbidden_losses": [
+      "Terran Command Center"
+    ]
+  }
+}

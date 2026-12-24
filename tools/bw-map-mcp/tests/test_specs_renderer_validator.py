@@ -37,7 +37,7 @@ def test_all_versioned_specs_compile_deterministically_and_pass_1161_validation(
     run1 = build_scenario_suite(cfg, sync_to_starcraft=True, sync_scenarios_json=True, render_preview=True)
     run2 = build_scenario_suite(cfg, sync_to_starcraft=True, sync_scenarios_json=True, render_preview=True)
 
-    assert run1["count"] == 15
+    assert run1["count"] == 16
     assert run1["starcraft_dir_synced"] is True
 
     for item1, item2 in zip(run1["compiled"], run2["compiled"], strict=True):
@@ -63,7 +63,7 @@ def test_all_versioned_specs_compile_deterministically_and_pass_1161_validation(
 
     merged = json.loads(scenarios_json.read_text(encoding="utf-8"))["scenarios"]
     assert "manual_ladder_test" in merged
-    assert len([k for k, v in merged.items() if v.get("managed_by") == MANAGED_TAG]) == 15
+    assert len([k for k, v in merged.items() if v.get("managed_by") == MANAGED_TAG]) == 16
 
 
 def test_sync_scenario_entry_preserves_extra_keys_and_protects_manual_entries(tmp_path: Path) -> None:
