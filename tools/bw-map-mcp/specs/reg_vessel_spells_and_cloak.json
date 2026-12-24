@@ -1,0 +1,143 @@
+{
+  "scenario_name": "reg_vessel_spells_and_cloak",
+  "map": {
+    "name": "Reg: Spells and cloak",
+    "description": "Science Vessels cast and Wraiths cloak while infantry fights Dragoons and High Templar.",
+    "width": 64,
+    "height": 64,
+    "tileset": "Badlands",
+    "preset": "micro_arena",
+    "preset_params": {
+      "reveal_map": false,
+      "enemy_auto_attack": true,
+      "enemy_attack_delay_seconds": 3,
+      "end_on_elimination": true,
+      "grace_seconds": 2
+    },
+    "players": [
+      {
+        "id": 0,
+        "owner": "human",
+        "race": "terran",
+        "force": 0
+      },
+      {
+        "id": 1,
+        "owner": "computer",
+        "race": "protoss",
+        "force": 1
+      }
+    ],
+    "upgrades": [
+      {
+        "player": 0,
+        "upgrade": "U-238 Shells",
+        "level": 1
+      }
+    ],
+    "techs": [
+      {
+        "player": 0,
+        "tech": "Cloaking Field",
+        "researched": true
+      },
+      {
+        "player": 0,
+        "tech": "EMP Shockwave",
+        "researched": true
+      },
+      {
+        "player": 0,
+        "tech": "Irradiate",
+        "researched": true
+      },
+      {
+        "player": 0,
+        "tech": "Stim Packs",
+        "researched": true
+      }
+    ],
+    "units": [
+      {
+        "unit": "Terran Science Vessel",
+        "owner": 0,
+        "count": 2,
+        "tile_x": 17,
+        "tile_y": 32,
+        "formation": "line",
+        "spacing_px": 64
+      },
+      {
+        "unit": "Terran Wraith",
+        "owner": 0,
+        "count": 4,
+        "tile_x": 16,
+        "tile_y": 28,
+        "formation": "line",
+        "spacing_px": 40
+      },
+      {
+        "unit": "Terran Marine",
+        "owner": 0,
+        "count": 12,
+        "tile_x": 21,
+        "tile_y": 32,
+        "formation": "concave",
+        "spacing_px": 34,
+        "facing_tile_x": 44,
+        "facing_tile_y": 32
+      },
+      {
+        "unit": "Terran Medic",
+        "owner": 0,
+        "count": 2,
+        "tile_x": 18,
+        "tile_y": 34,
+        "formation": "line",
+        "spacing_px": 40
+      },
+      {
+        "unit": "Protoss Dragoon",
+        "owner": 1,
+        "count": 5,
+        "tile_x": 42,
+        "tile_y": 32,
+        "formation": "line",
+        "spacing_px": 48,
+        "facing_tile_x": 20,
+        "facing_tile_y": 32
+      },
+      {
+        "unit": "Protoss High Templar",
+        "owner": 1,
+        "count": 2,
+        "tile_x": 45,
+        "tile_y": 32,
+        "formation": "line",
+        "spacing_px": 44
+      }
+    ]
+  },
+  "scenario": {
+    "description": "Science Vessels cast and Wraiths cloak while infantry fights Dragoons and High Templar.",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Protoss",
+    "enemy_count": 1,
+    "max_frames": 3000,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": true
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "forbidden_anomalies": [
+      "command_spam_spike"
+    ],
+    "expected_win": true
+  }
+}

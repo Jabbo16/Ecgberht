@@ -1,0 +1,138 @@
+{
+  "scenario_name": "reg_bunker_hold_zealots",
+  "map": {
+    "name": "Reg: Bunker against Zealots",
+    "description": "Marines enter a Bunker and SCVs repair it while Zealots attack it.",
+    "width": 64,
+    "height": 64,
+    "tileset": "Badlands",
+    "preset": "base_defense",
+    "preset_params": {
+      "base_tile_x": 16,
+      "base_tile_y": 32,
+      "mineral_side": "west",
+      "enemy_tile_x": 50,
+      "enemy_tile_y": 32,
+      "enemy_auto_attack": true,
+      "enemy_attack_delay_seconds": 8,
+      "end_on_elimination": true,
+      "grace_seconds": 5
+    },
+    "players": [
+      {
+        "id": 0,
+        "owner": "human",
+        "race": "terran",
+        "force": 0
+      },
+      {
+        "id": 1,
+        "owner": "computer",
+        "race": "protoss",
+        "force": 1
+      }
+    ],
+    "starting_resources": [
+      {
+        "player": 0,
+        "minerals": 150,
+        "gas": 0
+      }
+    ],
+    "units": [
+      {
+        "unit": "Terran Command Center",
+        "owner": 0,
+        "tile_x": 16,
+        "tile_y": 32
+      },
+      {
+        "unit": "Terran Supply Depot",
+        "owner": 0,
+        "tile_x": 18,
+        "tile_y": 25
+      },
+      {
+        "unit": "Terran Supply Depot",
+        "owner": 0,
+        "tile_x": 22,
+        "tile_y": 25
+      },
+      {
+        "unit": "Terran Barracks",
+        "owner": 0,
+        "tile_x": 22,
+        "tile_y": 38
+      },
+      {
+        "unit": "Terran Bunker",
+        "owner": 0,
+        "tile_x": 26,
+        "tile_y": 32
+      },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "count": 12,
+        "tile_x": 13,
+        "tile_y": 32,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      {
+        "unit": "Terran Marine",
+        "owner": 0,
+        "count": 5,
+        "tile_x": 23,
+        "tile_y": 30,
+        "formation": "line",
+        "spacing_px": 32,
+        "facing_tile_x": 50,
+        "facing_tile_y": 32
+      },
+      {
+        "unit": "Protoss Zealot",
+        "owner": 1,
+        "count": 5,
+        "tile_x": 50,
+        "tile_y": 32,
+        "formation": "cluster",
+        "spacing_px": 32
+      }
+    ]
+  },
+  "scenario": {
+    "description": "Marines enter a Bunker and SCVs repair it while Zealots attack it.",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Protoss",
+    "enemy_count": 1,
+    "max_frames": 4800,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false,
+        "forceStrat": "FullBio"
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "forbidden_anomalies": [
+      "command_spam_spike"
+    ],
+    "buildings": [
+      {
+        "unit": "Terran Marine",
+        "max_frame": 600,
+        "min_count": 6
+      },
+      {
+        "unit": "Terran SCV",
+        "max_frame": 800,
+        "min_count": 14
+      }
+    ]
+  }
+}

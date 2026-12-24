@@ -1,0 +1,118 @@
+{
+  "scenario_name": "reg_vulture_mines_vs_dragoons",
+  "map": {
+    "name": "Reg: Vulture mines",
+    "description": "Vultures lay Spider Mines and fight with Siege Tanks behind them against Dragoons and Zealots.",
+    "width": 64,
+    "height": 64,
+    "tileset": "Badlands",
+    "preset": "micro_arena",
+    "preset_params": {
+      "reveal_map": false,
+      "enemy_auto_attack": true,
+      "enemy_attack_delay_seconds": 6,
+      "end_on_elimination": true,
+      "grace_seconds": 2
+    },
+    "players": [
+      {
+        "id": 0,
+        "owner": "human",
+        "race": "terran",
+        "force": 0
+      },
+      {
+        "id": 1,
+        "owner": "computer",
+        "race": "protoss",
+        "force": 1
+      }
+    ],
+    "upgrades": [
+      {
+        "player": 0,
+        "upgrade": "Ion Thrusters",
+        "level": 1
+      }
+    ],
+    "techs": [
+      {
+        "player": 0,
+        "tech": "Spider Mines",
+        "researched": true
+      },
+      {
+        "player": 0,
+        "tech": "Tank Siege Mode",
+        "researched": true
+      }
+    ],
+    "units": [
+      {
+        "unit": "Terran Vulture",
+        "owner": 0,
+        "count": 6,
+        "tile_x": 22,
+        "tile_y": 32,
+        "formation": "arc",
+        "spacing_px": 44,
+        "facing_tile_x": 44,
+        "facing_tile_y": 32
+      },
+      {
+        "unit": "Terran Siege Tank (Tank Mode)",
+        "owner": 0,
+        "count": 3,
+        "tile_x": 17,
+        "tile_y": 32,
+        "formation": "line",
+        "spacing_px": 60,
+        "facing_tile_x": 44,
+        "facing_tile_y": 32
+      },
+      {
+        "unit": "Protoss Dragoon",
+        "owner": 1,
+        "count": 4,
+        "tile_x": 42,
+        "tile_y": 32,
+        "formation": "line",
+        "spacing_px": 48,
+        "facing_tile_x": 20,
+        "facing_tile_y": 32
+      },
+      {
+        "unit": "Protoss Zealot",
+        "owner": 1,
+        "count": 3,
+        "tile_x": 40,
+        "tile_y": 32,
+        "formation": "line",
+        "spacing_px": 44,
+        "facing_tile_x": 20,
+        "facing_tile_y": 32
+      }
+    ]
+  },
+  "scenario": {
+    "description": "Vultures lay Spider Mines and fight with Siege Tanks behind them against Dragoons and Zealots.",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Protoss",
+    "enemy_count": 1,
+    "max_frames": 3000,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": true
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "forbidden_anomalies": [
+      "command_spam_spike"
+    ]
+  }
+}

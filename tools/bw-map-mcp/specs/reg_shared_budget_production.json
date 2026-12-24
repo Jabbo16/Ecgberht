@@ -1,0 +1,204 @@
+{
+  "scenario_name": "reg_shared_budget_production",
+  "map": {
+    "name": "Reg: Shared budget",
+    "description": "Seven production buildings, upgrades and add-ons share a small budget: units, research and buildings are paid in the same frame.",
+    "width": 64,
+    "height": 64,
+    "tileset": "Badlands",
+    "terrain": [
+      {
+        "op": "base_resources",
+        "tile_x": 10,
+        "tile_y": 30,
+        "mineral_side": "west",
+        "owner_start_location": 0
+      }
+    ],
+    "players": [
+      {
+        "id": 0,
+        "owner": "human",
+        "race": "terran",
+        "force": 0
+      },
+      {
+        "id": 1,
+        "owner": "computer",
+        "race": "terran",
+        "force": 1
+      }
+    ],
+    "starting_resources": [
+      {
+        "player": 0,
+        "minerals": 500,
+        "gas": 250
+      }
+    ],
+    "units": [
+      {
+        "unit": "Terran Command Center",
+        "owner": 0,
+        "tile_x": 10,
+        "tile_y": 30
+      },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "count": 9,
+        "tile_x": 6,
+        "tile_y": 26,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "count": 9,
+        "tile_x": 6,
+        "tile_y": 36,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      {
+        "unit": "Terran Supply Depot",
+        "owner": 0,
+        "tile_x": 4,
+        "tile_y": 8
+      },
+      {
+        "unit": "Terran Supply Depot",
+        "owner": 0,
+        "tile_x": 8,
+        "tile_y": 8
+      },
+      {
+        "unit": "Terran Supply Depot",
+        "owner": 0,
+        "tile_x": 12,
+        "tile_y": 8
+      },
+      {
+        "unit": "Terran Supply Depot",
+        "owner": 0,
+        "tile_x": 4,
+        "tile_y": 12
+      },
+      {
+        "unit": "Terran Supply Depot",
+        "owner": 0,
+        "tile_x": 8,
+        "tile_y": 12
+      },
+      {
+        "unit": "Terran Supply Depot",
+        "owner": 0,
+        "tile_x": 12,
+        "tile_y": 12
+      },
+      {
+        "unit": "Terran Barracks",
+        "owner": 0,
+        "tile_x": 20,
+        "tile_y": 8
+      },
+      {
+        "unit": "Terran Barracks",
+        "owner": 0,
+        "tile_x": 20,
+        "tile_y": 14
+      },
+      {
+        "unit": "Terran Barracks",
+        "owner": 0,
+        "tile_x": 20,
+        "tile_y": 46
+      },
+      {
+        "unit": "Terran Barracks",
+        "owner": 0,
+        "tile_x": 20,
+        "tile_y": 52
+      },
+      {
+        "unit": "Terran Factory",
+        "owner": 0,
+        "tile_x": 30,
+        "tile_y": 8
+      },
+      {
+        "unit": "Terran Factory",
+        "owner": 0,
+        "tile_x": 30,
+        "tile_y": 14
+      },
+      {
+        "unit": "Terran Starport",
+        "owner": 0,
+        "tile_x": 30,
+        "tile_y": 46
+      },
+      {
+        "unit": "Terran Academy",
+        "owner": 0,
+        "tile_x": 4,
+        "tile_y": 46
+      },
+      {
+        "unit": "Terran Engineering Bay",
+        "owner": 0,
+        "tile_x": 8,
+        "tile_y": 46
+      },
+      {
+        "unit": "Terran Command Center",
+        "owner": 1,
+        "tile_x": 54,
+        "tile_y": 30
+      }
+    ]
+  },
+  "scenario": {
+    "description": "Seven production buildings, upgrades and add-ons share a small budget: units, research and buildings are paid in the same frame.",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Terran",
+    "enemy_count": 1,
+    "max_frames": 4800,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false,
+        "forceStrat": "BioMech"
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "min_duration_frames": 4000,
+    "forbidden_anomalies": [
+      "command_spam_spike"
+    ],
+    "buildings": [
+      {
+        "unit": "Terran Marine",
+        "min_count": 20
+      },
+      {
+        "unit": "Terran Medic",
+        "min_count": 2
+      },
+      {
+        "unit": "Terran Machine Shop",
+        "max_frame": 3200,
+        "min_count": 2
+      },
+      {
+        "unit": "Terran Comsat Station",
+        "max_frame": 2400
+      }
+    ]
+  }
+}
