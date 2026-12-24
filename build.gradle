@@ -56,7 +56,7 @@ tasks {
     task fatJar(type: Jar) {
         archiveBaseName = 'Ecgberht'
         from('src/') {
-            include '*.mp3'
+            include '*.mp3', 'ecgberht/ass/LICENSE'
         }
         manifest {
             attributes 'Main-Class': 'ecgberht.Ecgberht'
