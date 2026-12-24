@@ -331,6 +331,50 @@ public class OpeningExecutorTest {
     }
 
     @Test
+    void siegeExpand_takesTheFirstTankThenTheBaseThenSiegeMode() {
+        OpeningPlan plan = OpeningBook.siegeExpand();
+        OpeningSnapshot s = baseSnap();
+        s.supplyUsed = 44;
+        s.availMinerals = 300;
+        s.availGas = 200;
+        s.completedBarracks = 1;
+        s.completedFactories = 1;
+        s.totalCounts.put(UnitType.Terran_Supply_Depot, 2);
+        s.totalCounts.put(UnitType.Terran_Barracks, 1);
+        s.totalCounts.put(UnitType.Terran_Refinery, 1);
+        s.totalCounts.put(UnitType.Terran_Factory, 1);
+
+        // The Factory makes the Machine Shop and the tank, so SCVs build nothing and training goes on
+        assertEquals(UnitType.None, OpeningExecutor.evaluateNextBuilding(plan, s));
+        assertFalse(OpeningExecutor.shouldPauseTrainingForNextStep(plan, s));
+        assertTrue(OpeningExecutor.isPending(plan, s, UnitType.Terran_Siege_Tank_Tank_Mode));
+
+        s.totalCounts.put(UnitType.Terran_Machine_Shop, 1);
+        assertEquals(UnitType.None, OpeningExecutor.evaluateNextBuilding(plan, s));
+
+        s.totalCounts.put(UnitType.Terran_Siege_Tank_Tank_Mode, 1);
+        assertFalse(OpeningExecutor.isPending(plan, s, UnitType.Terran_Siege_Tank_Tank_Mode));
+        assertTrue(OpeningExecutor.savesForTankAndBase(plan, s));
+        s.naturalThreatened = true;
+        assertFalse(OpeningExecutor.savesForTankAndBase(plan, s));
+        s.naturalThreatened = false;
+        assertEquals(UnitType.Terran_Command_Center, OpeningExecutor.evaluateNextBuilding(plan, s));
+        assertTrue(OpeningExecutor.shouldPauseTrainingForNextStep(plan, s));
+
+        s.totalCounts.put(UnitType.Terran_Command_Center, 2);
+        assertFalse(OpeningExecutor.savesForTankAndBase(plan, s));
+
+        // An attack ends the opening, so nothing waits for the tank any more
+        s.totalCounts.put(UnitType.Terran_Siege_Tank_Tank_Mode, 0);
+        s.underRealAttack = true;
+        assertFalse(OpeningExecutor.isPending(plan, s, UnitType.Terran_Siege_Tank_Tank_Mode));
+        s.underRealAttack = false;
+        s.totalCounts.put(UnitType.Terran_Command_Center, 1);
+        assertTrue(OpeningExecutor.savesForTankAndBase(plan, s));
+        assertFalse(OpeningExecutor.savesForTankAndBase(OpeningBook.oneFacFE(), s));
+    }
+
+    @Test
     void shouldCapMarines_shouldAbortOpening_andIsOpeningComplete() {
         OpeningPlan bio = OpeningBook.oneRaxFE(); // marineCap=0, abortOnRushOrAttack=true
         OpeningPlan mech = OpeningBook.siegeExpand(); // marineCap=4, abortOnRushOrAttack=true

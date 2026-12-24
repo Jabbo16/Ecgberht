@@ -18,6 +18,10 @@ public class ChooseVulture extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
+            if (gameState.isOpeningActive() && ecgberht.Openings.OpeningExecutor.isPending(
+                    gameState.getStrat().getOpeningPlan(), gameState.buildOpeningSnapshot(), UnitType.Terran_Siege_Tank_Tank_Mode)) {
+                return BrainStatus.FAILURE;
+            }
             if (!gameState.tech.Fs.isEmpty() && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Vulture)) {
                 Unit addonFreeIdle = null;
                 Unit anyIdle = null;

@@ -67,10 +67,27 @@ public final class OpeningExecutor {
         if (snap.supplyUsed < next.triggerSupply * 2) {
             return UnitType.None;
         }
+        // Factories make these themselves, and the next buildings wait for them
+        if (!next.building.isBuilding() || next.building.isAddon()) {
+            return UnitType.None;
+        }
         if (!hasPrerequisites(next.building, snap)) {
             return UnitType.None;
         }
         return next.building;
+    }
+
+    /** Whether the opening still has to start this building or unit. */
+    public static boolean isPending(OpeningPlan plan, OpeningSnapshot snap, UnitType type) {
+        if (plan == null || snap == null || snap.underRealAttack || isOpeningComplete(plan, snap)) return false;
+        return plan.steps.stream().anyMatch(s -> s.building == type && snap.countTotal(type) < s.targetCount);
+    }
+
+    /** Openings with a tank step pay for that tank and the next base before any research, unless the base has to wait for enemies. */
+    public static boolean savesForTankAndBase(OpeningPlan plan, OpeningSnapshot snap) {
+        if (plan == null || plan.steps.stream().noneMatch(s -> s.building == UnitType.Terran_Siege_Tank_Tank_Mode)) return false;
+        return isPending(plan, snap, UnitType.Terran_Siege_Tank_Tank_Mode)
+                || !snap.naturalThreatened && isPending(plan, snap, UnitType.Terran_Command_Center);
     }
 
     public static boolean shouldPauseTrainingForNextStep(OpeningPlan plan, OpeningSnapshot snap) {

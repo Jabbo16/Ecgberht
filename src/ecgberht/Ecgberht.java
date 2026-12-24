@@ -489,7 +489,7 @@ public class Ecgberht extends DefaultBWListener {
         ResearchUpgrade rUUrg = new ResearchUpgrade("Research Urgent Upgrade", gs);
         BrainSelector chooseUrgentUp = new BrainSelector("Choose Urgent Upgrade");
         chooseUrgentUp.addSubNode(new BrainSequence("Check SU", new BrainCondition("Want SU", () -> gs.getStrat().techToResearch.contains(TechType.Stim_Packs)), cSU, cRUUrg));
-        chooseUrgentUp.addSubNode(new BrainSequence("Check SM", new BrainCondition("Want SM", () -> gs.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode)), cSM, cRUUrg));
+        chooseUrgentUp.addSubNode(new BrainSequence("Check SM", new BrainCondition("Want SM", () -> gs.macro.wantsSiegeMode(gs)), cSM, cRUUrg));
         chooseUrgentUp.addSubNode(new BrainSequence("Check VM Urgent",
                 new BrainCondition("Want VM Urgent", () -> ChooseSiegeMode.shouldPreferMinesOverSiegeVsProtoss(gs)),
                 cVMUrg, cRUUrg));
@@ -521,7 +521,8 @@ public class Ecgberht extends DefaultBWListener {
         ChooseCharonBoosters cCB = new ChooseCharonBoosters("Choose Charon Boosters", gs);
         ChooseVultureSpeed cVS = new ChooseVultureSpeed("Choose Vulture Speed", gs);
         ResearchUpgrade rU = new ResearchUpgrade("Research Upgrade", gs);
-        BrainCondition allowSecondaryTech = new BrainCondition("Allow Secondary Upgrades", () -> !gs.macro.shouldDelayNonEssentialTech(gs.macro.buildContext(gs)));
+        BrainCondition allowSecondaryTech = new BrainCondition("Allow Secondary Upgrades", 
+                () -> !gs.macro.isSavingForTankAndBase(gs) && !gs.macro.shouldDelayNonEssentialTech(gs.macro.buildContext(gs)));
         BrainSelector ChooseUP = new BrainSelector("Choose Upgrade");
         ChooseUP.addSubNode(new BrainSequence("Try Irr", cI, cRU));
         ChooseUP.addSubNode(new BrainSequence("Try EMP", cEMP, cRU));

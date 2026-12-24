@@ -73,7 +73,7 @@ public class ChooseNothingTrain extends BrainAction {
             // Mech/BioMech builds and no siege: pause 0-gas production if MachineShop is idle, gas is ready/close, and not under defense
             boolean idleShop = gameState.macro.hasIdleMachineShop(gameState);
             boolean siege = ecgberht.Modules.MacroManager.shouldConsiderSiegeModeSaving(
-                    gameState.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode),
+                    gameState.macro.wantsSiegeMode(gameState),
                     Util.getNumberCCs(),
                     idleShop);
             if (ecgberht.Modules.MacroManager.shouldPauseForCriticalTech(

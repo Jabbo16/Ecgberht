@@ -2,6 +2,7 @@ package ecgberht.Modules;
 
 import ecgberht.GameState;
 import ecgberht.IntelligenceAgency;
+import ecgberht.Openings.OpeningExecutor;
 import ecgberht.Squad;
 import ecgberht.Strategy;
 import ecgberht.UnitInfo;
@@ -962,6 +963,15 @@ public class MacroManager {
         return marines >= 3 || !underDefense;
     }
 
+    public boolean wantsSiegeMode(GameState gs) {
+        return gs.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode) && !isSavingForTankAndBase(gs);
+    }
+
+    public boolean isSavingForTankAndBase(GameState gs) {
+        return gs.isOpeningActive()
+                && OpeningExecutor.savesForTankAndBase(gs.getStrat().getOpeningPlan(), gs.buildOpeningSnapshot());
+    }
+
     /**
      * Returns true if we should avoid training a Tank while saving gas for critical tech.
      */
@@ -983,7 +993,7 @@ public class MacroManager {
                 || (gs.tech.UBs.stream().noneMatch(u -> u.getType() == UnitType.Terran_Machine_Shop) && hasFactoryReadyForShop);
         boolean savingSiege = shouldSaveGasForTech(
                 shouldConsiderSiegeModeSaving(
-                        strat.techToResearch.contains(TechType.Tank_Siege_Mode),
+                        wantsSiegeMode(gs),
                         Util.getNumberCCs(),
                         idleShop),
                 gs.getPlayer().hasResearched(TechType.Tank_Siege_Mode),
@@ -1020,7 +1030,7 @@ public class MacroManager {
                 || (gs.tech.UBs.stream().noneMatch(u -> u.getType() == UnitType.Terran_Machine_Shop) && hasFactoryReadyForShop);
         if (shouldSaveGasForTech(
                 shouldConsiderSiegeModeSaving(
-                        strat.techToResearch.contains(TechType.Tank_Siege_Mode),
+                        wantsSiegeMode(gs),
                         Util.getNumberCCs(),
                         idleShop),
                 gs.getPlayer().hasResearched(TechType.Tank_Siege_Mode),

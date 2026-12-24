@@ -52,7 +52,7 @@ public class ChooseMarine extends BrainAction {
                     return BrainStatus.FAILURE;
                 }
                 if (ecgberht.Modules.MacroManager.shouldYieldBioForSiegeMode(
-                        gameState.getStrat().techToResearch.contains(TechType.Tank_Siege_Mode),
+                        gameState.macro.wantsSiegeMode(gameState),
                         gameState.getPlayer().hasResearched(TechType.Tank_Siege_Mode),
                         gameState.getPlayer().isResearching(TechType.Tank_Siege_Mode),
                         gameState.macro.hasIdleMachineShop(gameState),
