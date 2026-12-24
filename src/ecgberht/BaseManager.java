@@ -35,6 +35,8 @@ public class BaseManager {
     }
 
     void onCreate(Unit depot) {
+        // It joins its base when it lands there
+        if (getGs().self.equals(depot.getPlayer()) && getGs().isHomeCommandCenter(depot)) return;
         Base b = Util.getClosestBaseLocation(depot.getPosition());
         if (b == null) return;
         Garrison g = garrisons.get(b);
@@ -49,6 +51,7 @@ public class BaseManager {
         if (b == null) return;
         Garrison g = garrisons.get(b);
         if (g == null) return;
+        if (getGs().self.equals(g.player) && !depot.equals(g.depot)) return;
         g.lastFrameVisible = getGs().frameCount;
         g.player = null;
         g.depot = null;

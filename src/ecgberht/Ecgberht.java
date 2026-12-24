@@ -1018,6 +1018,7 @@ public class Ecgberht extends DefaultBWListener {
 
     /** Starts using a finished Command Center that stands on its base. */
     public static void registerCommandCenter(Unit commandCenter) {
+        gs.baseManager.onCreate(commandCenter);
         Base ccBase = Util.getClosestBaseLocation(commandCenter.getPosition());
         if (ccBase != null) {
             if (!gs.islandBases.isEmpty() && gs.islandBases.contains(ccBase))

@@ -1785,7 +1785,8 @@ public class GameState {
 
     /** Against a Protoss that may attack, the first expansion is built in our main and floats to the natural later. */
     public boolean wantsHomeExpansion() {
-        return canExpandAtHome() && (!fastNexus || isNaturalThreatened());
+        return canExpandAtHome() && (!fastNexus || isNaturalThreatened())
+                && mil.agents.values().stream().noneMatch(ag -> ag instanceof ecgberht.Agents.FloatingCommandCenterAgent);
     }
 
     public TilePosition findHomeExpansion() {
