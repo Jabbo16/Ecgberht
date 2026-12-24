@@ -204,6 +204,10 @@ public class Squad implements Comparable<Squad> {
         return false;
     }
 
+    public boolean isMedicOnly() {
+        return medicOnly;
+    }
+
     public Position getSquadCenter() {
         return center;
     }

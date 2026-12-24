@@ -351,7 +351,9 @@ public class MacroManagerTest {
         ctx.enemyIsRushing = false;
         assertTrue(macro.shouldPauseTrainingForExpand(ctx));
 
-        ctx.myBases = 2; // never freeze army for 3rd+ base
+        ctx.myBases = 2; // never freeze army for 3rd+ base while the current ones have free patches
+        ctx.mineralPatches = 17;
+        ctx.totalWorkers = 20;
         assertFalse(macro.shouldPauseTrainingForExpand(ctx));
 
         ctx.myBases = 1;
@@ -527,6 +529,109 @@ public class MacroManagerTest {
 
         ctx.enemyIsRushing = false;
         ctx.myBases = 2;
+        ctx.mineralPatches = 17;
+        ctx.totalWorkers = 20;
         assertFalse(macro.shouldPauseTrainingForExpand(ctx));
+    }
+
+    /** Two bases with 17 patches, an even army and as many bases as the enemy. */
+    private MacroContext twoBaseCtx(int mineralWorkers) {
+        MacroContext ctx = standardBioCtx();
+        ctx.stratName = "SiegeExpand";
+        ctx.armyForExpand = 4;
+        ctx.myBases = 2;
+        ctx.enemyBases = 2;
+        ctx.mineralPatches = 17;
+        ctx.refineries = 2;
+        ctx.totalWorkers = mineralWorkers + 6;
+        ctx.myArmySize = 20;
+        ctx.myArmySupply = 20;
+        ctx.enemyArmySupply = 20;
+        ctx.underAttack = false;
+        ctx.enemyIsRushing = false;
+        ctx.enemyRace = Race.Protoss;
+        ctx.enemyStrat = IntelligenceAgency.EnemyStrats.Unknown;
+        ctx.posture = MacroPosture.STANDARD_MACRO;
+        return ctx;
+    }
+
+    @Test
+    void nextBase_waitsForFullBasesAndThenSavesForIt() {
+        assertFalse(MacroManager.shouldTakeNextBase(twoBaseCtx(30)));
+
+        MacroContext full = twoBaseCtx(31);
+        assertTrue(MacroManager.shouldTakeNextBase(full));
+        assertTrue(macro.shouldPauseTrainingForExpand(full));
+
+        full.miningWorkers = 10; // SCVs that repair or fight still count
+        assertTrue(MacroManager.shouldTakeNextBase(full));
+
+        MacroContext fourBases = twoBaseCtx(0); // with 75 places, SCV training stops at 65
+        fourBases.myBases = 4;
+        fourBases.mineralPatches = 33;
+        fourBases.refineries = 4;
+        fourBases.totalWorkers = 61;
+        assertFalse(MacroManager.shouldTakeNextBase(fourBases));
+        fourBases.totalWorkers = 62;
+        assertTrue(MacroManager.shouldTakeNextBase(fourBases));
+
+        full.myBases = 1; // the natural has its own rules
+        assertFalse(MacroManager.shouldTakeNextBase(full));
+    }
+
+    @Test
+    void nextBase_isNotTakenWhileDefendingOrWithASmallerArmy() {
+        MacroContext ctx = twoBaseCtx(34);
+        ctx.posture = MacroPosture.EMERGENCY_DEFENSE;
+        assertFalse(MacroManager.shouldTakeNextBase(ctx));
+
+        ctx = twoBaseCtx(34);
+        ctx.simLosing = true;
+        assertFalse(MacroManager.shouldTakeNextBase(ctx));
+
+        ctx = twoBaseCtx(34);
+        ctx.enemyArmySupply = 24;
+        assertFalse(MacroManager.shouldTakeNextBase(ctx));
+
+        ctx = twoBaseCtx(34);
+        ctx.armyForExpand = 21;
+        assertFalse(MacroManager.shouldTakeNextBase(ctx));
+    }
+
+    @Test
+    void nextBase_matchesTheEnemyEarlierUnlessWeCanPressWithABiggerArmy() {
+        MacroContext ctx = twoBaseCtx(26);
+        assertFalse(MacroManager.shouldTakeNextBase(ctx));
+        ctx.enemyBases = 3;
+        assertTrue(MacroManager.shouldTakeNextBase(ctx));
+
+        ctx.myArmySupply = 30; // first press with two bases
+        assertFalse(MacroManager.shouldTakeNextBase(ctx));
+        ctx.totalWorkers = 40; // and expand behind the attack once they are full
+        assertTrue(MacroManager.shouldTakeNextBase(ctx));
+    }
+
+    @Test
+    void nextBase_dependsOnTheEnemyRaceAndStrategy() {
+        MacroContext zerg = twoBaseCtx(26);
+        zerg.enemyRace = Race.Zerg;
+        zerg.enemyBases = 3; // one more than ours is normal for Zerg
+        assertFalse(MacroManager.shouldTakeNextBase(zerg));
+        zerg.enemyBases = 4;
+        assertTrue(MacroManager.shouldTakeNextBase(zerg));
+        zerg.myArmySize = 19;
+        assertFalse(MacroManager.shouldTakeNextBase(zerg));
+
+        MacroContext terran = twoBaseCtx(34);
+        terran.enemyRace = Race.Terran;
+        assertTrue(MacroManager.shouldTakeNextBase(terran));
+        terran.enemyArmySupply = 21;
+        assertFalse(MacroManager.shouldTakeNextBase(terran));
+
+        MacroContext push = twoBaseCtx(34);
+        push.enemyStrat = IntelligenceAgency.EnemyStrats.MechRush;
+        assertFalse(MacroManager.shouldTakeNextBase(push));
+        push.myArmySupply = 22;
+        assertTrue(MacroManager.shouldTakeNextBase(push));
     }
 }

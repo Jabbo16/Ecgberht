@@ -192,8 +192,7 @@ public class ChooseExpand extends BrainAction {
             MacroManager.MacroContext ctx = gameState.macro.buildContext(gameState);
             boolean hasTankOrBunker = !gameState.tech.DBs.isEmpty()
                     || gameState.mil.myArmy.stream().anyMatch(u -> Util.isSiegeTank(u.unitType));
-            boolean simLosing = gameState.sqManager != null
-                    && gameState.sqManager.squads.values().stream().anyMatch(s -> s != null && s.status == ecgberht.Squad.Status.REGROUP);
+            boolean simLosing = ctx.simLosing;
             boolean natThreatened = isNaturalThreatened();
             boolean safeEarlyNat = isSafeToTakeEarlyNatural(
                     strat,
@@ -247,7 +246,9 @@ public class ChooseExpand extends BrainAction {
                             strat, gameState.tech.MBs.size(), gameState.frameCount, gameState.getArmySize())
             );
             if (urgentOnly) {
-                if (isUrgentFastExpand) {
+                boolean ccCancelCooldown = gameState.frameCount - gameState.lastCancelledCCFrame < 24 * 60;
+                if (isUrgentFastExpand
+                        || (MacroManager.shouldTakeNextBase(ctx) && !natThreatened && !ccCancelCooldown)) {
                     gameState.chosenToBuild = UnitType.Terran_Command_Center;
                     return BrainStatus.SUCCESS;
                 }

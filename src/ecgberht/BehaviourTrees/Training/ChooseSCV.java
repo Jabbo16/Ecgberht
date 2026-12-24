@@ -66,7 +66,7 @@ public class ChooseSCV extends BrainAction {
                     && Util.countBuildingAll(UnitType.Terran_Bunker) < 1 && gameState.getCash().first < 150) {
                 return BrainStatus.FAILURE;
             }
-            if (Util.countUnitTypeSelf(UnitType.Terran_SCV) <= 65 && Util.countUnitTypeSelf(UnitType.Terran_SCV) <= gameState.eco.mineralsAssigned.size() * 2 + gameState.eco.refineriesAssigned.size() * 3 + gameState.getStrat().extraSCVs && !gameState.CCs.isEmpty()) {
+            if (Util.countUnitTypeSelf(UnitType.Terran_SCV) <= ecgberht.Modules.MacroManager.MAX_SCVS && Util.countUnitTypeSelf(UnitType.Terran_SCV) <= gameState.eco.mineralsAssigned.size() * 2 + gameState.eco.refineriesAssigned.size() * 3 + gameState.getStrat().extraSCVs && !gameState.CCs.isEmpty()) {
                 for (Map.Entry<Base, Unit> b : gameState.islandCCs.entrySet()) {
                     if (gameState.macro.canFacilityTrainNow(gameState, b.getValue(), UnitType.Terran_SCV) && Util.hasFreePatches(b.getKey())) {
                         gameState.chosenUnit = UnitType.Terran_SCV;

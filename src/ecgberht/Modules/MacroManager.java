@@ -2,6 +2,7 @@ package ecgberht.Modules;
 
 import ecgberht.GameState;
 import ecgberht.IntelligenceAgency;
+import ecgberht.Squad;
 import ecgberht.Strategy;
 import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
@@ -12,6 +13,7 @@ import bwapi.TilePosition;
 import bwapi.Unit;
 import bwapi.UnitType;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -83,9 +85,12 @@ public class MacroManager {
 
         public int myBases = 1;
         public int miningWorkers = 0;
+        public int mineralPatches = 0;
         public int totalWorkers = 0;
         public int refineries = 0;
         public int myArmySize = 0;
+        public int myArmySupply = 0;
+        public boolean simLosing = false;
         public int tankCount = 0;
         public boolean hasSiegeStartedOrDone = false;
         public boolean hasStimStartedOrDone = false;
@@ -189,11 +194,11 @@ public class MacroManager {
      * (1 per small infantry/ling-pair, 2 per Tank/Vulture/Dragoon/Muta/Lurker, etc.).
      */
     public int estimateEnemyArmySize(GameState gs) {
-        int score = 0;
-        for (UnitInfo u : gs.unitStorage.getEnemyUnits().values()) {
-            score += getCombatUnitWeight(u.unitType);
-        }
-        return score;
+        return armySupply(gs.unitStorage.getEnemyUnits().values());
+    }
+
+    private static int armySupply(Collection<UnitInfo> units) {
+        return units.stream().mapToInt(u -> getCombatUnitWeight(u.unitType)).sum();
     }
 
     public static int getCombatUnitWeight(UnitType type) {
@@ -280,9 +285,12 @@ public class MacroManager {
 
         ctx.myBases = Math.max(1, Util.getNumberCCs());
         ctx.miningWorkers = getMiningWorkerCount(gs);
+        ctx.mineralPatches = gs.eco.mineralsAssigned.size();
         ctx.totalWorkers = Util.countUnitTypeSelf(UnitType.Terran_SCV);
         ctx.refineries = gs.eco.refineriesAssigned.size();
         ctx.myArmySize = gs.getArmySize();
+        ctx.myArmySupply = armySupply(gs.unitStorage.getAllyUnits().values());
+        ctx.simLosing = gs.sqManager.squads.values().stream().anyMatch(s -> s != null && !s.isMedicOnly() && s.status == Squad.Status.REGROUP);
         ctx.tankCount = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
         ctx.hasSiegeStartedOrDone = gs.getPlayer().hasResearched(TechType.Tank_Siege_Mode)
                 || gs.getPlayer().isResearching(TechType.Tank_Siege_Mode);
@@ -384,9 +392,6 @@ public class MacroManager {
             return MacroPosture.EMERGENCY_DEFENSE;
         }
 
-        boolean aggressiveEnemyStrat = ctx.enemyStrat == IntelligenceAgency.EnemyStrats.BioPush
-                || ctx.enemyStrat == IntelligenceAgency.EnemyStrats.MechRush
-                || ctx.enemyStrat == IntelligenceAgency.EnemyStrats.MutaliskRush;
         int myProd = ctx.completedBarracks + ctx.completedFactories + ctx.completedStarports;
         boolean enemyOutproducingOneBase = ctx.enemyBases <= 1
                 && ctx.enemyProductionBuildings > Math.max(1, myProd)
@@ -395,7 +400,7 @@ public class MacroManager {
                 && ctx.myArmySize < ctx.armyForAttack
                 && ctx.enemyArmySupply >= ctx.myArmySize * 0.9;
 
-        if (aggressiveEnemyStrat || enemyOutproducingOneBase || enemyArmyPressure) {
+        if (isAggressive(ctx.enemyStrat) || enemyOutproducingOneBase || enemyArmyPressure) {
             return MacroPosture.ARMY_FIRST;
         }
 
@@ -648,16 +653,53 @@ public class MacroManager {
         return baseArmyForExpand;
     }
 
+    private static boolean isAggressive(IntelligenceAgency.EnemyStrats strat) {
+        return strat == IntelligenceAgency.EnemyStrats.BioPush
+                || strat == IntelligenceAgency.EnemyStrats.MechRush
+                || strat == IntelligenceAgency.EnemyStrats.MutaliskRush;
+    }
+
+    public static final int MAX_SCVS = 65;
+    /** Free places for SCVs, at 2 per patch and 3 per Refinery, that full bases may still have. */
+    private static final int FULL_BASES_FREE_SLOTS = 3;
+    private static final double PRESSING_ARMY_RATIO = 1.5;
+    /** Zerg armies are faster than ours, so a third base needs an army that can cover it. */
+    private static final int MIN_ARMY_AGAINST_ZERG = 20;
+
+    /** Share of the enemy army that ours needs before taking a base. */
+    private static double armyRatioForNextBase(MacroContext ctx) {
+        if (isAggressive(ctx.enemyStrat)) return 1.1;
+        return ctx.enemyRace == Race.Terran ? 1.0 : 0.85;
+    }
+
+    /**
+     * Takes the third and later bases when ours are full of SCVs, or half way there when the enemy has more bases.
+     * Never while defending, losing a fight or behind in army.
+     * With a much bigger army, pressing the enemy comes before matching their bases.
+     */
+    public static boolean shouldTakeNextBase(MacroContext ctx) {
+        if (ctx.myBases < 2 || ctx.simLosing || ctx.posture == MacroPosture.EMERGENCY_DEFENSE) return false;
+        boolean zerg = ctx.enemyRace == Race.Zerg;
+        int minArmy = zerg ? Math.max(ctx.armyForExpand, MIN_ARMY_AGAINST_ZERG) : ctx.armyForExpand;
+        if (ctx.myArmySize < minArmy || ctx.myArmySupply < ctx.enemyArmySupply * armyRatioForNextBase(ctx)) return false;
+        int usualExtraBases = zerg ? 1 : 0;
+        boolean matchEnemy = ctx.enemyBases > ctx.myBases + usualExtraBases
+                && ctx.myArmySupply < ctx.enemyArmySupply * PRESSING_ARMY_RATIO;
+        // All SCVs count, so the ones that build, repair or fight for a while do not stop the saving
+        int freeSlots = Math.min(ctx.mineralPatches * 2 + ctx.refineries * 3, MAX_SCVS) - ctx.totalWorkers;
+        return freeSlots <= (matchEnemy ? ctx.mineralPatches / 2 : FULL_BASES_FREE_SLOTS);
+    }
+
     /**
      * Only pause unit training to bank 400m for intentional 1-base Fast Expansions when safe,
      * OR when stuck on 1 base past 06:00 with a healthy army so continuous Marine production
-     * cannot trap us on 1 base forever.
+     * cannot trap us on 1 base forever, OR when it is time for the next base.
      */
     public boolean shouldPauseTrainingForExpand(MacroContext ctx) {
         if (ctx.islandExpand && !ctx.underAttack && ctx.availMinerals >= 200) {
             return true;
         }
-        if (ctx.myBases != 1) return false;
+        if (ctx.myBases != 1) return shouldTakeNextBase(ctx);
         if (ctx.underAttack || ctx.enemyIsRushing) return false;
         if ("14CC".equals(ctx.stratName)
                 || ctx.stratName.contains("GreedyFE")
