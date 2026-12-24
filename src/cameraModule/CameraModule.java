@@ -159,7 +159,7 @@ public class CameraModule {
         int mostUnitsNearby = 0;
         for (Unit unit1 : game.getAllUnits()) {
             if (!unit1.exists() || unit1.getType().isNeutral() || !isArmyUnit(unit1)) continue;
-            int nrUnitsNearby = 0;
+            int nrUnitsNearby = 1; // The unit itself
             for (Unit unit2 : unit1.getUnitsInRadius(radius)) {
                 if (!unit2.exists() || unit2.getType().isNeutral() || !isArmyUnit(unit2)) continue;
                 nrUnitsNearby++;
