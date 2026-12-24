@@ -66,6 +66,32 @@ public class VultureTacticsTest {
     }
 
     @Test
+    void scoutsWatchTheEnemyAndTheRestOnlyRaidsAsAPack() {
+        VultureDecisionContext watcher = new VultureDecisionContext();
+        watcher.isDesignatedScout = true;
+        watcher.hasViableRaidPath = true;
+        assertEquals(VultureAction.WATCH_POST, VultureTactics.decideAction(watcher));
+        watcher.hasProactiveMineTarget = true;
+        assertEquals(VultureAction.LAY_MAP_MINE, VultureTactics.decideAction(watcher));
+
+        VultureDecisionContext second = new VultureDecisionContext();
+        second.isSecondaryScout = true;
+        assertEquals(VultureAction.MAP_CONTROL_SCOUT, VultureTactics.decideAction(second));
+
+        VultureDecisionContext raider = new VultureDecisionContext();
+        raider.hasViableRaidPath = true;
+        raider.waitsForPack = true;
+        assertEquals(VultureAction.RALLY_RAID_PACK, VultureTactics.decideAction(raider));
+        raider.waitsForPack = false;
+        assertEquals(VultureAction.RAID_SAFE_PATH, VultureTactics.decideAction(raider));
+
+        java.util.List<int[]> path = new java.util.ArrayList<>();
+        for (int x = 0; x < 40; x++) path.add(new int[]{x, 0});
+        assertEquals(19, VultureTactics.watchTileIndex(path, t -> t[0] < 12));
+        assertEquals(39, VultureTactics.watchTileIndex(path, t -> true));
+    }
+
+    @Test
     void walledEnemyBase_switchesToMapControlAndMineLayingInsteadOfSuiciding() {
         VultureDecisionContext ctx = new VultureDecisionContext();
         ctx.hp = 80;

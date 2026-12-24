@@ -4,7 +4,9 @@ import bwapi.UnitType;
 
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * Pure, unit-testable tactical decision engine for Vulture raiding & map-control agents.
@@ -89,7 +91,8 @@ public class VultureTactics {
         RALLY_RAID_PACK,
         SUPPORT_SQUAD,
         LAY_MAP_MINE,
-        MAP_CONTROL_SCOUT
+        MAP_CONTROL_SCOUT,
+        WATCH_POST
     }
 
     public static final int SCOUT_REVISIT_UNMINED_FRAMES = 24 * 75; // 75s before re-scouting an unmined expansion
@@ -104,6 +107,7 @@ public class VultureTactics {
         public boolean speedResearched = false;
         public int nearbyAlliedVultures = 1;
         public int totalActiveVultures = 1;
+        public boolean waitsForPack = false;
         public boolean inOurBases = false;
         public boolean shouldGroupForRaid = false;
         public boolean hasProactiveMineTarget = false;
@@ -290,8 +294,11 @@ public class VultureTactics {
             return VultureAction.ATTACK_TARGET;
         }
 
-        // 3. No immediate combat: at most 1-2 designated scouts patrol stale expansions & plant 1 mine per base
-        if (ctx.isDesignatedScout || ctx.isSecondaryScout) {
+        // 3. No immediate combat: one scout watches the exit of the enemy, the other one looks for a third base
+        if (ctx.isDesignatedScout) {
+            return ctx.hasProactiveMineTarget ? VultureAction.LAY_MAP_MINE : VultureAction.WATCH_POST;
+        }
+        if (ctx.isSecondaryScout) {
             if (ctx.hasProactiveMineTarget) {
                 return VultureAction.LAY_MAP_MINE;
             }
@@ -311,7 +318,7 @@ public class VultureTactics {
         }
 
         // 6. Raid best unprotected enemy mineral line along safe ThreatMap path if viable
-        if (ctx.hasViableRaidPath) {
+        if (ctx.hasViableRaidPath && !ctx.waitsForPack) {
             return VultureAction.RAID_SAFE_PATH;
         }
 
@@ -322,7 +329,17 @@ public class VultureTactics {
 
         // 8. Support active combat squads when raid paths are walled, or stage/scout as before
         if (ctx.hasActiveSquadToSupport) return VultureAction.SUPPORT_SQUAD;
-        return ctx.totalActiveVultures >= 3 ? VultureAction.RALLY_RAID_PACK : VultureAction.MAP_CONTROL_SCOUT;
+        return ctx.totalActiveVultures >= 3 || ctx.waitsForPack ? VultureAction.RALLY_RAID_PACK : VultureAction.MAP_CONTROL_SCOUT;
+    }
+
+    /** Our sight is 8 tiles, and a Dragoon with the range upgrade reaches 6. */
+    private static final int WATCH_TILES_FROM_EXIT = 7;
+
+    /** @return index of the tile where a Vulture sees the enemy leave its natural, on the path from there to us */
+    public static int watchTileIndex(List<int[]> path, Predicate<int[]> insideNatural) {
+        int exit = 0;
+        while (exit < path.size() && insideNatural.test(path.get(exit))) exit++;
+        return Math.min(path.size() - 1, exit + WATCH_TILES_FROM_EXIT);
     }
 
     /**

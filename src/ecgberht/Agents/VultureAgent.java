@@ -2,6 +2,7 @@ package ecgberht.Agents;
 
 import bwem.Base;
 import ecgberht.BaseManager;
+import ecgberht.IntelligenceAgency;
 import ecgberht.Simulation.SimInfo;
 import ecgberht.Squad;
 import ecgberht.UnitInfo;
@@ -35,6 +36,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     public Unit unit;
     public static VultureAgent designatedScout = null;
     public static VultureAgent secondaryScout = null;
+    private static Base watchedNatural = null;
+    private static Position exitWatchPost = null;
     public DropShipAgent assignedDropShip = null;
 
     private int mines = 3;
@@ -54,6 +57,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private int repairRetryBlockUntilFrame = -1000;
     private int stuckAttempts = 0;
     private boolean atRallyAnchor = false;
+    private boolean atWatchPost = false;
     private ThreatMap.SafePathResult cachedPath = null;
     private Position cachedGoal = null;
     private double cachedPathPeakStatic = 0.0;
@@ -551,19 +555,20 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             int scoutBases = getGs().baseManager != null ? getGs().baseManager.getScoutingBasesSorted().size() : 0;
             boolean skipBaseScout = ecgberht.Util.ScenarioDetector.shouldSkipBaseScouting(
                     getGs().testScenarioMode, scoutBases, getGs().scoutSLs.size());
-            if (!skipBaseScout && getGs().getArmySize() > 5
-                    && (designatedScout == null || !designatedScout.unit.exists() || !getGs().mil.agents.containsValue(designatedScout))) {
+            boolean vultureRush = getGs().getStrat().name.equals("VultureRush");
+            if (!skipBaseScout && (!vultureRush || getGs().getArmySize() > 5) && !isScouting(designatedScout)) {
                 designatedScout = this;
             }
-            // Allow at most a 2nd expansion scout/miner only when we have >=4 active Vultures
-            if (!skipBaseScout && totalActiveVultures >= 4 && this != designatedScout
-                    && (secondaryScout == null || !secondaryScout.unit.exists()
-                            || !getGs().mil.agents.containsValue(secondaryScout)
-                            || secondaryScout == designatedScout)) {
+            // Looking for a third base is only worth it when the enemy has a second one
+            boolean needsSecondScout = totalActiveVultures >= 4 || (totalActiveVultures >= 2
+                    && IntelligenceAgency.getNumEnemyBases(getGs().getGame().enemy()) >= 2);
+            if (!skipBaseScout && needsSecondScout && this != designatedScout
+                    && (!isScouting(secondaryScout) || secondaryScout == designatedScout)) {
                 secondaryScout = this;
-            } else if (totalActiveVultures < 4 && secondaryScout == this) {
+            } else if (!needsSecondScout && secondaryScout == this) {
                 secondaryScout = null;
             }
+            int raiders = totalActiveVultures - (isScouting(designatedScout) ? 1 : 0) - (isScouting(secondaryScout) ? 1 : 0);
 
             actualFrame = getGs().frameCount;
             frameLastOrder = unit.getLastCommandFrame();
@@ -632,7 +637,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             }
 
             boolean speedResearched = getGs().getPlayer().getUpgradeLevel(UpgradeType.Ion_Thrusters) > 0;
-            int nearbyAlliedVultures = countNearbyAlliedVultures(myPos, 320);
+            int nearbyAlliedVultures = countNearbyAlliedVultures(myPos, 320, false);
 
             // Gather nearby ground enemies (distance-filtered SimInfo + visible unitStorage within 380px)
             Set<UnitInfo> nearbyEnemies = new HashSet<>();
@@ -745,16 +750,21 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                         cachedPath.reachable, pathTotalThreat, pathPeakStatic, nearbyAlliedVultures, speedResearched);
                 hasPackViableRaidPath = VultureTactics.isRaidPathViable(
                         cachedPath.reachable, pathTotalThreat, pathPeakStatic,
-                        Math.max(3, totalActiveVultures), speedResearched);
+                        Math.max(3, raiders), speedResearched);
             }
             Position proactiveMinePos = (nearbyEnemies.isEmpty() && !inDropRaidMode)
-                    ? findProactiveMinePosition(threatMap, this == designatedScout || this == secondaryScout)
+                    ? findProactiveMinePosition(threatMap, this == secondaryScout)
                     : null;
+            // The watcher mines only what it can see from its post
+            if (proactiveMinePos != null && this == designatedScout) {
+                Position post = getWatchPost(threatMap);
+                if (post != null && post.getApproxDistance(proactiveMinePos) > type.sightRange()) proactiveMinePos = null;
+            }
             double distToRaidGoal = raidGoal != null ? myPos.getApproxDistance(raidGoal) : Double.MAX_VALUE;
-            int nearbyWideAlliedVultures = countNearbyAlliedVultures(myPos, 512.0);
+            int nearbyWideAlliedVultures = countNearbyAlliedVultures(myPos, 512.0, true);
             boolean shouldGroupForRaid = !inDropRaidMode && this != designatedScout && this != secondaryScout
                     && VultureTactics.shouldRallyBeforeRaidWithHysteresis(
-                            totalActiveVultures, nearbyAlliedVultures, nearbyWideAlliedVultures,
+                            raiders, countNearbyAlliedVultures(myPos, 320, true), nearbyWideAlliedVultures,
                             hasPackViableRaidPath, distToRaidGoal, rallyingForRaidPack);
             rallyingForRaidPack = shouldGroupForRaid;
 
@@ -811,11 +821,13 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             ctx.hp = unit.getHitPoints();
             ctx.retreatingForRepair = retreatingForRepair;
             ctx.allowRepairRetreat = canRepairAtHome && actualFrame >= repairRetryBlockUntilFrame;
-            ctx.isDesignatedScout = (this == designatedScout);
-            ctx.isSecondaryScout = (this == secondaryScout);
+            boolean neededAtHome = getGs().mil.defense && Util.isInOurBases(unitInfo);
+            ctx.isDesignatedScout = this == designatedScout && !neededAtHome;
+            ctx.isSecondaryScout = this == secondaryScout && !neededAtHome;
             ctx.speedResearched = speedResearched;
             ctx.nearbyAlliedVultures = nearbyAlliedVultures;
-            ctx.totalActiveVultures = totalActiveVultures;
+            ctx.totalActiveVultures = raiders;
+            ctx.waitsForPack = !skipBaseScout && raiders < 3 && !inDropRaidMode && !vultureRush;
             ctx.shouldGroupForRaid = shouldGroupForRaid;
             ctx.hasProactiveMineTarget = proactiveMinePos != null;
             ctx.inOurBases = Util.isInOurBases(unitInfo);
@@ -860,6 +872,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 evadeHoldUntilFrame = actualFrame + 18;
             } else if ((action == VultureTactics.VultureAction.RAID_SAFE_PATH
                     || action == VultureTactics.VultureAction.MAP_CONTROL_SCOUT
+                    || action == VultureTactics.VultureAction.WATCH_POST
                     || action == VultureTactics.VultureAction.RALLY_RAID_PACK
                     || action == VultureTactics.VultureAction.SUPPORT_SQUAD
                     || action == VultureTactics.VultureAction.LAY_MAP_MINE)
@@ -891,6 +904,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             // Track movement progress and unstick Vultures wedged against terrain/buildings
             boolean attemptingMove = (action == VultureTactics.VultureAction.RAID_SAFE_PATH
                     || (action == VultureTactics.VultureAction.RALLY_RAID_PACK && !atRallyAnchor)
+                    || (action == VultureTactics.VultureAction.WATCH_POST && !atWatchPost)
                     || action == VultureTactics.VultureAction.SUPPORT_SQUAD
                     || action == VultureTactics.VultureAction.LAY_MAP_MINE
                     || action == VultureTactics.VultureAction.MAP_CONTROL_SCOUT
@@ -1056,7 +1070,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     retreatingForRepair = false;
                     status = Status.ATTACK;
                     attackUnit = null;
-                    rallyForRaidPack(threatMap, raidGoal);
+                    rallyForRaidPack(threatMap, raidGoal, raiders >= 3);
                     break;
 
                 case SUPPORT_SQUAD:
@@ -1100,6 +1114,16 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     }
                     break;
 
+                case WATCH_POST:
+                    retreatingForRepair = false;
+                    status = Status.SCOUT;
+                    attackUnit = null;
+                    Position post = getWatchPost(threatMap);
+                    atWatchPost = post != null && myPos.getApproxDistance(post) <= 64;
+                    if (post == null) scoutAndMineBases(threatMap);
+                    else if (!atWatchPost) moveWithSafeScoutPath(threatMap, post);
+                    break;
+
                 case MAP_CONTROL_SCOUT:
                     retreatingForRepair = false;
                     status = Status.SCOUT;
@@ -1115,9 +1139,10 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         return false;
     }
 
-    private int countNearbyAlliedVultures(Position pos, double radius) {
+    private int countNearbyAlliedVultures(Position pos, double radius, boolean raidersOnly) {
         int count = 0;
         for (Agent ag : getGs().mil.agents.values()) {
+            if (raidersOnly && (ag == designatedScout || ag == secondaryScout)) continue;
             if (ag instanceof VultureAgent && ag.myUnit != null && ag.myUnit.exists()) {
                 if (ag.myUnit.getPosition().getApproxDistance(pos) <= radius) {
                     count++;
@@ -1561,7 +1586,39 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         return Math.max(1, count);
     }
 
-    private void rallyForRaidPack(ThreatMap threatMap, Position raidGoal) {
+    private static boolean isScouting(VultureAgent scout) {
+        return scout != null && scout.unit.exists() && scout.assignedDropShip == null && scout.unit.getTransport() == null
+                && getGs().mil.agents.containsValue(scout);
+    }
+
+    /** The enemy natural while it is free, and then the road that leaves it. */
+    private static Position getWatchPost(ThreatMap threatMap) {
+        Base natural = getGs().enemyNaturalBase;
+        if (natural == null || threatMap == null) return null;
+        if (IntelligenceAgency.getNumEnemyBases(getGs().getGame().enemy()) < 2) {
+            return isRallyPointSafe(threatMap, natural.getCenter()) ? natural.getCenter() : null;
+        }
+        if (!natural.equals(watchedNatural)) {
+            TilePosition from = threatMap.toTile(natural.getCenter());
+            TilePosition to = getGs().getPlayer().getStartLocation();
+            ThreatMap.SafePathResult path = threatMap.findSafePath(from.getX(), from.getY(), to.getX(), to.getY(), false, false, 0.0);
+            if (path == null) return null;
+            watchedNatural = natural;
+            exitWatchPost = null;
+            if (!path.reachable || path.tiles.isEmpty()) return null;
+            int[] tile = path.tiles.get(VultureTactics.watchTileIndex(path.tiles,
+                    t -> natural.getArea().equals(getGs().bwem.getMap().getArea(new TilePosition(t[0], t[1])))));
+            exitWatchPost = new TilePosition(tile[0], tile[1]).toPosition();
+        }
+        return isRallyPointSafe(threatMap, exitWatchPost) ? exitWatchPost : null;
+    }
+
+    private static boolean isRallyPointSafe(ThreatMap threatMap, Position pos) {
+        return pos != null && (threatMap == null || VultureTactics.isRallyPointSafe(
+                threatMap.getGroundThreatAtPos(pos), threatMap.getStaticGroundThreatAtPos(pos)));
+    }
+
+    private void rallyForRaidPack(ThreatMap threatMap, Position raidGoal, boolean packComplete) {
         Position myPos = unit.getPosition();
         // Pick the non-scout Vulture closest to the raid goal (or map center) as the pack rally anchor
         Position anchorGoal = raidGoal != null ? raidGoal : getGs().mapCenter;
@@ -1583,13 +1640,14 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         if (packLeader != null && packLeader != this) {
             rallyPos = packLeader.unit.getPosition();
         } else {
-            // Pack leader stages safely near map center / defensive front while pack arrives
-            Position center = getGs().mapCenter;
-            if (center != null && (threatMap == null
-                    || VultureTactics.isRallyPointSafe(
-                            threatMap.getGroundThreatAtPos(center),
-                            threatMap.getStaticGroundThreatAtPos(center)))) {
-                rallyPos = center;
+            // The pack waits in front of the enemy, who has to pay for an army before it can leave
+            Position stage = null;
+            if (packComplete) {
+                stage = getWatchPost(threatMap);
+                if (!isRallyPointSafe(threatMap, stage)) stage = getGs().mapCenter;
+            }
+            if (isRallyPointSafe(threatMap, stage)) {
+                rallyPos = stage;
             } else {
                 rallyPos = getHomeRepairPosition();
             }
@@ -1625,9 +1683,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             return;
         }
 
-        // Secondary scout takes the 2nd stalest expansion so 2 scouts don't pile onto the same base
-        int idx = (this == secondaryScout && bases.size() > 1) ? 1 : 0;
-        BaseManager.Garrison targetGarrison = bases.get(idx);
+        BaseManager.Garrison targetGarrison = bases.get(0);
         // Mine the middle of the depot site, so the enemy can only build farther from the minerals
         Position targetPos = targetGarrison.base.getCenter();
 
@@ -1662,11 +1718,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         }
         if (!wantsMineHere && getGs().getGame().isVisible(targetGarrison.tile)) {
             targetGarrison.lastFrameVisible = getGs().frameCount;
-            if (bases.size() > idx + 1) {
-                targetGarrison = bases.get(idx + 1);
-                targetPos = targetGarrison.tile.toPosition();
-            } else if (bases.size() > 1) {
-                targetGarrison = bases.get(0);
+            if (bases.size() > 1) {
+                targetGarrison = bases.get(1);
                 targetPos = targetGarrison.tile.toPosition();
             } else {
                 return;
