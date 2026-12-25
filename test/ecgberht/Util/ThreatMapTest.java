@@ -9,6 +9,19 @@ import static org.junit.jupiter.api.Assertions.*;
 public class ThreatMapTest {
 
     @Test
+    void pathGoesAroundTilesToAvoid() {
+        ThreatMap tm = new ThreatMap(30, 30);
+        for (int x = 0; x < 30; x++) for (int y = 0; y < 30; y++) tm.setWalkable(x, y, true);
+        boolean[][] avoid = new boolean[30][30];
+        for (int y = 5; y < 25; y++) avoid[15][y] = true;
+
+        ThreatMap.SafePathResult path = tm.findSafePath(10, 14, 20, 14, false, false, 5.0, false, avoid);
+
+        assertTrue(path.reachable);
+        assertTrue(path.tiles.stream().noneMatch(t -> avoid[t[0]][t[1]]));
+    }
+
+    @Test
     void airAStar_routesAroundAntiAirTurretWallToMineralLine() {
         ThreatMap tm = new ThreatMap(30, 30);
         // Place a line of Missile Turrets across the middle at y = 15, x = 8..22

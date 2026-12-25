@@ -20,6 +20,7 @@ public abstract class Agent {
     int actualFrame = 0;
     static final int PATH_RECALC_FRAMES = 24;
     ThreatMap.SafePathResult cachedScoutPath = null;
+    boolean[][] avoidTiles = null;
     private Position cachedScoutGoal = null;
     private int lastScoutPathFrame = -100;
 
@@ -45,25 +46,27 @@ public abstract class Agent {
 
     void moveWithSafeScoutPath(ThreatMap threatMap, Position targetPos) {
         if (targetPos == null) return;
+        UtilMicro.move(myUnit, safeScoutWaypoint(threatMap, targetPos));
+    }
+
+    Position safeScoutWaypoint(ThreatMap threatMap, Position targetPos) {
         if (threatMap != null) {
             boolean scoutGoalChanged = cachedScoutGoal == null || cachedScoutGoal.getApproxDistance(targetPos) > 160;
             if (cachedScoutPath == null || scoutGoalChanged || getGs().frameCount - lastScoutPathFrame >= PATH_RECALC_FRAMES) {
                 TilePosition s = threatMap.toTile(myUnit.getPosition());
                 TilePosition g = threatMap.toTile(targetPos);
-                ThreatMap.SafePathResult path = threatMap.findSafePath(s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0);
+                ThreatMap.SafePathResult path = threatMap.findSafePath(
+                        s.getX(), s.getY(), g.getX(), g.getY(), false, false, 5.0, false, avoidTiles);
                 if (ThreatMap.shouldReplacePath(path, scoutGoalChanged, getGs().frameCount - lastScoutPathFrame)) {
                     cachedScoutPath = path;
                     cachedScoutGoal = targetPos;
                     lastScoutPathFrame = getGs().frameCount;
                 }
             }
-            Position wp = cachedScoutPath != null ? cachedScoutPath.getLookaheadWaypoint(myUnit.getPosition(), 6) : null;
-            if (wp != null && wp.getApproxDistance(myUnit.getPosition()) > 48) {
-                UtilMicro.move(myUnit, wp);
-                return;
-            }
+            Position wp = cachedScoutPath != null ? cachedScoutPath.getLookaheadWaypoint(myUnit.getPosition(), avoidTiles != null ? 3 : 6) : null;
+            if (wp != null && wp.getApproxDistance(myUnit.getPosition()) > 48) return wp;
         }
         Position wp = UtilMicro.resolveGroundWaypoint(myUnit.getPosition(), targetPos);
-        UtilMicro.move(myUnit, wp != null ? wp : targetPos);
+        return wp != null ? wp : targetPos;
     }
 }

@@ -29,6 +29,7 @@ public class ThreatMap {
     private static final int MOBILE_MEMORY_FRAMES = 24 * 12; // 12 seconds
     private static final int MAX_ASTAR_EXPANSIONS = 3500;
     private static final int MAX_ASTAR_EDGE_AIR_EXPANSIONS = 8000;
+    private static final double AVOID_TILE_COST = 20.0;
     public static final int MAX_ASTAR_CALLS_PER_FRAME = 10;
     static final int MAX_OLD_PATH_FRAMES = 48;
     public static final int PREDICTIVE_FLYER_FRAMES = 16; // ~0.67s lookahead for flyers with inertia
@@ -530,6 +531,18 @@ public class ThreatMap {
             boolean safelyCloaked,
             double threatWeight,
             boolean preferMapEdges) {
+        return findSafePath(startTx, startTy, goalTx, goalTy, flying, safelyCloaked, threatWeight, preferMapEdges, null);
+    }
+
+    /** {@code avoid} marks tiles that the path only crosses when the way around is much longer. */
+    public SafePathResult findSafePath(
+            int startTx, int startTy,
+            int goalTx, int goalTy,
+            boolean flying,
+            boolean safelyCloaked,
+            double threatWeight,
+            boolean preferMapEdges,
+            boolean[][] avoid) {
         startTx = clamp(startTx, 0, width - 1);
         startTy = clamp(startTy, 0, height - 1);
         goalTx = clamp(goalTx, 0, width - 1);
@@ -626,6 +639,7 @@ public class ThreatMap {
                     }
                 }
                 double step = STEP_COST[d] + tileThreat * threatWeight + edgeBias;
+                if (avoid != null && avoid[nx][ny]) step += AVOID_TILE_COST;
                 double tentativeG = curG + step;
                 if (tentativeG < gScore[nIdx]) {
                     gScore[nIdx] = tentativeG;

@@ -64,13 +64,12 @@ public class ScoutBunkerTurretRaidTest {
     @Test
     void workerScout_retreatsForSurvivalBlocks12HatchAndRepokesSafely() {
         // Survival checks
-        assertFalse(WorkerScoutAgent.shouldRetreatFromMain(55, false, false, false, false, false));
-        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(28, false, false, false, false, false));
-        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(60, true, false, false, false, false));
-        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(60, false, true, false, false, false));
-        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(60, false, false, true, false, false));
-        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(35, false, false, false, true, false));
-        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(60, false, false, false, false, true));
+        assertFalse(WorkerScoutAgent.shouldRetreatFromMain(55, false, false, 0, 0, false, false));
+        assertFalse(WorkerScoutAgent.shouldRetreatFromMain(28, false, false, 0, 0, false, false));
+        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(28, false, false, 1, 0, false, false));
+        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(60, false, true, 0, 0, false, false));
+        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(60, false, false, 0, 0, true, false));
+        assertTrue(WorkerScoutAgent.shouldRetreatFromMain(35, false, false, 0, 0, false, true));
 
         // 12-Hatch zero-mineral natural body-block
         assertTrue(WorkerScoutAgent.shouldBlockEnemyNatural(Race.Zerg, 24 * 90, 1, false, false, 0, 60, false));
@@ -97,10 +96,9 @@ public class ScoutBunkerTurretRaidTest {
                 "Do not chase Drone far away from the natural");
 
         // Safe re-poke and escape vector
-        assertFalse(WorkerScoutAgent.shouldRepokeMain(24 * 10, 50, false, 24 * 180));
-        assertTrue(WorkerScoutAgent.shouldRepokeMain(24 * 22, 50, false, 24 * 180));
-        assertFalse(WorkerScoutAgent.shouldRepokeMain(24 * 30, 50, true, 24 * 180));
-        assertFalse(WorkerScoutAgent.shouldRepokeMain(24 * 30, 25, false, 24 * 180));
+        assertFalse(WorkerScoutAgent.shouldRepokeMain(24 * 10, false, 24 * 180));
+        assertTrue(WorkerScoutAgent.shouldRepokeMain(24 * 22, false, 24 * 180));
+        assertFalse(WorkerScoutAgent.shouldRepokeMain(24 * 30, true, 24 * 180));
 
         // Passive mining workers close to scout are NOT hostile (stops premature Venator retreat)
         assertFalse(WorkerScoutAgent.isEnemyWorkerHostileToScout(false, false, false, 48.0));
@@ -110,11 +108,11 @@ public class ScoutBunkerTurretRaidTest {
         assertFalse(WorkerScoutAgent.isEnemyWorkerHostileToScout(false, false, true, 96.0));
 
         // Hold-outside natural peek respects escape-commit lock and 320px threat clearance (stops MicRobot ping-pong)
-        assertFalse(WorkerScoutAgent.shouldPeekNaturalFromOutside(true, 1, 24 * 20, 50, false, 240.0, 3100, 3000),
+        assertFalse(WorkerScoutAgent.shouldPeekNaturalFromOutside(1, 24 * 20, 50, false, 240.0, 3100, 3000),
                 "Do not peek natural while threat is still within 320px");
-        assertFalse(WorkerScoutAgent.shouldPeekNaturalFromOutside(true, 1, 24 * 20, 50, false, 500.0, 3080, 3100),
+        assertFalse(WorkerScoutAgent.shouldPeekNaturalFromOutside(1, 24 * 20, 50, false, 500.0, 3080, 3100),
                 "Respect escape commit timer before peeking natural");
-        assertTrue(WorkerScoutAgent.shouldPeekNaturalFromOutside(true, 1, 24 * 20, 50, false, 400.0, 3100, 3100));
+        assertTrue(WorkerScoutAgent.shouldPeekNaturalFromOutside(1, 24 * 20, 50, false, 400.0, 3100, 3100));
 
         // SCV scout timing: wait for 7 SCVs on 3-4p maps (never frame 7 / 4 SCVs) and Supply Depot on 2p maps
         assertFalse(ecgberht.BehaviourTrees.Scouting.CheckScout.shouldLaunchScvScout(4, 4, 0, false, false, true));
