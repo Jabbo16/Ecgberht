@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import csv
+import os
 import shlex
 from collections import Counter
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -108,6 +111,27 @@ printf '%s\\n' {shlex.quote(settings)} > {name}/AI/{shlex.quote(settings_file)}
     return name
 
 
+@contextmanager
+def _only_comparison() -> Iterator[None]:
+    """All comparisons use the same bot folders, so a second one would change the jars of the first."""
+    if os.name == "nt":  # shortcut: no lock on Windows, add one if two comparisons ever run there
+        yield
+        return
+    import fcntl
+
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    fd = os.open(RUNS_DIR, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("Another comparison is running. Wait until it ends.") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+@_only_comparison()
 def compare_scdocker_versions(
     cfg: EnvConfig,
     opponent_bot: str,
@@ -168,9 +192,16 @@ def compare_scdocker_versions(
     jobs = [(version, opponent, seed) for _, opponent, seed in pairs for version in PROFILES]
     with ThreadPoolExecutor(max_workers=max(1, min(parallel, 6))) as pool:
         results = dict(zip(jobs, pool.map(play, jobs), strict=True))
+    # A failed game leaves out its pair, so both totals cover the same games
+    complete = [
+        (opponent, seed)
+        for _, opponent, seed in pairs
+        if all(results[v, opponent, seed]["outcome"] != "error" for v in PROFILES)
+    ]
     return {
         "map": synced["scbw_map_rel"],
-        "totals": {v: dict(Counter(r["outcome"] for job, r in results.items() if job[0] == v)) for v in PROFILES},
+        "totals": {v: dict(Counter(results[v, o, s]["outcome"] for o, s in complete)) for v in PROFILES},
+        "failed_pairs": len(pairs) - len(complete),
         "pairs": [
             {"opponent_settings": settings, "seed": seed, **{v: results[v, opponent, seed] for v in PROFILES}}
             for settings, opponent, seed in pairs

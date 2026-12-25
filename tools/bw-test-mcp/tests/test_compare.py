@@ -116,6 +116,34 @@ def test_compare_plays_both_versions_with_the_same_seed_and_opening(
     json.dumps(out)
 
 
+def test_totals_leave_out_the_pairs_with_a_failed_game(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_match(**kwargs: Any) -> dict[str, Any]:
+        with pytest.raises(RuntimeError, match="Another comparison"):
+            compare_scdocker_versions(cfg=EnvConfig(repo_dir=tmp_path), opponent_bot="foe", baseline_jar=baseline)
+        if kwargs["bot_profile_name"] == "Ecgberht_new" and kwargs["seed_override"] == 2:
+            raise RuntimeError("no container")
+        for side in (0, 1):
+            (tmp_path / "r").mkdir(exist_ok=True)
+            (tmp_path / "r" / f"frames_{side}.csv").write_text(f"{FRAMES_HEADER}900,8\n")
+        return {"ok": True, "meta": {"run_id": "r"}, "scores": {"opponent": {"is_winner": True}}}
+
+    monkeypatch.setattr(compare, "RUNS_DIR", tmp_path)
+    monkeypatch.setattr(compare, "run_scdocker_match", fake_match)
+    monkeypatch.setattr(compare, "sync_ecgberht_to_scdocker", lambda **k: None)
+    monkeypatch.setattr(
+        compare, "sync_opponent_and_map_to_scdocker", lambda **k: {"opponent_bot": "Foe", "scbw_map_rel": "a.scx"}
+    )
+    baseline = tmp_path / "old.jar"
+    baseline.touch()
+
+    out = compare_scdocker_versions(
+        cfg=EnvConfig(repo_dir=tmp_path), opponent_bot="foe", baseline_jar=baseline, games=2, parallel=1
+    )
+
+    assert out["totals"] == {"baseline": {"loss": 1}, "candidate": {"loss": 1}}
+    assert out["failed_pairs"] == 1
+
+
 def test_compare_rejects_a_missing_jar_and_a_settings_path(tmp_path: Path) -> None:
     cfg = EnvConfig(repo_dir=tmp_path)
     with pytest.raises(FileNotFoundError):
