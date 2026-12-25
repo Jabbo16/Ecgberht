@@ -11,7 +11,7 @@ Paths and runtime settings can be configured via **environment variables**, **`l
 | StarCraft 1.16.1 folder | `STARCRAFT_DIR` (or `BW_STARCRAFT_DIR`) | `starcraft_dir` | Must contain `StarCraft.exe` and `bwapi-data/bwapi.ini` |
 | `bwheadless` binary | `BWHEADLESS_EXE` | `bwheadless_exe` | Auto-detected (`bin/bwheadless_lf3.exe` preferred, then `bwheadless.exe`) |
 | `BWAPI.dll` | `BWAPI_DLL` | `bwapi_dll` | Auto-detected at `STARCRAFT_DIR/bwapi-data/BWAPI.dll` |
-| `screp` replay parser | `SCREP_EXE` | `screp_exe` | Auto-detected in `bin/screp.exe` or `PATH` |
+| `screp` replay parser | `SCREP_EXE` | `screp_exe` | Auto-detected in `bin/` or `PATH` |
 | Java JDK | `ECGBERHT_JAVA_HOME` / `JAVA_HOME` | `java_home` | Auto-discovered via `mise where java` (32-bit Zulu 8, which the Windows trace library needs) |
 | SSCAIT API mirror | `SSCAIT_API_URL` | — | Defaults to `https://sscaitournament.com/api/bots.php` with local cache fallback |
 | Extra `bwheadless` args | `BWHEADLESS_EXTRA_ARGS` | `bwheadless_extra_args` | Optional space-separated flags |
@@ -19,6 +19,19 @@ Paths and runtime settings can be configured via **environment variables**, **`l
 | `sc-docker` Python venv | `SC_DOCKER_VENV` | `scbw_venv` | Default `"~/scbw-venv"` containing `bin/scbw.play` |
 | `sc-docker` data dir | `SC_DOCKER_DIR` | `scbw_dir` | Default `"~/.scbw"` (`bots/`, `maps/`, `games/`, `bwapi-data/`) |
 | Generated maps subdir | `BW_MAP_GENERATED_SUBDIR` | `generated_maps_subdir` | Default `"maps/BroodWar/test/generated"` (also reads `tools/bw-map-mcp/local_config.json`) |
+
+## Replay engine
+
+`analyze_replay` plays the replay with [openbw-go](https://github.com/marianogappa/openbw-go), so it knows what was really built, lost and killed, in about 4,000 characters per game. It needs Go, a C++ compiler, the [OpenBW](https://github.com/OpenBW/openbw) source and the 3 MPQ files of the game. Both results go into `bin/`, which git ignores. Never commit the data files.
+
+```bash
+cd replay-engine
+go build -o ../bin/replay-engine .
+g++ -std=c++17 -O1 -w -I <openbw source> mpqdump/mpqdump.cpp -o ../bin/mpqdump
+../bin/mpqdump <folder of StarDat.mpq, BrooDat.mpq and Patch_rt.mpq>/ ../bin/bwdata
+```
+
+Without them, `analyze_replay` only reads the orders with `screp`.
 
 ## Scenarios (`scenarios.json`) & `bw-map-mcp` Integration
 

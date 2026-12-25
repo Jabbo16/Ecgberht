@@ -2,12 +2,15 @@ import json
 import subprocess
 from pathlib import Path
 
+from bw_test_mcp import server
 from bw_test_mcp.replay import (
     analyze_screp_data,
     classify_protoss_build,
     classify_terran_build,
     classify_tvz_bio_sequence,
     classify_zerg_build,
+    merge_replay_facts,
+    run_replay_engine,
     run_screp,
     select_opening_events,
 )
@@ -384,3 +387,47 @@ def test_analyze_screp_captures_aborts_completions_alerts_and_forcing_strategy()
     ]
     assert all({"frame", "time", "message", "kind"}.issubset(t.keys()) for t in hl["transitions"])
 
+
+def test_replay_engine_is_optional_and_gets_the_window(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr("bw_test_mcp.replay.MCP_ROOT", tmp_path)
+    assert run_replay_engine(tmp_path / "game.rep") is None
+
+    (tmp_path / "bin" / "bwdata").mkdir(parents=True)
+    monkeypatch.setattr("bw_test_mcp.replay.shutil.which", lambda name, path=None: f"{path}/{name}")
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1, '{"frames": 900, "players": []}', "engine stopped")
+
+    monkeypatch.setattr("bw_test_mcp.replay.subprocess.run", fake_run)
+    facts = run_replay_engine(tmp_path / "game.rep", (0, 500))
+    assert calls[0][-5:] == ["-from", "1", "-to", "500", str(tmp_path / "game.rep")]
+    assert facts == {"frames": 900, "events": [], "error": "stopped at frame 900: engine stopped"}
+    assert run_replay_engine(tmp_path / "game.rep")["players"] == []
+
+
+def test_merge_replay_facts_adds_openings_and_drops_the_order_lists():
+    facts = {"map": "m", "players": [{"name": "A", "race": "Terran", "build": ["1200 Supply Depot"]}]}
+    orders = {
+        "player_builds": [{"name": "A", "opening_classification": "1-Fac expand"}],
+        "anomalies": [{"type": "extreme_apm_spike", "peaks": [1, 2, 3]}],
+        "build_order": [{"frame": 3, "item": "SCV"}],
+        "replay_path": "game.rep",
+    }
+    merged = merge_replay_facts(facts, orders)
+    assert merged["players"][0]["opening"] == "1-Fac expand"
+    assert merged["players"][0]["build"] == ["1200 Supply Depot"]
+    assert merged["anomalies"] == ["extreme_apm_spike"]
+    assert "build_order" not in merged
+
+
+def test_analyze_replay_gives_the_orders_when_the_engine_fails(monkeypatch, tmp_path: Path):
+    def broken_engine(replay_path, window):
+        raise RuntimeError("no map")
+
+    screp = tmp_path / "screp"
+    screp.write_text("", encoding="utf-8")
+    monkeypatch.setattr(server, "run_replay_engine", broken_engine)
+    monkeypatch.setattr(server, "analyze_replay_file", lambda **kwargs: {"map": "m"})
+    assert server.analyze_replay("game.rep", screp_exe=str(screp)) == {"map": "m", "engine_error": "no map"}

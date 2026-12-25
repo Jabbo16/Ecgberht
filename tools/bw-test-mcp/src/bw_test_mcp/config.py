@@ -132,7 +132,7 @@ class EnvConfig:
         local_bin = MCP_ROOT / "bin" / "screp.exe"
         if local_bin.exists():
             return local_bin
-        found = shutil.which("screp") or shutil.which("screp.exe")
+        found = shutil.which("screp", path=str(MCP_ROOT / "bin")) or shutil.which("screp") or shutil.which("screp.exe")
         return Path(found) if found else None
 
     @property

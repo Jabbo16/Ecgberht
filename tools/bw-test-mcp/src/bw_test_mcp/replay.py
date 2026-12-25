@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
+
+from .config import MCP_ROOT
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f]")
 _CHOSE_STRAT_RES = (
@@ -1145,3 +1148,38 @@ def analyze_replay_file(
     summary = analyze_screp_data(data, player_name=player_name, commands_window=commands_window)
     summary["replay_path"] = str(replay_path)
     return summary
+
+
+def run_replay_engine(replay_path: Path, window: tuple[int, int] | None = None) -> dict[str, Any] | None:
+    """What happened in a replay, or None when replay-engine or its data are not installed."""
+    engine = shutil.which("replay-engine", path=str(MCP_ROOT / "bin"))
+    data = MCP_ROOT / "bin" / "bwdata"
+    if not engine or not data.is_dir():
+        return None
+    cmd = [engine, "-data", str(data)]
+    if window:
+        cmd += ["-from", str(max(1, window[0])), "-to", str(min(window[1], 2**31 - 1))]
+    proc = subprocess.run([*cmd, str(replay_path)], capture_output=True, encoding="utf-8", timeout=120)
+    if not proc.stdout:
+        raise RuntimeError(f"replay-engine failed ({proc.returncode}): {proc.stderr.strip()[-500:]}")
+    facts = json.loads(proc.stdout)
+    if proc.returncode:
+        facts["error"] = f"stopped at frame {facts['frames']}: {proc.stderr.strip()[-300:]}"
+    if window:
+        del facts["players"]
+        facts.setdefault("events", [])
+    return facts
+
+
+def merge_replay_facts(facts: dict[str, Any], orders: dict[str, Any]) -> dict[str, Any]:
+    """Adds to the facts the few things that only the orders tell."""
+    openings = {b["name"]: b["opening_classification"] for b in orders.get("player_builds") or []}
+    players = [{"name": p["name"], "opening": openings.get(p["name"]), **p} for p in facts["players"]]
+    return {
+        **facts,
+        "players": players,
+        "winner_team": orders.get("winner_team"),
+        "chat_highlights": orders.get("chat_highlights"),
+        "anomalies": [a["type"] for a in orders.get("anomalies") or []],
+        "replay_path": orders["replay_path"],
+    }

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,7 @@ from .compare import (
 )
 from .config import LOCAL_CONFIG_PATH, RUNS_DIR, load_local_config, resolve_config, save_local_config
 from .generated_maps import discover_generated_maps, summarize_bw_map_environment
-from .replay import analyze_replay_file
+from .replay import analyze_replay_file, merge_replay_facts, run_replay_engine
 from .runner import (
     analyze_recorded_run,
     check_java_arch,
@@ -281,12 +282,17 @@ def analyze_replay(
     window_start_frame: int | None = None,
     window_end_frame: int | None = None,
     screp_exe: str | None = None,
+    full: bool = False,
 ) -> dict[str, Any]:
     """
-    Parse and analyze any StarCraft: Brood War .rep replay using screp.exe:
-    header, players, APM/EAPM, both-player opening classifications, research timings,
-    unit production totals, chat highlights, bot micro forensics (scout oscillation,
-    Move/AttackMove ping-pong, Stop/Build/Cancel spam), and optional raw command slice.
+    Play any StarCraft: Brood War .rep replay with a port of OpenBW and tell what really happened:
+    for both players the opening, buildings, research, losses with their killers, and supply, workers,
+    money and army every 2,000 frames. With a window, only the units started and lost in those frames.
+    Hundreds of `missing_units` mean that the engine lost track after `first_missing_unit_frame`.
+
+    `full` gives the orders instead, as screp reads them: APM, chat, unit totals, bot micro forensics
+    (scout oscillation, Move/AttackMove ping-pong, Stop/Build/Cancel spam) and the raw commands of the
+    window. It is also what you get when replay-engine is not installed (see the README).
     """
     cfg = resolve_config(screp_exe=screp_exe)
     screp = cfg.resolved_screp_exe
@@ -297,12 +303,21 @@ def analyze_replay(
     window = None
     if window_start_frame is not None or window_end_frame is not None:
         window = (window_start_frame or 0, sys.maxsize if window_end_frame is None else window_end_frame)
-    return analyze_replay_file(
+    facts, engine_error = None, {}
+    if not full:
+        try:
+            facts = run_replay_engine(Path(replay_path), window)
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+            engine_error = {"engine_error": str(exc)}
+    if facts and window:
+        return facts
+    orders = analyze_replay_file(
         screp_exe=screp,
         replay_path=Path(replay_path),
         player_name=player_name,
         commands_window=window,
     )
+    return merge_replay_facts(facts, orders) if facts else {**orders, **engine_error}
 
 
 @mcp.tool()

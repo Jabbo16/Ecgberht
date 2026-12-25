@@ -1,0 +1,4 @@
+github.com/marianogappa/openbw-go v0.0.0-20261117142041-ce407cb12732 h1:QfodYyXj1twItKY6iIFJLAwOh42FLf25J6vX+C882kk=
+github.com/marianogappa/openbw-go v0.0.0-20261117142041-ce407cb12732/go.mod h1:WvY5zPadXucvHj7nWLUWHBXnyIJ5fwH4tL4DORkOTRA=
+golang.org/x/text v0.43.0 h1:1QivrlhwAsnMOcqgOdl9my7s9OyZl8O5/UGUTJVXoWc=
+golang.org/x/text v0.43.0/go.mod h1:hbSIYA/amXcRXTFSZqh8tWHEoqRvvbKPJ2uz/KU+a+s=
