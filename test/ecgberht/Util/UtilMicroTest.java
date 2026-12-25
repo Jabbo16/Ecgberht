@@ -208,4 +208,11 @@ public class UtilMicroTest {
         assertTrue(RangedMicro.shouldKeepActiveMedicHeal(true, true, 25, 40, 20));
         assertFalse(RangedMicro.shouldKeepActiveMedicHeal(true, true, 40, 40, 20));
     }
+
+    @Test
+    void unitsMovedOffABuildingPlaceIgnoreSquadPositionsForAWhile() {
+        assertTrue(UtilMicro.isMovingAside(148, 147));
+        assertFalse(UtilMicro.isMovingAside(148, 148));
+        assertFalse(UtilMicro.isMovingAside(null, 100));
+    }
 }

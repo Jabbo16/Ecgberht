@@ -292,7 +292,7 @@ public class Build extends BrainAction {
                                         realEnd.getY() + dirsY[d] * (type.tileHeight() * 16 + 48)));
                                 if (clearPos.isValid(gameState.getGame())
                                         && gameState.getGame().isWalkable(clearPos.toWalkPosition())) {
-                                    ecgberht.Util.UtilMicro.move(ally.unit, clearPos);
+                                    ecgberht.Util.UtilMicro.moveAside(ally.unit, clearPos);
                                     allyBlocking = true;
                                     break;
                                 }
@@ -401,7 +401,7 @@ public class Build extends BrainAction {
             double scale = (reach + 48) / Math.max(1.0, Math.hypot(dx, dy));
             Position aside = ecgberht.Util.Util.cropPosition(new Position(
                     center.getX() + (int) (dx * scale), center.getY() + (int) (dy * scale)));
-            ecgberht.Util.UtilMicro.move(ally.unit, aside);
+            ecgberht.Util.UtilMicro.moveAside(ally.unit, aside);
         }
     }
 

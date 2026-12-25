@@ -25,6 +25,8 @@ public class UtilMicro {
     private static final Map<Integer, Integer> mineralWalkTimers = new HashMap<>();
     // unitId -> last issued micro command record (prevents per-frame command spam)
     private static final Map<Integer, CommandRecord> lastCommands = new HashMap<>();
+    private static final Map<Integer, Integer> asideUntil = new HashMap<>();
+    private static final int ASIDE_FRAMES = 48;
     // Cached ThreatMap A* ground detours keyed by quantized (fromTile/3, toTile/3)
     private static final Map<Long, CachedGroundDetour> groundDetourCache = new HashMap<>();
     // Neutral unit IDs that rejected attack() (e.g. map-editor invincible neutral buildings)
@@ -104,6 +106,7 @@ public class UtilMicro {
         workerProgress.clear();
         mineralWalkTimers.clear();
         lastCommands.clear();
+        asideUntil.clear();
         groundDetourCache.clear();
         invincibleNeutralIds.clear();
         scvWaypoints.clear();
@@ -749,7 +752,7 @@ public class UtilMicro {
         if (pos == null || attacker == null || !attacker.exists() || attacker.isAttackFrame() || attacker.isStartingAttack())
             return;
         int frame = getGs().frameCount;
-        if (frame == attacker.getLastCommandFrame()) return;
+        if (frame == attacker.getLastCommandFrame() || isMovingAside(asideUntil.get(attacker.getID()), frame)) return;
         Position targetPos = attacker.getTargetPosition();
         CommandRecord prev = lastCommands.get(attacker.getID());
         if (shouldBackOffRepeat(prev, CommandKind.ATTACK_POS, frame, attacker.getLastCommandFrame(), pos,
@@ -969,6 +972,17 @@ public class UtilMicro {
         return true;
     }
 
+    /** Clears a building place. Squads would send the unit back at once, so it ignores their positions for a while. */
+    public static void moveAside(Unit u, Position pos) {
+        asideUntil.remove(u.getID());
+        move(u, pos);
+        asideUntil.put(u.getID(), getGs().frameCount + ASIDE_FRAMES);
+    }
+
+    static boolean isMovingAside(Integer until, int frame) {
+        return until != null && frame < until;
+    }
+
     public static void move(Unit u, Position pos) {
         move(u, pos, true);
     }
@@ -985,7 +999,7 @@ public class UtilMicro {
             return;
         }
         int frame = getGs().frameCount;
-        if (frame == u.getLastCommandFrame()) return;
+        if (frame == u.getLastCommandFrame() || isMovingAside(asideUntil.get(u.getID()), frame)) return;
         Game bwMap = getGs().getGame();
         UnitType type = u.getType();
         Position movePos = pos;
