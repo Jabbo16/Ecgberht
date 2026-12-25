@@ -260,7 +260,7 @@ public class Build extends BrainAction {
                         } else if (gameState.frameCount - buildLastAttemptFrame.getOrDefault(scvId, -1000) >= TURRET_RETRY_FRAMES) {
                             buildLastAttemptFrame.put(scvId, gameState.frameCount);
                             if (gameState.getGame().canBuildHere(tp, type, chosen)) chosen.build(type, tp);
-                            else moveAlliesAside(chosen, tp, realEnd, type);
+                            else moveAlliesAside(gameState, chosen, tp, type);
                         }
                         continue;
                     }
@@ -386,7 +386,8 @@ public class Build extends BrainAction {
     }
 
     /** Turrets go next to the minerals, where the SCVs that mine cross the place all the time. */
-    private void moveAlliesAside(Unit builder, TilePosition tp, Position center, UnitType type) {
+    public static void moveAlliesAside(GameState gameState, Unit builder, TilePosition tp, UnitType type) {
+        Position center = ecgberht.Util.Util.getUnitCenterPosition(tp.toPosition(), type);
         int reach = type.tileWidth() * 16 + 16;
         for (ecgberht.UnitInfo ally : gameState.unitStorage.getAllyUnits().values()) {
             if (ally.unit.equals(builder) || ally.flying || ally.unitType.isBuilding() || ally.unit.isLoaded()) continue;

@@ -84,7 +84,10 @@ public class ChoosePosition extends BrainAction {
 
     private List<Base> findValidLandExpansionBases(TilePosition main) {
         List<Base> valid = new ArrayList<>();
+        boolean isNaturalReserved = gameState.mil.agents.values().stream()
+                .anyMatch(ag -> ag instanceof ecgberht.Agents.FloatingCommandCenterAgent);
         for (Base b : gameState.BLs) {
+            if (isNaturalReserved && b.equals(gameState.BLs.get(1))) continue;
             if (!gameState.CCs.containsKey(b)
                     && !ecgberht.BuildingMap.isPlacementBlacklisted(
                             b.getLocation(), UnitType.Terran_Command_Center, gameState.frameCount)

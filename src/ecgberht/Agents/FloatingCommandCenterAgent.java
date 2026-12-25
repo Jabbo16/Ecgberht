@@ -6,6 +6,7 @@ import bwapi.TechType;
 import bwapi.TilePosition;
 import bwapi.Unit;
 import bwapi.UnitType;
+import ecgberht.BehaviourTrees.Build.Build;
 import ecgberht.Ecgberht;
 import ecgberht.GameState;
 import ecgberht.Util.Util;
@@ -56,8 +57,9 @@ public class FloatingCommandCenterAgent extends Agent {
             }
         } else if (!settle) {
             myUnit.move(home);
-        } else if (myUnit.getOrder() != Order.BuildingLand) {
-            myUnit.land(natural);
+        } else if (myUnit.getOrder() != Order.BuildingLand && !myUnit.land(natural)) {
+            // The game does not let it land on our own units
+            Build.moveAlliesAside(gs, myUnit, natural, UnitType.Terran_Command_Center);
         }
         return false;
     }
