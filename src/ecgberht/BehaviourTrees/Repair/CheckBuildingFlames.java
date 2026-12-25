@@ -31,6 +31,7 @@ public class CheckBuildingFlames extends BrainAction {
     private static final int FAILED_TARGET_COOLDOWN_FRAMES = 24 * 10;
 
     private final java.util.Map<Integer, Integer> repairAssignFrame = new java.util.HashMap<>();
+    private final BunkerRepairSide repairSide = new BunkerRepairSide();
     private final java.util.Map<Integer, Integer> failedRepairTargets = new java.util.HashMap<>();
 
     public static boolean shouldIssueRepairCommand(
@@ -108,7 +109,6 @@ public class CheckBuildingFlames extends BrainAction {
         return zealotRush && frame >= 24 * 132 && frame <= 24 * (enemyHasCore ? 330 : 450);
     }
 
-    public CheckBuildingFlames(String name, GameState gh) {
     /** An SCV repairs about the damage that two Zerglings do. */
     public static int repairersAgainst(int zerglings) {
         return Math.min(MAX_BUNKER_REPAIRERS, (zerglings + 1) / 2);
@@ -122,6 +122,7 @@ public class CheckBuildingFlames extends BrainAction {
                 && gs.CCs.size() < 2 && gs.firstExpand;
     }
 
+    public CheckBuildingFlames(String name, GameState gh) {
         super(name, gh);
     }
 
@@ -363,7 +364,6 @@ public class CheckBuildingFlames extends BrainAction {
         return hasConnectedRepairer(b, maxDistPx);
     }
 
-    private int countNearbyEnemyType(Position pos, UnitType type, double radiusPx) {
     /** SCVs that come when the Zerglings do find the Bunker surrounded, so some wait there until we have an army. */
     private int countBunkerRepairers(Unit bunker) {
         int near = countNearbyEnemyType(bunker.getPosition(), UnitType.Zerg_Zergling, ZERGLING_ALERT_RADIUS_PX);
@@ -380,6 +380,7 @@ public class CheckBuildingFlames extends BrainAction {
                 .filter(r -> target.equals(r.getValue()) && !leaving.contains(r.getKey())).count();
     }
 
+    private int countNearbyEnemyType(Position pos, UnitType type, double radiusPx) {
         int count = 0;
         if (pos == null) return 0;
         for (UnitInfo e : gameState.unitStorage.getEnemyUnitsWithValidPosition()) {
@@ -397,6 +398,7 @@ public class CheckBuildingFlames extends BrainAction {
         try {
             int frame = gameState.frameCount;
             repairAssignFrame.keySet().removeIf(id -> gameState.eco.repairerTask.keySet().stream().noneMatch(s -> s.getID() == id));
+            repairSide.forgetAllBut(repairAssignFrame.keySet());
             failedRepairTargets.entrySet().removeIf(e -> frame >= e.getValue());
 
             boolean cheesed = isEarlyRushRepairWindow(frame);
@@ -450,7 +452,11 @@ public class CheckBuildingFlames extends BrainAction {
                 if (shouldResetStuckTimer(targetDamaged, repairer.isRepairing())) {
                     repairAssignFrame.put(repairer.getID(), frame);
                 }
-                if (targetDamaged) {
+                Position repairSpot = target.getType() == UnitType.Terran_Bunker && (targetDamaged || keepBunkerPrePos)
+                        ? repairSide.spotFor(gameState, repairer, target) : null;
+                if (repairSpot != null) {
+                    ecgberht.Util.UtilMicro.moveSCV(repairer, repairSpot);
+                } else if (targetDamaged) {
                     if (repairer.getDistance(target) > 128
                             && ecgberht.Util.UtilMicro.shouldMineralWalkNow(repairer, target.getPosition())) {
                         ecgberht.Util.UtilMicro.moveSCV(repairer, target.getPosition());
