@@ -160,7 +160,8 @@ def test_totals_leave_out_the_pairs_with_a_failed_game(tmp_path: Path, monkeypat
     assert out["failed_pairs"] == 1
 
 
-def test_compare_rejects_a_missing_jar_and_a_settings_path(tmp_path: Path) -> None:
+def test_compare_rejects_a_missing_jar_and_a_settings_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(compare, "RUNS_DIR", tmp_path / "runs")  # a real comparison may be running
     cfg = EnvConfig(repo_dir=tmp_path)
     with pytest.raises(FileNotFoundError):
         compare_scdocker_versions(cfg=cfg, opponent_bot="foe", baseline_jar=tmp_path / "no.jar")
