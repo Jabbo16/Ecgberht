@@ -279,7 +279,7 @@ public class WorkerScoutAgent extends Agent {
             }
             if (unit.getOrder() != Order.PlaceBuilding) {
                 if (proxyTile.getDistance(unitInfo.tileposition) <= 3) {
-                    if (!getGs().getGame().canBuildHere(proxyTile, UnitType.Terran_Factory)) {
+                    if (!getGs().getGame().canBuildHere(proxyTile, UnitType.Terran_Factory, unit)) {
                         ableToProxy = false;
                         proxyTile = null;
                         return;
