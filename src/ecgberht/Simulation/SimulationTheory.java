@@ -15,7 +15,6 @@ import bwapi.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 
 import static ecgberht.Ecgberht.getGs;
@@ -293,26 +292,33 @@ public class SimulationTheory {
         if (!newSims.isEmpty()) simulations.addAll(newSims);
     }
 
+    private static int scoreOf(Agent agent) {
+        UnitInfo unit = (UnitInfo) agent.getUserObject();
+        if (unit == null || agent.getHealth() <= 0) return 0;
+        UnitType unitType = unit.unitType;
+        if (unitType.maxHitPoints() == 0) return 0;
+        int result = (unitType.destroyScore() * (agent.getHealth() * 3 + agent.getShields() + 1))
+                / (unitType.maxHitPoints() * 3 + unitType.maxShields());
+        if (unitType == UnitType.Terran_Bunker) result += UnitType.Terran_Marine.destroyScore() * 4;
+        return result;
+    }
+
     private MutablePair<Integer, Integer> scores() {
-        ToIntFunction<Agent> score = a -> {
-            UnitInfo unit = (UnitInfo) a.getUserObject();
-            if (unit == null || a.getHealth() <= 0) return 0;
-            UnitType unitType = unit.unitType;
-            if (unitType.maxHitPoints() == 0) return 0;
-            int result = (unitType.destroyScore() * (a.getHealth() * 3 + a.getShields() + 1)) / (
-                    (unitType.maxHitPoints() * 3) + unitType.maxShields());
-            if (unitType == UnitType.Terran_Bunker) result += UnitType.Terran_Marine.destroyScore() * 4;
-            return result;
-        };
-        return new MutablePair<>(simulator.getAgentsA().stream().mapToInt(score).sum(),
-                simulator.getAgentsB().stream().mapToInt(score).sum());
+        return new MutablePair<>(simulator.getAgentsA().stream().mapToInt(SimulationTheory::scoreOf).sum(),
+                simulator.getAgentsB().stream().mapToInt(SimulationTheory::scoreOf).sum());
+    }
+
+    /** Units that take no part in the fight, such as a Science Vessel or a floating building. */
+    static boolean isBystander(UnitType type) {
+        return !type.canAttack() && type != UnitType.Terran_Bunker && type != UnitType.Terran_Medic;
     }
 
     private Agent agentOf(UnitInfo u) {
         Agent agent = u.visible ? factory.of(u.unit) : hiddenAgentOf(u);
         // The factory ignores armor upgrades, and BWAPI does not give the energy of enemies
         if (u.unitType.isSpellcaster()) agent.setEnergy(u.energy);
-        return agent.setArmor(u.player.armor(u.unitType)).setUserObject(u);
+        // BWAPI gives 0 hit points for undetected units, so take what UnitInfo remembers
+        return agent.setHealth(u.health).setShields(u.shields).setArmor(u.player.armor(u.unitType)).setUserObject(u);
     }
 
     /** BWAPI gives no data of hidden units, so their agents use what UnitInfo remembers. */
@@ -329,7 +335,7 @@ public class SimulationTheory {
         }
         if (!u.flying) agent.setElevationLevel(getGs().getGame().getGroundHeight(u.lastTileposition));
         return agent.setX(u.lastPosition.getX()).setY(u.lastPosition.getY())
-                .setHealth(u.health).setShields(u.shields).setBurrowed(u.burrowed).setDetected(u.detected);
+                .setBurrowed(u.burrowed).setDetected(u.detected);
     }
 
     /**
@@ -384,16 +390,20 @@ public class SimulationTheory {
                             }
                         }
                     }
-                    Agent jU = agentOf(u);
+                    // The checks above leave only units that we can see, or reveal with a scan or a Vessel
+                    Agent jU = agentOf(u).setDetected(true);
                     simulator.addAgentB(jU);
                     s.stateBefore.second.add(jU);
                 }
                 if (s.lose) continue;
                 s.preSimScore = scores();
+                int bystanders = simulator.getAgentsA().stream()
+                        .filter(a -> isBystander(((UnitInfo) a.getUserObject()).unitType))
+                        .mapToInt(SimulationTheory::scoreOf).sum();
                 simulator.simulate(SIM_FRAMES);
                 s.postSimScore = scores();
                 s.stateAfter = new MutablePair<>(simulator.getAgentsA(), simulator.getAgentsB());
-                s.lose = s.stateAfter.first.isEmpty() || losesBiggerShare(s.preSimScore, s.postSimScore);
+                s.lose = s.stateAfter.first.isEmpty() || losesBiggerShare(s.preSimScore, s.postSimScore, bystanders);
             } catch (Exception e) {
                 System.err.println("Simulator ASS exception");
                 e.printStackTrace();
@@ -402,10 +412,14 @@ public class SimulationTheory {
         }
     }
 
-    /** Win only when the enemy loses a share of its score 10% bigger than ours: closer guesses are wrong too often. */
-    static boolean losesBiggerShare(MutablePair<Integer, Integer> before, MutablePair<Integer, Integer> after) {
+    /**
+     * Win only when the enemy loses a share of its score 10% bigger than ours: closer guesses are wrong too often.
+     * The {@code bystanders} count when they die, but do not make our army look bigger.
+     */
+    static boolean losesBiggerShare(
+            MutablePair<Integer, Integer> before, MutablePair<Integer, Integer> after, int bystanders) {
         long ourLoss = (long) (before.first - after.first) * before.second;
-        long enemyLoss = (long) (before.second - after.second) * before.first;
+        long enemyLoss = (long) (before.second - after.second) * (before.first - bystanders);
         return ourLoss * 11 > enemyLoss * 10;
     }
 
