@@ -50,6 +50,7 @@ Paths and runtime settings can be configured via **environment variables**, **`l
 - **Single match (`run_scdocker_match`):** Runs one 2-bot match against `opponent_bot` (supports `map_path`, optional `scenario`, `game_type` such as `FREE_FOR_ALL` / `MELEE` / `USE_MAP_SETTINGS`, `force_strat`, `test_scenario_mode`, `max_frames`, `seed_override`, and automatic retries via `nostart_retries` when TM flags `is_nostart`).
 - **Parallel batches (`run_scdocker_batch`):** Runs up to 50 games with up to 6 parallel container pairs when `persist_learning=False` (staggered by `stagger_seconds` to avoid Wine/Java startup spikes), or sequentially with `--read_overwrite` when `persist_learning=True` to evaluate BASIL UCB strategy learning. Returns aggregated winrate, crashes, timeouts, nostarts, Java exceptions, strategy breakdown, and per-game telemetry.
 - **Version comparison (`compare_scdocker_versions`):** Plays another jar (`baseline_jar`) and the current one against the same opponent, with the same seed in each pair of games. `opponent_settings` fixes the opening of opponents that read it from a file, one text per opening. Returns result, supply, base times and workers of both sides. The totals leave out the pairs with a failed game, counted in `failed_pairs`. Only one comparison runs at a time.
+- **Comparison against several rivals (`compare_scdocker_panel`):** Repeats the version comparison for each `{"bot", "map"}` of `rivals` (or of `local_config.json`), averages the score, first Tank, second base, lost SCVs, unspent minerals and slowest frame, and warns when a change helps against some rivals and hurts others.
 - **Imported artifacts & forensics:** Every match imports `replay.rep`, `opponent_replay.rep`, CherryVis `trace.json` + `game_summary.json`, TM `scores_0/1.json`, `frames_0/1.csv`, `unit_events_0/1.csv`, and `bot.log` into `tools/bw-test-mcp/runs/<run_id>/` and returns a unified analysis. Past container games can also be browsed and analyzed with `list_scdocker_games` and `analyze_scdocker_game`.
 - **Choosing between `bwheadless` and `sc-docker`:** Use **`run_scenario` (`bwheadless`)** for `SINGLE_PLAYER` UMS / Blizzard AI scenarios (including most `bw-map-mcp` single-player regression specs), and **`run_scdocker_match` / `run_scdocker_batch`** for fast 2-bot matches against SSCAIT/local bots (on ladder or 2-player generated maps).
 
@@ -58,12 +59,12 @@ When running an external opponent (`opponent_bot` or `opponent_dll`) via `bwhead
 - **`AI_MODULE` (`.dll`) bots** run in-process inside Player 2's `StarCraft.exe`, so **any BWAPI version** (4.1.2, 4.2.0, 4.4.0) runs cleanly alongside Ecgberht's BWAPI 4.4.0.
 - **`JAVA_JNI` / `JAVA_MIRROR` (`.jar`) and `EXE` client bots** are launched as separate client processes (using `run_proxy.bat` if bundled, or `java -jar` / `.exe`). Note that external clients share Windows BWAPI shared-memory (`GameTable`), so matching BWAPI 4.4.0 is recommended for client-vs-client matches (or use `sc-docker`, where each bot runs in its own isolated container).
 
-## MCP Tools (21)
+## MCP Tools (22)
 - **Environment & `bwheadless` Execution (5):** `check_environment`, `configure_environment`, `list_scenarios`, `run_scenario`, `list_runs`
 - **Local Diagnostics (3):** `analyze_run`, `query_cherryvis`, `analyze_replay`
 - **SSCAIT & Local Opponents (4):** `list_sscait_bots`, `download_sscait_bot`, `list_local_bots`, `install_local_bot`
 - **BASIL Ladder Analysis (4):** `list_basil_games`, `download_basil_replays`, `analyze_basil_games`, `fetch_basil_read_archive`
-- **`ByteKeeper/sc-docker` Runner & Forensics (5):** `run_scdocker_match`, `run_scdocker_batch`, `compare_scdocker_versions`, `list_scdocker_games`, `analyze_scdocker_game`
+- **`ByteKeeper/sc-docker` Runner & Forensics (6):** `run_scdocker_match`, `run_scdocker_batch`, `compare_scdocker_versions`, `compare_scdocker_panel`, `list_scdocker_games`, `analyze_scdocker_game`
 
 ## MCP Client Configuration
 

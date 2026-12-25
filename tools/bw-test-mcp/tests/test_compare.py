@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from bw_test_mcp import compare
-from bw_test_mcp.compare import compare_scdocker_versions, economy
+from bw_test_mcp.compare import compare_scdocker_panel, compare_scdocker_versions, economy
 from bw_test_mcp.config import EnvConfig
 
 EVENTS_HEADER = "frame_number,event_type,player_owned,unit_id,unit_type,unit_position\n"
@@ -28,7 +28,23 @@ def test_economy_follows_morphs_and_losses(tmp_path: Path) -> None:
         '12332,unitComplete,true,4,Zerg_Lair,"(1,1)"\n'
         '12400,unitDestroy,true,11,Zerg_Drone,"(1,1)"\n'
     )
-    assert economy(events, final_frame=12400) == {"base_frames": [1, 5243], "workers_at_12000": 1}
+    assert economy(events, final_frame=12400) == {
+        "base_frames": [1, 5243],
+        "workers_at_12000": 1,
+        "workers_lost": 2,
+        "first_tank": None,
+    }
+
+
+def test_economy_finds_the_first_tank(tmp_path: Path) -> None:
+    events = tmp_path / "events.csv"
+    events.write_text(
+        EVENTS_HEADER
+        + '9000,unitCreate,true,7,Terran_Siege_Tank_Tank_Mode,"(1,1)"\n'
+        + '9800,unitComplete,true,7,Terran_Siege_Tank_Tank_Mode,"(1,1)"\n'
+        + '9900,unitComplete,true,8,Terran_Siege_Tank_Tank_Mode,"(1,1)"\n'
+    )
+    assert economy(events, final_frame=9900)["first_tank"] == 9800
 
 
 def test_economy_counts_the_workers_of_games_without_later_events(tmp_path: Path) -> None:
@@ -153,3 +169,52 @@ def test_compare_rejects_a_missing_jar_and_a_settings_path(tmp_path: Path) -> No
         compare_scdocker_versions(
             cfg=cfg, opponent_bot="foe", baseline_jar=tmp_path / "old.jar", settings_file="../x.txt"
         )
+
+
+def _game(outcome: str, supply: list[int], tank: int | None = None) -> dict[str, Any]:
+    ours = {"base_frames": [0, 8000], "workers_lost": 3, "first_tank": tank}
+    return {"outcome": outcome, "supply": supply, "unspent_minerals": 100, "slowest_frame_ms": 20, "ours": ours}
+
+
+def test_panel_warns_when_a_change_only_helps_against_some_rivals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    games = {
+        "good": (_game("loss", [0, 50]), _game("win", [90, 0], 9000)),
+        "bad": (_game("ahead", [75, 25]), _game("even", [50, 50])),
+        "same": (_game("even", [50, 50]), _game("even", [51, 50])),
+    }
+    asked: list[tuple[str, str | None, int]] = []
+
+    def fake_compare(**kwargs: Any) -> dict[str, Any]:
+        bot = kwargs["opponent_bot"]
+        asked.append((bot, kwargs["map_path"], kwargs["games"]))
+        if bot == "missing":
+            raise RuntimeError("not installed")
+        old, new = games[bot]
+        failed = {"seed": 2, "baseline": {"outcome": "error"}, "candidate": new}
+        return {"map": "a.scx", "failed_pairs": 1, "pairs": [{"seed": 1, "baseline": old, "candidate": new}, failed]}
+
+    monkeypatch.setattr(compare, "compare_scdocker_versions", fake_compare)
+    out = compare_scdocker_panel(
+        cfg=EnvConfig(repo_dir=tmp_path),
+        baseline_jar=tmp_path / "old.jar",
+        rivals=[{"bot": "good", "map": "a.scx"}, {"bot": "bad"}, {"bot": "same"}, {"bot": "missing"}],
+        games=2,
+    )
+
+    assert asked[0] == ("good", "a.scx", 2) and asked[1][1] is None
+    assert out["better_against"] == ["good"] and out["worse_against"] == ["bad"]
+    assert out["warning"]
+    good, _, _, missing = out["rivals"]
+    assert good["baseline"] == {
+        "score": 0.0,
+        "first_tank": None,
+        "second_base": 8000,
+        "workers_lost": 3,
+        "unspent_minerals": 100,
+        "slowest_frame_ms": 20,
+    }
+    assert good["candidate"]["score"] == 1.0 and good["candidate"]["first_tank"] == 9000
+    assert "not installed" in missing["error"]
+    json.dumps(out)

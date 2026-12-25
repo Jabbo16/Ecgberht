@@ -23,9 +23,12 @@ from .basil import (
 )
 from .cherryvis import query_trace
 from .compare import (
+    compare_scdocker_panel as _compare_scdocker_panel,
+)
+from .compare import (
     compare_scdocker_versions as _compare_scdocker_versions,
 )
-from .config import LOCAL_CONFIG_PATH, RUNS_DIR, resolve_config, save_local_config
+from .config import LOCAL_CONFIG_PATH, RUNS_DIR, load_local_config, resolve_config, save_local_config
 from .generated_maps import discover_generated_maps, summarize_bw_map_environment
 from .replay import analyze_replay_file
 from .runner import (
@@ -597,6 +600,38 @@ def compare_scdocker_versions(
         max_frames=max_frames,
         timeout_seconds=timeout_seconds,
         build_jar=build_jar,
+    )
+
+
+@mcp.tool()
+def compare_scdocker_panel(
+    baseline_jar: str,
+    candidate_jar: str | None = None,
+    rivals: list[dict[str, str]] | None = None,
+    games: int = 2,
+    parallel: int = 3,
+    max_frames: int = 14_000,
+    timeout_seconds: int = 900,
+) -> dict[str, Any]:
+    """
+    Compare two Ecgberht jars against several opponents, with the same seeds for both.
+
+    `rivals` holds `{"bot": name, "map": path}` items, by default the `rivals` of `local_config.json`.
+    Returns for each rival the score, the first Tank, the second base, the lost SCVs, the unspent
+    minerals and the slowest frame, and warns when a change helps against some rivals and hurts others.
+    """
+    rivals = rivals or load_local_config().get("rivals")
+    if not rivals:
+        raise ValueError("Pass `rivals`, or add them to local_config.json")
+    return _compare_scdocker_panel(
+        cfg=resolve_config(),
+        baseline_jar=Path(baseline_jar).expanduser(),
+        rivals=rivals,
+        candidate_jar=Path(candidate_jar).expanduser() if candidate_jar else None,
+        games=games,
+        parallel=parallel,
+        max_frames=max_frames,
+        timeout_seconds=timeout_seconds,
     )
 
 

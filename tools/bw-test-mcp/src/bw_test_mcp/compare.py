@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
+from statistics import mean
 from typing import Any
 
 from .config import RUNS_DIR, EnvConfig
@@ -26,6 +27,7 @@ from .scdocker import (
 WORKERS = {"Terran_SCV", "Protoss_Probe", "Zerg_Drone"}
 BASES = {"Terran_Command_Center", "Protoss_Nexus", "Zerg_Hatchery"}
 CHECK_FRAME = 12_000
+MIN_GAIN = 0.05  # smaller changes of the score are noise
 PROFILES = {"baseline": "Ecgberht_base", "candidate": "Ecgberht_new"}
 
 
@@ -37,10 +39,12 @@ def _rows(path: Path) -> list[dict[str, str]]:
 
 
 def economy(events_csv: Path, final_frame: int) -> dict[str, Any]:
-    """Frames at which each base was finished, and the workers alive at `CHECK_FRAME`."""
+    """Frames of each base and of the first Tank, and the workers alive at `CHECK_FRAME` and lost."""
     types: dict[str, str] = {}
     bases: dict[str, int] = {}
     workers: int | None = None
+    workers_lost = 0
+    first_tank: int | None = None
     for row in _rows(events_csv):
         if row["player_owned"] != "true":
             continue
@@ -48,14 +52,21 @@ def economy(events_csv: Path, final_frame: int) -> dict[str, Any]:
         if workers is None and frame > CHECK_FRAME:
             workers = sum(t in WORKERS for t in types.values())
         if event == "unitDestroy":
-            types.pop(uid, None)
+            workers_lost += types.pop(uid, None) in WORKERS
         elif event in ("unitComplete", "unitMorph"):
             types[uid] = utype
             if event == "unitComplete" and utype in BASES:
                 bases.setdefault(uid, frame)
+            if first_tank is None and utype.startswith("Terran_Siege_Tank"):
+                first_tank = frame
     if workers is None and final_frame >= CHECK_FRAME:
         workers = sum(t in WORKERS for t in types.values())
-    return {"base_frames": sorted(bases.values()), f"workers_at_{CHECK_FRAME}": workers}
+    return {
+        "base_frames": sorted(bases.values()),
+        f"workers_at_{CHECK_FRAME}": workers,
+        "workers_lost": workers_lost,
+        "first_tank": first_tank,
+    }
 
 
 def _outcome(scores: dict[str, Any], supply: list[int]) -> str:
@@ -83,6 +94,10 @@ def _summary(result: dict[str, Any]) -> dict[str, Any]:
         "run_id": run_id,
         "final_frame": final_frame,
         "supply": supply,
+        "unspent_minerals": sum(
+            int(row.get("minerals_gathered") or 0) - int(row.get("minerals_spent") or 0) for row in frames[0]
+        ),
+        "slowest_frame_ms": max(int(row.get("frame_time_max") or 0) for row in frames[0]),
         "exceptions": (result.get("bot_log_errors") or {}).get("exception_count", 0),
         "ours": economy(RUNS_DIR / run_id / "unit_events_0.csv", final_frame),
         "theirs": economy(RUNS_DIR / run_id / "unit_events_1.csv", final_frame),
@@ -144,9 +159,10 @@ def compare_scdocker_versions(
     max_frames: int = 24_000,
     timeout_seconds: int = 600,
     build_jar: bool = False,
+    candidate_jar: Path | None = None,
 ) -> dict[str, Any]:
     """
-    Play `baseline_jar` and the current jar against each text of `opponent_settings`, `games` times,
+    Play `baseline_jar` and `candidate_jar` (by default the current jar) against each text of `opponent_settings`, `games` times,
     with the same seed in each pair of games.
     """
     if not baseline_jar.is_file():
@@ -158,7 +174,12 @@ def compare_scdocker_versions(
         cfg=cfg, bot_name=PROFILES["baseline"], jar=baseline_jar, clean_learning=True, enable_cherryvis=False
     )
     sync_ecgberht_to_scdocker(
-        cfg=cfg, bot_name=PROFILES["candidate"], build_jar=build_jar, clean_learning=True, enable_cherryvis=False
+        cfg=cfg,
+        bot_name=PROFILES["candidate"],
+        jar=candidate_jar,
+        build_jar=build_jar,
+        clean_learning=True,
+        enable_cherryvis=False,
     )
     synced = sync_opponent_and_map_to_scdocker(
         cfg=cfg, opponent_bot=opponent_bot, map_path=map_path or DEFAULT_SCDOCKER_MAP
@@ -207,3 +228,53 @@ def compare_scdocker_versions(
             for settings, opponent, seed in pairs
         ],
     }
+
+
+def _score(game: dict[str, Any]) -> float:
+    """1 for a win and 0 for a loss, or our share of the supply in an unfinished game."""
+    if game["outcome"] in ("win", "loss"):
+        return float(game["outcome"] == "win")
+    return game["supply"][0] / max(1, sum(game["supply"]))
+
+
+def _averages(games: list[dict[str, Any]]) -> dict[str, float | None]:
+    values = {
+        "score": [_score(g) for g in games],
+        "first_tank": [g["ours"]["first_tank"] for g in games],
+        "second_base": [g["ours"]["base_frames"][1] for g in games if len(g["ours"]["base_frames"]) > 1],
+        "workers_lost": [g["ours"]["workers_lost"] for g in games],
+        "unspent_minerals": [g["unspent_minerals"] for g in games],
+        "slowest_frame_ms": [g["slowest_frame_ms"] for g in games],
+    }
+    known = {name: [x for x in found if x is not None] for name, found in values.items()}
+    return {name: round(mean(found), 2) if found else None for name, found in known.items()}
+
+
+def compare_scdocker_panel(
+    cfg: EnvConfig, baseline_jar: Path, rivals: list[dict[str, str]], **options: Any
+) -> dict[str, Any]:
+    """
+    Compare both versions against each rival `{"bot": name, "map": path}`, one rival after another.
+
+    The averages leave out the pairs with a failed game. `options` go to `compare_scdocker_versions`.
+    """
+    rows: list[dict[str, Any]] = []
+    for rival in rivals:
+        row: dict[str, Any] = {"bot": rival["bot"]}
+        rows.append(row)
+        try:
+            result = compare_scdocker_versions(
+                cfg=cfg, baseline_jar=baseline_jar, opponent_bot=rival["bot"], map_path=rival.get("map"), **options
+            )
+        except Exception as exc:  # One missing rival must not lose the results of the others
+            row["error"] = f"{type(exc).__name__}: {exc}"
+            continue
+        complete = [p for p in result["pairs"] if all(p[v]["outcome"] != "error" for v in PROFILES)]
+        row.update(map=result["map"], failed_pairs=result["failed_pairs"], pairs=result["pairs"])
+        row.update({v: _averages([p[v] for p in complete]) for v in PROFILES})
+        if complete:
+            row["gain"] = round(row["candidate"]["score"] - row["baseline"]["score"], 2)
+    better = [r["bot"] for r in rows if r.get("gain", 0) >= MIN_GAIN]
+    worse = [r["bot"] for r in rows if r.get("gain", 0) <= -MIN_GAIN]
+    warning = "The change helps against some rivals and hurts against others." if better and worse else None
+    return {"better_against": better, "worse_against": worse, "warning": warning, "rivals": rows}

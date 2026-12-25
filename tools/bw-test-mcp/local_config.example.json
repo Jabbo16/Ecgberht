@@ -7,5 +7,6 @@
   "default_timeout_seconds": 300,
   "wsl_distro": "Ubuntu",
   "scbw_venv": "~/scbw-venv",
-  "scbw_dir": "~/.scbw"
+  "scbw_dir": "~/.scbw",
+  "rivals": [{ "bot": "ExampleBot", "map": "sscai/(2)Benzene.scx" }]
 }
