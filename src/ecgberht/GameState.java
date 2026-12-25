@@ -879,6 +879,14 @@ public class GameState {
         return null;
     }
 
+    static boolean coversComsatPlace(TilePosition bunker, TilePosition cc) {
+        int comsatX = cc.getX() + UnitType.Terran_Command_Center.tileWidth(), comsatY = cc.getY() + 1;
+        return bunker.getX() < comsatX + UnitType.Terran_Comsat_Station.tileWidth()
+                && bunker.getX() + UnitType.Terran_Bunker.tileWidth() > comsatX
+                && bunker.getY() < comsatY + UnitType.Terran_Comsat_Station.tileHeight()
+                && bunker.getY() + UnitType.Terran_Bunker.tileHeight() > comsatY;
+    }
+
     public TilePosition getBunkerPositionAntiPool() {
         try {
             if (tech.MBs.isEmpty() || CCs.isEmpty()) return null;
@@ -911,7 +919,7 @@ public class GameState {
                     for (TilePosition tile : sides) {
                         if (tile == null) continue;
                         if (((chosen == null) || (searchTile.getDistance(tile) < searchTile.getDistance(chosen)))
-                                && bw.canBuildHere(tile, UnitType.Terran_Bunker)) {
+                                && bw.canBuildHere(tile, UnitType.Terran_Bunker) && !coversComsatPlace(tile, CCs.values().iterator().next().getTilePosition())) {
                             chosen = tile;
                         }
                     }
@@ -951,7 +959,7 @@ public class GameState {
                     }
                     for (TilePosition tile : sides) {
                         if (tile == null) continue;
-                        if (chosen == null || searchTile.getDistance(tile) < searchTile.getDistance(chosen) && bw.canBuildHere(tile, UnitType.Terran_Bunker))
+                        if ((chosen == null || searchTile.getDistance(tile) < searchTile.getDistance(chosen)) && bw.canBuildHere(tile, UnitType.Terran_Bunker) && !coversComsatPlace(tile, CCs.values().iterator().next().getTilePosition()))
                             chosen = tile;
                     }
                     if (ccType.tileWidth() > ccType.tileHeight()) {

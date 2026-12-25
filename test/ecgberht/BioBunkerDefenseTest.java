@@ -1,5 +1,6 @@
 package ecgberht;
 
+import bwapi.TilePosition;
 import ecgberht.Util.RangedMicro;
 import ecgberht.Util.RangedMicro.RangedAction;
 import ecgberht.Util.RangedMicro.RangedDecisionContext;
@@ -110,5 +111,14 @@ public class BioBunkerDefenseTest {
         assertFalse(RangedMicro.isPositionBehindBunker(136.0, 200.0));
         assertFalse(RangedMicro.isPositionBehindBunker(200.0, 200.0));
         assertFalse(RangedMicro.isPositionBehindBunker(350.0, 200.0));
+    }
+
+    @Test
+    void bunkerInTheMainLeavesTheComsatPlaceFree() {
+        TilePosition commandCenter = new TilePosition(7, 116);
+        assertTrue(GameState.coversComsatPlace(new TilePosition(11, 116), commandCenter));
+        assertTrue(GameState.coversComsatPlace(new TilePosition(9, 118), commandCenter));
+        assertFalse(GameState.coversComsatPlace(new TilePosition(13, 116), commandCenter));
+        assertFalse(GameState.coversComsatPlace(new TilePosition(11, 119), commandCenter));
     }
 }
