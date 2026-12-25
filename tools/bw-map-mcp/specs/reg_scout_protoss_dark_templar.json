@@ -1,0 +1,619 @@
+{
+  "scenario_name": "reg_scout_protoss_dark_templar",
+  "map": {
+    "name": "Reg: Scout vs Dark Templar",
+    "description": "A real Dark Templar build: the scout sees the tech while Zealots and Dragoons chase it.",
+    "width": 96,
+    "height": 96,
+    "tileset": "Badlands",
+    "players": [
+      {
+        "id": 0,
+        "owner": "human",
+        "race": "terran",
+        "force": 0
+      },
+      {
+        "id": 1,
+        "owner": "computer",
+        "race": "protoss",
+        "force": 1
+      }
+    ],
+    "terrain": [
+      {
+        "op": "rect",
+        "x": 40,
+        "y": 0,
+        "width": 4,
+        "height": 96,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 0,
+        "y": 44,
+        "width": 44,
+        "height": 4,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 26,
+        "y": 44,
+        "width": 2,
+        "height": 4,
+        "terrain": "ramp"
+      },
+      {
+        "op": "rect",
+        "x": 40,
+        "y": 66,
+        "width": 4,
+        "height": 6,
+        "terrain": "ramp"
+      },
+      {
+        "op": "rect",
+        "x": 44,
+        "y": 36,
+        "width": 52,
+        "height": 4,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 70,
+        "y": 36,
+        "width": 4,
+        "height": 4,
+        "terrain": "ramp"
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 10,
+        "tile_y": 18,
+        "mineral_side": "west",
+        "owner_start_location": 0
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 10,
+        "tile_y": 70,
+        "mineral_side": "west"
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 80,
+        "tile_y": 6,
+        "mineral_side": "east",
+        "owner_start_location": 1
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 80,
+        "tile_y": 50,
+        "mineral_side": "east"
+      }
+    ],
+    "locations": [
+      {
+        "name": "Tile 79 10",
+        "tile_left": 78,
+        "tile_top": 9,
+        "tile_right": 80,
+        "tile_bottom": 11
+      },
+      {
+        "name": "Tile 61 8",
+        "tile_left": 60,
+        "tile_top": 7,
+        "tile_right": 62,
+        "tile_bottom": 9
+      },
+      {
+        "name": "Tile 67 28",
+        "tile_left": 66,
+        "tile_top": 27,
+        "tile_right": 68,
+        "tile_bottom": 29
+      },
+      {
+        "name": "Tile 83 24",
+        "tile_left": 82,
+        "tile_top": 23,
+        "tile_right": 84,
+        "tile_bottom": 25
+      },
+      {
+        "name": "Tile 79 8",
+        "tile_left": 78,
+        "tile_top": 7,
+        "tile_right": 80,
+        "tile_bottom": 9
+      },
+      {
+        "name": "Tile 76 4",
+        "tile_left": 75,
+        "tile_top": 3,
+        "tile_right": 77,
+        "tile_bottom": 5
+      },
+      {
+        "name": "Tile 73 5",
+        "tile_left": 72,
+        "tile_top": 4,
+        "tile_right": 74,
+        "tile_bottom": 6
+      },
+      {
+        "name": "Tile 79 13",
+        "tile_left": 78,
+        "tile_top": 12,
+        "tile_right": 80,
+        "tile_bottom": 14
+      },
+      {
+        "name": "Tile 75 8",
+        "tile_left": 74,
+        "tile_top": 7,
+        "tile_right": 76,
+        "tile_bottom": 9
+      },
+      {
+        "name": "Tile 72 8",
+        "tile_left": 71,
+        "tile_top": 7,
+        "tile_right": 73,
+        "tile_bottom": 9
+      },
+      {
+        "name": "Tile 72 11",
+        "tile_left": 71,
+        "tile_top": 10,
+        "tile_right": 73,
+        "tile_bottom": 12
+      },
+      {
+        "name": "Tile 77 2",
+        "tile_left": 76,
+        "tile_top": 1,
+        "tile_right": 78,
+        "tile_bottom": 3
+      },
+      {
+        "name": "Tile 83 10",
+        "tile_left": 82,
+        "tile_top": 9,
+        "tile_right": 84,
+        "tile_bottom": 11
+      }
+    ],
+    "starting_resources": [
+      {
+        "player": 0,
+        "minerals": 50,
+        "gas": 0
+      }
+    ],
+    "units": [
+      {
+        "unit": "Terran Command Center",
+        "owner": 0,
+        "tile_x": 10,
+        "tile_y": 18
+      },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "tile_x": 11,
+        "tile_y": 22,
+        "count": 4,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      {
+        "unit": "Protoss Nexus",
+        "owner": 1,
+        "tile_x": 80,
+        "tile_y": 6
+      },
+      {
+        "unit": "Protoss Probe",
+        "owner": 1,
+        "tile_x": 85,
+        "tile_y": 8,
+        "count": 8,
+        "formation": "cluster",
+        "spacing_px": 28
+      }
+    ],
+    "triggers": [
+      {
+        "type": "reveal_map",
+        "players": [
+          1
+        ]
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Protoss Pylon",
+        "count": 1,
+        "spawn_location": "Tile 79 8",
+        "elapsed_seconds": 73
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Protoss Gateway",
+        "count": 1,
+        "spawn_location": "Tile 76 4",
+        "elapsed_seconds": 126
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "count": 1,
+        "spawn_location": "Tile 76 4",
+        "elapsed_seconds": 191,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Protoss Cybernetics Core",
+        "count": 1,
+        "spawn_location": "Tile 73 5",
+        "elapsed_seconds": 198
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Protoss Pylon",
+        "count": 1,
+        "spawn_location": "Tile 79 13",
+        "elapsed_seconds": 217
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Protoss Dragoon",
+        "count": 1,
+        "spawn_location": "Tile 76 4",
+        "elapsed_seconds": 273,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Protoss Gateway",
+        "count": 1,
+        "spawn_location": "Tile 75 8",
+        "elapsed_seconds": 272
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Protoss Citadel of Adun",
+        "count": 1,
+        "spawn_location": "Tile 72 8",
+        "elapsed_seconds": 296
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Protoss Robotics Facility",
+        "count": 1,
+        "spawn_location": "Tile 72 11",
+        "elapsed_seconds": 330
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Protoss Dragoon",
+        "count": 1,
+        "spawn_location": "Tile 76 4",
+        "elapsed_seconds": 346,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Protoss Pylon",
+        "count": 1,
+        "spawn_location": "Tile 77 2",
+        "elapsed_seconds": 354
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Protoss Templar Archives",
+        "count": 1,
+        "spawn_location": "Tile 83 10",
+        "elapsed_seconds": 409
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "count": 1,
+        "spawn_location": "Tile 76 4",
+        "elapsed_seconds": 409,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 61 8",
+        "elapsed_seconds": 215
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 67 28",
+        "elapsed_seconds": 239
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 83 24",
+        "elapsed_seconds": 263
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 79 10",
+        "elapsed_seconds": 287
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 61 8",
+        "elapsed_seconds": 311
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 67 28",
+        "elapsed_seconds": 335
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 83 24",
+        "elapsed_seconds": 359
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 79 10",
+        "elapsed_seconds": 383
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 61 8",
+        "elapsed_seconds": 407
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 67 28",
+        "elapsed_seconds": 431
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 83 24",
+        "elapsed_seconds": 455
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Zealot",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 79 10",
+        "elapsed_seconds": 479
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Dragoon",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 61 8",
+        "elapsed_seconds": 297
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Dragoon",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 67 28",
+        "elapsed_seconds": 321
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Dragoon",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 83 24",
+        "elapsed_seconds": 345
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Dragoon",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 79 10",
+        "elapsed_seconds": 369
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Dragoon",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 61 8",
+        "elapsed_seconds": 393
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Dragoon",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 67 28",
+        "elapsed_seconds": 417
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Dragoon",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 83 24",
+        "elapsed_seconds": 441
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Protoss Dragoon",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 79 10",
+        "elapsed_seconds": 465
+      }
+    ]
+  },
+  "scenario": {
+    "description": "A real Dark Templar build: the scout sees the tech while Zealots and Dragoons chase it.",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Protoss",
+    "enemy_count": 1,
+    "max_frames": 7200,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false,
+        "forceStrat": "SiegeExpand"
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "scout_score": {
+      "min": 65,
+      "points_per_minute": 5,
+      "buildings": [
+        {
+          "unit": "Protoss Gateway",
+          "region_tiles": [
+            74,
+            2,
+            78,
+            6
+          ],
+          "max_frame": 2803,
+          "points": 5
+        },
+        {
+          "unit": "Protoss Cybernetics Core",
+          "region_tiles": [
+            71,
+            3,
+            75,
+            7
+          ],
+          "max_frame": 3879,
+          "points": 10
+        },
+        {
+          "unit": "Protoss Gateway",
+          "region_tiles": [
+            73,
+            6,
+            77,
+            10
+          ],
+          "max_frame": 4980,
+          "points": 10
+        },
+        {
+          "unit": "Protoss Citadel of Adun",
+          "region_tiles": [
+            70,
+            6,
+            74,
+            10
+          ],
+          "max_frame": 5654,
+          "points": 30
+        },
+        {
+          "unit": "Protoss Robotics Facility",
+          "region_tiles": [
+            70,
+            9,
+            74,
+            13
+          ],
+          "max_frame": 6151,
+          "points": 20
+        },
+        {
+          "unit": "Protoss Templar Archives",
+          "region_tiles": [
+            81,
+            8,
+            85,
+            12
+          ],
+          "max_frame": 7141,
+          "points": 25
+        }
+      ]
+    }
+  }
+}

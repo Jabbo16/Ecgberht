@@ -1,0 +1,497 @@
+{
+  "scenario_name": "reg_scout_zerg_one_base",
+  "map": {
+    "name": "Reg: Scout vs 1 base Lurkers",
+    "description": "A real Lurker build on 1 base: the scout sees the Hydralisk Den after the Zerglings hatch.",
+    "width": 96,
+    "height": 96,
+    "tileset": "Badlands",
+    "players": [
+      {
+        "id": 0,
+        "owner": "human",
+        "race": "terran",
+        "force": 0
+      },
+      {
+        "id": 1,
+        "owner": "computer",
+        "race": "zerg",
+        "force": 1
+      }
+    ],
+    "terrain": [
+      {
+        "op": "rect",
+        "x": 40,
+        "y": 0,
+        "width": 4,
+        "height": 96,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 0,
+        "y": 44,
+        "width": 44,
+        "height": 4,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 26,
+        "y": 44,
+        "width": 2,
+        "height": 4,
+        "terrain": "ramp"
+      },
+      {
+        "op": "rect",
+        "x": 40,
+        "y": 66,
+        "width": 4,
+        "height": 6,
+        "terrain": "ramp"
+      },
+      {
+        "op": "rect",
+        "x": 44,
+        "y": 36,
+        "width": 52,
+        "height": 4,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 70,
+        "y": 36,
+        "width": 4,
+        "height": 4,
+        "terrain": "ramp"
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 10,
+        "tile_y": 18,
+        "mineral_side": "west",
+        "owner_start_location": 0
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 10,
+        "tile_y": 70,
+        "mineral_side": "west"
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 80,
+        "tile_y": 6,
+        "mineral_side": "east",
+        "owner_start_location": 1
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 80,
+        "tile_y": 50,
+        "mineral_side": "east"
+      }
+    ],
+    "locations": [
+      {
+        "name": "Tile 79 10",
+        "tile_left": 78,
+        "tile_top": 9,
+        "tile_right": 80,
+        "tile_bottom": 11
+      },
+      {
+        "name": "Tile 61 8",
+        "tile_left": 60,
+        "tile_top": 7,
+        "tile_right": 62,
+        "tile_bottom": 9
+      },
+      {
+        "name": "Tile 67 28",
+        "tile_left": 66,
+        "tile_top": 27,
+        "tile_right": 68,
+        "tile_bottom": 29
+      },
+      {
+        "name": "Tile 83 24",
+        "tile_left": 82,
+        "tile_top": 23,
+        "tile_right": 84,
+        "tile_bottom": 25
+      },
+      {
+        "name": "Tile 82 2",
+        "tile_left": 81,
+        "tile_top": 1,
+        "tile_right": 83,
+        "tile_bottom": 3
+      },
+      {
+        "name": "Tile 83 11",
+        "tile_left": 82,
+        "tile_top": 10,
+        "tile_right": 84,
+        "tile_bottom": 12
+      },
+      {
+        "name": "Tile 84 6",
+        "tile_left": 83,
+        "tile_top": 5,
+        "tile_right": 85,
+        "tile_bottom": 7
+      },
+      {
+        "name": "Tile 84 7",
+        "tile_left": 83,
+        "tile_top": 6,
+        "tile_right": 85,
+        "tile_bottom": 8
+      },
+      {
+        "name": "Tile 80 8",
+        "tile_left": 79,
+        "tile_top": 7,
+        "tile_right": 81,
+        "tile_bottom": 9
+      },
+      {
+        "name": "Tile 83 13",
+        "tile_left": 82,
+        "tile_top": 12,
+        "tile_right": 84,
+        "tile_bottom": 14
+      }
+    ],
+    "starting_resources": [
+      {
+        "player": 0,
+        "minerals": 50,
+        "gas": 0
+      }
+    ],
+    "units": [
+      {
+        "unit": "Terran Command Center",
+        "owner": 0,
+        "tile_x": 10,
+        "tile_y": 18
+      },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "tile_x": 11,
+        "tile_y": 22,
+        "count": 4,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      {
+        "unit": "Zerg Hatchery",
+        "owner": 1,
+        "tile_x": 80,
+        "tile_y": 6
+      },
+      {
+        "unit": "Zerg Drone",
+        "owner": 1,
+        "tile_x": 85,
+        "tile_y": 8,
+        "count": 8,
+        "formation": "cluster",
+        "spacing_px": 28
+      }
+    ],
+    "triggers": [
+      {
+        "type": "reveal_map",
+        "players": [
+          1
+        ]
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Zerg Extractor",
+        "count": 1,
+        "spawn_location": "Tile 82 2",
+        "elapsed_seconds": 121
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Zerg Spawning Pool",
+        "count": 1,
+        "spawn_location": "Tile 83 11",
+        "elapsed_seconds": 146
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "count": 1,
+        "spawn_location": "Tile 84 6",
+        "elapsed_seconds": 256,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "count": 1,
+        "spawn_location": "Tile 84 7",
+        "elapsed_seconds": 256,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "count": 1,
+        "spawn_location": "Tile 84 6",
+        "elapsed_seconds": 257,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "count": 1,
+        "spawn_location": "Tile 84 7",
+        "elapsed_seconds": 257,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "count": 1,
+        "spawn_location": "Tile 80 8",
+        "elapsed_seconds": 258,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "count": 1,
+        "spawn_location": "Tile 80 8",
+        "elapsed_seconds": 259,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Zerg Hydralisk Den",
+        "count": 1,
+        "spawn_location": "Tile 83 13",
+        "elapsed_seconds": 278
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Zerg Hydralisk",
+        "count": 1,
+        "spawn_location": "Tile 84 7",
+        "elapsed_seconds": 382,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Zerg Hydralisk",
+        "count": 1,
+        "spawn_location": "Tile 84 6",
+        "elapsed_seconds": 393,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Zerg Hydralisk",
+        "count": 1,
+        "spawn_location": "Tile 80 8",
+        "elapsed_seconds": 405,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Zerg Hydralisk",
+        "count": 1,
+        "spawn_location": "Tile 84 6",
+        "elapsed_seconds": 416,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 61 8",
+        "elapsed_seconds": 280
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 67 28",
+        "elapsed_seconds": 304
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 83 24",
+        "elapsed_seconds": 328
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 79 10",
+        "elapsed_seconds": 352
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 61 8",
+        "elapsed_seconds": 376
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 67 28",
+        "elapsed_seconds": 400
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 83 24",
+        "elapsed_seconds": 424
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 79 10",
+        "elapsed_seconds": 448
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Zerg Zergling",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 61 8",
+        "elapsed_seconds": 472
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Zerg Hydralisk",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 61 8",
+        "elapsed_seconds": 406
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Zerg Hydralisk",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 67 28",
+        "elapsed_seconds": 430
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Zerg Hydralisk",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 83 24",
+        "elapsed_seconds": 454
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Zerg Hydralisk",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 79 10",
+        "elapsed_seconds": 478
+      }
+    ]
+  },
+  "scenario": {
+    "description": "A real Lurker build on 1 base: the scout sees the Hydralisk Den after the Zerglings hatch.",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Zerg",
+    "enemy_count": 1,
+    "max_frames": 7200,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false,
+        "forceStrat": "SiegeExpand"
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "scout_score": {
+      "min": 90,
+      "points_per_minute": 5,
+      "buildings": [
+        {
+          "unit": "Zerg Spawning Pool",
+          "region_tiles": [
+            81,
+            9,
+            85,
+            13
+          ],
+          "max_frame": 3101,
+          "points": 20
+        },
+        {
+          "unit": "Zerg Hydralisk Den",
+          "region_tiles": [
+            81,
+            11,
+            85,
+            15
+          ],
+          "max_frame": 5679,
+          "points": 60
+        }
+      ]
+    }
+  }
+}

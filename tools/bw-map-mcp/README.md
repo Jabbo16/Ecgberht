@@ -8,7 +8,7 @@ Designed to version Ecgberht test scenarios as human-readable JSON specs in Git 
 
 - **Zero native dependencies:** Pure-Python MPQ v1 writer (sectors stored without compression) and MPQ v1 reader (uncompressed, zlib, and PKWARE DCL explode for cloning existing `.scx`/`.scm` maps).
 - **Strict 1.16.1 compatibility:** Emits `VER=205`, `TYPE=RAWB`, canonical `VCOD`, `STR ` (never Remastered-only `STRx`), `MTXM` + `TILE`, `PUPx`, `PTEx`, `MRGN`, `UNIT`, `FORC`, and `TRIG`.
-- **Git-versioned declarative specs (`specs/*.json`):** Each spec bundles `map` (terrain/presets/units/upgrades/triggers), `scenario` (execution config for `bw-test-mcp`), and `assertions` (automated E2E regression checks, such as `buildings` in a map region, `forbidden_losses` and `expected_end_strat`).
+- **Git-versioned declarative specs (`specs/*.json`):** Each spec bundles `map` (terrain/presets/units/upgrades/triggers), `scenario` (execution config for `bw-test-mcp`), and `assertions` (automated E2E regression checks, such as `buildings` in a map region, `scout_score` (points for the enemy buildings seen up to `max_frame`, plus `points_per_minute` that the scouting SCV lives), `forbidden_losses` and `expected_end_strat`).
 - **Visual inspection without launching a GUI:** Built-in zero-dependency **SVG preview renderer** + inline **ASCII minimap**, plus an optional `open_map_in_editor` bridge for SCMDraft 2 / Chkdraft / scmJS.
 
 ## MCP Tools (17)

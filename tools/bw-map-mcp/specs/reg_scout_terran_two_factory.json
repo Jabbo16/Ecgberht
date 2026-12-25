@@ -1,0 +1,523 @@
+{
+  "scenario_name": "reg_scout_terran_two_factory",
+  "map": {
+    "name": "Reg: Scout vs 2 Factories",
+    "description": "A real 2 Factory build: the scout sees both Factories while Marines shoot at it.",
+    "width": 96,
+    "height": 96,
+    "tileset": "Badlands",
+    "players": [
+      {
+        "id": 0,
+        "owner": "human",
+        "race": "terran",
+        "force": 0
+      },
+      {
+        "id": 1,
+        "owner": "computer",
+        "race": "terran",
+        "force": 1
+      }
+    ],
+    "terrain": [
+      {
+        "op": "rect",
+        "x": 40,
+        "y": 0,
+        "width": 4,
+        "height": 96,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 0,
+        "y": 44,
+        "width": 44,
+        "height": 4,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 26,
+        "y": 44,
+        "width": 2,
+        "height": 4,
+        "terrain": "ramp"
+      },
+      {
+        "op": "rect",
+        "x": 40,
+        "y": 66,
+        "width": 4,
+        "height": 6,
+        "terrain": "ramp"
+      },
+      {
+        "op": "rect",
+        "x": 44,
+        "y": 36,
+        "width": 52,
+        "height": 4,
+        "terrain": "unwalkable"
+      },
+      {
+        "op": "rect",
+        "x": 70,
+        "y": 36,
+        "width": 4,
+        "height": 4,
+        "terrain": "ramp"
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 10,
+        "tile_y": 18,
+        "mineral_side": "west",
+        "owner_start_location": 0
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 10,
+        "tile_y": 70,
+        "mineral_side": "west"
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 80,
+        "tile_y": 6,
+        "mineral_side": "east",
+        "owner_start_location": 1
+      },
+      {
+        "op": "base_resources",
+        "tile_x": 80,
+        "tile_y": 50,
+        "mineral_side": "east"
+      }
+    ],
+    "locations": [
+      {
+        "name": "Tile 79 10",
+        "tile_left": 78,
+        "tile_top": 9,
+        "tile_right": 80,
+        "tile_bottom": 11
+      },
+      {
+        "name": "Tile 61 8",
+        "tile_left": 60,
+        "tile_top": 7,
+        "tile_right": 62,
+        "tile_bottom": 9
+      },
+      {
+        "name": "Tile 67 28",
+        "tile_left": 66,
+        "tile_top": 27,
+        "tile_right": 68,
+        "tile_bottom": 29
+      },
+      {
+        "name": "Tile 83 24",
+        "tile_left": 82,
+        "tile_top": 23,
+        "tile_right": 84,
+        "tile_bottom": 25
+      },
+      {
+        "name": "Tile 79 11",
+        "tile_left": 78,
+        "tile_top": 10,
+        "tile_right": 80,
+        "tile_bottom": 12
+      },
+      {
+        "name": "Tile 77 2",
+        "tile_left": 76,
+        "tile_top": 1,
+        "tile_right": 78,
+        "tile_bottom": 3
+      },
+      {
+        "name": "Tile 75 6",
+        "tile_left": 74,
+        "tile_top": 5,
+        "tile_right": 76,
+        "tile_bottom": 7
+      },
+      {
+        "name": "Tile 79 13",
+        "tile_left": 78,
+        "tile_top": 12,
+        "tile_right": 80,
+        "tile_bottom": 14
+      },
+      {
+        "name": "Tile 75 14",
+        "tile_left": 74,
+        "tile_top": 13,
+        "tile_right": 76,
+        "tile_bottom": 15
+      },
+      {
+        "name": "Tile 75 11",
+        "tile_left": 74,
+        "tile_top": 10,
+        "tile_right": 76,
+        "tile_bottom": 12
+      }
+    ],
+    "starting_resources": [
+      {
+        "player": 0,
+        "minerals": 50,
+        "gas": 0
+      }
+    ],
+    "units": [
+      {
+        "unit": "Terran Command Center",
+        "owner": 0,
+        "tile_x": 10,
+        "tile_y": 18
+      },
+      {
+        "unit": "Terran SCV",
+        "owner": 0,
+        "tile_x": 11,
+        "tile_y": 22,
+        "count": 4,
+        "formation": "line",
+        "spacing_px": 28
+      },
+      {
+        "unit": "Terran Command Center",
+        "owner": 1,
+        "tile_x": 80,
+        "tile_y": 6
+      },
+      {
+        "unit": "Terran SCV",
+        "owner": 1,
+        "tile_x": 85,
+        "tile_y": 8,
+        "count": 8,
+        "formation": "cluster",
+        "spacing_px": 28
+      }
+    ],
+    "triggers": [
+      {
+        "type": "reveal_map",
+        "players": [
+          1
+        ]
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Supply Depot",
+        "count": 1,
+        "spawn_location": "Tile 79 11",
+        "elapsed_seconds": 100
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Barracks",
+        "count": 1,
+        "spawn_location": "Tile 77 2",
+        "elapsed_seconds": 126
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Marine",
+        "count": 1,
+        "spawn_location": "Tile 77 2",
+        "elapsed_seconds": 207,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Marine",
+        "count": 1,
+        "spawn_location": "Tile 77 2",
+        "elapsed_seconds": 232,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Factory",
+        "count": 1,
+        "spawn_location": "Tile 75 6",
+        "elapsed_seconds": 241
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Supply Depot",
+        "count": 1,
+        "spawn_location": "Tile 79 13",
+        "elapsed_seconds": 262
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Factory",
+        "count": 1,
+        "spawn_location": "Tile 75 14",
+        "elapsed_seconds": 294
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Marine",
+        "count": 1,
+        "spawn_location": "Tile 77 2",
+        "elapsed_seconds": 296,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Marine",
+        "count": 1,
+        "spawn_location": "Tile 77 2",
+        "elapsed_seconds": 320,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Marine",
+        "count": 1,
+        "spawn_location": "Tile 77 2",
+        "elapsed_seconds": 345,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Supply Depot",
+        "count": 1,
+        "spawn_location": "Tile 75 11",
+        "elapsed_seconds": 357
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Marine",
+        "count": 1,
+        "spawn_location": "Tile 77 2",
+        "elapsed_seconds": 370,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Vulture",
+        "count": 1,
+        "spawn_location": "Tile 75 14",
+        "elapsed_seconds": 403,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "spawn_wave",
+        "player": 1,
+        "unit": "Terran Vulture",
+        "count": 1,
+        "spawn_location": "Tile 75 6",
+        "elapsed_seconds": 428,
+        "attack_location": "Tile 79 10"
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Marine",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 61 8",
+        "elapsed_seconds": 231
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Marine",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 67 28",
+        "elapsed_seconds": 255
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Marine",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 83 24",
+        "elapsed_seconds": 279
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Marine",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 79 10",
+        "elapsed_seconds": 303
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Marine",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 61 8",
+        "elapsed_seconds": 327
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Marine",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 67 28",
+        "elapsed_seconds": 351
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Marine",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 83 24",
+        "elapsed_seconds": 375
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Marine",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 79 10",
+        "elapsed_seconds": 399
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Marine",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 61 8",
+        "elapsed_seconds": 423
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Marine",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 67 28",
+        "elapsed_seconds": 447
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Marine",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 83 24",
+        "elapsed_seconds": 471
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Vulture",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 61 8",
+        "elapsed_seconds": 427
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Vulture",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 67 28",
+        "elapsed_seconds": 451
+      },
+      {
+        "type": "order_units",
+        "player": 1,
+        "unit": "Terran Vulture",
+        "source_location": "Anywhere",
+        "order": "attack",
+        "target_location": "Tile 83 24",
+        "elapsed_seconds": 475
+      }
+    ]
+  },
+  "scenario": {
+    "description": "A real 2 Factory build: the scout sees both Factories while Marines shoot at it.",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Terran",
+    "enemy_count": 1,
+    "max_frames": 7200,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false,
+        "forceStrat": "SiegeExpand"
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "scout_score": {
+      "min": 70,
+      "points_per_minute": 5,
+      "buildings": [
+        {
+          "unit": "Terran Barracks",
+          "region_tiles": [
+            75,
+            0,
+            79,
+            4
+          ],
+          "max_frame": 2799,
+          "points": 15
+        },
+        {
+          "unit": "Terran Factory",
+          "region_tiles": [
+            73,
+            4,
+            77,
+            8
+          ],
+          "max_frame": 4815,
+          "points": 40
+        },
+        {
+          "unit": "Terran Factory",
+          "region_tiles": [
+            73,
+            12,
+            77,
+            16
+          ],
+          "max_frame": 5615,
+          "points": 30
+        }
+      ]
+    }
+  }
+}

@@ -37,7 +37,7 @@ def test_all_versioned_specs_compile_deterministically_and_pass_1161_validation(
     run1 = build_scenario_suite(cfg, sync_to_starcraft=True, sync_scenarios_json=True, render_preview=True)
     run2 = build_scenario_suite(cfg, sync_to_starcraft=True, sync_scenarios_json=True, render_preview=True)
 
-    assert run1["count"] == 16
+    assert run1["count"] == 21
     assert run1["starcraft_dir_synced"] is True
 
     for item1, item2 in zip(run1["compiled"], run2["compiled"], strict=True):
@@ -63,7 +63,7 @@ def test_all_versioned_specs_compile_deterministically_and_pass_1161_validation(
 
     merged = json.loads(scenarios_json.read_text(encoding="utf-8"))["scenarios"]
     assert "manual_ladder_test" in merged
-    assert len([k for k, v in merged.items() if v.get("managed_by") == MANAGED_TAG]) == 16
+    assert len([k for k, v in merged.items() if v.get("managed_by") == MANAGED_TAG]) == 21
 
 
 def test_sync_scenario_entry_preserves_extra_keys_and_protects_manual_entries(tmp_path: Path) -> None:
@@ -130,6 +130,34 @@ def test_regression_evaluator_fails_runs_without_proof_of_success() -> None:
         "max_exceptions",
         "forbidden_anomalies",
     ]
+
+
+@pytest.mark.parametrize(("dies", "score"), [(True, 20), (False, 32)])
+def test_scout_score_adds_buildings_seen_in_time_and_life(tmp_path: Path, dies: bool, score: int) -> None:
+    trace = tmp_path / "trace.json"
+    seen = {"3000": [{"id": 9, "type": 160, "x": 640, "y": 320}], "5000": [{"id": 8, "type": 163, "x": 640, "y": 320}]}
+    log = [{"frame": 1000, "message": "TASK -> Scout"}]
+    if dies:
+        log.append({"frame": 1000 + 2 * 1440, "message": "DESTROYED Terran_SCV"})
+    trace.write_text(
+        json.dumps({"units_first_seen": seen, "units_logs": {"5": log}, "game_values": {"durationFrames": 7200}}),
+        encoding="utf-8",
+    )
+    buildings = [
+        {"unit": "Protoss Gateway", "max_frame": 3500, "points": 10},
+        {"unit": "Protoss Citadel of Adun", "max_frame": 4500, "points": 30},
+    ]
+    rule = {"min": score, "points_per_minute": 5, "buildings": buildings}
+    run = {"ok": True, "cherryvis_summary": {"trace_path": str(trace), "game_values": {}}}
+
+    verdict = evaluate_regression_assertions({"scout_score": rule}, run)
+
+    assert verdict["passed"] is True
+    assert verdict["checks"][-1]["actual"] == score
+    too_high = {"scout_score": {**rule, "min": score + 1}}
+    assert evaluate_regression_assertions(too_high, run)["passed"] is False
+    trace.unlink()
+    assert evaluate_regression_assertions({"scout_score": rule}, run)["passed"] is False
 
 
 def test_regression_evaluator_checks_buildings_losses_and_final_strategy(tmp_path: Path) -> None:

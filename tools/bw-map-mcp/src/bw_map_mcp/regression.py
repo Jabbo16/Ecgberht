@@ -7,6 +7,8 @@ from bw_test_mcp.cherryvis import load_trace_json
 
 from .catalog import _norm, resolve_unit_id, unit_name
 
+FRAMES_PER_MINUTE = 24 * 60
+
 KNOWN_ASSERTIONS = {
     "require_ok",
     "max_exceptions",
@@ -19,6 +21,7 @@ KNOWN_ASSERTIONS = {
     "max_supply_block_frames",
     "forbidden_anomalies",
     "min_units_produced",
+    "scout_score",
 }
 
 
@@ -63,6 +66,19 @@ def _count_buildings(trace: dict[str, Any], rule: dict[str, Any], unit_id: int) 
         if int(frame) <= int(rule.get("max_frame", 1_000_000))
         for unit in units
     )
+
+
+def _scout_score(trace: dict[str, Any], rule: dict[str, Any]) -> int:
+    """Points for the enemy buildings seen up to `max_frame` and for each minute that the first scout lives."""
+    score = sum(b["points"] for b in rule["buildings"] if _count_buildings(trace, b, resolve_unit_id(b["unit"])))
+    lives = []
+    for log in (trace.get("units_logs") or {}).values():
+        start = next((e["frame"] for e in log if e["message"] == "TASK -> Scout"), None)
+        if start is not None:
+            death = next((e["frame"] for e in log if e["message"].startswith("DESTROYED")), None)
+            lives.append((start, death or int(trace["game_values"]["durationFrames"])))
+    start, end = min(lives, default=(0, 0))
+    return round(score + rule["points_per_minute"] * (end - start) / FRAMES_PER_MINUTE)
 
 
 def evaluate_regression_assertions(
@@ -126,12 +142,17 @@ def evaluate_regression_assertions(
 
     building_rules = assertions.get("buildings") or []
     trace_path = Path(cvis.get("trace_path") or "")
-    trace = load_trace_json(trace_path) if building_rules and trace_path.is_file() else None
+    scout_rule = assertions.get("scout_score")
+    trace = load_trace_json(trace_path) if (building_rules or scout_rule) and trace_path.is_file() else None
     for rule in building_rules:
         unit_id = resolve_unit_id(rule["unit"])
         count = _count_buildings(trace, rule, unit_id) if trace is not None else None
         low, high = int(rule.get("min_count", 1)), int(rule.get("max_count", 1000))
         _record(f"buildings:{rule['unit']}", count is not None and low <= count <= high, rule, count)
+
+    if scout_rule:
+        score = _scout_score(trace, scout_rule) if trace is not None else None
+        _record("scout_score", score is not None and score >= scout_rule["min"], f">= {scout_rule['min']}", score)
 
     forbidden_losses = {u: _norm(unit_name(resolve_unit_id(u))) for u in assertions.get("forbidden_losses") or []}
     if forbidden_losses:

@@ -149,7 +149,7 @@ public class CherryVisDumper {
         if (!isEnabled() || unitId < 0 || message == null) return;
         List<TraceData.LogEntry> entries = traceData.units_logs.computeIfAbsent(
                 String.valueOf(unitId), k -> new ArrayList<>());
-        if (entries.size() < MAX_LOGS_PER_UNIT) {
+        if (entries.size() < MAX_LOGS_PER_UNIT || message.startsWith("DESTROYED")) {
             entries.add(new TraceData.LogEntry(frame, message));
         }
     }
@@ -576,8 +576,8 @@ public class CherryVisDumper {
             ownLossesByType.merge(type.name(), 1, Integer::sum);
             if (isNotableLoss(type)) {
                 logEventWithUnit(frame, "LOSS " + type.name() + " id=" + u.getID(), u.getID());
-                logUnit(u.getID(), frame, "DESTROYED " + type.name());
             }
+            logUnit(u.getID(), frame, "DESTROYED " + type.name());
         } else if (gameState.getPlayer().isEnemy(u.getPlayer())) {
             enemyUnitsDestroyed++;
             enemyKillsByType.merge(type.name(), 1, Integer::sum);
