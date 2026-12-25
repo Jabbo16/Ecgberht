@@ -571,7 +571,11 @@ public class ChoosePosition extends BrainAction {
                     origin = pulledChokeOrigin;
                     // Tier 1: Front choke turret (anti-Lurker / DT / front air), pulled cleanly behind the ramp
                     // First, because Dark Templar that walk arrive before the ones in a Shuttle
-                    if (getTurretsNear(chokeOrigin, 9.5) == 0) {
+                    // The second one goes to the minerals, even if the defence has moved to another choke since
+                    boolean mineralsWait = gameState.enemyRace == Race.Protoss && !allTurrets.isEmpty()
+                            && getTurretsNear(mainBaseTile, 9.5) == 0
+                            && !isBaseUnderGroundAttack(gameState.mainCC != null ? gameState.mainCC.first : null);
+                    if (!mineralsWait && getTurretsNear(chokeOrigin, 9.5) == 0) {
                         TilePosition chokeSpot = findSpacedTurretPosition(pulledChokeOrigin, allTurrets, 4.5, 12);
                         if (chokeSpot != null) {
                             gameState.resetTestMap();
