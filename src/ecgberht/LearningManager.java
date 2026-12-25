@@ -185,6 +185,26 @@ public class LearningManager {
         enemyInfo.naughty = naughty;
     }
 
+    /**
+     * The first 3 blocks of an enemy natural are a try, later at least half of them must work. It tries again
+     * every 5 games, because the opponent may change its opening.
+     */
+    static boolean isBlockWorthIt(int tries, int works, int games) {
+        return tries < 3 || works * 2 >= tries || games % 5 == 0;
+    }
+
+    public boolean isBlockWorthIt() {
+        return isBlockWorthIt(enemyInfo.blockTries, enemyInfo.blockWorks, enemyInfo.wins + enemyInfo.losses);
+    }
+
+    public void onBlockStarted() {
+        enemyInfo.blockTries++;
+    }
+
+    public void onBlockWorked() {
+        enemyInfo.blockWorks++;
+    }
+
     public boolean defendHarass() {
         return enemyInfo.defendHarass;
     }
@@ -249,6 +269,8 @@ public class LearningManager {
         public int losses = 0;
         public boolean naughty = false;
         public boolean defendHarass = false;
+        public int blockTries = 0;
+        public int blockWorks = 0;
         public boolean legacyMerged = false;
         public List<StrategyOpponentHistory> history = new ArrayList<>();
 

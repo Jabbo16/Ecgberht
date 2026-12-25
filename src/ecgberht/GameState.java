@@ -119,6 +119,7 @@ public class GameState {
     public List<TilePosition> fortressSpecialBLsTiles = new ArrayList<>(Arrays.asList(new TilePosition(7, 7),
             new TilePosition(117, 7), new TilePosition(7, 118), new TilePosition(117, 118)));
     public Unit disrupterBuilding = null;
+    public int disrupterFrame = 0;
     public Unit proxyBuilding = null;
     private final Map<Integer, Integer> lastCancelCommandFrame = new HashMap<>();
     public int lastCancelledCCFrame = -10000;
@@ -1728,7 +1729,8 @@ public class GameState {
         Arrays.fill(myUnitCounts, 0);
         Arrays.fill(myCompletedUnitCounts, 0);
         for (Unit u : myUnits) {
-            if (!u.exists()) continue;
+            // The building that blocks the enemy natural never finishes
+            if (!u.exists() || u.equals(disrupterBuilding)) continue;
             int type = u.getType().ordinal();
             myUnitCounts[type]++;
             if (u.isCompleted()) myCompletedUnitCounts[type]++;
@@ -1867,6 +1869,11 @@ public class GameState {
     }
 
     void checkDisrupter() {
+        // A Zerg natural that starts 20 s later pays for the cancelled building
+        if (disrupterFrame > 0 && frameCount - disrupterFrame >= 24 * 20) {
+            if (disrupterBuilding != null && disrupterBuilding.exists()) learningManager.onBlockWorked();
+            disrupterFrame = 0;
+        }
         if (enemyRace != Race.Zerg || disrupterBuilding == null) return;
         if (disrupterBuilding.getHitPoints() <= 30) {
             disrupterBuilding.cancelConstruction();

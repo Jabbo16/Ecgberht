@@ -15,6 +15,15 @@ import static org.junit.jupiter.api.Assertions.*;
 public class LearningAndCloakFixTest {
 
     @Test
+    void naturalBlockStopsAgainstOpponentsThatIgnoreIt() {
+        assertTrue(LearningManager.isBlockWorthIt(0, 0, 1));
+        assertTrue(LearningManager.isBlockWorthIt(2, 0, 2), "Three tries before it gives up");
+        assertFalse(LearningManager.isBlockWorthIt(3, 1, 4));
+        assertTrue(LearningManager.isBlockWorthIt(3, 1, 5), "Another try every 5 games");
+        assertTrue(LearningManager.isBlockWorthIt(4, 2, 4));
+    }
+
+    @Test
     void mergeEnemyInfoAndHistory_areIdempotentAndPreserveChronology() {
         LearningManager.EnemyInfo primary = new LearningManager.EnemyInfo("Sample Opp", Race.Zerg);
         primary.wins = 1;
