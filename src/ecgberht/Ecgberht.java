@@ -744,9 +744,6 @@ public class Ecgberht extends DefaultBWListener {
                 bw.setLocalSpeed(ConfigManager.getConfig().bwapiConfig.localSpeed);
             if (ConfigManager.getConfig().bwapiConfig.userInput) bw.enableFlag(Flag.UserInput);
             bwem = new BWEM(bw);
-            if (bw.mapHash().equals("69a3b6a5a3d4120e47408defd3ca44c954997948")) { // Hitchhiker
-                Util.sendText("Hitchhiker :(");
-            }
             try {
                 bwem.initialize();
                 bwem.getMap().enableAutomaticPathAnalysis();
@@ -756,6 +753,9 @@ public class Ecgberht extends DefaultBWListener {
                 System.err.println("BWEM initialize fallback for custom map: " + bwemEx.getMessage());
             }
             gs = new GameState(bw, bwem);
+            if (bw.mapHash().equals("69a3b6a5a3d4120e47408defd3ca44c954997948")) { // Hitchhiker
+                Util.sendText("Hitchhiker :(");
+            }
             gs.baseManager = new BaseManager(bwem);
             gs.initEnemyRace();
             String enemyName = bw.enemy() != null ? bw.enemy().getName() : "Sandbox";
@@ -1379,20 +1379,7 @@ public class Ecgberht extends DefaultBWListener {
                             gs.mil.myArmy.addAll(gs.tech.DBs.get(arg0));
                             gs.tech.DBs.remove(arg0);
                         }
-                        if (type.isRefinery() && gs.eco.refineriesAssigned.containsKey(arg0)) {
-                            List<Unit> aux = new ArrayList<>();
-                            for (Entry<Unit, Unit> w : gs.eco.workerGas.entrySet()) {
-                                if (arg0.equals(w.getValue())) {
-                                    gs.workerIdle.add(w.getKey());
-                                    aux.add(w.getKey());
-                                }
-                            }
-                            for (Unit u : aux) gs.eco.workerGas.remove(u);
-                            gs.eco.refineriesAssigned.remove(arg0);
-                            for (Unit g : gs.vespeneGeysers.keySet()) {
-                                if (g.getInitialTilePosition().equals(arg0.getTilePosition())) gs.vespeneGeysers.put(g, false);
-                            }
-                        }
+                        if (type.isRefinery()) forgetRefinery(arg0);
                         gs.resetTestMap();
                     }
                     java.util.Iterator<Entry<Unit, Unit>> anyRepIt = gs.eco.repairerTask.entrySet().iterator();
@@ -1440,6 +1427,21 @@ public class Ecgberht extends DefaultBWListener {
         }
     }
 
+    private void forgetRefinery(Unit refinery) {
+        if (gs.eco.refineriesAssigned.remove(refinery) == null) return;
+        List<Unit> workers = new ArrayList<>();
+        for (Entry<Unit, Unit> w : gs.eco.workerGas.entrySet()) {
+            if (refinery.equals(w.getValue())) workers.add(w.getKey());
+        }
+        for (Unit u : workers) {
+            gs.workerIdle.add(u);
+            gs.eco.workerGas.remove(u);
+        }
+        for (Unit g : gs.vespeneGeysers.keySet()) {
+            if (g.getInitialTilePosition().equals(refinery.getTilePosition())) gs.vespeneGeysers.put(g, false);
+        }
+    }
+
     @Override
     public void onUnitMorph(Unit arg0) {
         try {
@@ -1452,6 +1454,8 @@ public class Ecgberht extends DefaultBWListener {
                 IntelligenceAgency.onMorph(arg0, type);
                 if (arg0.getType().isResourceDepot()) gs.baseManager.onCreate(arg0);
             }
+            // A destroyed Refinery turns into a geyser
+            if (type == UnitType.Resource_Vespene_Geyser) forgetRefinery(arg0);
             if (arg0.getType() == UnitType.Terran_Refinery && arg0.getPlayer().equals(self)) {
                 for (Entry<Unit, Integer> r : gs.eco.refineriesAssigned.entrySet()) {
                     if (r.getKey().getTilePosition().equals(arg0.getTilePosition())) {
