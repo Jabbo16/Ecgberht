@@ -46,6 +46,9 @@ With Gradle there is no need of extra dependencies as a Gradle wrapper its inclu
 
 Ecgberht jar file will be generated at `build/libs` folder.
 
+`./gradlew releaseZip` builds `build/release/Ecgberht.zip` for the ladders: the jar plus the content of `release` (BWAPI 4.4.0, `config.json` and the known walls of each map).
+After a change in `WallSolver`, raise `WallCache.VERSION` and fill `release/walls` again from `tools/bw-test-mcp` with `uv run python -m bw_test_mcp.walls <map>...`.
+
 ## How to run
 
 `java.exe -jar Ecgberht.jar`
