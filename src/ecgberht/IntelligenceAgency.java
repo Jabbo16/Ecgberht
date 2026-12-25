@@ -20,6 +20,10 @@ public class IntelligenceAgency {
 
     static Map<Player, TreeSet<UnitInfo>> enemyBases;
     private static final int RUSH_END_FRAME = 24 * 60 * 6;
+    /** A Spawning Pool at 12 supply, the normal opening, starts at frame 2,184 and takes 1,200 frames. Early ones finish before 3,010. */
+    private static final int NINE_POOL_LATEST_FINISH = 24 * 135;
+    private static final int TWELVE_POOL_FIRST_ZERGLINGS = 24 * 158;
+    private static int poolFinishFrame = -1;
     static Map<Player, HashSet<UnitType>> enemyTypes;
     private static Player mainEnemy;
     private static Set<Unit> enemyWorkers;
@@ -62,6 +66,7 @@ public class IntelligenceAgency {
         mainEnemyUnitTypeAmount = new HashMap<>();
         trackedMainEnemyUnits = new HashMap<>();
         cloakedThreats = false;
+        poolFinishFrame = -1;
     }
 
     public static EnemyStrats getEnemyStrat() {
@@ -303,11 +308,11 @@ public class IntelligenceAgency {
         }
         if (frameCount <= 24 * 185 && enemyBases < 2) {
             boolean poolTimingNinePool = hasPool
-                    && (poolCompleted ? frameCount <= 24 * 152
-                    : (poolRemainingBuildTime >= 0 && frameCount + poolRemainingBuildTime <= 24 * 152));
+                    && (poolCompleted ? frameCount <= 24 * 140
+                    : (poolRemainingBuildTime >= 0 && frameCount + poolRemainingBuildTime <= NINE_POOL_LATEST_FINISH));
             boolean poolKnownLateForNine = hasPool && !poolCompleted
-                    && poolRemainingBuildTime >= 0 && frameCount + poolRemainingBuildTime > 24 * 152;
-            boolean earlyLings = enemyZerglings >= 2 && frameCount <= 24 * 165;
+                    && poolRemainingBuildTime >= 0 && frameCount + poolRemainingBuildTime > NINE_POOL_LATEST_FINISH;
+            boolean earlyLings = enemyZerglings >= 2 && frameCount <= TWELVE_POOL_FIRST_ZERGLINGS;
             boolean midDronePool = exploredMinerals && hasPool && !poolKnownLateForNine && enemyDrones >= 7 && enemyDrones <= 10;
             if (poolTimingNinePool || earlyLings || midDronePool) {
                 return EnemyStrats.NinePool;
@@ -344,6 +349,7 @@ public class IntelligenceAgency {
                 return 0;
             }
             if (u.estimatedCompletionFrame > 0) {
+                poolFinishFrame = u.estimatedCompletionFrame;
                 int rem = Math.max(0, u.estimatedCompletionFrame - getGs().frameCount);
                 if (bestRemaining == -1 || rem < bestRemaining) bestRemaining = rem;
             }
@@ -365,12 +371,12 @@ public class IntelligenceAgency {
         if (enemyZerglings >= 2 && frameCount <= 24 * 165) return false;
         if (enemyBases >= 2 && frameCount <= 24 * 210) return true;
         if (hasPool && !poolCompleted && poolRemainingBuildTime >= 0
-                && frameCount + poolRemainingBuildTime > 24 * 152) {
+                && frameCount + poolRemainingBuildTime > NINE_POOL_LATEST_FINISH) {
             return true;
         }
         return frameCount >= 24 * 165
                 && (!hasPool || (!poolCompleted && poolRemainingBuildTime >= 0
-                && frameCount + poolRemainingBuildTime > 24 * 152));
+                && frameCount + poolRemainingBuildTime > NINE_POOL_LATEST_FINISH));
     }
 
     /**
@@ -827,8 +833,10 @@ public class IntelligenceAgency {
                     frame, foundPool, poolDone[0], poolRem,
                     getNumEnemyBases(mainEnemy), drones, lings, exploredMinerals);
         }
+        if (poolFinishFrame > NINE_POOL_LATEST_FINISH) cls = EnemyStrats.Unknown;
         if (cls != EnemyStrats.NinePool && frame <= 24 * 210) {
-            if (classifyUnscoutedZerglingRush(frame, lings, countEnemyZerglingsNearOurBase()) == EnemyStrats.NinePool) {
+            int lingsWithoutPool = enemyHasType(UnitType.Zerg_Spawning_Pool) ? 0 : lings; // A known Pool already tells its opening
+            if (classifyUnscoutedZerglingRush(frame, lingsWithoutPool, countEnemyZerglingsNearOurBase()) == EnemyStrats.NinePool) {
                 cls = EnemyStrats.NinePool;
             }
         }

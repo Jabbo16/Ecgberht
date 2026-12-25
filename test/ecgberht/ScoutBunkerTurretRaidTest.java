@@ -133,6 +133,16 @@ public class ScoutBunkerTurretRaidTest {
         // 9-Pool via early Zerglings at 02:35 on 1 base
         assertEquals(IntelligenceAgency.EnemyStrats.NinePool,
                 IntelligenceAgency.classifyZergOpening(24 * 155, false, false, -1, 1, 10, 4, false));
+        // 12-Pool: started at frame 2,201, seen while it is built, just finished or with its first Zerglings
+        assertEquals(IntelligenceAgency.EnemyStrats.Unknown,
+                IntelligenceAgency.classifyZergOpening(2280, true, false, 1121, 1, 10, 0, true));
+        assertEquals(IntelligenceAgency.EnemyStrats.Unknown,
+                IntelligenceAgency.classifyZergOpening(3410, true, true, 0, 1, 11, 0, false));
+        assertEquals(IntelligenceAgency.EnemyStrats.Unknown,
+                IntelligenceAgency.classifyZergOpening(3852, true, true, 0, 1, 11, 4, false));
+        // Overpool: started at frame 1,809
+        assertEquals(IntelligenceAgency.EnemyStrats.NinePool,
+                IntelligenceAgency.classifyZergOpening(2280, true, false, 729, 1, 9, 0, false));
         // 12-Hatch: 2 bases at 02:20
         assertEquals(IntelligenceAgency.EnemyStrats.FastHatch,
                 IntelligenceAgency.classifyZergOpening(24 * 140, false, false, -1, 2, 11, 0, true));
