@@ -11,12 +11,16 @@ import bwapi.*;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import static ecgberht.Ecgberht.getGs;
 
 public class Util {
+
+    /** Takes the seed of the game, so that a repeated game makes the same choices. */
+    public static final Random RANDOM = new Random();
 
     private static double areaOfTriangle(Position p1, Position p2, Position pos) {
         double side1 = Math.sqrt(Math.pow(Math.abs(p1.getY() - p2.getY()), 2) + Math.pow(Math.abs(p1.getX() - p2.getX()), 2));
@@ -510,12 +514,12 @@ public class Util {
         int mapHeight = getGs().getGame().mapHeight() * 32;
         int mapWidth = getGs().getGame().mapWidth() * 32;
         if (improved.first <= 0 && improved.second <= 0) {
-            if (Math.random() < 0.5) improved.first = 5 * 32;
+            if (RANDOM.nextDouble() < 0.5) improved.first = 5 * 32;
             else improved.second = 5 * 32;
             return new Position(improved.first, improved.second);
         }
         if (improved.first >= mapWidth && improved.second >= mapHeight) {
-            if (Math.random() < 0.5) improved.first = mapWidth - 3 * 32;
+            if (RANDOM.nextDouble() < 0.5) improved.first = mapWidth - 3 * 32;
             else improved.second = mapHeight - 3 * 32;
             return new Position(improved.first, improved.second);
         }

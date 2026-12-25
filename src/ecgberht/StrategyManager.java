@@ -307,7 +307,7 @@ public class StrategyManager {
     }
 
     private Strategy getRandomStrategy() {
-        int index = java.util.concurrent.ThreadLocalRandom.current().nextInt(nameStrat.entrySet().size());
+        int index = Util.RANDOM.nextInt(nameStrat.entrySet().size());
         Iterator<Map.Entry<String, Strategy>> iter = nameStrat.entrySet().iterator();
         for (int i = 0; i < index; i++) {
             iter.next();
@@ -453,7 +453,7 @@ public class StrategyManager {
                     return nameStrat.get(forcedStrat);
                 }
             }
-            if (ConfigManager.getConfig().ecgConfig.humanMode && Math.round(Math.random() * 10) < 5) {
+            if (ConfigManager.getConfig().ecgConfig.humanMode && Math.round(Util.RANDOM.nextDouble() * 10) < 5) {
                 return this.getRandomStrategy();
             }
             if (getGs().enemyRace == Race.Zerg && EI.naughty) return twoRaxAcademy;

@@ -125,7 +125,7 @@ public class CheckScan extends BrainAction {
             }
             if (valid.isEmpty()) return BrainStatus.FAILURE;
             Position scoutTarget = Util.getUnitCenterPosition(
-                    valid.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(valid.size())).getLocation().toPosition(),
+                    valid.get(Util.RANDOM.nextInt(valid.size())).getLocation().toPosition(),
                     gameState.enemyRace.getResourceDepot());
             if (ScanLogic.hasActiveScanNear(scoutTarget, frame)) return BrainStatus.FAILURE;
             gameState.checkScan = new MutablePair<>(bestComsat, scoutTarget);

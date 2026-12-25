@@ -131,8 +131,8 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 ThreatMap tm = getGs().threatMap;
                 for (int i = 0; i < 5; i++) {
                     Position target = new Position(
-                            chokeCenter.getX() + (int) (Math.random() * 256 - 128),
-                            chokeCenter.getY() + (int) (Math.random() * 256 - 128));
+                            chokeCenter.getX() + (int) (Util.RANDOM.nextDouble() * 256 - 128),
+                            chokeCenter.getY() + (int) (Util.RANDOM.nextDouble() * 256 - 128));
                     if (target.isValid(getGs().getGame())
                             && getGs().getGame().isWalkable(target.toWalkPosition())
                             && getGs().getGame().isBuildable(target.toTilePosition(), true)

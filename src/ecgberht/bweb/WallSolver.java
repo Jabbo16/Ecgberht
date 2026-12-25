@@ -67,6 +67,7 @@ public class WallSolver {
             }
         }
 
+        if (System.currentTimeMillis() > deadline) System.err.println("Wall search cut after " + MAX_SOLVE_TIME_MS + " ms");
         if (best == null || bestPieces == null) {
             return false;
         }

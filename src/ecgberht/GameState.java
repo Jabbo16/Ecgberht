@@ -156,7 +156,8 @@ public class GameState {
         mapCenter = findWalkableMapCenter(bw, bwem);
         supplyMan = new SupplyMan(self.getRace());
         sim = new SimulationTheory(bw);
-        luckyDraw = Math.random();
+        Util.RANDOM.setSeed(bw.getRandomSeed());
+        luckyDraw = Util.RANDOM.nextDouble();
     }
 
     private static Position findWalkableMapCenter(Game bw, BWEM bwem) {
@@ -1331,7 +1332,7 @@ public class GameState {
     String pickShipName() {
         if (shipNames.isEmpty()) return "Pepe";
         String name;
-        int index = java.util.concurrent.ThreadLocalRandom.current().nextInt(shipNames.size());
+        int index = Util.RANDOM.nextInt(shipNames.size());
         Iterator<String> iter = shipNames.iterator();
         do {
             name = iter.next();
@@ -1348,8 +1349,8 @@ public class GameState {
     }
 
     void sendRandomMessage() {
-        if (Math.random() * 10 < 3) return;
-        double rand = Math.random() * 11;
+        if (Util.RANDOM.nextDouble() * 10 < 3) return;
+        double rand = Util.RANDOM.nextDouble() * 11;
         if (rand < 1) {
             Util.sendText("What do you call a Zealot smoking weed?");
             Util.sendText("A High Templar");
