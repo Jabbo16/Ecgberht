@@ -43,10 +43,7 @@ public class CheckVisibleBase extends BrainAction {
                 if (gameState.firstScout) {
                     gameState.enemyStartBase = gameState.enemyMainBase;
                     gameState.enemyMainArea = gameState.enemyStartBase.getArea();
-                    if (gameState.enemyBLs.size() > 1) {
-                        gameState.enemyNaturalBase = gameState.enemyBLs.get(1);
-                        gameState.enemyNaturalArea = gameState.enemyNaturalBase.getArea();
-                    }
+                    gameState.findEnemyNatural();
                 }
             }
             if (!gameState.scoutSLs.isEmpty()) {

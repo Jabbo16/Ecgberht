@@ -1749,6 +1749,14 @@ public class GameState {
                         getStrat().getOpeningPlan(), buildOpeningSnapshot());
     }
 
+    /** On small maps the base next to the enemy can be our own main or natural, so the enemy has none. */
+    public void findEnemyNatural() {
+        Base natural = enemyBLs.size() > 1 ? enemyBLs.get(1) : null;
+        if (BLs.indexOf(natural) <= 1) return;
+        enemyNaturalBase = natural;
+        enemyNaturalArea = natural.getArea();
+    }
+
     public boolean isNaturalThreatened() {
         boolean natThreatened = false;
         if (cachedNatThreatFrame == frameCount) {

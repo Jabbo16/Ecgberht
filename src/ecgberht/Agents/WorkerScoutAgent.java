@@ -630,9 +630,8 @@ public class WorkerScoutAgent extends Agent {
             return Status.PROXYING;
         }
 
-        // Zero-mineral 12-Hatch body-block against Zerg when safe and Zerg is still on 1 base.
-        // On small maps the enemy natural can be our own main or natural
-        if (getGs().enemyNaturalBase != null && getGs().BLs.indexOf(getGs().enemyNaturalBase) > 1) {
+        // Zero-mineral 12-Hatch body-block against Zerg when safe and Zerg is still on 1 base
+        if (getGs().enemyNaturalBase != null) {
             int enemyBases = IntelligenceAgency.getNumEnemyBases(getGs().getGame().enemy());
             boolean enemyCombat = scan.enemyHasCombatVisible
                     || IntelligenceAgency.getNumberEnemyType(UnitType.Zerg_Zergling) > 0;
