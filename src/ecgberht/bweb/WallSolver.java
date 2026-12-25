@@ -17,7 +17,7 @@ public class WallSolver {
     private static final int BFS_RADIUS = 15;
     private static final int MAX_CANDIDATES_PER_SIZE = 48;
     private static final int MAX_DFS_CHECKS = 4000;
-    private static final long MAX_SOLVE_TIME_MS = 300L; // Runs before the first frame, where bots get seconds
+    private static final long MAX_SOLVE_TIME_MS = 10000L; // Runs before the first frame, and the slowest ladder map takes 3,500 ms
     private static final int OPENING_RESERVE_TILES = 3;
 
     public static boolean solveWall(Wall wall) {
