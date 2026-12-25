@@ -110,6 +110,8 @@ public class JBWAPIAgentFactory {
     } else if (unitType == UnitType.Protoss_Reaver) {
       groundWeapon = WeaponType.Scarab;
       maxGroundHits = UnitType.Protoss_Scarab.maxGroundHits();
+      // Reavers launch from 8 tiles, and the Scarab range is only half of that
+      rangeExtension = 8 * 32 - groundWeapon.maxRange();
     }
 
     rangeExtension += halfSize(unitType) + TARGET_HALF_SIZE;

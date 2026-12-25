@@ -72,6 +72,25 @@ class CombatRulesTest {
     }
 
     @Test
+    void woundedMedicLeavesATargetWithFullHealth() {
+        Agent healthy = unit(UnitType.Terran_Marine, 1000).setHealth(39).setCanStim(false);
+        Agent wounded = unit(UnitType.Terran_Marine, 1100).setHealth(1).setCanStim(false);
+        simulator.addAgentA(healthy).addAgentA(wounded).addAgentA(unit(UnitType.Terran_Medic, 1005).setHealth(30))
+                .addAgentB(unit(UnitType.Terran_Supply_Depot, 100));
+        simulator.simulate(100);
+        assertTrue(wounded.getHealth() > 20, "health " + wounded.getHealth());
+    }
+
+    @Test
+    void reaversShootFromEightTiles() {
+        Agent depot = unit(UnitType.Terran_Supply_Depot, 1000 + 8 * 32);
+        int healthBefore = depot.getHealth();
+        simulator.addAgentA(unit(UnitType.Protoss_Reaver, 1000)).addAgentB(depot);
+        simulator.simulate(1);
+        assertTrue(depot.getHealth() < healthBefore);
+    }
+
+    @Test
     void longStepsShootAsOftenAsShortOnes() {
         for (UnitType type : new UnitType[]{UnitType.Terran_Marine, UnitType.Terran_Siege_Tank_Tank_Mode, UnitType.Zerg_Zergling}) {
             assertEquals(shots(type, 1), shots(type, 4), 1, type.toString());

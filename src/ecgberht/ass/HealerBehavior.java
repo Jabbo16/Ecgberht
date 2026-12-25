@@ -22,7 +22,8 @@ public class HealerBehavior implements Behavior {
 
     if (agent.restoreTarget != null
         && !agent.restoreTarget.healedThisFrame
-        && agent.healthShifted < agent.maxHealthShifted) {
+        && agent.restoreTarget.healthShifted > 0
+        && agent.restoreTarget.healthShifted < agent.restoreTarget.maxHealthShifted) {
       int dstSq = distanceSquared(agent, agent.restoreTarget);
       if (dstSq <= MEDICS_HEAL_RANGE_SQUARED) {
         selectedAlly = agent.restoreTarget;
