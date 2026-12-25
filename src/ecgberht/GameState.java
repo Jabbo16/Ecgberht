@@ -1749,6 +1749,11 @@ public class GameState {
         return (onlyCompleted ? myCompletedUnitCounts : myUnitCounts)[type.ordinal()];
     }
 
+    public boolean isOpeningWaitingForMarine() {
+        return isOpeningActive()
+                && ecgberht.Openings.OpeningExecutor.waitsForMarine(getStrat().getOpeningPlan(), buildOpeningSnapshot());
+    }
+
     public boolean isOpeningActive() {
         return !openingFinished
                 && getStrat() != null
@@ -1841,11 +1846,14 @@ public class GameState {
         snap.totalCounts.put(UnitType.Terran_Starport, Util.countBuildingAll(UnitType.Terran_Starport));
         snap.totalCounts.put(UnitType.Terran_Armory, Util.countBuildingAll(UnitType.Terran_Armory));
         snap.totalCounts.put(UnitType.Terran_Machine_Shop, Util.countBuildingAll(UnitType.Terran_Machine_Shop));
+        snap.totalCounts.put(UnitType.Terran_Marine, countMyUnits(UnitType.Terran_Marine, false));
         snap.totalCounts.put(UnitType.Terran_Siege_Tank_Tank_Mode, countMyUnits(UnitType.Terran_Siege_Tank_Tank_Mode, false)
                 + countMyUnits(UnitType.Terran_Siege_Tank_Siege_Mode, false));
 
         snap.completedCCs = CCs.size();
         snap.completedBarracks = tech.MBs.size();
+        snap.canTrainMarine = macro.countIdleBarracks(this) > 0
+                && getPlayer().supplyTotal() - getPlayer().supplyUsed() >= UnitType.Terran_Marine.supplyRequired();
         snap.completedFactories = tech.Fs.size();
         snap.completedStarports = tech.Ps.size();
 

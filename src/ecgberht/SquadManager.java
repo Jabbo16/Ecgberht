@@ -1,5 +1,6 @@
 package ecgberht;
 
+import ecgberht.BehaviourTrees.Repair.CheckBuildingFlames;
 import ecgberht.Clustering.Cluster;
 import ecgberht.Simulation.SimInfo;
 import ecgberht.Util.SquadMovement;
@@ -27,6 +28,7 @@ public class SquadManager {
     private final Map<Integer, Integer> lastBunkerUnloadLoadedCount = new java.util.HashMap<>();
     private final Map<Integer, Integer> bunkerFailedUnloadStreak = new java.util.HashMap<>();
 
+    private static final int MIN_ZERGLINGS_TO_WAIT = 4;
     public static final int BUNKER_MIN_GARRISON_HOLD_FRAMES = 120; // 5s hysteresis before unloading
 
     /**
@@ -201,6 +203,12 @@ public class SquadManager {
         squads.values().stream().filter(u -> !u.members.isEmpty()).forEach(Squad::runSquad);
     }
 
+    /** Outside, the first Marines would meet the Zerglings before they reach the Bunker. */
+    private static boolean waitsForZerglings(boolean bunkerInNatural) {
+        return bunkerInNatural && getGs().getArmySize() < CheckBuildingFlames.SAFE_ARMY_SIZE
+                && IntelligenceAgency.countKnownEnemies(UnitType.Zerg_Zergling) >= MIN_ZERGLINGS_TO_WAIT;
+    }
+
     void updateBunkers() {
         int frame = getGs().frameCount;
         Position defPos = getGs().mil.defendPosition;
@@ -268,7 +276,7 @@ public class SquadManager {
                     hasSimEnemies,
                     IntelligenceAgency.enemyIsRushing(),
                     getGs().mil.defense,
-                    hasApproachingEnemies,
+                    hasApproachingEnemies || waitsForZerglings(bunkerInNat),
                     obsoleteMain);
 
             if (shouldGarrison) {

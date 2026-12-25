@@ -23,11 +23,16 @@ public final class OpeningBook {
                 Arrays.asList(
                         step(9, UnitType.Terran_Supply_Depot, 1),
                         step(11, UnitType.Terran_Barracks, 1),
+                        // The first Zerglings lose only against a Bunker with 4 Marines
+                        step(14, UnitType.Terran_Marine, 1),
                         stepPause(15, UnitType.Terran_Command_Center, 2),
+                        step(15, UnitType.Terran_Marine, 2),
                         step(15, UnitType.Terran_Supply_Depot, 2),
+                        step(16, UnitType.Terran_Marine, 3),
                         step(16, UnitType.Terran_Bunker, 1),
-                        step(18, UnitType.Terran_Refinery, 1),
-                        step(19, UnitType.Terran_Barracks, 2),
+                        step(16, UnitType.Terran_Marine, 4),
+                        step(17, UnitType.Terran_Barracks, 2),
+                        step(20, UnitType.Terran_Refinery, 1),
                         step(21, UnitType.Terran_Academy, 1),
                         step(24, UnitType.Terran_Engineering_Bay, 1),
                         step(26, UnitType.Terran_Barracks, 3)

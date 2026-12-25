@@ -47,6 +47,8 @@ public final class OpeningExecutor {
         }
         for (OpeningStep step : plan.steps) {
             if (snap.countTotal(step.building) < step.targetCount) {
+                // The next building does not wait for a busy Barracks
+                if (step.building == UnitType.Terran_Marine && !snap.canTrainMarine) continue;
                 if (step.building == UnitType.Terran_Command_Center && !snap.hasAvailableExpansion
                         || step.building == UnitType.Terran_Bunker && snap.fastNexus) {
                     continue;
@@ -82,6 +84,12 @@ public final class OpeningExecutor {
     public static boolean isPending(OpeningPlan plan, OpeningSnapshot snap, UnitType type) {
         if (plan == null || snap == null || snap.underRealAttack || isOpeningComplete(plan, snap)) return false;
         return plan.steps.stream().anyMatch(s -> s.building == type && snap.countTotal(type) < s.targetCount);
+    }
+
+    /** The Marine of the next step goes before any other building. */
+    public static boolean waitsForMarine(OpeningPlan plan, OpeningSnapshot snap) {
+        if (plan == null || snap == null || isOpeningComplete(plan, snap)) return false;
+        return findNextUnmetStep(plan, snap).building == UnitType.Terran_Marine;
     }
 
     /** Openings with a tank step pay for that tank and the next base before any research, unless the base has to wait for enemies. */

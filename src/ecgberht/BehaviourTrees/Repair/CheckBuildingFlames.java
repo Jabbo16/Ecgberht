@@ -21,6 +21,10 @@ import java.util.Map.Entry;
 public class CheckBuildingFlames extends BrainAction {
 
     private static final int BASE_REPAIR_RADIUS_PX = 450;
+    private static final int ZERGLING_ALERT_RADIUS_PX = 640;
+    private static final int MAX_BUNKER_REPAIRERS = 6;
+    private static final int MAX_WAITING_REPAIRERS = 4;
+    public static final int SAFE_ARMY_SIZE = 8;
     private static final int MOBILE_REPAIR_RELEASE_RADIUS_PX = 580;
     public static final int REPAIR_REISSUE_COOLDOWN_FRAMES = 18;
     public static final int STUCK_REPAIRER_TIMEOUT_FRAMES = 24 * 12;
@@ -105,6 +109,19 @@ public class CheckBuildingFlames extends BrainAction {
     }
 
     public CheckBuildingFlames(String name, GameState gh) {
+    /** An SCV repairs about the damage that two Zerglings do. */
+    public static int repairersAgainst(int zerglings) {
+        return Math.min(MAX_BUNKER_REPAIRERS, (zerglings + 1) / 2);
+    }
+
+    /** SCVs wait next to the Bunker until the Command Center of the natural brings its own. */
+    static boolean isExpandingBehindBunker(GameState gs) {
+        boolean expandsEarly = gs.getStrat().name.contains("GreedyFE")
+                || gs.enemyRace == Race.Zerg && gs.getStrat().expandsBeforeFactory();
+        return expandsEarly && Util.countBuildingAll(UnitType.Terran_Command_Center) == 2
+                && gs.CCs.size() < 2 && gs.firstExpand;
+    }
+
         super(name, gh);
     }
 
@@ -347,6 +364,22 @@ public class CheckBuildingFlames extends BrainAction {
     }
 
     private int countNearbyEnemyType(Position pos, UnitType type, double radiusPx) {
+    /** SCVs that come when the Zerglings do find the Bunker surrounded, so some wait there until we have an army. */
+    private int countBunkerRepairers(Unit bunker) {
+        int near = countNearbyEnemyType(bunker.getPosition(), UnitType.Zerg_Zergling, ZERGLING_ALERT_RADIUS_PX);
+        boolean exposed = gameState.getArmySize() < SAFE_ARMY_SIZE && gameState.naturalArea != null
+                && Util.countBuildingAll(UnitType.Terran_Command_Center) >= 2
+                && gameState.naturalArea.equals(gameState.bwem.getMap().getArea(bunker.getTilePosition()));
+        int waiting = exposed ? Math.min(MAX_WAITING_REPAIRERS, repairersAgainst(
+                IntelligenceAgency.countKnownEnemies(UnitType.Zerg_Zergling))) : 0;
+        return Math.max(repairersAgainst(near), waiting);
+    }
+
+    private long countStaying(Unit target, List<Unit> leaving) {
+        return gameState.eco.repairerTask.entrySet().stream()
+                .filter(r -> target.equals(r.getValue()) && !leaving.contains(r.getKey())).count();
+    }
+
         int count = 0;
         if (pos == null) return 0;
         for (UnitInfo e : gameState.unitStorage.getEnemyUnitsWithValidPosition()) {
@@ -367,9 +400,7 @@ public class CheckBuildingFlames extends BrainAction {
             failedRepairTargets.entrySet().removeIf(e -> frame >= e.getValue());
 
             boolean cheesed = isEarlyRushRepairWindow(frame);
-            boolean fastExpanding = gameState.getStrat().name.contains("GreedyFE")
-                    && Util.countBuildingAll(UnitType.Terran_Command_Center) == 2
-                    && gameState.CCs.size() < 2 && gameState.firstExpand;
+            boolean expanding = isExpandingBehindBunker(gameState);
 
             List<Unit> toRemove = new ArrayList<>();
             for (Entry<Unit, Unit> u : gameState.eco.repairerTask.entrySet()) {
@@ -398,7 +429,8 @@ public class CheckBuildingFlames extends BrainAction {
                         gameState.getPlayer().minerals(), target.getType() == UnitType.Terran_Bunker, frame - assignedAt,
                         gameState.eco.workerMining.size());
                 boolean keepBunkerPrePos = target.getType() == UnitType.Terran_Bunker
-                        && ((cheesed && Util.countBuildingAll(UnitType.Terran_Command_Center) < 2) || fastExpanding);
+                        && ((cheesed && Util.countBuildingAll(UnitType.Terran_Command_Center) < 2) || expanding
+                        || countStaying(target, toRemove) <= countBunkerRepairers(target));
                 boolean stuckRepairer = target.getType().maxHitPoints() != target.getHitPoints()
                         && isRepairerStuck(frame - assignedAt, repairer.isRepairing(), repairer.isIdle(), repairer.getDistance(target));
                 if (mobileLeftBase || mobileDeparting || outOfMinerals || stuckRepairer) {
@@ -451,11 +483,11 @@ public class CheckBuildingFlames extends BrainAction {
             for (Unit w : gameState.tech.DBs.keySet()) {
                 if (w == null || !w.exists() || !w.isCompleted()) continue;
                 if (w.isUnderAttack()) anyBunkerUnderAttack = true;
-                boolean prePos = (cheesed && Util.countBuildingAll(UnitType.Terran_Command_Center) < 2) || fastExpanding;
-                int desired = computeDesiredRepairers(
+                boolean prePos = (cheesed && Util.countBuildingAll(UnitType.Terran_Command_Center) < 2) || expanding;
+                int desired = Math.max(countBunkerRepairers(w), computeDesiredRepairers(
                         true, false, false,
                         w.getHitPoints(), UnitType.Terran_Bunker.maxHitPoints(),
-                        w.isUnderAttack(), gameState.mil.defense, prePos);
+                        w.isUnderAttack(), gameState.mil.defense, prePos));
                 if (desired > 0 && countAssignedRepairers(w) < desired && !isTargetOnCooldown(w)
                         && hasConnectedRepairer(w, 1200)) {
                     gameState.chosenUnitRepair = w;

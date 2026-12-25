@@ -17,11 +17,8 @@ public class Repair extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            boolean cheesed = CheckBuildingFlames.isEarlyRushRepairWindow(gameState.frameCount);
-            boolean fastExpanding = gameState.getStrat().name.contains("GreedyFE") && Util.countBuildingAll(UnitType.Terran_Command_Center) == 2 && gameState.CCs.size() < 2 && gameState.firstExpand;
             boolean targetUndamaged = gameState.chosenUnitRepair.getHitPoints() >= gameState.chosenUnitRepair.getType().maxHitPoints();
-            boolean bunkerPrePosition = (cheesed || fastExpanding)
-                    && gameState.chosenUnitRepair.getType() == UnitType.Terran_Bunker
+            boolean bunkerPrePosition = gameState.chosenUnitRepair.getType() == UnitType.Terran_Bunker
                     && targetUndamaged;
             if (bunkerPrePosition
                     || (gameState.chosenRepairer.getDistance(gameState.chosenUnitRepair) > 128

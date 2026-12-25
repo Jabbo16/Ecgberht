@@ -185,8 +185,14 @@ public class OpeningExecutorTest {
         assertNotNull(step2);
         assertEquals(UnitType.Terran_Barracks, step2.building);
 
-        // Step 3: 15 CC #2 -> if naturalThreatened but expansion exists, do NOT skip CC
+        // An idle Barracks trains the first Marine before the CC, and a busy one does not delay the CC
         s.totalCounts.put(UnitType.Terran_Barracks, 1);
+        s.canTrainMarine = true;
+        assertTrue(OpeningExecutor.waitsForMarine(plan, s));
+        s.canTrainMarine = false;
+        assertFalse(OpeningExecutor.waitsForMarine(plan, s));
+
+        // Step 3: 15 CC #2 -> if naturalThreatened but expansion exists, do NOT skip CC
         s.naturalThreatened = true;
         OpeningStep step3 = OpeningExecutor.findNextUnmetStep(plan, s);
         assertNotNull(step3);

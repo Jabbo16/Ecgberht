@@ -102,6 +102,7 @@ public class ChooseBunker extends BrainAction {
                     isMarineRush(), Util.countBuildingAll(UnitType.Terran_Bunker), gameState.frameCount)) {
                 return BrainStatus.FAILURE;
             }
+            if (gameState.isOpeningWaitingForMarine()) return BrainStatus.FAILURE;
             int friendlyBio = Util.countUnitTypeSelf(UnitType.Terran_Marine)
                     + Util.countUnitTypeSelf(UnitType.Terran_Firebat);
             boolean earlyPoolRush = gameState.learningManager.isNaughty()

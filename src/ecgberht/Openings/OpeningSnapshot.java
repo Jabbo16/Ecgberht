@@ -25,6 +25,7 @@ public class OpeningSnapshot {
     public Map<UnitType, Integer> totalCounts = new HashMap<>();
     public int completedCCs;
     public int completedBarracks;
+    public boolean canTrainMarine;
     public int completedFactories;
     public int completedStarports;
     public int freeGeysers;

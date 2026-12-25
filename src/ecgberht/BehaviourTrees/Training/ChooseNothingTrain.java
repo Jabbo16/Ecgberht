@@ -22,7 +22,8 @@ public class ChooseNothingTrain extends BrainAction {
             int availGas = gameState.macro.getAvailableGas(gameState);
             // Reserve 100m briefly when 1-2 supply from cap with 0 Depots in progress (fixes universal 10/10 & 18/18 blocks)
             String stratName = gameState.getStrat().name;
-            boolean skipDepotReserve = (stratName.equals("ProxyBBS") && Util.countBuildingAll(UnitType.Terran_Barracks) < 2)
+            boolean skipDepotReserve = gameState.isOpeningWaitingForMarine()
+                    || (stratName.equals("ProxyBBS") && Util.countBuildingAll(UnitType.Terran_Barracks) < 2)
                     || (stratName.equals("ProxyEightRax") && Util.countBuildingAll(UnitType.Terran_Barracks) < 1)
                     || (gameState.learningManager.isNaughty()
                             && gameState.enemyRace == Race.Zerg

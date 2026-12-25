@@ -281,6 +281,12 @@ public class ScoutBunkerTurretRaidTest {
         assertFalse(CheckBuildingFlames.shouldIssueRepairCommand(false, false, false, 10));
         assertTrue(CheckBuildingFlames.shouldIssueRepairCommand(false, false, false, 18));
 
+        // More SCVs repair the Bunker when more Zerglings come
+        assertEquals(0, CheckBuildingFlames.repairersAgainst(0));
+        assertEquals(1, CheckBuildingFlames.repairersAgainst(2));
+        assertEquals(4, CheckBuildingFlames.repairersAgainst(8));
+        assertEquals(6, CheckBuildingFlames.repairersAgainst(20));
+
         // Multi-SCV defensive repair scaling for Bunkers, Missile Turrets, and Command Centers
         assertEquals(0, CheckBuildingFlames.computeDesiredRepairers(false, true, false, 200, 200, false, false, false));
         assertEquals(1, CheckBuildingFlames.computeDesiredRepairers(false, true, false, 180, 200, false, false, false));

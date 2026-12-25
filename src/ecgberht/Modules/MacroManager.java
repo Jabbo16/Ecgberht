@@ -142,6 +142,10 @@ public class MacroManager {
 
     public boolean canAffordUnit(GameState gs, UnitType type) {
         if (type == null || type == UnitType.None) return false;
+        // The first Marines take the minerals that wait for the Command Center
+        if (type == UnitType.Terran_Marine && gs.isOpeningWaitingForMarine()) {
+            return gs.getPlayer().minerals() >= type.mineralPrice();
+        }
         return canAfford(gs, type.mineralPrice(), type.gasPrice());
     }
 
