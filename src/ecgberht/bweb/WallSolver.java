@@ -19,8 +19,15 @@ public class WallSolver {
     private static final int MAX_DFS_CHECKS = 4000;
     private static final long MAX_SOLVE_TIME_MS = 10000L; // Runs before the first frame, and the slowest ladder map takes 3,500 ms
     private static final int OPENING_RESERVE_TILES = 3;
+    private static boolean searchCut;
+
+    /** A slow computer may have missed the best wall in the last search. */
+    static boolean wasSearchCut() {
+        return searchCut;
+    }
 
     public static boolean solveWall(Wall wall) {
+        searchCut = false;
         if (wall == null || wall.getChoke() == null || wall.getArea() == null) return false;
 
         ChokePoint choke = wall.getChoke();
@@ -67,7 +74,8 @@ public class WallSolver {
             }
         }
 
-        if (System.currentTimeMillis() > deadline) System.err.println("Wall search cut after " + MAX_SOLVE_TIME_MS + " ms");
+        searchCut = System.currentTimeMillis() > deadline;
+        if (searchCut) System.err.println("Wall search cut after " + MAX_SOLVE_TIME_MS + " ms");
         if (best == null || bestPieces == null) {
             return false;
         }
@@ -76,13 +84,7 @@ public class WallSolver {
         for (int i = 0; i < bestPieces.size(); i++) {
             UnitType type = bestPieces.get(i);
             TilePosition pos = best.placements.get(i);
-            if (type.tileWidth() >= 4) {
-                wall.getLargeDisplays().put(pos, type);
-            } else if (type.tileWidth() == 3) {
-                wall.getMediumDisplays().put(pos, type);
-            } else {
-                wall.getSmallDisplays().put(pos, type);
-            }
+            wall.addBuilding(pos, type);
             sumX += pos.getX() * 32 + type.tileWidth() * 16;
             sumY += pos.getY() * 32 + type.tileHeight() * 16;
         }

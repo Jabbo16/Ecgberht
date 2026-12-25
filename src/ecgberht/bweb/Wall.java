@@ -47,6 +47,10 @@ public class Wall {
         return false;
     }
 
+    void addBuilding(TilePosition pos, UnitType type) {
+        (type.tileWidth() >= 4 ? large : type.tileWidth() == 3 ? medium : small).put(pos, type);
+    }
+
     public void setDoor(TilePosition door) { this.door = door; }
     public void setCentroid(Position centroid) { this.centroid = centroid; }
 
@@ -123,10 +127,11 @@ public class Wall {
             mainWall = null;
             naturalWall = null;
 
+            WallCache cache = new WallCache(ecgberht.Ecgberht.getGs().getGame().mapHash());
             Station startMain = Station.Stations.getStartingMain();
             if (startMain != null && startMain.getChoke() != null && startMain.getBase().getArea() != null) {
                 Wall wall = new Wall(startMain.getBase().getArea(), startMain.getChoke());
-                if (WallSolver.solveWall(wall)) {
+                if (cache.solve(wall, "main", startMain.getBase().getLocation())) {
                     wall.reserveTiles();
                     mainWall = wall;
                     allWalls.add(wall);
@@ -136,7 +141,7 @@ public class Wall {
             Station startNat = Station.Stations.getStartingNatural();
             if (startNat != null && startNat.getChoke() != null && startNat.getBase().getArea() != null) {
                 Wall wall = new Wall(startNat.getBase().getArea(), startNat.getChoke());
-                if (WallSolver.solveWall(wall)) {
+                if (cache.solve(wall, "natural", startNat.getBase().getLocation())) {
                     wall.reserveTiles();
                     naturalWall = wall;
                     allWalls.add(wall);

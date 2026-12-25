@@ -75,7 +75,7 @@ public class LearningManager {
     }
 
     /** Damaged or empty files do not stop the search in the next folder. */
-    static <T> T readFirstValid(Gson gson, Class<T> clazz, String... paths) {
+    public static <T> T readFirstValid(Gson gson, Class<T> clazz, String... paths) {
         for (String path : paths) {
             if (!new File(path).exists()) continue;
             try (FileReader reader = new FileReader(path)) {
