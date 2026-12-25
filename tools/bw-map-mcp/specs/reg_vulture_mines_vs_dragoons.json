@@ -113,6 +113,11 @@
     "max_exceptions": 0,
     "forbidden_anomalies": [
       "command_spam_spike"
+    ],
+    "buildings": [
+      {
+        "unit": "Spider Mine"
+      }
     ]
   }
 }

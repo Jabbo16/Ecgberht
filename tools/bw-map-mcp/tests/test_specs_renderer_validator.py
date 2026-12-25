@@ -156,6 +156,8 @@ def test_scout_score_adds_buildings_seen_in_time_and_life(tmp_path: Path, dies: 
     assert verdict["checks"][-1]["actual"] == score
     too_high = {"scout_score": {**rule, "min": score + 1}}
     assert evaluate_regression_assertions(too_high, run)["passed"] is False
+    trace.write_text(json.dumps({"units_first_seen": seen, "units_logs": {}, "game_values": {}}), encoding="utf-8")
+    assert evaluate_regression_assertions({"scout_score": rule}, run)["checks"][-1]["actual"] == 0, "no scout"
     trace.unlink()
     assert evaluate_regression_assertions({"scout_score": rule}, run)["passed"] is False
 

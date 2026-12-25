@@ -77,7 +77,9 @@ def _scout_score(trace: dict[str, Any], rule: dict[str, Any]) -> int:
         if start is not None:
             death = next((e["frame"] for e in log if e["message"].startswith("DESTROYED")), None)
             lives.append((start, death or int(trace["game_values"]["durationFrames"])))
-    start, end = min(lives, default=(0, 0))
+    if not lives:
+        return 0
+    start, end = min(lives)
     return round(score + rule["points_per_minute"] * (end - start) / FRAMES_PER_MINUTE)
 
 
