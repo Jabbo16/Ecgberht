@@ -234,6 +234,11 @@ public class SendDefenders extends BrainAction {
                         if (sq == null || sq.members.isEmpty()) continue;
                         Position sc = sq.getSquadCenter();
                         double d = sc != null ? sc.getApproxDistance(gameState.mil.attackPosition) : Double.MAX_VALUE;
+                        boolean leavesToOthers = sq.leavesToOthers(gameState.enemyInBase);
+                        if (leavesToOthers && (!sq.canShootUp() || d > RECALL_RADIUS_PX)) {
+                            if (sq.status == Status.DEFENSE) sq.setStatus(Status.IDLE, gameState.frameCount);
+                            continue;
+                        }
                         if (d < closestDist) {
                             closestDist = d;
                             closestSquad = sq;

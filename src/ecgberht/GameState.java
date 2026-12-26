@@ -1584,7 +1584,8 @@ public class GameState {
                 if (u.members.isEmpty()) continue;
                 if (!canOverwriteSquadStatusWithAttack(u.status)) continue;
                 // During a defense, no new squad leaves, but the ones that are far away go on
-                if (defendsHome && u.status == Squad.Status.IDLE && !checkItWasAttacking(u)) continue;
+                if (defendsHome && u.status == Squad.Status.IDLE && !checkItWasAttacking(u)
+                        && !u.leavesToOthers(enemyInBase)) continue;
                 if (!needToAttack && (getStrat().proxy || !checkItWasAttacking(u))) {
                     boolean hasActiveEnemies = u.hasActiveSimEnemies();
                     if (shouldResetAttackingSquadToIdle(

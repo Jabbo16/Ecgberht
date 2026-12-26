@@ -365,6 +365,10 @@ public class BasilFixesTest {
 
     @Test
     void attackedBase_doesNotPutEverySquadInDefense() {
+        assertTrue(ecgberht.Util.SquadMovement.leavesFlyersToOthers(5, 0, 12), "Tanks and Vultures cannot hit them");
+        assertTrue(ecgberht.Util.SquadMovement.leavesFlyersToOthers(2, 3, 30), "2 flyers do not stop a big army");
+        assertFalse(ecgberht.Util.SquadMovement.leavesFlyersToOthers(5, 3, 30));
+        assertFalse(ecgberht.Util.SquadMovement.leavesFlyersToOthers(1, 4, 6), "Marines and Goliaths defend");
         assertEquals(Squad.Status.ATTACK, Squad.inheritedStatus(Squad.Status.ATTACK, true, 100));
         assertEquals(Squad.Status.REGROUP, Squad.inheritedStatus(Squad.Status.REGROUP, true, 100));
         assertEquals(Squad.Status.DEFENSE, Squad.inheritedStatus(Squad.Status.DEFENSE, true, 100));

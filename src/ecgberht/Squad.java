@@ -336,7 +336,15 @@ public class Squad implements Comparable<Squad> {
         }
     }
 
-    boolean canShootUp() {
+    /** @return true when only flyers attack and most of the squad cannot hit them, so to wait for them is useless */
+    public boolean leavesToOthers(Collection<UnitInfo> attackers) {
+        int airShooters = (int) members.stream().filter(m -> Util.isAirAttacker(m.unitType)).count();
+        int fighters = (int) members.stream().filter(m -> m.unitType != UnitType.Terran_Medic).count();
+        return !attackers.isEmpty() && attackers.stream().allMatch(e -> e.flying)
+                && SquadMovement.leavesFlyersToOthers(attackers.size(), airShooters, fighters);
+    }
+
+    public boolean canShootUp() {
         return members.stream().anyMatch(m -> Util.isAirAttacker(m.unitType));
     }
 
@@ -363,20 +371,24 @@ public class Squad implements Comparable<Squad> {
             return;
         }
         Status desired = status;
-        Set<UnitInfo> landedEnemies = squadSim.enemies.stream()
+        // To run from a few flyers only gives them more time to shoot
+        boolean ignoresFlyers = squadSim.enemies.size() <= SquadMovement.FEW_FLYERS && leavesToOthers(squadSim.enemies);
+        Set<UnitInfo> enemies = ignoresFlyers ? Collections.emptySet() : squadSim.enemies;
+        boolean lose = squadSim.lose && !ignoresFlyers;
+        Set<UnitInfo> landedEnemies = enemies.stream()
                 .filter(e -> !e.isFloatingBuilding()).collect(Collectors.toSet());
         boolean pureMicroScenario = getGs().testScenarioMode && getGs().CCs.isEmpty() && !getGs().hasAnyOwnSCV();
-        if (status != Status.IDLE && ((squadSim.lose && !pureMicroScenario) || medicOnly))
+        if (status != Status.IDLE && ((lose && !pureMicroScenario) || medicOnly))
             desired = Status.REGROUP;
-        else if (status == Status.REGROUP && (!squadSim.lose || pureMicroScenario) && !medicOnly) {
-            desired = squadSim.enemies.isEmpty() ? Status.IDLE : Status.ATTACK;
-        } else if (status == Status.ATTACK && squadSim.enemies.isEmpty())
+        else if (status == Status.REGROUP && (!lose || pureMicroScenario) && !medicOnly) {
+            desired = enemies.isEmpty() ? Status.IDLE : Status.ATTACK;
+        } else if (status == Status.ATTACK && enemies.isEmpty())
             desired = Status.ADVANCE;
-        else if (status == Status.ADVANCE && !squadSim.enemies.isEmpty()) {
-            desired = (!squadSim.lose || pureMicroScenario) ? Status.ATTACK : Status.REGROUP;
+        else if (status == Status.ADVANCE && !enemies.isEmpty()) {
+            desired = (!lose || pureMicroScenario) ? Status.ATTACK : Status.REGROUP;
         } else if (status == Status.IDLE && !landedEnemies.isEmpty() && !IntelligenceAgency.enemyIsRushing()
                 && (pureMicroScenario || getGs().mil.defendPosition == null || getGs().mil.defendPosition.getApproxDistance(center) <= 350)) {
-            desired = (!squadSim.lose || pureMicroScenario) ? Status.ATTACK : Status.REGROUP;
+            desired = (!lose || pureMicroScenario) ? Status.ATTACK : Status.REGROUP;
             if (desired == Status.ATTACK) {
                 UnitInfo closestE = Util.getClosestUnit(members.iterator().next(), landedEnemies, false);
                 if (closestE != null && closestE.lastPosition != null) {
@@ -387,7 +399,7 @@ public class Squad implements Comparable<Squad> {
         int frame = getGs().frameCount;
         boolean urgentRetreat = SquadMovement.isUrgentRetreat(
                 medicOnly,
-                squadSim != null && squadSim.lose,
+                lose,
                 members.size(),
                 squadSim != null && squadSim.enemies != null ? squadSim.enemies.size() : 0);
         Status resolved = SquadMovement.resolveStatusWithHysteresis(

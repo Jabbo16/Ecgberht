@@ -13,6 +13,7 @@ public class SquadMovement {
     public static final int ATTACK_TO_REGROUP_MIN_HOLD_FRAMES = 12;
     public static final int ADVANCE_MIN_HOLD_FRAMES = 12;
     public static final int DEFENSE_MIN_HOLD_FRAMES = 36;
+    public static final int FEW_FLYERS = 2;
     public static final int STOP_COMMAND_COOLDOWN_FRAMES = 6;
     public static final int SMALL_SQUAD_MERGE_THRESHOLD = 8;
     public static final int MAX_STRAGGLER_LEAD_PX = 220;
@@ -21,6 +22,10 @@ public class SquadMovement {
      * Returns true if a squad should skip the ATTACK -> REGROUP hold window and retreat immediately
      * (medic-only squad or overwhelming numerical disadvantage).
      */
+    public static boolean leavesFlyersToOthers(int flyers, int airShooters, int members) {
+        return airShooters == 0 || flyers <= FEW_FLYERS && airShooters * 2 < members;
+    }
+
     public static boolean isUrgentRetreat(boolean medicOnly, boolean simLose, int allyCount, int enemyCount) {
         if (medicOnly) return true;
         return simLose && enemyCount >= Math.max(4, allyCount * 2);
