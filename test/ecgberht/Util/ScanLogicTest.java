@@ -72,14 +72,15 @@ public class ScanLogicTest {
     }
 
     @Test
-    void highGroundAndScoutScans_respectTankReadinessAndCloakedTechReserves() {
-        // Need >= 2 sieged tanks and higher ground
-        assertFalse(ScanLogic.shouldScanHighGroundForTanks(1, 2, 0, false, 150, false));
-        assertFalse(ScanLogic.shouldScanHighGroundForTanks(3, 0, 0, false, 150, false));
-        assertTrue(ScanLogic.shouldScanHighGroundForTanks(2, 2, 0, false, 50, false));
+    void tankAndScoutScans_respectTankReadinessAndCloakedTechReserves() {
+        // A single sieged tank needs the energy of another scan
+        assertFalse(ScanLogic.shouldScanForTanks(0, false, 200, false));
+        assertFalse(ScanLogic.shouldScanForTanks(1, false, 99, false));
+        assertTrue(ScanLogic.shouldScanForTanks(1, false, 100, false));
+        assertTrue(ScanLogic.shouldScanForTanks(2, false, 50, false));
         // Against cloaked tech, reserve 1 scan (require >= 100 energy)
-        assertFalse(ScanLogic.shouldScanHighGroundForTanks(2, 2, 0, false, 75, true));
-        assertTrue(ScanLogic.shouldScanHighGroundForTanks(2, 2, 0, false, 100, true));
+        assertFalse(ScanLogic.shouldScanForTanks(2, false, 75, true));
+        assertTrue(ScanLogic.shouldScanForTanks(2, false, 100, true));
 
         // Scout scans never burn the last scan against DTs/Lurkers
         assertFalse(ScanLogic.shouldScoutScan(185, 2, true));

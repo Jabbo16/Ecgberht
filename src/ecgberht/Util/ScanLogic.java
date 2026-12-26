@@ -114,20 +114,18 @@ public class ScanLogic {
     }
 
     /**
-     * Determines whether we should spend a scan to grant high-ground vision over enemy
-     * static defenses or sieged tanks when our own Siege Tanks are sieged and ready to fire.
+     * Determines whether we should spend a scan to see enemy static defenses or
+     * sieged tanks when our own Siege Tanks are sieged and ready to fire.
      */
-    public static boolean shouldScanHighGroundForTanks(
+    public static boolean shouldScanForTanks(
             int siegedTanksInRange,
-            int targetGroundHeight,
-            int tankGroundHeight,
             boolean coveredByActiveScan,
             int maxComsatEnergy,
             boolean enemyHasCloakedTech) {
         if (coveredByActiveScan) return false;
-        if (siegedTanksInRange < 2) return false;
-        if (targetGroundHeight <= tankGroundHeight) return false;
+        if (siegedTanksInRange == 0) return false;
         int requiredEnergy = enemyHasCloakedTech ? 100 : 50;
+        if (siegedTanksInRange == 1) requiredEnergy += 50; // it kills one Tank per scan, so another scan has to be left
         return maxComsatEnergy >= requiredEnergy;
     }
 

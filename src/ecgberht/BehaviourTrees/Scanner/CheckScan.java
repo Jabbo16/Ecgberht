@@ -101,10 +101,10 @@ public class CheckScan extends BrainAction {
                     return BrainStatus.SUCCESS;
                 }
 
-                // 2. High-ground vision scan for sieged tanks blocked by fog on enemy static defenses / tanks
-                Position bestHighGroundPos = findHighGroundTankScanTarget(frame, maxEnergy, enemyHasCloakedTech);
-                if (bestHighGroundPos != null) {
-                    gameState.checkScan = new MutablePair<>(bestComsat, bestHighGroundPos);
+                // 2. Scan for sieged tanks blocked by fog on enemy static defenses / tanks
+                Position tankTarget = findTankScanTarget(frame, maxEnergy, enemyHasCloakedTech);
+                if (tankTarget != null) {
+                    gameState.checkScan = new MutablePair<>(bestComsat, tankTarget);
                     return BrainStatus.SUCCESS;
                 }
             }
@@ -204,7 +204,7 @@ public class CheckScan extends BrainAction {
         return firepower;
     }
 
-    private Position findHighGroundTankScanTarget(int frame, int maxEnergy, boolean enemyHasCloakedTech) {
+    private Position findTankScanTarget(int frame, int maxEnergy, boolean enemyHasCloakedTech) {
         for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
             if (e == null || e.flying || e.visible || e.lastPosition == null || e.lastTileposition == null) continue;
             boolean isGroundStatic = e.unitType == UnitType.Protoss_Photon_Cannon
@@ -214,27 +214,17 @@ public class CheckScan extends BrainAction {
                     && (frame - e.lastVisibleFrame <= 24 * 12);
             if (!isGroundStatic && !isFreshEnemyTank) continue;
 
-            int eHeight = gameState.getGame().getGroundHeight(e.lastTileposition);
             int siegedTanksReady = 0;
-            int minTankHeight = eHeight;
             for (Squad s : gameState.sqManager.squads.values()) {
                 for (UnitInfo ally : s.members) {
-                    if (ally != null && Util.isSiegeTank(ally.unitType) && ally.unit.isSieged()
-                            && ally.tileposition != null) {
+                    if (ally != null && Util.isSiegeTank(ally.unitType) && ally.unit.isSieged()) {
                         int d = ally.getDistance(e.lastPosition);
-                        if (d >= TankMicro.SIEGE_MIN_RANGE && d <= TankMicro.SIEGE_MAX_RANGE) {
-                            int tHeight = gameState.getGame().getGroundHeight(ally.tileposition);
-                            if (tHeight < eHeight) {
-                                siegedTanksReady++;
-                                if (tHeight < minTankHeight) minTankHeight = tHeight;
-                            }
-                        }
+                        if (d >= TankMicro.SIEGE_MIN_RANGE && d <= TankMicro.SIEGE_MAX_RANGE) siegedTanksReady++;
                     }
                 }
             }
-            if (ScanLogic.shouldScanHighGroundForTanks(
-                    siegedTanksReady, eHeight, minTankHeight,
-                    ScanLogic.hasActiveScanNear(e.lastPosition, frame), maxEnergy, enemyHasCloakedTech)) {
+            if (ScanLogic.shouldScanForTanks(
+                    siegedTanksReady, ScanLogic.hasActiveScanNear(e.lastPosition, frame), maxEnergy, enemyHasCloakedTech)) {
                 return e.lastPosition;
             }
         }
