@@ -160,6 +160,7 @@ def make_order_units_trigger(
     order: str = "attack",
     elapsed_seconds: int = 0,
     preserve: bool = False,
+    when: TriggerCondition | None = None,
 ) -> Trigger:
     """Issue a StarCraft `Order` trigger (attack/move/patrol) from `source` to `target` location."""
     pid = resolve_trigger_player(player)
@@ -174,6 +175,8 @@ def make_order_units_trigger(
         if elapsed_seconds > 0
         else [TriggerCondition(condition_type=COND_ALWAYS)]
     )
+    if when:
+        conds.append(when)
     actions = [
         TriggerAction(
             location_id=source_location_id,
@@ -359,8 +362,18 @@ def apply_trigger_specs(chk_map: ChkMap, trigger_specs: list[dict[str, Any]]) ->
         elif kind == "order_units":
             src = chk_map.find_location_id(spec.get("source_location", "Anywhere"))
             dst = chk_map.find_location_id(spec.get("target_location", "Anywhere"))
+            when = spec.get("when")
             chk_map.triggers.append(
                 make_order_units_trigger(
+                    when=when and TriggerCondition(
+                        location_id=chk_map.find_location_id(when["location"]),
+                        player=resolve_trigger_player(when.get("player", 0)),
+                        amount=int(when.get("at_least", when.get("at_most", 1))),
+                        unit_type=resolve_unit_id(when.get("unit", "Any Unit")),
+                        comparison=CMP_AT_LEAST if "at_most" not in when else CMP_AT_MOST,
+                        condition_type=COND_BRING,
+                        flags=COND_FLAG_UNIT_TYPE_USED,
+                    ),
                     player=spec.get("player", 1),
                     unit=spec.get("unit", "Any Unit"),
                     source_location_id=src,

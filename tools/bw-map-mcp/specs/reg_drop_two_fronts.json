@@ -1,0 +1,110 @@
+{
+  "scenario_name": "reg_drop_two_fronts",
+  "map": {
+    "name": "Reg: Drop on two fronts",
+    "description": "Our army stands before the enemy natural and a Dropship waits with Vultures. The Dragoons follow the drop and return when it leaves.",
+    "width": 128,
+    "height": 128,
+    "tileset": "Badlands",
+    "players": [
+      { "id": 0, "owner": "human", "race": "terran", "force": 0 },
+      { "id": 1, "owner": "computer", "race": "protoss", "force": 1 }
+    ],
+    "terrain": [
+      { "op": "base_resources", "tile_x": 10, "tile_y": 18, "mineral_side": "west", "owner_start_location": 0 },
+      { "op": "base_resources", "tile_x": 10, "tile_y": 60, "mineral_side": "west" },
+      { "op": "base_resources", "tile_x": 114, "tile_y": 16, "mineral_side": "east", "owner_start_location": 1 },
+      { "op": "base_resources", "tile_x": 114, "tile_y": 52, "mineral_side": "east" },
+      { "op": "base_resources", "tile_x": 114, "tile_y": 106, "mineral_side": "east" },
+      { "op": "rect", "x": 36, "y": 0, "width": 4, "height": 56, "terrain": "unwalkable" },
+      { "op": "rect", "x": 36, "y": 66, "width": 4, "height": 62, "terrain": "unwalkable" },
+      { "op": "rect", "x": 0, "y": 38, "width": 16, "height": 4, "terrain": "unwalkable" },
+      { "op": "rect", "x": 22, "y": 38, "width": 14, "height": 4, "terrain": "unwalkable" },
+      { "op": "rect", "x": 0, "y": 84, "width": 36, "height": 4, "terrain": "unwalkable" },
+      { "op": "rect", "x": 88, "y": 0, "width": 4, "height": 46, "terrain": "unwalkable" },
+      { "op": "rect", "x": 88, "y": 56, "width": 4, "height": 40, "terrain": "unwalkable" },
+      { "op": "rect", "x": 88, "y": 106, "width": 4, "height": 22, "terrain": "unwalkable" },
+      { "op": "rect", "x": 92, "y": 34, "width": 12, "height": 4, "terrain": "unwalkable" },
+      { "op": "rect", "x": 110, "y": 34, "width": 18, "height": 4, "terrain": "unwalkable" },
+      { "op": "rect", "x": 92, "y": 72, "width": 36, "height": 4, "terrain": "unwalkable" }
+    ],
+    "starting_resources": [
+      { "player": 0, "minerals": 0, "gas": 0 }
+    ],
+    "techs": [
+      { "player": 0, "tech": "Tank Siege Mode", "researched": true },
+      { "player": 0, "tech": "Spider Mines", "researched": true }
+    ],
+    "locations": [
+      { "name": "Main", "tile_left": 92, "tile_top": 0, "tile_right": 128, "tile_bottom": 34 },
+      { "name": "Natural", "tile_left": 84, "tile_top": 38, "tile_right": 128, "tile_bottom": 72 },
+      { "name": "Third", "tile_left": 92, "tile_top": 76, "tile_right": 128, "tile_bottom": 128 },
+      { "name": "NaturalPost", "tile_left": 96, "tile_top": 48, "tile_right": 100, "tile_bottom": 54 },
+      { "name": "MainPost", "tile_left": 116, "tile_top": 14, "tile_right": 122, "tile_bottom": 20 },
+      { "name": "ThirdPost", "tile_left": 116, "tile_top": 104, "tile_right": 122, "tile_bottom": 110 }
+    ],
+    "triggers": [
+      { "type": "reveal_map", "players": [0], "spacing_tiles": 16 },
+      { "type": "order_units", "player": 1, "unit": "Protoss Dragoon", "source_location": "Natural", "target_location": "ThirdPost", "order": "attack", "preserve": true,
+        "when": { "player": 0, "unit": "Terran Vulture", "location": "Third", "at_least": 1 } },
+      { "type": "order_units", "player": 1, "unit": "Protoss Dragoon", "source_location": "Natural", "target_location": "MainPost", "order": "attack", "preserve": true,
+        "when": { "player": 0, "unit": "Terran Vulture", "location": "Main", "at_least": 1 } },
+      { "type": "order_units", "player": 1, "unit": "Protoss Dragoon", "source_location": "Third", "target_location": "NaturalPost", "order": "attack", "preserve": true,
+        "when": { "player": 0, "unit": "Terran Vulture", "location": "Third", "at_most": 0 } },
+      { "type": "order_units", "player": 1, "unit": "Protoss Dragoon", "source_location": "Main", "target_location": "NaturalPost", "order": "attack", "preserve": true,
+        "when": { "player": 0, "unit": "Terran Vulture", "location": "Main", "at_most": 0 } }
+    ],
+    "units": [
+      { "unit": "Terran Command Center", "owner": 0, "tile_x": 10, "tile_y": 18 },
+      { "unit": "Terran Command Center", "owner": 0, "tile_x": 10, "tile_y": 60 },
+      { "unit": "Terran SCV", "owner": 0, "tile_x": 7, "tile_y": 24, "count": 8, "formation": "line", "spacing_px": 28 },
+      { "unit": "Terran SCV", "owner": 0, "tile_x": 7, "tile_y": 66, "count": 8, "formation": "line", "spacing_px": 28 },
+      { "unit": "Terran Supply Depot", "owner": 0, "tile_x": 4, "tile_y": 6 },
+      { "unit": "Terran Supply Depot", "owner": 0, "tile_x": 8, "tile_y": 6 },
+      { "unit": "Terran Supply Depot", "owner": 0, "tile_x": 12, "tile_y": 6 },
+      { "unit": "Terran Supply Depot", "owner": 0, "tile_x": 16, "tile_y": 6 },
+      { "unit": "Terran Supply Depot", "owner": 0, "tile_x": 20, "tile_y": 6 },
+      { "unit": "Terran Supply Depot", "owner": 0, "tile_x": 24, "tile_y": 6 },
+      { "unit": "Terran Supply Depot", "owner": 0, "tile_x": 28, "tile_y": 6 },
+      { "unit": "Terran Barracks", "owner": 0, "tile_x": 22, "tile_y": 12 },
+      { "unit": "Terran Factory", "owner": 0, "tile_x": 22, "tile_y": 17 },
+      { "unit": "Terran Starport", "owner": 0, "tile_x": 22, "tile_y": 22 },
+      { "unit": "Terran Dropship", "owner": 0, "tile_x": 22, "tile_y": 32 },
+      { "unit": "Terran Vulture", "owner": 0, "tile_x": 26, "tile_y": 32, "count": 6, "formation": "grid", "spacing_px": 36 },
+      { "unit": "Terran Siege Tank (Tank Mode)", "owner": 0, "tile_x": 62, "tile_y": 50, "count": 10, "formation": "grid", "spacing_px": 44 },
+      { "unit": "Terran Goliath", "owner": 0, "tile_x": 66, "tile_y": 50, "count": 8, "formation": "grid", "spacing_px": 40 },
+      { "unit": "Protoss Nexus", "owner": 1, "tile_x": 114, "tile_y": 16 },
+      { "unit": "Protoss Nexus", "owner": 1, "tile_x": 114, "tile_y": 52 },
+      { "unit": "Protoss Nexus", "owner": 1, "tile_x": 114, "tile_y": 106 },
+      { "unit": "Protoss Probe", "owner": 1, "tile_x": 119, "tile_y": 17, "count": 10, "formation": "grid", "spacing_px": 30 },
+      { "unit": "Protoss Probe", "owner": 1, "tile_x": 119, "tile_y": 53, "count": 10, "formation": "grid", "spacing_px": 30 },
+      { "unit": "Protoss Probe", "owner": 1, "tile_x": 119, "tile_y": 107, "count": 10, "formation": "grid", "spacing_px": 30 },
+      { "unit": "Protoss Pylon", "owner": 1, "tile_x": 106, "tile_y": 14 },
+      { "unit": "Protoss Pylon", "owner": 1, "tile_x": 106, "tile_y": 58 },
+      { "unit": "Protoss Pylon", "owner": 1, "tile_x": 106, "tile_y": 104 },
+      { "unit": "Protoss Gateway", "owner": 1, "tile_x": 100, "tile_y": 10 },
+      { "unit": "Protoss Photon Cannon", "owner": 1, "tile_x": 102, "tile_y": 55 },
+      { "unit": "Protoss Dragoon", "owner": 1, "tile_x": 98, "tile_y": 50, "count": 14, "formation": "grid", "spacing_px": 40 },
+      { "unit": "Protoss Zealot", "owner": 1, "tile_x": 95, "tile_y": 51, "count": 4, "formation": "line", "spacing_px": 32 }
+    ]
+  },
+  "scenario": {
+    "description": "Regression UMS: a drop pulls the defenders away from the natural while our army stands before it",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Protoss",
+    "enemy_count": 1,
+    "max_frames": 6000,
+    "timeout_seconds": 300,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false,
+        "forceStrat": "FullMech"
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0
+  }
+}

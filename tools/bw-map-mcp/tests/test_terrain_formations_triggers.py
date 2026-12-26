@@ -24,6 +24,7 @@ from bw_map_mcp.terrain import (
 )
 from bw_map_mcp.triggers import (
     CMP_AT_MOST,
+    COND_BRING,
     apply_trigger_specs,
     make_order_units_trigger,
     make_set_alliance_trigger,
@@ -209,3 +210,16 @@ def test_triggers_validation_and_micro_arena_men_elimination() -> None:
     win_trigs = [t for t in trig_summary if any(a["type"] == "Victory" for a in t["actions"])]
     assert len(win_trigs) == 1
     assert any(c["unit"] == "Men" for c in win_trigs[0]["conditions"])
+
+
+def test_order_units_waits_for_units_in_a_location() -> None:
+    chk = ChkMap(width=64, height=64, tileset=0)
+    chk.add_location("Base", 0, 0, 320, 320)
+    when = {"player": 0, "unit": "Terran Vulture", "location": "Base"}
+    order = {"type": "order_units", "player": 1, "unit": "Protoss Dragoon", "target_location": "Base"}
+    apply_trigger_specs(
+        chk, [{**order, "when": {**when, "at_least": 2}}, {**order, "when": {**when, "at_most": 0}}]
+    )
+    arrive, leave = (t.conditions[-1] for t in chk.triggers)
+    assert (arrive.condition_type, arrive.amount, arrive.location_id) == (COND_BRING, 2, chk.find_location_id("Base"))
+    assert (leave.amount, leave.comparison) == (0, CMP_AT_MOST)
