@@ -495,8 +495,8 @@ public class UtilMicro {
             if (res != null) groundDetourCache.put(key, new CachedGroundDetour(frame, res));
         }
         if (res != null && res.reachable) {
-            Position wp = res.getLookaheadWaypoint(from, 7);
-            if (wp != null && wp.getApproxDistance(from) > 48.0) {
+            Position wp = tm.detourWaypoint(res, from);
+            if (wp != null && (wp.getApproxDistance(from) > 48.0 || tm.lineCrossesStaticBlocker(from, to))) {
                 return wp;
             }
         }

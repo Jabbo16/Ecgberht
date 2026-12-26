@@ -28,6 +28,8 @@ public class ThreatMap {
     private static final int UPDATE_INTERVAL_FRAMES = 6;
     private static final int MOBILE_MEMORY_FRAMES = 24 * 12; // 12 seconds
     private static final int MAX_ASTAR_EXPANSIONS = 3500;
+    private static final int TANK_HALF_WIDTH_PX = 15; // of the 16, so a Tank next to a building can go along it
+    private static final int DETOUR_LOOKAHEAD_TILES = 7;
     private static final int MAX_ASTAR_EDGE_AIR_EXPANSIONS = 8000;
     private static final double AVOID_TILE_COST = 20.0;
     public static final int MAX_ASTAR_CALLS_PER_FRAME = 10;
@@ -268,6 +270,16 @@ public class ThreatMap {
         }
     }
 
+    /** The farthest point of the path that a Tank reaches in a straight line, or it gets stuck at the corner of a building. */
+    public Position detourWaypoint(SafePathResult path, Position from) {
+        int ahead = DETOUR_LOOKAHEAD_TILES;
+        Position wp = path.getLookaheadWaypoint(from, ahead);
+        while (ahead > 1 && lineCrossesStaticBlocker(from, wp)) {
+            wp = path.getLookaheadWaypoint(from, --ahead);
+        }
+        return wp;
+    }
+
     public boolean isStaticBlockerTile(int tx, int ty) {
         return inBounds(tx, ty) && staticBlockerCount[tx][ty] > 0;
     }
@@ -278,8 +290,8 @@ public class ThreatMap {
     }
 
     /**
-     * Returns true if the straight segment from (x1, y1) to (x2, y2) intersects any live
-     * neutral static blocker tile (or its 16px collision edge).
+     * Returns true if a Tank that goes straight from (x1, y1) to (x2, y2) touches any live
+     * neutral static blocker tile.
      */
     public boolean lineCrossesStaticBlocker(int x1, int y1, int x2, int y2) {
         double dist = Math.hypot(x2 - x1, y2 - y1);
@@ -288,7 +300,10 @@ public class ThreatMap {
             double t = (double) i / steps;
             int px = (int) Math.round(x1 + (x2 - x1) * t);
             int py = (int) Math.round(y1 + (y2 - y1) * t);
-            if (isStaticBlockerTile(px / 32, py / 32)) {
+            if (isStaticBlockerTile((px - TANK_HALF_WIDTH_PX) / 32, (py - TANK_HALF_WIDTH_PX) / 32)
+                    || isStaticBlockerTile((px + TANK_HALF_WIDTH_PX) / 32, (py - TANK_HALF_WIDTH_PX) / 32)
+                    || isStaticBlockerTile((px - TANK_HALF_WIDTH_PX) / 32, (py + TANK_HALF_WIDTH_PX) / 32)
+                    || isStaticBlockerTile((px + TANK_HALF_WIDTH_PX) / 32, (py + TANK_HALF_WIDTH_PX) / 32)) {
                 return true;
             }
         }
