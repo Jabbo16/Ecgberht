@@ -537,6 +537,56 @@ public class MacroManagerTest {
         assertFalse(macro.shouldPauseTrainingForExpand(ctx));
     }
 
+    @Test
+    void nextBase_afterAnEarlyNexusComparesSupplyWithSupply() {
+        MacroContext ctx = nexusThirdCtx();
+        ctx.posture = macro.evaluatePosture(ctx);
+        assertEquals(MacroPosture.EMERGENCY_DEFENSE, ctx.posture);
+        assertTrue(MacroManager.shouldTakeNextBase(ctx));
+        assertTrue(macro.shouldPauseTrainingForExpand(ctx));
+
+        ctx.fastNexus = false;
+        assertFalse(MacroManager.shouldTakeNextBase(ctx));
+
+        ctx = nexusThirdCtx();
+        ctx.enemyArmySupply = 28; // more than 1.35 times our 20
+        assertFalse(MacroManager.shouldTakeNextBase(ctx));
+
+        ctx = nexusThirdCtx();
+        ctx.myBases = 3;
+        ctx.posture = MacroPosture.EMERGENCY_DEFENSE;
+        assertFalse(MacroManager.shouldTakeNextBase(ctx));
+    }
+
+    @Test
+    void nextBase_afterAnEarlyNexusKeepsTheOtherGuards() {
+        MacroContext ctx = nexusThirdCtx();
+        ctx.nextBaseUnsafe = true;
+        assertFalse(MacroManager.shouldTakeNextBase(ctx));
+        assertFalse(macro.shouldPauseTrainingForExpand(ctx)); // no Command Center comes, so units go on
+
+        ctx = nexusThirdCtx();
+        ctx.underAttack = true;
+        assertFalse(MacroManager.shouldTakeNextBase(ctx));
+
+        ctx = nexusThirdCtx();
+        ctx.enemyIsRushing = true;
+        assertFalse(MacroManager.shouldTakeNextBase(ctx));
+
+        ctx = nexusThirdCtx();
+        ctx.simLosing = true;
+        assertFalse(MacroManager.shouldTakeNextBase(ctx));
+    }
+
+    // 8 units with Tanks against 12 Dragoons
+    private MacroContext nexusThirdCtx() {
+        MacroContext ctx = twoBaseCtx(34);
+        ctx.fastNexus = true;
+        ctx.myArmySize = 8;
+        ctx.enemyArmySupply = 24;
+        return ctx;
+    }
+
     /** Two bases with 17 patches, an even army and as many bases as the enemy. */
     private MacroContext twoBaseCtx(int mineralWorkers) {
         MacroContext ctx = standardBioCtx();

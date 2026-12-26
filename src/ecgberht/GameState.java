@@ -1841,6 +1841,10 @@ public class GameState {
         return enemyRace == Race.Protoss && CCs.size() == 1 && !tech.Fs.isEmpty() && naturalArea != null && mainChoke != null && !islandExpand;
     }
 
+    public boolean isFastNexus() {
+        return fastNexus;
+    }
+
     public boolean protossExpandedFirst() {
         return fastNexus || IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ProtossFE;
     }

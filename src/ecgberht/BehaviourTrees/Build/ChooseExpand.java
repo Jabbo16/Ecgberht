@@ -233,9 +233,7 @@ public class ChooseExpand extends BrainAction {
                             strat, gameState.tech.MBs.size(), gameState.frameCount, gameState.getArmySize())
             );
             if (urgentOnly) {
-                boolean ccCancelCooldown = gameState.frameCount - gameState.lastCancelledCCFrame < 24 * 60;
-                if (isUrgentFastExpand
-                        || (MacroManager.shouldTakeNextBase(ctx) && !natThreatened && !ccCancelCooldown)) {
+                if (isUrgentFastExpand || MacroManager.shouldTakeNextBase(ctx)) {
                     gameState.chosenToBuild = UnitType.Terran_Command_Center;
                     return BrainStatus.SUCCESS;
                 }

@@ -77,6 +77,8 @@ public class MacroManager {
         public int armyForAttack = 30;
         public int armyForExpand = 15;
         public boolean iReallyWantToExpand = false;
+        public boolean fastNexus = false;
+        public boolean nextBaseUnsafe = false;
         public boolean islandExpand = false;
 
         public int availMinerals = 0;
@@ -282,6 +284,8 @@ public class MacroManager {
         ctx.armyForAttack = strat.armyForAttack;
         ctx.armyForExpand = strat.armyForExpand;
         ctx.iReallyWantToExpand = gs.iReallyWantToExpand;
+        ctx.fastNexus = gs.isFastNexus();
+        ctx.nextBaseUnsafe = gs.isNaturalThreatened() || gs.frameCount - gs.lastCancelledCCFrame < 24 * 60;
         ctx.islandExpand = gs.islandExpand && gs.chosenWorkerDrop != null && gs.mil.chosenDropShip == null;
 
         ctx.availMinerals = getAvailableMinerals(gs);
@@ -687,10 +691,16 @@ public class MacroManager {
      * With a much bigger army, pressing the enemy comes before matching their bases.
      */
     public static boolean shouldTakeNextBase(MacroContext ctx) {
-        if (ctx.myBases < 2 || ctx.simLosing || ctx.posture == MacroPosture.EMERGENCY_DEFENSE) return false;
+        // The posture compares our unit count with enemy supply, so a third base after an early Nexus compares supplies
+        boolean nexusThird = ctx.fastNexus && ctx.myBases == 2;
+        boolean defending = nexusThird
+                ? ctx.underAttack || ctx.enemyIsRushing || ctx.enemyArmySupply > ctx.myArmySupply * 1.35
+                : ctx.posture == MacroPosture.EMERGENCY_DEFENSE;
+        if (ctx.myBases < 2 || ctx.nextBaseUnsafe || ctx.simLosing || defending) return false;
         boolean zerg = ctx.enemyRace == Race.Zerg;
         int minArmy = zerg ? Math.max(ctx.armyForExpand, MIN_ARMY_AGAINST_ZERG) : ctx.armyForExpand;
-        if (ctx.myArmySize < minArmy || ctx.myArmySupply < ctx.enemyArmySupply * armyRatioForNextBase(ctx)) return false;
+        if (ctx.myArmySize < minArmy
+                || !nexusThird && ctx.myArmySupply < ctx.enemyArmySupply * armyRatioForNextBase(ctx)) return false;
         int usualExtraBases = zerg ? 1 : 0;
         boolean matchEnemy = ctx.enemyBases > ctx.myBases + usualExtraBases
                 && ctx.myArmySupply < ctx.enemyArmySupply * PRESSING_ARMY_RATIO;
