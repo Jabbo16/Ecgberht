@@ -115,7 +115,7 @@ public class ChooseBunker extends BrainAction {
                     || IntelligenceAgency.enemyIsRushing()
                     || gameState.learningManager.isNaughty()
                     || ecgberht.Modules.MacroManager.isUnderRealBaseAttack(gameState);
-            boolean wantBunker = shouldBuildBunkerNow(
+            boolean wantBunker = gameState.wantsNexusBunker() || shouldBuildBunkerNow(
                     gameState.isOpeningActive(), emergencyBunker, gameState.getStrat().bunker);
             int totalBunkers = Util.countBuildingAll(UnitType.Terran_Bunker);
             boolean needFirst = totalBunkers == 0;

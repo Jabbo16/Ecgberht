@@ -37,6 +37,7 @@ public class FloatingBarracksTactics {
         public int completedFactories = 0;
         public int tankCount = 0;
         public int marineCount = 0;
+        public boolean nexusBunker = false;
         public boolean barracksCompleted = true;
         public boolean barracksTraining = false;
         public boolean barracksFlying = false;
@@ -74,6 +75,7 @@ public class FloatingBarracksTactics {
         if (ctx.alreadyHasFloatingBarracks) return false;
         if (ctx.enemyIsRushing || ctx.globalDefense) return false;
         if (!ctx.barracksCompleted || ctx.barracksTraining || ctx.barracksFlying) return false;
+        if (ctx.nexusBunker && ctx.marineCount < 4) return false;
 
         boolean enoughMechInfra = ctx.completedFactories >= 2
                 || (ctx.completedFactories >= 1 && ctx.tankCount >= 2);

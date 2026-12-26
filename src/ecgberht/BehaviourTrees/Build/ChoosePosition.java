@@ -527,7 +527,7 @@ public class ChoosePosition extends BrainAction {
                         defendPosIsNaturalChoke,
                         ecgberht.IntelligenceAgency.enemyIsRushing(),
                         gameState.CCs.size(),
-                        gameState.isGoingToExpand(),
+                        gameState.isGoingToExpand() || gameState.wantsNexusBunker(),
                         gameState.getStrat().wallNatural,
                         isGreedyOr14CC,
                         enemyThreatAtNatural);

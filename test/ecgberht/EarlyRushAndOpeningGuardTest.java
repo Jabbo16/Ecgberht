@@ -7,9 +7,11 @@ import ecgberht.BehaviourTrees.Build.ChooseBunker;
 import ecgberht.Modules.MacroManager;
 import org.junit.jupiter.api.Test;
 import bwapi.Race;
+import bwapi.TilePosition;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class EarlyRushAndOpeningGuardTest {
@@ -57,6 +59,36 @@ public class EarlyRushAndOpeningGuardTest {
         assertFalse(IntelligenceAgency.isMarineRush(3142, 1, 0, 0, true));
         assertFalse(IntelligenceAgency.isMarineRush(24 * 175, 3, 0, 0, true));
         assertTrue(IntelligenceAgency.isMarineRush(24 * 200, 2, 1, 2, true));
+    }
+
+    @Test
+    void oneDepotAwayFromTheStartPositionsIsAnExpansion() {
+        TilePosition main = new TilePosition(117, 117);
+        TilePosition natural = new TilePosition(75, 118);
+        List<TilePosition> starts = Arrays.asList(new TilePosition(7, 6), main);
+        assertTrue(IntelligenceAgency.hasExpanded(Collections.singletonList(natural), starts));
+        assertTrue(IntelligenceAgency.hasExpanded(Arrays.asList(main, natural), starts));
+        assertFalse(IntelligenceAgency.hasExpanded(Collections.singletonList(main), starts));
+        assertFalse(IntelligenceAgency.hasExpanded(Collections.emptyList(), starts));
+    }
+
+    @Test
+    void nexusBunkerIsWantedFromTheFirstFactoryToTheThirdBase() {
+        assertTrue(GameState.wantsNexusBunker(true, 2, 1, 24 * 230));
+        assertFalse(GameState.wantsNexusBunker(true, 1, 1, 24 * 230));
+        assertFalse(GameState.wantsNexusBunker(true, 2, 0, 24 * 230));
+        assertFalse(GameState.wantsNexusBunker(false, 2, 1, 24 * 230));
+        assertFalse(GameState.wantsNexusBunker(true, 3, 1, 24 * 230));
+        assertFalse(GameState.wantsNexusBunker(true, 2, 1, 24 * 600));
+    }
+
+    @Test
+    void minersFillTheRefineriesAgainOnceTheFirstBaseIsPlaced() {
+        assertEquals(3, GameState.minersBackToGas(3, 1, 0));
+        assertEquals(1, GameState.minersBackToGas(3, 1, 2));
+        assertEquals(0, GameState.minersBackToGas(3, 1, 3));
+        assertEquals(0, GameState.minersBackToGas(1, 1, 2));
+        assertEquals(0, GameState.minersBackToGas(3, 0, 0));
     }
 
     @Test

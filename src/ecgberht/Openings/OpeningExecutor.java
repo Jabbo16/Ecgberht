@@ -8,6 +8,10 @@ import bwapi.UnitType;
  */
 public final class OpeningExecutor {
 
+    private static final OpeningStep BASE_BEFORE_FACTORY = OpeningStep.step(15, UnitType.Terran_Command_Center, 2);
+    /** The first tank comes this much later when the base goes before the Factory. */
+    private static final int BASE_FIRST_EXTRA_FRAMES = 24 * 60;
+
     private OpeningExecutor() {
     }
 
@@ -47,6 +51,7 @@ public final class OpeningExecutor {
         }
         for (OpeningStep step : plan.steps) {
             if (snap.countTotal(step.building) < step.targetCount) {
+                if (step.building == UnitType.Terran_Factory && baseGoesFirst(plan, snap)) return BASE_BEFORE_FACTORY;
                 // The next building does not wait for a busy Barracks
                 if (step.building == UnitType.Terran_Marine && !snap.canTrainMarine) continue;
                 if (step.building == UnitType.Terran_Command_Center && !snap.hasAvailableExpansion
@@ -57,6 +62,13 @@ public final class OpeningExecutor {
             }
         }
         return null;
+    }
+
+    /** A Protoss that expanded first attacks later and with more, so we expand before the Factory. */
+    private static boolean baseGoesFirst(OpeningPlan plan, OpeningSnapshot snap) {
+        return snap.fastNexus && hasPrerequisites(UnitType.Terran_Command_Center, snap)
+                && snap.countTotal(UnitType.Terran_Command_Center) < 2
+                && plan.steps.stream().anyMatch(s -> s.building == UnitType.Terran_Command_Center);
     }
 
     public static UnitType evaluateNextBuilding(OpeningPlan plan, OpeningSnapshot snap) {
@@ -124,7 +136,13 @@ public final class OpeningExecutor {
         return snap.availMinerals < next.building.mineralPrice() + 50;
     }
 
+    /** Marines and gas wait only while the base is the next thing to build. */
+    public static boolean savesForFirstBase(OpeningPlan plan, OpeningSnapshot snap) {
+        return findNextUnmetStep(plan, snap) == BASE_BEFORE_FACTORY;
+    }
+
     public static boolean shouldCapMarines(OpeningPlan plan, OpeningSnapshot snap) {
+        if (savesForFirstBase(plan, snap)) return true;
         return plan != null
                 && snap != null
                 && plan.marineCap > 0
@@ -144,7 +162,7 @@ public final class OpeningExecutor {
     public static boolean isOpeningComplete(OpeningPlan plan, OpeningSnapshot snap) {
         return plan == null
                 || snap == null
-                || snap.frameCount >= plan.maxFrame
+                || snap.frameCount >= plan.maxFrame + (snap.fastNexus && hasTankStep(plan) ? BASE_FIRST_EXTRA_FRAMES : 0)
                 || snap.supplyUsed >= plan.maxSupply * 2
                 || findNextUnmetStep(plan, snap) == null;
     }

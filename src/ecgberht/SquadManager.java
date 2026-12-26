@@ -293,7 +293,8 @@ public class SquadManager {
                     hasSimEnemies,
                     IntelligenceAgency.enemyIsRushing(),
                     getGs().mil.defense,
-                    hasApproachingEnemies || waitsForZerglings(bunkerInNat),
+                    // Dragoons kill the Marines outside before they can enter
+                    hasApproachingEnemies || waitsForZerglings(bunkerInNat) || bunkerInNat && getGs().wantsNexusBunker(),
                     obsoleteMain);
 
             if (shouldGarrison) {

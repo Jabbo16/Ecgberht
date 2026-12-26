@@ -21,7 +21,8 @@ public class ChooseMarine extends BrainAction {
     public BrainStatus execute() {
         try {
             if (!gameState.tech.MBs.isEmpty() && gameState.macro.canAffordUnit(gameState, UnitType.Terran_Marine)) {
-                if (gameState.isOpeningActive()
+                boolean nexusBunker = gameState.wantsNexusBunker();
+                if (!nexusBunker && gameState.isOpeningActive()
                         && ecgberht.Openings.OpeningExecutor.shouldCapMarines(
                                 gameState.getStrat().getOpeningPlan(), gameState.buildOpeningSnapshot())) {
                     return BrainStatus.FAILURE;
@@ -66,7 +67,7 @@ public class ChooseMarine extends BrainAction {
                 if ((strat.equals("FullMech") || strat.equals("MechGreedyFE")
                         || gameState.getStrat().isMechStrategy()
                         || strat.equals("2PortWraith") || strat.equals("TwoPortWraith"))
-                        && marines > (gameState.enemyRace == Race.Zerg ? 4 : 2) && !gameState.mil.defense)
+                        && marines > (gameState.enemyRace == Race.Zerg ? 4 : nexusBunker ? 3 : 2) && !gameState.mil.defense)
                     return BrainStatus.FAILURE;
                 if (strat.equals("VultureRush") && marines > 2 && !gameState.mil.defense)
                     return BrainStatus.FAILURE;

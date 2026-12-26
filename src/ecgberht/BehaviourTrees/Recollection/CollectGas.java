@@ -17,7 +17,7 @@ public class CollectGas extends BrainAction {
     @Override
     public BrainStatus execute() {
         try {
-            if (gameState.getPlayer().gas() >= 400 * Math.max(1, gameState.CCs.size())) return BrainStatus.FAILURE;
+            if (gameState.getPlayer().gas() >= 400 * Math.max(1, gameState.CCs.size()) || gameState.savesForFirstBase()) return BrainStatus.FAILURE;
             Unit chosen = gameState.chosenWorker;
             if (!gameState.eco.refineriesAssigned.isEmpty()) {
                 Unit closestGeyser = null;

@@ -46,6 +46,13 @@ public class FloatingBarracksTacticsTest {
         ctx.frameCount = 24 * 60 * 6;
         assertTrue(FloatingBarracksTactics.shouldLiftBarracksForMech(ctx));
 
+        // Trains the 4 Marines of the Bunker first
+        ctx.nexusBunker = true;
+        ctx.marineCount = 3;
+        assertFalse(FloatingBarracksTactics.shouldLiftBarracksForMech(ctx));
+        ctx.marineCount = 4;
+        assertTrue(FloatingBarracksTactics.shouldLiftBarracksForMech(ctx));
+
         // Never lifts a second Barracks when one is already floating
         ctx.alreadyHasFloatingBarracks = true;
         assertFalse(FloatingBarracksTactics.shouldLiftBarracksForMech(ctx));

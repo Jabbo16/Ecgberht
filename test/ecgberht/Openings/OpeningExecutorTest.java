@@ -384,6 +384,48 @@ public class OpeningExecutorTest {
     }
 
     @Test
+    void siegeExpand_expandsBeforeTheFactoryAgainstAFastNexus() {
+        OpeningPlan plan = OpeningBook.siegeExpand();
+        OpeningSnapshot s = baseSnap();
+        s.supplyUsed = 32;
+        s.availMinerals = 300;
+        s.availGas = 100;
+        s.completedBarracks = 1;
+        s.totalCounts.put(UnitType.Terran_Supply_Depot, 2);
+        s.totalCounts.put(UnitType.Terran_Barracks, 1);
+        s.totalCounts.put(UnitType.Terran_Refinery, 1);
+        assertEquals(UnitType.Terran_Factory, OpeningExecutor.evaluateNextBuilding(plan, s));
+
+        s.fastNexus = true;
+        assertEquals(UnitType.Terran_Command_Center, OpeningExecutor.evaluateNextBuilding(plan, s));
+        // SCVs go on while Marines wait, and the opening lasts until the first tank
+        assertFalse(OpeningExecutor.shouldPauseTrainingForNextStep(plan, s));
+        assertTrue(OpeningExecutor.shouldCapMarines(plan, s));
+        s.frameCount = plan.maxFrame;
+        assertFalse(OpeningExecutor.isOpeningComplete(plan, s));
+        s.fastNexus = false;
+        assertTrue(OpeningExecutor.isOpeningComplete(plan, s));
+        s.fastNexus = true;
+        s.frameCount = 0;
+        s.totalCounts.put(UnitType.Terran_Factory, 1);
+        assertFalse(OpeningExecutor.shouldCapMarines(plan, s));
+        s.totalCounts.put(UnitType.Terran_Factory, 0);
+
+        // This opening goes on during an attack, which stops only the base
+        OpeningPlan twoFac = OpeningBook.twoFacVultureTank();
+        assertEquals(UnitType.Terran_Command_Center, OpeningExecutor.evaluateNextBuilding(twoFac, s));
+        s.underRealAttack = true;
+        assertEquals(UnitType.Terran_Factory, OpeningExecutor.evaluateNextBuilding(twoFac, s));
+        s.underRealAttack = false;
+        s.enemyIsRushing = true;
+        assertEquals(UnitType.Terran_Factory, OpeningExecutor.evaluateNextBuilding(twoFac, s));
+        s.enemyIsRushing = false;
+
+        s.totalCounts.put(UnitType.Terran_Command_Center, 2);
+        assertEquals(UnitType.Terran_Factory, OpeningExecutor.evaluateNextBuilding(plan, s));
+    }
+
+    @Test
     void shouldCapMarines_shouldAbortOpening_andIsOpeningComplete() {
         OpeningPlan bio = OpeningBook.oneRaxFE(); // marineCap=0, abortOnRushOrAttack=true
         OpeningPlan mech = OpeningBook.siegeExpand(); // marineCap=4, abortOnRushOrAttack=true

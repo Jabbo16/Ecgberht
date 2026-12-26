@@ -97,6 +97,17 @@ public class IntelligenceAgency {
         return (int) getGs().unitStorage.getEnemyUnits().values().stream().filter(u -> u.unitType == type).count();
     }
 
+    static boolean hasExpanded(Player player) {
+        return enemyBases.containsKey(player) && hasExpanded(
+                enemyBases.get(player).stream().map(u -> u.lastTileposition).collect(Collectors.toList()),
+                getGs().getGame().getStartLocations());
+    }
+
+    /** The scout may see the natural and never the main base, so one depot away from the start positions is enough. */
+    static boolean hasExpanded(List<TilePosition> depots, List<TilePosition> startLocations) {
+        return depots.size() >= 2 || !startLocations.containsAll(depots);
+    }
+
     public static int getNumEnemyBases(Player player) {
         if (enemyBases.containsKey(player)) return enemyBases.get(player).size();
         return 0;

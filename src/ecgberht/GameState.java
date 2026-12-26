@@ -50,6 +50,7 @@ public class GameState {
     public boolean openingFinished = false;
     /** Fast expansions show their second Nexus before 03:10. Later ones come behind an attack. */
     private static final int FAST_NEXUS_LAST_FRAME = 24 * 190;
+    private static final int NEXUS_BUNKER_LAST_FRAME = 24 * 600;
     private boolean fastNexus = false;
     private int cachedNatThreatFrame = -1;
     private boolean cachedNatThreatValue = false;
@@ -124,6 +125,7 @@ public class GameState {
     private final Map<Integer, Integer> lastCancelCommandFrame = new HashMap<>();
     public int lastCancelledCCFrame = -10000;
     private int lastVespeneAdjustFrame = -1000;
+    private boolean gasWaitedForBase = false;
     public Game bw;
     public Unit naughtySCV = null;
     public int maxVessels = 0;
@@ -1143,6 +1145,7 @@ public class GameState {
             ctx.completedFactories = completedFactories;
             ctx.tankCount = tankCount;
             ctx.marineCount = marineCount;
+            ctx.nexusBunker = wantsNexusBunker();
             ctx.barracksCompleted = b.isCompleted();
             ctx.barracksTraining = b.isTraining();
             ctx.barracksFlying = b.isFlying();
@@ -1842,6 +1845,16 @@ public class GameState {
         return fastNexus || IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.ProtossFE;
     }
 
+    /** After an early Nexus, the second base needs a Bunker with 4 Marines, from the first Factory to the third base. */
+    public static boolean wantsNexusBunker(boolean fastNexus, int commandCenters, int factories, int frame) {
+        return fastNexus && commandCenters == 2 && factories >= 1 && frame < NEXUS_BUNKER_LAST_FRAME;
+    }
+
+    public boolean wantsNexusBunker() {
+        return wantsNexusBunker(fastNexus, countMyUnits(UnitType.Terran_Command_Center, false),
+                countMyUnits(UnitType.Terran_Factory, false), frameCount);
+    }
+
     /** Against a Protoss that may attack, the first expansion is built in our main and floats to the natural later. */
     public boolean wantsHomeExpansion() {
         return canExpandAtHome() && (!fastNexus || isNaturalThreatened())
@@ -1907,7 +1920,7 @@ public class GameState {
         snap.naturalThreatened = isNaturalThreatened() && !canExpandAtHome();
         snap.ccCancelCooldown = frameCount - lastCancelledCCFrame < 24 * 60;
         fastNexus |= frameCount <= FAST_NEXUS_LAST_FRAME && enemyRace == Race.Protoss
-                && IntelligenceAgency.getNumEnemyBases(getGame().enemy()) >= 2;
+                && IntelligenceAgency.hasExpanded(getGame().enemy());
         snap.fastNexus = fastNexus;
         snap.hasAvailableExpansion = BLs != null && BLs.size() > 1;
         return snap;
@@ -2113,6 +2126,26 @@ public class GameState {
         return safeCurrent;
     }
 
+    /** While the base that goes before the Factory is next to be built, nobody gathers gas. */
+    public boolean savesForFirstBase() {
+        return isOpeningActive()
+                && ecgberht.Openings.OpeningExecutor.savesForFirstBase(getStrat().getOpeningPlan(), buildOpeningSnapshot());
+    }
+
+    static int minersBackToGas(int targetPerRefinery, int refineries, int workersAtGas) {
+        return Math.max(0, targetPerRefinery * refineries - workersAtGas);
+    }
+
+    // CollectGas only takes idle SCVs, so miners have to be released for it
+    private void releaseMinersForGas(int count) {
+        List<Unit> miners = eco.workerMining.keySet().stream().filter(u -> !u.isCarryingMinerals())
+                .limit(count).collect(Collectors.toList());
+        for (Unit miner : miners) {
+            eco.mineralsAssigned.computeIfPresent(eco.workerMining.remove(miner), (m, n) -> n - 1);
+            workerIdle.add(miner);
+        }
+    }
+
     void vespeneManager() {
         try {
             int workersAtGas = eco.workerGas.keySet().size();
@@ -2120,6 +2153,11 @@ public class GameState {
             if (refineries == 0) return;
             boolean pureBioStimOnly = getStrat().techToResearch.contains(TechType.Stim_Packs)
                     && !getStrat().techToResearch.contains(TechType.Tank_Siege_Mode);
+            boolean savesForBase = savesForFirstBase();
+            if (gasWaitedForBase && !savesForBase) {
+                releaseMinersForGas(minersBackToGas(getStrat().workerGas <= 0 ? 3 : getStrat().workerGas, refineries, workersAtGas));
+            }
+            gasWaitedForBase = savesForBase;
             boolean enemyIsRushing = IntelligenceAgency.enemyIsRushing();
             int currentTarget = getStrat().workerGas <= 0 ? 3 : getStrat().workerGas;
             int newTarget = computeTargetGasWorkers(
@@ -2133,8 +2171,8 @@ public class GameState {
                 lastVespeneAdjustFrame = frameCount;
                 return;
             }
-            int activeTarget = getStrat().workerGas <= 0 ? 3 : getStrat().workerGas;
-            if (getCash().second >= (enemyIsRushing ? RUSH_GAS_EVICT_MIN : GAS_EVICT_MIN)) {
+            int activeTarget = savesForBase ? 0 : getStrat().workerGas <= 0 ? 3 : getStrat().workerGas;
+            if (savesForBase || getCash().second >= (enemyIsRushing ? RUSH_GAS_EVICT_MIN : GAS_EVICT_MIN)) {
                 Iterator<Entry<Unit, Unit>> iterGas = eco.workerGas.entrySet().iterator();
                 while (iterGas.hasNext()) {
                     Entry<Unit, Unit> w = iterGas.next();
