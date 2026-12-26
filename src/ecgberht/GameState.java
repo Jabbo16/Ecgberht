@@ -1749,7 +1749,9 @@ public class GameState {
             if (u.unitType != UnitType.Terran_Marine) continue;
             enemyDist = Math.min(enemyDist, Util.getGroundDistance(u.lastPosition, naturalChoke.getCenter().toPosition()));
         }
-        return canFinishNaturalWall(wallFrames, bunkerFrames, enemyDist, UnitType.Terran_Marine.topSpeed());
+        // Hidden Barracks may stand next to the natural
+        return enemyDist < Double.MAX_VALUE
+                && canFinishNaturalWall(wallFrames, bunkerFrames, enemyDist, UnitType.Terran_Marine.topSpeed());
     }
 
     private int getFramesToFinish(TilePosition tile, UnitType type) {

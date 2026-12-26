@@ -62,6 +62,15 @@ public class EarlyRushAndOpeningGuardTest {
     }
 
     @Test
+    void mainWithoutBarracksAt0220MeansThatTheyAreHidden() {
+        assertTrue(IntelligenceAgency.isHidingBarracks(24 * 140, false, false));
+        assertFalse(IntelligenceAgency.isHidingBarracks(24 * 139, false, false), "Barracks may still come");
+        assertFalse(IntelligenceAgency.isHidingBarracks(24 * 226, false, false), "The scout may be dead");
+        assertFalse(IntelligenceAgency.isHidingBarracks(24 * 140, true, false));
+        assertFalse(IntelligenceAgency.isHidingBarracks(24 * 140, false, true), "It expands before the Barracks");
+    }
+
+    @Test
     void oneDepotAwayFromTheStartPositionsIsAnExpansion() {
         TilePosition main = new TilePosition(117, 117);
         TilePosition natural = new TilePosition(75, 118);

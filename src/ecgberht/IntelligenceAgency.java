@@ -1,5 +1,6 @@
 package ecgberht;
 
+import bwem.Area;
 import bwem.Base;
 import bwem.Mineral;
 import ecgberht.BehaviourTrees.Repair.CheckBuildingFlames;
@@ -20,6 +21,7 @@ public class IntelligenceAgency {
 
     static Map<Player, TreeSet<UnitInfo>> enemyBases;
     private static final int RUSH_END_FRAME = 24 * 60 * 6;
+    private static final double MAIN_EXPLORED_SHARE = 0.9;
     /** A Spawning Pool at 12 supply, the normal opening, starts at frame 2,184 and takes 1,200 frames. Early ones finish before 3,010. */
     private static final int NINE_POOL_LATEST_FINISH = 24 * 135;
     private static final int TWELVE_POOL_FIRST_ZERGLINGS = 24 * 158;
@@ -740,12 +742,50 @@ public class IntelligenceAgency {
         return marinesNearBase >= 1 && scvsNearBase >= 2 && frame <= 24 * 240;
     }
 
+    /** Normal openings have a Barracks or a Refinery in the main at 02:20. */
+    static boolean isHidingBarracks(int frame, boolean techAtHome, boolean expanded) {
+        return frame >= 24 * 140 && frame <= 24 * 225 && !techAtHome && !expanded;
+    }
+
+    private static boolean enemyHidesBarracks() {
+        Base enemyStart = getGs().enemyStartBase;
+        if (enemyStart == null || getGs().frameCount % 12 != 0) return false;
+        Position ours = getGs().getPlayer().getStartLocation().toPosition();
+        Position theirs = enemyStart.getCenter();
+        boolean techAtHome = getGs().unitStorage.getEnemyUnits().values().stream()
+                .filter(u -> u.unitType == UnitType.Terran_Barracks || u.unitType == UnitType.Terran_Refinery)
+                .anyMatch(u -> u.lastPosition != null
+                        && u.lastPosition.getDistance(theirs) < u.lastPosition.getDistance(ours));
+        return isHidingBarracks(getGs().frameCount, techAtHome, hasExpanded(getGs().getGame().enemy()))
+                && hasScoutIn(enemyStart.getArea()) && isExplored(enemyStart.getArea());
+    }
+
+    /** Without a scout there, the Barracks may be new. */
+    private static boolean hasScoutIn(Area area) {
+        return getGs().unitStorage.getAllyUnits().values().stream()
+                .anyMatch(u -> area.equals(getGs().bwem.getMap().getArea(u.tileposition)));
+    }
+
+    private static boolean isExplored(Area area) {
+        int tiles = 0;
+        int explored = 0;
+        for (int x = area.getTopLeft().getX(); x <= area.getBottomRight().getX(); x++) {
+            for (int y = area.getTopLeft().getY(); y <= area.getBottomRight().getY(); y++) {
+                TilePosition tile = new TilePosition(x, y);
+                if (!area.equals(getGs().bwem.getMap().getArea(tile))) continue;
+                tiles++;
+                if (getGs().getGame().isExplored(tile)) explored++;
+            }
+        }
+        return explored >= MAIN_EXPLORED_SHARE * tiles;
+    }
+
     private static boolean detectMarineRush() {
         // Our own proxy meets the enemy Marines early, and it needs Marines, not a Bunker
         if (getGs().getStrat().proxy) return false;
         if (!isMarineRush(getGs().frameCount, getNumberEnemyType(UnitType.Terran_Marine),
                 countEnemiesNearOurBase(UnitType.Terran_Marine), countEnemiesNearOurBase(UnitType.Terran_SCV),
-                getNumberEnemyType(UnitType.Terran_Refinery) > 0)) {
+                getNumberEnemyType(UnitType.Terran_Refinery) > 0) && !enemyHidesBarracks()) {
             return false;
         }
         enemyStrat = EnemyStrats.MarineRush;
