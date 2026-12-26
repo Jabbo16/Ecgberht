@@ -1,0 +1,72 @@
+{
+  "scenario_name": "reg_battlecruisers_at_base",
+  "map": {
+    "name": "Reg: Battlecruisers at base",
+    "description": "Battlecruisers hang over our base while our Tanks are near the enemy. The army goes on attacking and the Factories train Goliaths.",
+    "width": 128,
+    "height": 64,
+    "tileset": "Badlands",
+    "players": [
+      { "id": 0, "owner": "human", "race": "terran", "force": 0 },
+      { "id": 1, "owner": "computer", "race": "terran", "force": 1 }
+    ],
+    "terrain": [
+      { "op": "base_resources", "tile_x": 10, "tile_y": 30, "mineral_side": "west", "owner_start_location": 0 },
+      { "op": "base_resources", "tile_x": 114, "tile_y": 10, "mineral_side": "east", "owner_start_location": 1 },
+      { "op": "rect", "x": 90, "y": 0, "width": 4, "height": 52, "terrain": "unwalkable" },
+      { "op": "rect", "x": 100, "y": 12, "width": 4, "height": 52, "terrain": "unwalkable" },
+      { "op": "rect", "x": 108, "y": 0, "width": 4, "height": 52, "terrain": "unwalkable" }
+    ],
+    "starting_resources": [
+      { "player": 0, "minerals": 3000, "gas": 2000 }
+    ],
+    "techs": [
+      { "player": 0, "tech": "Tank Siege Mode", "researched": true },
+      { "player": 0, "tech": "Spider Mines", "researched": true }
+    ],
+    "triggers": [
+      { "type": "reveal_map", "players": [0], "spacing_tiles": 16 },
+      { "type": "end_on_elimination", "player": 0, "enemy_player": 1, "check_unit": "Terran Supply Depot" }
+    ],
+    "units": [
+      { "unit": "Terran Command Center", "owner": 0, "tile_x": 10, "tile_y": 30 },
+      { "unit": "Terran SCV", "owner": 0, "tile_x": 7, "tile_y": 30, "count": 10, "formation": "line", "spacing_px": 28 },
+      { "unit": "Terran Supply Depot", "owner": 0, "tile_x": 4, "tile_y": 6 },
+      { "unit": "Terran Supply Depot", "owner": 0, "tile_x": 8, "tile_y": 6 },
+      { "unit": "Terran Supply Depot", "owner": 0, "tile_x": 12, "tile_y": 6 },
+      { "unit": "Terran Barracks", "owner": 0, "tile_x": 22, "tile_y": 12 },
+      { "unit": "Terran Factory", "owner": 0, "tile_x": 20, "tile_y": 20 },
+      { "unit": "Terran Factory", "owner": 0, "tile_x": 20, "tile_y": 26 },
+      { "unit": "Terran Armory", "owner": 0, "tile_x": 30, "tile_y": 20 },
+      { "unit": "Terran Siege Tank (Tank Mode)", "owner": 0, "tile_x": 80, "tile_y": 26, "count": 12, "formation": "grid", "spacing_px": 44 },
+      { "unit": "Terran Battlecruiser", "owner": 1, "tile_x": 8, "tile_y": 42, "count": 3, "formation": "line", "spacing_px": 80 },
+      { "unit": "Terran Supply Depot", "owner": 1, "tile_x": 118, "tile_y": 26 },
+      { "unit": "Terran Supply Depot", "owner": 1, "tile_x": 118, "tile_y": 30 }
+    ]
+  },
+  "scenario": {
+    "description": "Regression UMS: Battlecruisers at our base do not call home the squads that cannot shoot up, and the Goliaths are trained before the Tanks",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Terran",
+    "enemy_count": 1,
+    "max_frames": 6000,
+    "timeout_seconds": 300,
+    "bot_config_overrides": {
+      "ecgConfig": {
+        "testScenarioMode": false,
+        "forceStrat": "FullMech"
+      }
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "expected_win": true,
+    "max_duration_frames": 3500,
+    "buildings": [
+      { "unit": "Terran Goliath", "max_frame": 2500, "min_count": 3 },
+      { "unit": "Terran Siege Tank (Tank Mode)", "max_frame": 2500, "region_tiles": [16, 16, 40, 40], "min_count": 0, "max_count": 0 }
+    ]
+  }
+}
