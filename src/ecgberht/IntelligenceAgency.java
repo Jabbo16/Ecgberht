@@ -721,10 +721,11 @@ public class IntelligenceAgency {
      * Marines from a very early Barracks, or Marines that come to our base with SCVs.
      * Standard openings show their first Marine from 02:27.
      */
-    public static boolean isMarineRush(int frame, int enemyMarines, int marinesNearBase, int scvsNearBase) {
-        if (enemyMarines >= 1 && frame <= 24 * 140) return true;
+    public static boolean isMarineRush(int frame, int enemyMarines, int marinesNearBase, int scvsNearBase, boolean enemyGas) {
+        // A rush skips gas, so early Marines behind a Refinery are a normal tech opening
+        if (!enemyGas && enemyMarines >= 1 && frame <= 24 * 140) return true;
         // A normal Barracks can have its third Marine at 02:57
-        if (enemyMarines >= 3 && frame <= 24 * 175) return true;
+        if (!enemyGas && enemyMarines >= 3 && frame <= 24 * 175) return true;
         return marinesNearBase >= 1 && scvsNearBase >= 2 && frame <= 24 * 240;
     }
 
@@ -732,7 +733,8 @@ public class IntelligenceAgency {
         // Our own proxy meets the enemy Marines early, and it needs Marines, not a Bunker
         if (getGs().getStrat().proxy) return false;
         if (!isMarineRush(getGs().frameCount, getNumberEnemyType(UnitType.Terran_Marine),
-                countEnemiesNearOurBase(UnitType.Terran_Marine), countEnemiesNearOurBase(UnitType.Terran_SCV))) {
+                countEnemiesNearOurBase(UnitType.Terran_Marine), countEnemiesNearOurBase(UnitType.Terran_SCV),
+                getNumberEnemyType(UnitType.Terran_Refinery) > 0)) {
             return false;
         }
         enemyStrat = EnemyStrats.MarineRush;
