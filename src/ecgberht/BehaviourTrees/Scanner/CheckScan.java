@@ -109,6 +109,13 @@ public class CheckScan extends BrainAction {
                 }
             }
 
+            Position pinnedBase = gameState.getPinnedBaseToScan();
+            if (pinnedBase != null && maxEnergy >= (enemyHasCloakedTech ? 100 : 50)
+                    && !ScanLogic.hasActiveScanNear(pinnedBase, frame)) {
+                gameState.checkScan = new MutablePair<>(bestComsat, pinnedBase);
+                return BrainStatus.SUCCESS;
+            }
+
             // 3. Surplus-energy scouting scan (always reserves detection energy if enemy has cloaked tech)
             if (!ScanLogic.shouldScoutScan(maxEnergy, totalAvailableScans, enemyHasCloakedTech)) {
                 return BrainStatus.FAILURE;

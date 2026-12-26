@@ -1270,6 +1270,31 @@ public class GameState {
         return count;
     }
 
+    /** Frames until 2 enemy fighters reach the base from where we last saw them. One alone does not stop a drop. */
+    private int framesUntilHelp(Position base) {
+        return unitStorage.getEnemyUnitsWithValidPosition().stream()
+                .filter(e -> Util.isAttacker(e.unitType) && !e.unitType.isWorker() && e.unitType.topSpeed() > 0)
+                .mapToInt(e -> (int) ((e.flying ? base.getApproxDistance(e.lastPosition)
+                        : Util.getGroundDistance(e.lastPosition, base)) / e.unitType.topSpeed()))
+                .sorted().skip(1).findFirst().orElse(Integer.MAX_VALUE);
+    }
+
+    /** @return the places of the dropped Vultures that raid a base since at least these frames */
+    List<Position> getDropRaiders(int minFrames) {
+        return mil.agents.values().stream()
+                .filter(a -> a instanceof VultureAgent && ((VultureAgent) a).isRaidingFromDrop(minFrames))
+                .map(a -> a.myUnit.getPosition()).collect(Collectors.toList());
+    }
+
+    /** The drop pulls defenders away, so a scan tells how many are left in front of our army. */
+    public Position getPinnedBaseToScan() {
+        Base pinned = sqManager.containment.getHeldBase();
+        if (pinned == null || bw.isVisible(pinned.getLocation())) return null;
+        // The window is shorter than a scan, so each drop costs only one
+        boolean isTime = !getDropRaiders(24 * 10).isEmpty() && getDropRaiders(24 * 16).isEmpty();
+        return isTime ? pinned.getCenter() : null;
+    }
+
     public Position chooseBestVultureDropTarget(Position shipPos, List<Position> triedRaidPoints) {
         if (threatMap == null) return null;
         List<Base> enemyCandidates = getConfirmedEnemyBases(false);
@@ -1282,6 +1307,8 @@ public class GameState {
         for (Base b : enemyCandidates) {
             if (VultureDropTactics.isTriedBase(b.getCenter(), centers, triedRaidPoints)) continue;
             int workersNear = countKnownEnemyWorkersNear(b.getCenter(), 320);
+            int killable = VultureDropTactics.killableWorkers(
+                    workersNear, bw.isVisible(b.getLocation()), framesUntilHelp(b.getCenter()));
             int buildingsNear = countKnownEnemyBuildingsNear(b.getCenter(), 380);
             boolean inBaseMgr = baseManager != null && baseManager.getEnemyBases().stream()
                     .anyMatch(g -> b.equals(g.base));
@@ -1293,7 +1320,7 @@ public class GameState {
                 double airThreat = threatMap.getAirThreatAtPos(pt);
                 double staticThreat = threatMap.getStaticGroundThreatAtPos(pt);
                 landings.add(new MutablePair<>(pt, VultureDropTactics.scoreDropBase(
-                        workersNear, confirmedOccupied || b.equals(enemyMainBase),
+                        killable, confirmedOccupied || b.equals(enemyMainBase),
                         airThreat, staticThreat, 0.0, shipPos.getApproxDistance(pt))));
             }
         }

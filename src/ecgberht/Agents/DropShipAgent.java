@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import static ecgberht.Ecgberht.getGs;
 
@@ -33,6 +34,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private static final double SAFE_LANDING_RADIUS_PX = 640.0;
     private static final int NEAR_WORKERS_LANDING_FRAMES = 24 * 6;
     private static final int MAX_APPROACH_FRAMES = 24 * 20;
+    private static final int CREW_DANGER_PX = 640; // Dragoons need about 4 s to have the crew in range
 
     public enum Role {
         ISLAND_EXPANSION,
@@ -63,6 +65,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private Position raidPoint = null; // enemy mineral line of the current Vulture drop
     private Position raidGoal = null; // closest ground to raidPoint outside static defense range
     private final List<Position> triedRaidPoints = new ArrayList<>();
+    private final Set<Unit> crew = new TreeSet<>(); // landed Vultures that the ship picks up again
+    private int landedFrame = -1;
+    private int landedHp = 0;
+    private int lastCrewCheckFrame = -1;
     private int approachStartFrame = -1;
     private int lastLandingSearchFrame = -100;
 
@@ -79,6 +85,8 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 return "MOVING";
             case DROP:
                 return "DROP";
+            case GUARD:
+                return "GUARD";
             case RETREAT:
                 return "RETREAT";
             case IDLE:
@@ -90,6 +98,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     public void setCargo(Set<Unit> cargo) {
         releaseWantedVultures();
         this.role = Role.ISLAND_EXPANSION;
+        this.crew.clear();
         this.cargoWanted = new TreeSet<>(cargo);
         this.pickupStartFrame = getGs().frameCount;
         this.pickingUp = null;
@@ -110,6 +119,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         this.target = dropTarget;
         this.raidPoint = dropTarget;
         this.triedRaidPoints.clear();
+        this.crew.clear();
         this.raidGoal = null;
         this.approachStartFrame = -1;
         this.pickupStartFrame = getGs().frameCount;
@@ -226,6 +236,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         for (Unit u : unloaded) {
             cargoLoaded.remove(u);
             releaseVultureControl(u, droppedAtEnemy);
+            if (droppedAtEnemy && u != null) crew.add(u);
         }
     }
 
@@ -243,6 +254,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             cargoWanted.removeIf(u -> u == null || !u.exists());
             cargoLoaded.removeIf(u -> u == null || !u.exists());
             if (pickingUp != null && !pickingUp.exists()) pickingUp = null;
+            crew.removeIf(u -> !u.exists());
             actualFrame = getGs().frameCount;
             frameLastOrder = unit.getLastCommandFrame();
             if (actualFrame == frameLastOrder) return false;
@@ -316,6 +328,9 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 case DROP:
                     drop();
                     break;
+                case GUARD:
+                    guard(threatMap);
+                    break;
                 case RETREAT:
                     retreat(threatMap);
                     break;
@@ -336,6 +351,51 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         checkUnloaded(role == Role.VULTURE_HARASS);
         if (!hasAnyLoadedCargo()) return;
         issueSafeUnload(target);
+    }
+
+    /** Stays close to the landed Vultures, so the pickup is short, but out of the range of anti-air. */
+    private void guard(ThreatMap threatMap) {
+        if (threatMap == null) return;
+        Position goal = crewCenter();
+        if (threatMap.getAirThreatAtPos(goal) > 0.0) goal = target;
+        if (threatMap.getAirThreatAtPos(goal) > 0.0) goal = homeAnchor();
+        navigateSafelyWithThreatMap(threatMap, goal);
+    }
+
+    private Position crewCenter() {
+        return new Position((int) crew.stream().mapToInt(u -> u.getPosition().getX()).average().orElse(0),
+                (int) crew.stream().mapToInt(u -> u.getPosition().getY()).average().orElse(0));
+    }
+
+    private boolean shouldPickUpCrew() {
+        Set<ecgberht.UnitInfo> landed = crew.stream().map(u -> getGs().unitStorage.getAllyUnits().get(u))
+                .filter(Objects::nonNull).collect(Collectors.toCollection(TreeSet::new));
+        Set<ecgberht.UnitInfo> defenders = getGs().unitStorage.getEnemyUnitsWithValidPosition().stream()
+                .filter(e -> Util.isGroundAttacker(e.unitType) && !e.unitType.isWorker() && !e.unitType.isBuilding())
+                .filter(e -> crew.stream().anyMatch(u -> u.getPosition().getApproxDistance(e.lastPosition) <= CREW_DANGER_PX))
+                .collect(Collectors.toCollection(TreeSet::new));
+        boolean losesFight = !defenders.isEmpty() && getGs().sim.loses(landed, defenders, null);
+        int workers = getGs().countKnownEnemyWorkersNear(crewCenter(), VultureDropTactics.BASE_RAID_POINT_RADIUS_PX);
+        return VultureDropTactics.shouldPickUpCrew(losesFight, crewHp(), landedHp, workers, actualFrame - landedFrame);
+    }
+
+    private int crewHp() {
+        return crew.stream().mapToInt(Unit::getHitPoints).sum();
+    }
+
+    /** Takes the crew to the next weak base, or home when there is none or few of them are left. */
+    private void pickUpCrew() {
+        triedRaidPoints.clear();
+        boolean mayGoOn = crew.size() >= 2 && unit.getHitPoints() >= VultureDropTactics.MIN_HEALTHY_LAUNCH_HP;
+        for (Unit u : crew) {
+            Agent ag = getGs().mil.agents.get(u);
+            if (ag instanceof VultureAgent) ((VultureAgent) ag).boardAgain(this);
+        }
+        cargoWanted = new TreeSet<>(crew);
+        crew.clear();
+        pickingUp = null;
+        pickupStartFrame = actualFrame;
+        if (!mayGoOn || !redirectToNextEnemyBase()) setTarget(null);
     }
 
     private boolean hasAnyLoadedCargo() {
@@ -464,13 +524,32 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         triedRaidPoints.add(raidPoint);
         Position next = getGs().chooseBestVultureDropTarget(unit.getPosition(), triedRaidPoints);
         if (next == null) return false;
+        redirectTo(next);
+        return true;
+    }
+
+    private void redirectTo(Position next) {
+        crew.clear(); // Vultures that landed at the old base raid it on their own
         raidPoint = next;
         raidGoal = null;
         approachStartFrame = -1;
         dropStartFrame = -1;
         unloadAttempts = 0;
         setTarget(next);
-        return true;
+    }
+
+    /** The enemy army moved since the pickup, so another base may now be the last one to get help. */
+    private Status leaveForWeakestBase() {
+        Position weakest = getGs().chooseBestVultureDropTarget(unit.getPosition(), triedRaidPoints);
+        if (weakest != null && weakest.getApproxDistance(raidPoint) > VultureDropTactics.BASE_RAID_POINT_RADIUS_PX) {
+            redirectTo(weakest);
+        }
+        return Status.MOVING;
+    }
+
+    private Position homeAnchor() {
+        Position home = getGs().getNearestCC(unit.getPosition(), false);
+        return home != null ? home : getGs().getPlayer().getStartLocation().toPosition();
     }
 
     /** Picks ground in the enemy base outside static defense range, so the ship never hovers around Cannons. */
@@ -746,15 +825,16 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                     for (Unit u : new HashSet<>(cargoWanted)) releaseVultureControl(u);
                     cargoWanted.clear();
                     pickingUp = null;
-                    return Status.MOVING;
+                    return leaveForWeakestBase();
                 }
-                if (elapsed > 24 * 16) {
-                    // Timeout if pickup stalled -> release all Vultures cleanly
+                if (elapsed > 24 * 16 || cargoWanted.isEmpty()
+                        || unit.getHitPoints() <= VultureDropTactics.ABORT_LOW_HP_THRESHOLD) {
+                    // The pickup stalled, too few are left for another raid, or the ship would die -> release all cleanly
                     releaseWantedVultures();
                     cargoWanted.clear();
                     pickingUp = null;
                     setTarget(null);
-                    return hasAnyLoadedCargo() ? Status.RETREAT : Status.IDLE;
+                    return Status.RETREAT;
                 }
             } else if (role == Role.ISLAND_EXPANSION && elapsed > 24 * 25 && !hasAnyLoadedCargo()) {
                 // Prevent permanent islandExpand deadlock if SCV cannot reach Dropship
@@ -765,7 +845,9 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 return Status.IDLE;
             }
             if (!cargoWanted.isEmpty() && unit.getSpaceRemaining() > 0) return Status.PICKING;
-            else if (hasAnyLoadedCargo() && target != null) return Status.MOVING;
+            else if (hasAnyLoadedCargo() && target != null) {
+                return role == Role.VULTURE_HARASS ? leaveForWeakestBase() : Status.MOVING;
+            }
         }
         if (status == Status.MOVING) {
             if (target == null) return Status.IDLE;
@@ -785,6 +867,11 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
             if (!hasAnyLoadedCargo()) {
                 dropStartFrame = -1;
                 unloadAttempts = 0;
+                if (!crew.isEmpty()) {
+                    landedFrame = actualFrame;
+                    landedHp = crewHp();
+                    return Status.GUARD;
+                }
                 setTarget(null);
                 return Status.RETREAT;
             }
@@ -803,6 +890,18 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 return Status.RETREAT;
             }
             return Status.DROP;
+        }
+        if (status == Status.GUARD) {
+            if (crew.isEmpty() || unit.getHitPoints() <= VultureDropTactics.ABORT_LOW_HP_THRESHOLD) {
+                crew.clear();
+                setTarget(null);
+                return Status.RETREAT;
+            }
+            if (actualFrame - lastCrewCheckFrame < 8) return Status.GUARD;
+            lastCrewCheckFrame = actualFrame;
+            if (!shouldPickUpCrew()) return Status.GUARD;
+            pickUpCrew();
+            return Status.PICKING;
         }
         if (status == Status.RETREAT) {
             if (target != null && Util.broodWarDistance(unit.getPosition(), target) <= 160) {
@@ -840,5 +939,5 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         return this.unit.getID() - v1.getID();
     }
 
-    enum Status {PICKING, MOVING, DROP, RETREAT, IDLE}
+    enum Status {PICKING, MOVING, DROP, GUARD, RETREAT, IDLE}
 }

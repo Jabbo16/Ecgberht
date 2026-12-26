@@ -88,6 +88,23 @@ public class VultureDropTacticsTest {
     }
 
     @Test
+    void killableWorkers_countOnlyUntilTheDefendersArrive() {
+        assertEquals(5, VultureDropTactics.killableWorkers(20, true, 24 * 5));
+        assertEquals(8, VultureDropTactics.killableWorkers(0, false, 24 * 15), "a far base that we do not see");
+        assertEquals(0, VultureDropTactics.killableWorkers(0, true, Integer.MAX_VALUE));
+    }
+
+    @Test
+    void crew_leavesWhenHurtAndLosingOrNothingIsLeftToKill() {
+        assertTrue(VultureDropTactics.shouldPickUpCrew(true, 120, 240, 10, 10));
+        assertFalse(VultureDropTactics.shouldPickUpCrew(true, 160, 240, 10, 10), "it kills workers while it can");
+        assertFalse(VultureDropTactics.shouldPickUpCrew(false, 80, 240, 10, 100));
+        assertFalse(VultureDropTactics.shouldPickUpCrew(false, 240, 240, 0, 10), "it sees the workers a moment after the landing");
+        assertTrue(VultureDropTactics.shouldPickUpCrew(false, 240, 240, 0, 100));
+        assertTrue(VultureDropTactics.shouldPickUpCrew(false, 240, 240, 10, 24 * 25));
+    }
+
+    @Test
     void redirect_skipsOnlyTheBaseAlreadyTried() {
         List<Position> tried = Collections.singletonList(new Position(300, 300));
         Position main = new Position(500, 400);

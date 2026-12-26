@@ -48,6 +48,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private Position lastMineTargetPos = null;
     private int evadeHoldUntilFrame = -1000;
     private int lastSteerMoveFrame = -1000;
+    static final int DROP_RAID_FRAMES = 24 * 25;
     private int dropRaidUntilFrame = -1000;
     private Position dropRaidCenter = null;
     private boolean retreatingForRepair = false;
@@ -530,7 +531,19 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         this.assignedDropShip = null;
         this.retreatingForRepair = false;
         this.dropRaidCenter = dropPos;
-        this.dropRaidUntilFrame = frame + 24 * 25;
+        this.dropRaidUntilFrame = frame + DROP_RAID_FRAMES;
+    }
+
+    void boardAgain(DropShipAgent ship) {
+        this.assignedDropShip = ship;
+        this.dropRaidCenter = null;
+    }
+
+    /** @return true while it raids the base where it was dropped, at least these frames after the landing */
+    public boolean isRaidingFromDrop(int minFrames) {
+        int frame = getGs().frameCount;
+        return dropRaidCenter != null && frame <= dropRaidUntilFrame
+                && frame >= dropRaidUntilFrame - DROP_RAID_FRAMES + minFrames;
     }
 
     @Override

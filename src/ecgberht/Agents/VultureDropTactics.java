@@ -21,7 +21,10 @@ public class VultureDropTactics {
     public static final int MIN_HEALTHY_LAUNCH_HP = 115;         // ~77% of 150 HP
     public static final int PICKUP_PARTIAL_LAUNCH_FRAMES = 24 * 10;
     public static final int UNLOAD_RETRY_COOLDOWN_FRAMES = 24;
-    private static final double BASE_RAID_POINT_RADIUS_PX = 480.0;
+    static final double BASE_RAID_POINT_RADIUS_PX = 480.0;
+    private static final int FRAMES_PER_WORKER_KILL = 24; // 4 Vultures that also have to move
+    private static final int EXPECTED_WORKERS = 8; // at a base that we do not see now
+    private static final int LOOK_AROUND_FRAMES = 24 * 2;
     public static final int DAMAGE_WINDOW_FRAMES = 48;
     private static final int LANDING_FRAMES = 48;
     private static final int UNLOAD_FRAMES_PER_UNIT = 20;
@@ -192,6 +195,18 @@ public class VultureDropTactics {
         if (loadedVultures >= 3 && remainingWantedVultures == 0) return true;
         if (loadedVultures >= 3 && pickupElapsedFrames >= 24 * 6) return true;
         return loadedVultures >= 2 && (remainingWantedVultures == 0 || pickupElapsedFrames >= PICKUP_PARTIAL_LAUNCH_FRAMES);
+    }
+
+    /** Workers that the drop can kill before the defenders arrive, so a far base can beat a rich one. */
+    public static int killableWorkers(int knownWorkers, boolean visible, int framesUntilHelp) {
+        int workers = visible ? knownWorkers : Math.max(EXPECTED_WORKERS, knownWorkers);
+        return Math.min(workers, framesUntilHelp / FRAMES_PER_WORKER_KILL);
+    }
+
+    /** Two thirds of the workers die before the Vultures lose half of their HP, so they only flee after that. */
+    public static boolean shouldPickUpCrew(boolean losesFight, int crewHp, int landedHp, int workersNear, int framesSinceLanding) {
+        return losesFight && crewHp * 2 <= landedHp || framesSinceLanding >= VultureAgent.DROP_RAID_FRAMES
+                || workersNear == 0 && framesSinceLanding >= LOOK_AROUND_FRAMES;
     }
 
     /**

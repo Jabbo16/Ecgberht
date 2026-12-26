@@ -41,6 +41,8 @@ public class Containment {
     private static final int EDGES_PX = 48;
     private static final int PLACE_MARGIN_PX = TankMicro.IDLE_SIEGE_MAX_DIST + EDGES_PX;
     private static final int DEFENDERS_RADIUS_PX = 960;
+    private static final int RAID_RADIUS_PX = 640;
+    private static final int CHASE_RADIUS_PX = 320;
     /** The army around the place, and the distance that groups units in a squad. */
     private static final int JOIN_RADIUS_PX = TankMicro.IDLE_SIEGE_MAX_DIST + TankMicro.SIEGE_MAX_RANGE;
     static final int ATTACK_START_PX = 480;
@@ -151,6 +153,11 @@ public class Containment {
 
     Squad.Status getOrder() {
         return order;
+    }
+
+    /** @return the enemy base in front of the army that waits, or null when none waits */
+    Base getHeldBase() {
+        return getHolders().isEmpty() ? null : watched;
     }
 
     Position getPlace() {
@@ -314,9 +321,17 @@ public class Containment {
         return true;
     }
 
+    /** @return true when the enemy is with a drop away from the goal, and would have to come back to defend it */
+    static boolean isBusy(Position enemy, Position goal, List<Position> raiders) {
+        return raiders.stream().anyMatch(r -> r.getApproxDistance(goal) > RAID_RADIUS_PX
+                && enemy.getApproxDistance(r) <= CHASE_RADIUS_PX);
+    }
+
     private static Set<UnitInfo> getDefenders(Position goal) {
+        List<Position> raiders = getGs().getDropRaiders(0);
         return getGs().unitStorage.getEnemyUnitsWithValidPosition().stream()
                 .filter(e -> !e.unitType.isWorker() && e.lastPosition.getApproxDistance(goal) <= DEFENDERS_RADIUS_PX)
+                .filter(e -> isFixedThreat(e.unitType) || !isBusy(e.lastPosition, goal, raiders))
                 .collect(Collectors.toCollection(TreeSet::new));
     }
 

@@ -1,5 +1,6 @@
 package ecgberht;
 
+import bwapi.Position;
 import bwapi.UnitType;
 import org.junit.jupiter.api.Test;
 
@@ -43,6 +44,17 @@ class ContainmentTest {
         List<int[]> cannon = Collections.singletonList(new int[]{1000, 1000, 224});
         assertTrue(Containment.isCovered(1000, 1270, cannon, 48));
         assertFalse(Containment.isCovered(1000, 1273, cannon, 48));
+    }
+
+    @Test
+    void enemiesThatChaseTheDropDoNotDefendTheNatural() {
+        Position natural = new Position(2000, 2000);
+        List<Position> raiders = Collections.singletonList(new Position(1200, 1200));
+        assertTrue(Containment.isBusy(new Position(1300, 1300), natural, raiders));
+        assertFalse(Containment.isBusy(new Position(1500, 1500), natural, raiders), "a reserve at the ramp stays");
+        assertFalse(Containment.isBusy(new Position(1300, 1300), natural, Collections.emptyList()));
+        assertFalse(Containment.isBusy(new Position(2250, 2000), natural,
+                Collections.singletonList(new Position(2300, 2000))), "a drop at the natural itself pulls nobody away");
     }
 
     @Test
