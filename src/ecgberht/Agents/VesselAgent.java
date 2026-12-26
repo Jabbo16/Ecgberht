@@ -121,12 +121,23 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             UnitType type, int hp, int maxHp, boolean isUnderAttack, boolean enemiesInRange) {
         if (maxHp <= 0 || (!isUnderAttack && !enemiesInRange && hp >= maxHp)) return 0.0;
         double base = 1.0;
-        if (type == UnitType.Terran_Siege_Tank_Siege_Mode || type == UnitType.Terran_Siege_Tank_Tank_Mode) base = 10.0;
+        if (isSiegedTankInDanger(type, isUnderAttack, enemiesInRange)) base = 10_000.0;
+        else if (type == UnitType.Terran_Siege_Tank_Siege_Mode || type == UnitType.Terran_Siege_Tank_Tank_Mode) base = 10.0;
         else if (type == UnitType.Terran_Science_Vessel) base = 9.0;
         else if (type.isMechanical()) base = 8.0;
         else if (type == UnitType.Terran_Marine || type == UnitType.Terran_Firebat) base = 3.0;
         double dmgFactor = (double) maxHp / (double) Math.max(1, hp);
         return base * dmgFactor * (isUnderAttack ? 1.4 : 1.0);
+    }
+
+    public static boolean isSiegedTankInDanger(UnitType type, boolean isUnderAttack, boolean enemiesInRange) {
+        return type == UnitType.Terran_Siege_Tank_Siege_Mode && (isUnderAttack || enemiesInRange);
+    }
+
+    /** With Tanks around, the energy of one Defensive Matrix waits for those that are attacked in Siege Mode. */
+    public static boolean hasEnergyForMatrix(int energy, boolean siegedTankInDanger, boolean squadHasTanks) {
+        int cost = TechType.Defensive_Matrix.energyCost();
+        return energy >= (squadHasTanks && !siegedTankInDanger ? 2 * cost : cost);
     }
 
     public VesselAgent(Unit unit) {
@@ -459,6 +470,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             status = Status.KITE;
             return;
         }
+        if (isCastingOnUnit()) return;
         if (!mySimMix.enemies.isEmpty()) {
             // Irradiate
             Set<UnitInfo> irradiateTargets = new TreeSet<>(mySimMix.enemies);
@@ -530,6 +542,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             // Defensive Matrix (works even between shots when isUnderAttack flickers false!)
             Set<UnitInfo> matrixTargets = new TreeSet<>(mySimMix.allies);
             if (!matrixTargets.isEmpty() && unit.getEnergy() >= TechType.Defensive_Matrix.energyCost()) {
+                boolean squadHasTanks = follow != null && !tanksOf(follow).isEmpty();
                 for (UnitInfo u : matrixTargets) {
                     if (u.unitType.isBuilding()) continue;
                     if (u.unit.isDefenseMatrixed() || getGs().wizard.isDefenseMatrixed(u.unit))
@@ -541,6 +554,8 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
                             break;
                         }
                     }
+                    boolean tankInDanger = isSiegedTankInDanger(u.unitType, u.unit.isUnderAttack(), enemyInRange);
+                    if (!hasEnergyForMatrix(unit.getEnergy(), tankInDanger, squadHasTanks)) continue;
                     double score = scoreDefensiveMatrixTarget(
                             u.unitType, u.health, u.unitType.maxHitPoints(), u.unit.isUnderAttack(), enemyInRange);
                     if (chosen == null || score > maxScore) {
@@ -576,6 +591,12 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
                 !mySimAir.enemies.isEmpty(),
                 unit.isUnderAttack() || chasenByScourge || sporeColony,
                 mySimAir.lose && tankSpot == null); // no enemy reaches that place, and alone it loses every simulation
+    }
+
+    /** The target is already reserved, so a new choice before the spell goes out would take another one every time. */
+    private boolean isCastingOnUnit() {
+        return target != null && target.exists()
+                && (unitInfo.currentOrder == Order.CastDefensiveMatrix || unitInfo.currentOrder == Order.CastIrradiate);
     }
 
     private void retreat() {

@@ -82,6 +82,18 @@ public class BehaviorUpgradesTest {
     }
 
     @Test
+    void defensiveMatrixWaitsForSiegedTanksInDanger() {
+        double dyingGoliath = VesselAgent.scoreDefensiveMatrixTarget(UnitType.Terran_Goliath, 5, 125, true, true);
+        double healthyTank = VesselAgent.scoreDefensiveMatrixTarget(
+                UnitType.Terran_Siege_Tank_Siege_Mode, 150, 150, false, true);
+        assertTrue(healthyTank > dyingGoliath);
+        assertTrue(VesselAgent.hasEnergyForMatrix(100, true, true));
+        assertFalse(VesselAgent.hasEnergyForMatrix(199, false, true));
+        assertTrue(VesselAgent.hasEnergyForMatrix(200, false, true));
+        assertTrue(VesselAgent.hasEnergyForMatrix(100, false, false));
+    }
+
+    @Test
     void stormEscapeAndDarkSwarmIneffectivenessWorkCorrectly() {
         int[] esc = RangedMicro.computeStormEscapePosition(520, 500, 500, 500, 128);
         assertEquals(628, esc[0]);
