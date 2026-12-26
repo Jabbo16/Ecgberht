@@ -23,6 +23,7 @@ public class SquadManager {
 
     public Map<Integer, Squad> squads = new TreeMap<>();
     UnitInfo scoutEjector = null;
+    final Containment containment = new Containment();
     private final Map<Integer, Integer> lastBunkerUnloadFrame = new java.util.HashMap<>();
     private final Map<Integer, Integer> lastBunkerGarrisonFrame = new java.util.HashMap<>();
     private final Map<Integer, Integer> lastBunkerUnloadLoadedCount = new java.util.HashMap<>();
@@ -60,6 +61,18 @@ public class SquadManager {
         return framesSinceLastUnload >= minCooldown;
     }
 
+    /** Reinforcements that reach the army that waits join it, even when they are more. */
+    static int overlapScore(int overlap, Squad.Status previous, int squadSize, boolean mayJoin) {
+        return mayJoin && overlap > 0 && previous == Squad.Status.CONTAIN ? overlap + squadSize : overlap;
+    }
+
+    /** Away from the place, one unit that comes back must not send the army at home out. */
+    private boolean mayJoinArmy(Squad squad, Map<Integer, Squad> previousSquads) {
+        return !getGs().mil.defense && containment.isNearPlace(squad.getSquadCenter())
+                && previousSquads.values().stream().noneMatch(p -> p.status == Squad.Status.DEFENSE
+                && p.members.stream().anyMatch(squad.members::contains));
+    }
+
     public void createSquads(List<Cluster> friendly) {
         Map<Integer, Squad> previousSquads = new TreeMap<>(squads);
         squads.clear();
@@ -69,12 +82,14 @@ public class SquadManager {
             // Preserve previous squad state (status, hysteresis timestamp, attack target) via maximum member overlap
             Squad bestPrev = null;
             int bestOverlap = 0;
+            boolean mayJoin = mayJoinArmy(s, previousSquads);
             for (Squad prev : previousSquads.values()) {
                 if (prev == null || prev.members.isEmpty()) continue;
                 int overlap = 0;
                 for (UnitInfo m : s.members) {
                     if (prev.members.contains(m)) overlap++;
                 }
+                overlap = overlapScore(overlap, prev.status, s.members.size(), mayJoin);
                 if (overlap > bestOverlap) {
                     bestOverlap = overlap;
                     bestPrev = prev;
@@ -186,7 +201,8 @@ public class SquadManager {
                 if (onSeparateRaid) continue;
                 double dist = s.getSquadCenter().getApproxDistance(mainSquad.getSquadCenter());
                 if (SquadMovement.shouldMergeSmallSquad(s.getSquadMembersCount(), mainSquadPower, dist, globalDefense, isProxy)
-                        && (s.status == Squad.Status.ATTACK || s.status == Squad.Status.ADVANCE)) {
+                        && (s.status == Squad.Status.ATTACK || s.status == Squad.Status.ADVANCE)
+                        && !containment.isAttacking(s)) {
                     s.giveAttackOrder(mainSquad.getSquadCenter());
                 }
             }
@@ -199,6 +215,7 @@ public class SquadManager {
                 && previousEjector.unit.getLastCommandFrame() != getGs().frameCount) {
             previousEjector.unit.stop(false);
         }
+        containment.update();
         squads.values().stream().filter(u -> !u.members.isEmpty()).forEach(Squad::updateSquad);
         squads.values().stream().filter(u -> !u.members.isEmpty()).forEach(Squad::runSquad);
     }

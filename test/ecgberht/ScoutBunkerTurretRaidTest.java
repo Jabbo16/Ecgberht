@@ -397,6 +397,7 @@ public class ScoutBunkerTurretRaidTest {
         // updateAttack() must not overwrite REGROUP or DEFENSE squads back into ATTACK
         assertFalse(GameState.canOverwriteSquadStatusWithAttack(Squad.Status.REGROUP));
         assertFalse(GameState.canOverwriteSquadStatusWithAttack(Squad.Status.DEFENSE));
+        assertFalse(GameState.canOverwriteSquadStatusWithAttack(Squad.Status.CONTAIN));
         assertTrue(GameState.canOverwriteSquadStatusWithAttack(Squad.Status.IDLE));
         assertTrue(GameState.canOverwriteSquadStatusWithAttack(Squad.Status.ADVANCE));
         assertTrue(GameState.canOverwriteSquadStatusWithAttack(Squad.Status.ATTACK));

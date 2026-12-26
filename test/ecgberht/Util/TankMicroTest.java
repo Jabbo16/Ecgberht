@@ -525,4 +525,29 @@ public class TankMicroTest {
         reg.hasRememberedLurkerNearby = true;
         assertEquals(TankAction.WAIT, TankMicro.decideAction(reg));
     }
+
+    @Test
+    void contain_siegesAtThePlaceAndLeavesOnlyWhenFarFromIt() {
+        TankDecisionContext ctx = baseCombatCtx(false);
+        ctx.squadStatus = Squad.Status.CONTAIN;
+        ctx.distToMoveTarget = 300;
+        ctx.hasSiegeWorthyThreatInTriggerRange = true;
+        assertEquals(TankAction.MOVE_TO_POSITION, TankMicro.decideAction(ctx), "300 px away their Cannons may reach us");
+
+        ctx.distToMoveTarget = 100;
+        assertEquals(TankAction.SIEGE, TankMicro.decideAction(ctx));
+        ctx.hasEnemyCloseWhenUnsieged = true;
+        assertEquals(TankAction.TANK_MODE_COMBAT, TankMicro.decideAction(ctx));
+
+        ctx = baseCombatCtx(true);
+        ctx.squadStatus = Squad.Status.CONTAIN;
+        ctx.distToMoveTarget = 300;
+        assertEquals(TankAction.WAIT, TankMicro.decideAction(ctx), "without enemies it stays sieged");
+        ctx.hasAnyValidSiegeTarget = true;
+        assertEquals(TankAction.FIRE_SIEGED, TankMicro.decideAction(ctx));
+        ctx.distToMoveTarget = 400;
+        assertEquals(TankAction.UNSIEGE, TankMicro.decideAction(ctx), "the army left it behind");
+        ctx.lastSiegeFrame = ctx.frameCount - 40;
+        assertEquals(TankAction.FIRE_SIEGED, TankMicro.decideAction(ctx));
+    }
 }

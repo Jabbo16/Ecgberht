@@ -490,7 +490,8 @@ public class WraithAgent extends Agent implements Comparable<Unit> {
             if (s == null || s.status == null) continue;
             if (s.status != Squad.Status.ATTACK
                     && s.status != Squad.Status.DEFENSE
-                    && s.status != Squad.Status.ADVANCE) {
+                    && s.status != Squad.Status.ADVANCE
+                    && s.status != Squad.Status.CONTAIN) {
                 continue;
             }
             int combatMembers = countCombatMembers(s);

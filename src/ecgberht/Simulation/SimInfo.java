@@ -1,5 +1,6 @@
 package ecgberht.Simulation;
 
+import bwapi.Position;
 import ecgberht.Clustering.Cluster;
 import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
@@ -23,6 +24,8 @@ public class SimInfo {
     public boolean lose = false;
     /** The simulation of the whole group, when this one has the same units. */
     SimInfo repeated;
+    /** How far our army moves before the fight, or null when it fights where it stands. */
+    Position shift;
 
     SimInfo(Cluster friend) {
         this.allyCluster = friend;

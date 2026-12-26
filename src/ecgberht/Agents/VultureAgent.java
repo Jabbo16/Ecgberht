@@ -1297,6 +1297,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
             if (s == null || s.members == null || s.members.isEmpty()) continue;
             boolean activeStatus = s.status == Squad.Status.ATTACK
                     || s.status == Squad.Status.DEFENSE
+                    || s.status == Squad.Status.CONTAIN
                     || (s.status == Squad.Status.ADVANCE && (s.hasActiveSimEnemies() || s.attack != null));
             if (!activeStatus) continue;
             if (s.getSquadCenter() == null && s.attack == null) continue;

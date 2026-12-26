@@ -13,6 +13,7 @@ import ecgberht.ass.Simulator;
 import bwapi.*;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -213,7 +214,7 @@ public class SimulationTheory {
         createClusters();
         if (!friendly.isEmpty()) {
             createSimInfos();
-            doSimASS();
+            doSimASS(simulations);
             getGs().sqManager.createSquads(friendly);
         } else {
             getGs().sqManager.squads.clear();
@@ -314,7 +315,17 @@ public class SimulationTheory {
     }
 
     private Agent agentOf(UnitInfo u) {
-        Agent agent = u.visible ? factory.of(u.unit) : hiddenAgentOf(u);
+        return agentOf(u, u.unitType);
+    }
+
+    /** Sieged Tanks that reach nobody lose nothing and count as a win, so an army that moves takes them unsieged. */
+    private Agent movedAgentOf(UnitInfo u, Position shift) {
+        return agentOf(u, Util.isSiegeTank(u.unitType) ? UnitType.Terran_Siege_Tank_Tank_Mode : u.unitType)
+                .setX(u.lastPosition.getX() + shift.getX()).setY(u.lastPosition.getY() + shift.getY());
+    }
+
+    private Agent agentOf(UnitInfo u, UnitType type) {
+        Agent agent = u.visible && type == u.unitType ? factory.of(u.unit) : hiddenAgentOf(u, type);
         // The factory ignores armor upgrades, and BWAPI does not give the energy of enemies
         if (u.unitType.isSpellcaster()) agent.setEnergy(u.energy);
         // BWAPI gives 0 hit points for undetected units, so take what UnitInfo remembers
@@ -322,8 +333,7 @@ public class SimulationTheory {
     }
 
     /** BWAPI gives no data of hidden units, so their agents use what UnitInfo remembers. */
-    private Agent hiddenAgentOf(UnitInfo u) {
-        UnitType type = u.unitType;
+    private Agent hiddenAgentOf(UnitInfo u, UnitType type) {
         boolean bunker = type == UnitType.Terran_Bunker;
         WeaponType ground = bunker ? WeaponType.Gauss_Rifle : type.groundWeapon();
         WeaponType air = bunker ? WeaponType.Gauss_Rifle : type.airWeapon();
@@ -338,12 +348,22 @@ public class SimulationTheory {
                 .setBurrowed(u.burrowed).setDetected(u.detected);
     }
 
+    /** @param shift how far the allies move before the fight, or null when they fight where they stand */
+    public boolean loses(Set<UnitInfo> allies, Set<UnitInfo> enemies, Position shift) {
+        SimInfo s = new SimInfo();
+        s.allies = allies;
+        s.enemies = enemies;
+        s.shift = shift;
+        doSimASS(Collections.singletonList(s));
+        return s.lose;
+    }
+
     /**
      * Updates the SimInfos created with the results of the ASS simulations
      */
-    private void doSimASS() {
+    private void doSimASS(List<SimInfo> sims) {
         int totalScans = getGs().tech.availableScans();
-        for (SimInfo s : simulations) {
+        for (SimInfo s : sims) {
             try {
                 simulator.reset();
                 if (s.enemies.isEmpty()) continue;
@@ -353,7 +373,7 @@ public class SimulationTheory {
                 }
                 int simScans = totalScans;
                 for (UnitInfo u : s.allies) {
-                    Agent jU = agentOf(u);
+                    Agent jU = s.shift == null ? agentOf(u) : movedAgentOf(u, s.shift);
                     simulator.addAgentA(jU);
                     s.stateBefore.first.add(jU);
                 }

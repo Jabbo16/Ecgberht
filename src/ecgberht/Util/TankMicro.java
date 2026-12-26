@@ -385,14 +385,14 @@ public class TankMicro {
         boolean unsiegeCooldownActive = (ctx.frameCount - ctx.lastUnsiegeFrame) < MIN_UNSIEGE_REENGAGE_FRAMES;
         boolean recentlySawThreat = (ctx.frameCount - ctx.lastThreatSeenFrame) < TARGET_LOST_GRACE_FRAMES;
         boolean canTransition = canStartModeTransition(ctx.totalSquadTanks, ctx.transitioningSquadTanks);
+        // Emergency unsiege: melee units swarming inside minRange with no escort or nothing else to shoot
+        boolean unpeeledMeleeSwarm = ctx.hasDangerousMeleeInsideMinRange
+                && (ctx.nearbyAlliedEscorts == 0 || ctx.meleeInsideMinRangeCount >= 3 || !ctx.hasCombatSiegeTarget);
 
         switch (ctx.squadStatus) {
             case ATTACK:
             case DEFENSE:
                 if (ctx.isSieged) {
-                    // Emergency unsiege: melee units swarming inside minRange with no escort or nothing else to shoot
-                    boolean unpeeledMeleeSwarm = ctx.hasDangerousMeleeInsideMinRange
-                            && (ctx.nearbyAlliedEscorts == 0 || ctx.meleeInsideMinRangeCount >= 3 || !ctx.hasCombatSiegeTarget);
                     if (unpeeledMeleeSwarm) {
                         return TankAction.UNSIEGE;
                     }
@@ -429,10 +429,26 @@ public class TankMicro {
                     return TankAction.TANK_MODE_COMBAT;
                 }
 
+            case CONTAIN:
+                if (ctx.isSieged) {
+                    boolean leftBehind = ctx.distToMoveTarget > IDLE_UNSIEGE_MIN_DIST && !holdLockActive && canTransition;
+                    if (unpeeledMeleeSwarm || leftBehind) return TankAction.UNSIEGE;
+                    return ctx.hasAnyValidSiegeTarget ? TankAction.FIRE_SIEGED : TankAction.WAIT;
+                }
+                if (ctx.distToMoveTarget > (ctx.currentlyStoppedInIdle ? IDLE_SIEGE_MAX_DIST : IDLE_STOP_HOLD_DIST)) {
+                    return TankAction.MOVE_TO_POSITION;
+                }
+                if (ctx.hasEnemyCloseWhenUnsieged || ctx.hasDangerousMeleeInsideMinRange) {
+                    return TankAction.TANK_MODE_COMBAT;
+                }
+                if (ctx.siegeResearched && !unsiegeCooldownActive
+                        && (canTransition || ctx.hasSiegeWorthyThreatInTriggerRange)) {
+                    return TankAction.SIEGE;
+                }
+                return TankAction.STOP;
+
             case REGROUP:
                 if (ctx.isSieged) {
-                    boolean unpeeledMeleeSwarm = ctx.hasDangerousMeleeInsideMinRange
-                            && (ctx.nearbyAlliedEscorts == 0 || ctx.meleeInsideMinRangeCount >= 3 || !ctx.hasCombatSiegeTarget);
                     // Designated retreat rearguard holds fire to cover withdrawing allies unless swarmed in minRange
                     if (ctx.isRetreatRearguard && !unpeeledMeleeSwarm && ctx.hasAnyValidSiegeTarget) {
                         return TankAction.FIRE_SIEGED;

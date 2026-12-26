@@ -1508,12 +1508,13 @@ public class GameState {
     }
 
     /**
-     * Pure guard preventing updateAttack() from overwriting a squad that is currently REGROUPing
-     * or actively in DEFENSE, which otherwise causes 1-frame AttackMove <-> Move ping-pong and
+     * Pure guard preventing updateAttack() from overwriting a squad that is currently REGROUPing,
+     * waiting outside the enemy base or actively in DEFENSE, which otherwise causes 1-frame AttackMove <-> Move ping-pong and
      * freezes retreating units in front of enemy fire.
      */
     public static boolean canOverwriteSquadStatusWithAttack(Squad.Status currentStatus) {
-        return currentStatus != Squad.Status.REGROUP && currentStatus != Squad.Status.DEFENSE;
+        return currentStatus != Squad.Status.REGROUP && currentStatus != Squad.Status.DEFENSE
+                && currentStatus != Squad.Status.CONTAIN;
     }
 
     /**
@@ -1599,7 +1600,11 @@ public class GameState {
                     }
                     continue;
                 }
+                Position armyGoal = sqManager.containment.getGoal(u);
+                if (Containment.waitsForGroup(sqManager.containment.isArmyOut(), u.status, u.getSquadMembersCount())) continue;
                 boolean isRaidSquad = !raidDispatched
+                        && armyGoal == null
+                        && !sqManager.containment.isAttacking(u)
                         && u != mainSquad
                         && mainAttackPos != null
                         && shouldDispatchRaidSquad(
@@ -1611,6 +1616,8 @@ public class GameState {
                     if (attackPos != null && attackPos.getApproxDistance(mainAttackPos) > 512.0) {
                         raidDispatched = true;
                     }
+                } else if (armyGoal != null) {
+                    attackPos = armyGoal;
                 } else {
                     attackPos = (u == mainSquad && mainAttackPos != null)
                             ? mainAttackPos

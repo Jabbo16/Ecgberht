@@ -45,7 +45,7 @@ public class Squad implements Comparable<Squad> {
     public Status status;
     private Position center;
     private Integer id;
-    private SimInfo squadSim;
+    SimInfo squadSim;
     private boolean medicOnly = false;
     boolean lose;
     private Status previousStatus = Status.IDLE;
@@ -67,6 +67,8 @@ public class Squad implements Comparable<Squad> {
     private Set<Integer> vanguardTankIds = new HashSet<>();
     private List<int[]> squadUndetectedLurkerCoords = new ArrayList<>();
     private List<int[]> squadActiveSpineRays = new ArrayList<>();
+    /** Enemies that the units may chase. */
+    private Set<UnitInfo> squadTargets;
 
     Squad(int id, Position center, SimInfo squadSim) {
         this.id = id;
@@ -139,7 +141,8 @@ public class Squad implements Comparable<Squad> {
         this.previousStatus = prev.status;
         this.lastStatusChangeFrame = prev.lastStatusChangeFrame;
         this.status = inheritedStatus(prev.status, getGs().mil.defense, getGs().frameCount - prev.lastStatusChangeFrame);
-        if (prev.attack != null && (this.status == Status.ATTACK || this.status == Status.ADVANCE || this.status == Status.DEFENSE)) {
+        if (prev.attack != null && (this.status == Status.ATTACK || this.status == Status.ADVANCE || this.status == Status.DEFENSE
+                || this.status == Status.CONTAIN)) {
             this.attack = prev.attack;
         }
     }
@@ -378,7 +381,12 @@ public class Squad implements Comparable<Squad> {
         Set<UnitInfo> landedEnemies = enemies.stream()
                 .filter(e -> !e.isFloatingBuilding()).collect(Collectors.toSet());
         boolean pureMicroScenario = getGs().testScenarioMode && getGs().CCs.isEmpty() && !getGs().hasAnyOwnSCV();
-        if (status != Status.IDLE && ((lose && !pureMicroScenario) || medicOnly))
+        Containment containment = getGs().sqManager.containment;
+        boolean ordered = !medicOnly && (status == Status.CONTAIN || containment.isAttacking(this));
+        if (ordered) {
+            desired = containment.getOrder();
+            if (desired == Status.ATTACK && enemies.isEmpty()) desired = Status.ADVANCE;
+        } else if (status != Status.IDLE && ((lose && !pureMicroScenario) || medicOnly))
             desired = Status.REGROUP;
         else if (status == Status.REGROUP && (!lose || pureMicroScenario) && !medicOnly) {
             desired = enemies.isEmpty() ? Status.IDLE : Status.ATTACK;
@@ -397,13 +405,16 @@ public class Squad implements Comparable<Squad> {
             }
         }
         int frame = getGs().frameCount;
-        boolean urgentRetreat = SquadMovement.isUrgentRetreat(
+        boolean urgentRetreat = ordered || SquadMovement.isUrgentRetreat(
                 medicOnly,
                 lose,
                 members.size(),
                 squadSim != null && squadSim.enemies != null ? squadSim.enemies.size() : 0);
         Status resolved = SquadMovement.resolveStatusWithHysteresis(
                 previousStatus, desired, frame - lastStatusChangeFrame, false, urgentRetreat); // The defenders returned above
+        if (resolved == Status.REGROUP && !medicOnly && (status == Status.ATTACK || status == Status.ADVANCE) && containment.starts(this))
+            resolved = Status.CONTAIN;
+        if (resolved == Status.CONTAIN) attack = containment.getPlace();
         if (resolved != previousStatus) {
             lastStatusChangeFrame = frame;
             previousStatus = resolved;
@@ -423,6 +434,8 @@ public class Squad implements Comparable<Squad> {
         computeTankPushState();
         computeSquadMovementState();
         computeSquadLurkerState();
+        squadTargets = status == Status.CONTAIN
+                ? getGs().sqManager.containment.getReachable(squadSim.enemies) : squadSim.enemies;
         List<Position> activeFriendlyMineHazards = collectActiveFriendlyMineHazards();
         List<int[]> activeScarabHazards = collectActiveScarabHazards();
         Set<Unit> marinesToHeal = new HashSet<>();
@@ -909,6 +922,29 @@ public class Squad implements Comparable<Squad> {
                     UtilMicro.attack(u.unit, resolveGoalWithOptionalFormation(u, unitGoal, attack));
                 }
                 break;
+            case CONTAIN:
+                microContain(u);
+                break;
+        }
+    }
+
+    /** Fights what comes out, and otherwise waits around the place. */
+    private void microContain(UnitInfo u) {
+        if (u.unit.isAttackFrame() || u.unit.isStartingAttack()) return;
+        if (dodgePsionicStorm(u) || handleBioLurkerMicro(u, true)) return;
+        boolean inDanger = getGs().sqManager.containment.isUnderFixedThreat(u.position);
+        if (!inDanger && Util.getRangedTarget(u, squadTargets, attack) != null) {
+            executeRangedAttackLogic(u);
+            return;
+        }
+        UnitInfo volleyTarget = findInRangeRetreatVolleyTarget(u);
+        if (volleyTarget != null) {
+            UtilMicro.attack(u, volleyTarget);
+        } else if (u.getDistance(attack) > TankMicro.IDLE_STOP_HOLD_DIST) {
+            if (inDanger) UtilMicro.move(u.unit, resolveUnitGroundGoal(u, attack));
+            else UtilMicro.attack(u.unit, resolveUnitGroundGoal(u, attack));
+        } else if (u.currentOrder != Order.Stop && u.currentOrder != Order.PlayerGuard) {
+            stopWithCooldown(u.unit);
         }
     }
 
@@ -1008,6 +1044,9 @@ public class Squad implements Comparable<Squad> {
                     Position unitGoal = attack != null ? resolveUnitGroundGoal(u, attack) : cachedAdvanceWaypoint;
                     UtilMicro.attack(u.unit, resolveGoalWithOptionalFormation(u, unitGoal, attack));
                 }
+                break;
+            case CONTAIN:
+                microContain(u);
                 break;
         }
     }
@@ -1338,6 +1377,8 @@ public class Squad implements Comparable<Squad> {
             }
         }
 
+        if (status == Status.CONTAIN) ctx.distToMoveTarget = u.getDistance(attack);
+
         // Splash-aware target selection with overkill reservation when sieged
         UnitInfo siegeTarget = ctx.isSieged
                 ? TankMicro.selectBestSiegeTarget(u, tankEnemies, squadSim.allies, reservedSiegeDamage)
@@ -1405,7 +1446,7 @@ public class Squad implements Comparable<Squad> {
                             UtilMicro.attack(st, resolveUnitGroundGoal(u, moveTarget));
                         }
                     }
-                } else if (status == Status.REGROUP) {
+                } else if (status == Status.REGROUP || status == Status.CONTAIN) {
                     // Allow a crisp zero-walk volley while retreating if weapon is ready and an enemy is already in range
                     if (!u.unit.isAttackFrame() && !u.unit.isStartingAttack()) {
                         UnitInfo volleyTarget = findInRangeRetreatVolleyTarget(u);
@@ -1416,9 +1457,9 @@ public class Squad implements Comparable<Squad> {
                             return;
                         }
                     }
-                    Position pos = getGs().getNearestCC(u.position, true);
+                    Position pos = status == Status.CONTAIN ? attack : getGs().getNearestCC(u.position, true);
                     if (pos == null) pos = getGs().getPlayer().getStartLocation().toPosition();
-                    if (Util.broodWarDistance(pos, u.position) >= 400) {
+                    if (status == Status.CONTAIN || Util.broodWarDistance(pos, u.position) >= 400) {
                         UtilMicro.move(st, resolveUnitGroundGoal(u, pos));
                     }
                 } else if (status == Status.ADVANCE) {
@@ -1550,7 +1591,7 @@ public class Squad implements Comparable<Squad> {
             } else {
                 UtilMicro.heal(u, advGoal);
             }
-        } else if ((status == Status.ATTACK || status == Status.DEFENSE) && attack != null) {
+        } else if ((status == Status.ATTACK || status == Status.DEFENSE || status == Status.CONTAIN) && attack != null) {
             Position bioFront = getBioVanguardCenter();
             boolean bioBehindBunker = nearBunker != null && bioFront != null && homeCC != null
                     && RangedMicro.isPositionBehindBunker(bioFront.getApproxDistance(homeCC), nearBunker.getApproxDistance(homeCC));
@@ -2300,7 +2341,7 @@ public class Squad implements Comparable<Squad> {
                 }
             }
         }
-        UnitInfo target = Util.getRangedTarget(u, squadSim.enemies, attack);
+        UnitInfo target = Util.getRangedTarget(u, squadTargets, attack);
         if (target == null) {
             // Preserve live AttackUnit target instead of overwriting with AttackMove every 2 frames
             Unit curTgt = u.unit.getOrderTarget();
@@ -2688,6 +2729,8 @@ public class Squad implements Comparable<Squad> {
     }
 
     public enum Status {
-        ATTACK, IDLE, REGROUP, ADVANCE, DEFENSE
+        ATTACK, IDLE, REGROUP, ADVANCE, DEFENSE,
+        /** Waits outside the enemy base, see {@link Containment}. */
+        CONTAIN
     }
 }
