@@ -937,6 +937,11 @@ public class IntelligenceAgency {
         return currentTarget;
     }
 
+    /** The Goliaths are spread over the squads, and a few of them die one by one to a Battlecruiser. */
+    public static int computeDesiredTerranGoliaths(int wraiths, int battlecruisers) {
+        return (int) Math.ceil(wraiths / 2.0) + battlecruisers * 6;
+    }
+
     private static int updateGoliaths() {
         int goliaths = 0;
         Integer amount;
@@ -948,13 +953,8 @@ public class IntelligenceAgency {
                 int guardians = mainEnemyUnitTypeAmount.getOrDefault(UnitType.Zerg_Guardian, 0);
                 return computeDesiredZergGoliaths(spire, mutas, guardians);
             case Terran:
-                // Wraiths
-                amount = mainEnemyUnitTypeAmount.get(UnitType.Terran_Wraith);
-                goliaths += amount != null ? Math.ceil(amount.doubleValue() / 2.0) : 0;
-
-                // BattleCruisers
-                amount = mainEnemyUnitTypeAmount.get(UnitType.Terran_Battlecruiser);
-                goliaths += amount != null ? (amount * 3) : 0;
+                goliaths = computeDesiredTerranGoliaths(mainEnemyUnitTypeAmount.getOrDefault(UnitType.Terran_Wraith, 0),
+                        mainEnemyUnitTypeAmount.getOrDefault(UnitType.Terran_Battlecruiser, 0));
                 break;
             case Protoss:
                 // Scouts!!

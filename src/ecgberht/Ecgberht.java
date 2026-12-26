@@ -378,6 +378,8 @@ public class Ecgberht extends DefaultBWListener {
         CheckResourcesUnit cr = new CheckResourcesUnit("Check Cash", gs);
         TrainUnit tr = new TrainUnit("Train Unit", gs);
         BrainSelector chooseUnit = new BrainSelector("Choose Recruit", cNT, cSU, cSCV);
+        if (gs.getStrat().trainUnits.contains(UnitType.Terran_Goliath))
+            chooseUnit.addSubNode(new ChooseGoliathAgainstAir("Choose Goliath against air", gs));
         if (gs.getStrat().trainUnits.contains(UnitType.Terran_Siege_Tank_Tank_Mode)) chooseUnit.addSubNode(cTan);
         if (gs.getStrat().trainUnits.contains(UnitType.Terran_Goliath)) chooseUnit.addSubNode(cGol);
         if (gs.getStrat().trainUnits.contains(UnitType.Terran_Vulture)) chooseUnit.addSubNode(cVul);

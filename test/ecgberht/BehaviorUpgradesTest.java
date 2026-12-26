@@ -17,6 +17,8 @@ public class BehaviorUpgradesTest {
     @Test
     void chooseGoliath_protectsMachineShopFactoriesForTanksUnlessAirThreat() {
         // Without air threat and without addon-free Factory, low tank count & tight gas -> save Machine Shop for Tanks!
+        assertEquals(7, IntelligenceAgency.computeDesiredTerranGoliaths(1, 1));
+        assertEquals(0, IntelligenceAgency.computeDesiredTerranGoliaths(0, 0));
         assertFalse(ChooseGoliath.shouldTrainGoliath(0, 10, 3, false, false, 150));
         // With an addon-free Factory -> Goliath is allowed cleanly
         assertTrue(ChooseGoliath.shouldTrainGoliath(0, 10, 3, true, false, 150));
