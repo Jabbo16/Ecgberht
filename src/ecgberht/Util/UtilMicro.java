@@ -27,6 +27,9 @@ public class UtilMicro {
     private static final Map<Integer, CommandRecord> lastCommands = new HashMap<>();
     private static final Map<Integer, Integer> asideUntil = new HashMap<>();
     private static final int ASIDE_FRAMES = 48;
+    // unitId -> {frame, x, y} of a unit that moves aside, since its last change of position
+    private static final Map<Integer, int[]> asideStart = new HashMap<>();
+    private static final int FROZEN_FRAMES = 24;
     // Cached ThreatMap A* ground detours keyed by quantized (fromTile/3, toTile/3)
     private static final Map<Long, CachedGroundDetour> groundDetourCache = new HashMap<>();
     // Neutral unit IDs that rejected attack() (e.g. map-editor invincible neutral buildings)
@@ -107,6 +110,7 @@ public class UtilMicro {
         mineralWalkTimers.clear();
         lastCommands.clear();
         asideUntil.clear();
+        asideStart.clear();
         groundDetourCache.clear();
         invincibleNeutralIds.clear();
         scvWaypoints.clear();
@@ -974,9 +978,22 @@ public class UtilMicro {
 
     /** Clears a building place. Squads would send the unit back at once, so it ignores their positions for a while. */
     public static void moveAside(Unit u, Position pos) {
-        asideUntil.remove(u.getID());
-        move(u, pos);
-        asideUntil.put(u.getID(), getGs().frameCount + ASIDE_FRAMES);
+        int id = u.getID();
+        int frame = getGs().frameCount;
+        int[] start = isMovingAside(asideUntil.remove(id), frame) ? asideStart.get(id) : null;
+        if (isFrozen(start, u.getX(), u.getY(), frame)) {
+            stop(u);
+            start = null;
+        } else move(u, pos);
+        if (start == null || start[1] != u.getX() || start[2] != u.getY()) {
+            asideStart.put(id, new int[]{frame, u.getX(), u.getY()});
+        }
+        asideUntil.put(id, frame + ASIDE_FRAMES);
+    }
+
+    /** A move order that cuts a shot short can leave the unit frozen until it gets a stop order. */
+    static boolean isFrozen(int[] start, int x, int y, int frame) {
+        return start != null && start[1] == x && start[2] == y && frame - start[0] >= FROZEN_FRAMES;
     }
 
     static boolean isMovingAside(Integer until, int frame) {

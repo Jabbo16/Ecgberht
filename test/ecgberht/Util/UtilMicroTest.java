@@ -215,4 +215,13 @@ public class UtilMicroTest {
         assertFalse(UtilMicro.isMovingAside(148, 148));
         assertFalse(UtilMicro.isMovingAside(null, 100));
     }
+
+    @Test
+    void unitThatDoesNotLeaveABuildingPlaceIsFrozen() {
+        int[] start = {100, 1124, 241};
+        assertTrue(UtilMicro.isFrozen(start, 1124, 241, 124));
+        assertFalse(UtilMicro.isFrozen(start, 1124, 241, 123));
+        assertFalse(UtilMicro.isFrozen(start, 1125, 241, 124));
+        assertFalse(UtilMicro.isFrozen(null, 1124, 241, 124));
+    }
 }
