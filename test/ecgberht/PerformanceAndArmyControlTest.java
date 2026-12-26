@@ -1,5 +1,6 @@
 package ecgberht;
 
+import bwapi.Position;
 import ecgberht.Agents.VesselAgent;
 import ecgberht.Simulation.SimulationTheory;
 import ecgberht.Util.SquadMovement;
@@ -116,6 +117,16 @@ public class PerformanceAndArmyControlTest {
         idleCtx.distToMoveTarget = 100;
         idleCtx.canStopHere = false;
         assertEquals(TankMicro.TankAction.MOVE_TO_POSITION, TankMicro.decideAction(idleCtx));
+    }
+
+    @Test
+    void vesselLooksFromAheadOfTheTanksButOutOfReachOfAntiAir() {
+        Position tank = new Position(1000, 1000);
+        Position aim = new Position(1384, 1000);
+        assertEquals(new Position(1160, 1000), VesselAgent.spotAhead(tank, aim, 160, p -> true));
+        assertEquals(new Position(1096, 1000), VesselAgent.spotAhead(tank, aim, 160, p -> p.getX() < 1100));
+        assertEquals(tank, VesselAgent.spotAhead(tank, tank, 160, p -> true));
+        assertNull(VesselAgent.spotAhead(tank, aim, 160, p -> false));
     }
 
     @Test

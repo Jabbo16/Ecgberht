@@ -3,14 +3,18 @@ package ecgberht.Agents;
 import ecgberht.Simulation.SimInfo;
 import ecgberht.Squad;
 import ecgberht.UnitInfo;
+import ecgberht.Util.TankMicro;
 import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
 import ecgberht.Util.UtilMicro;
 import bwapi.*;
 
+import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import static ecgberht.Ecgberht.getGs;
@@ -27,12 +31,15 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
     private int lastSpellCastFrame = -100;
     private static final int SPELL_CAST_COOLDOWN = 16;
     private boolean retreatingForRepair = false;
+    private Position tankSpot;
 
     public static final double FOLLOW_ENTER_DIST_PX = 260.0;
     public static final double HOVER_ENTER_DIST_PX = 160.0;
     public static final double KITE_EXIT_DIST_PX = 180.0;
     public static final int REPAIR_RETREAT_HP = 110;
     public static final int REPAIR_RESUME_HP = 180;
+    private static final int TANK_SPOT_LEAD_PX = 160; // with the 320 px of sight it covers the 384 px of a Tank
+    private static final int MIN_TANKS_FOR_SECOND_VESSEL = 2;
 
     /**
      * Pure hysteresis helper for Science Vessel FOLLOW <-> HOVER <-> KITE state selection.
@@ -51,6 +58,17 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
         if (currentStatus == Status.FOLLOW && distToCenterPx > HOVER_ENTER_DIST_PX) return Status.FOLLOW;
         if (distToCenterPx >= FOLLOW_ENTER_DIST_PX) return Status.FOLLOW;
         return Status.HOVER;
+    }
+
+    /** @return the farthest safe point from the Tank to the aim, or null when not even the Tank is in a safe one */
+    public static Position spotAhead(Position tank, Position aim, int maxLead, Predicate<Position> isSafe) {
+        double dist = Math.max(1.0, tank.getDistance(aim));
+        for (int lead = (int) Math.min(maxLead, dist); lead >= 0; lead -= 32) {
+            Position spot = new Position(tank.getX() + (int) ((aim.getX() - tank.getX()) * lead / dist),
+                    tank.getY() + (int) ((aim.getY() - tank.getY()) * lead / dist));
+            if (isSafe.test(spot)) return spot;
+        }
+        return null;
     }
 
     /**
@@ -169,7 +187,8 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
                     }
                     break;
             }
-            center = follow != null ? follow.getSquadCenter() : agentFollowCenter;
+            tankSpot = follow != null && !hasOtherVessel(follow) ? findTankSpot(follow) : null;
+            center = tankSpot != null ? tankSpot : follow != null ? follow.getSquadCenter() : agentFollowCenter;
             if (center == null) {
                 status = Status.RETREAT;
                 retreat();
@@ -211,7 +230,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
         if (center == null) return;
         Position targetPos = center;
         Position attack = follow != null ? follow.attack : null;
-        if (attack != null && center.getApproxDistance(attack) > 32.0) {
+        if (tankSpot == null && attack != null && center.getApproxDistance(attack) > 32.0) {
             double dx = attack.getX() - center.getX();
             double dy = attack.getY() - center.getY();
             double len = Math.hypot(dx, dy);
@@ -242,10 +261,17 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
     }
 
     private Squad chooseVesselSquad() {
+        Squad best = bestSquad(s -> true);
+        if (best == null || !hasOtherVessel(best)) return best;
+        Squad withoutVessel = bestSquad(s -> !hasOtherVessel(s) && tanksOf(s).size() >= MIN_TANKS_FOR_SECOND_VESSEL);
+        return withoutVessel != null ? withoutVessel : best;
+    }
+
+    private Squad bestSquad(Predicate<Squad> filter) {
         Squad chosen = null;
         double scoreMax = -Double.MAX_VALUE;
         for (Squad s : getGs().sqManager.squads.values()) {
-            if (s.members.isEmpty() || s.getSquadCenter() == null) continue;
+            if (s.members.isEmpty() || s.getSquadCenter() == null || !filter.test(s)) continue;
             double dist = Math.max(1.0, unitInfo.getDistance(s.getSquadCenter()));
             double score = Math.pow(s.members.size(), 3) / dist;
             if (chosen == null || score > scoreMax) {
@@ -254,6 +280,34 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
             }
         }
         return chosen;
+    }
+
+    /** Squads are new every frame, so only the Vessels that have already run in this one count. */
+    private boolean hasOtherVessel(Squad squad) {
+        return getGs().mil.agents.values().stream()
+                .filter(ag -> ag != this && ag instanceof VesselAgent).map(ag -> (VesselAgent) ag)
+                .anyMatch(vessel -> vessel.follow == squad && !vessel.retreatingForRepair);
+    }
+
+    private static List<UnitInfo> tanksOf(Squad squad) {
+        return squad.members.stream().filter(m -> Util.isSiegeTank(m.unitType)).collect(Collectors.toList());
+    }
+
+    /** Tanks shoot farther than they see, so the Vessel looks from ahead of them where no enemy can shoot it. */
+    private Position findTankSpot(Squad squad) {
+        List<UnitInfo> tanks = tanksOf(squad);
+        ThreatMap tm = getGs().threatMap;
+        if (tanks.isEmpty() || tm == null) return null;
+        Position aim = getGs().unitStorage.getEnemyUnits().values().stream()
+                .filter(e -> Util.isStaticDefense(e) || Util.isSiegeTank(e.unitType))
+                .filter(e -> e.lastPosition != null && (e.visible || e.lastPositionValid))
+                .filter(e -> tanks.stream().anyMatch(t -> t.getDistance(e) <= TankMicro.SIEGE_MAX_RANGE))
+                .min(Comparator.comparingInt(unitInfo::getDistance))
+                .map(e -> e.lastPosition).orElse(squad.attack);
+        if (aim == null) return null;
+        UnitInfo front = tanks.stream().min(Comparator.comparingInt(t -> t.getDistance(aim))).get();
+        int lead = squad.status == Squad.Status.REGROUP ? 0 : TANK_SPOT_LEAD_PX;
+        return spotAhead(front.position, aim, lead, p -> tm.getAirThreatAtPos(p) == 0);
     }
 
     private void emp() {
@@ -521,7 +575,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
                 distToCenter,
                 !mySimAir.enemies.isEmpty(),
                 unit.isUnderAttack() || chasenByScourge || sporeColony,
-                mySimAir.lose);
+                mySimAir.lose && tankSpot == null); // no enemy reaches that place, and alone it loses every simulation
     }
 
     private void retreat() {
