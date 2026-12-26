@@ -51,6 +51,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     private int dropStartFrame = -1;
     private int lastUnloadOrderFrame = -1000;
     private int unloadAttempts = 0;
+    private boolean landedSinceOrder = false;
     private ThreatMap.SafePathResult cachedPath = null;
     private Position cachedGoal = null;
     private int lastPathFrame = -100;
@@ -218,6 +219,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 unloaded.add(u);
             }
         }
+        if (!unloaded.isEmpty()) {
+            landedSinceOrder = true;
+            dropStartFrame = actualFrame; // units leave one by one, so the time limit is for each of them
+        }
         for (Unit u : unloaded) {
             cargoLoaded.remove(u);
             releaseVultureControl(u, droppedAtEnemy);
@@ -347,8 +352,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         bwem.Area requiredArea = (role == Role.ISLAND_EXPANSION && status == Status.DROP && getGs().chosenIsland != null)
                 ? getGs().chosenIsland.getArea()
                 : null;
+        if (landedSinceOrder && unloadAttempts > 0) unloadAttempts--; // the last place works
         Position unloadPos = findWalkableUnloadPosition(anchor, unloadAttempts, requiredArea);
         unloadAttempts++;
+        landedSinceOrder = false;
         lastUnloadOrderFrame = actualFrame;
         if (unloadPos != null) {
             unit.unloadAll(unloadPos);
