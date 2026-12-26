@@ -644,15 +644,22 @@ public class IntelligenceAgency {
         return null;
     }
 
+    /** Other openings take gas before the 2nd Gateway, and the scout rarely sees all the minerals. */
+    public static boolean isZealotRush(int frame, int gateways, int probes, boolean foundGas, boolean exploredGeysers) {
+        return frame <= 24 * 170 && gateways >= 2 && probes <= 13 && !foundGas && exploredGeysers;
+    }
+
     /**
      * Detects if the enemy its doing a "Zealot Rush" getStrat()
      */
     private static boolean detectZealotRush() {
-        if (getGs().frameCount <= 24 * 60 * 2.7 && getGs().enemyStartBase != null && exploredMinerals) {
+        if (getGs().enemyStartBase != null) {
             int countGates = (int) getGs().unitStorage.getEnemyUnits().values().stream().filter(u -> u.unitType == UnitType.Protoss_Gateway).count();
             int probes = IntelligenceAgency.getNumEnemyWorkers();
             boolean foundGas = enemyHasType(UnitType.Protoss_Assimilator);
-            if (countGates >= 2 && probes <= 13 && !foundGas) {
+            boolean exploredGeysers = getGs().enemyStartBase.getGeysers().stream()
+                    .allMatch(g -> getGs().getGame().isExplored(g.getUnit().getInitialTilePosition()));
+            if (isZealotRush(getGs().frameCount, countGates, probes, foundGas, exploredGeysers)) {
                 enemyStrat = EnemyStrats.ZealotRush;
                 Util.sendText("Nice gates you got there");
                 getGs().playSound("rushed.mp3");

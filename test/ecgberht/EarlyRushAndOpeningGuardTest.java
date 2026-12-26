@@ -190,6 +190,17 @@ public class EarlyRushAndOpeningGuardTest {
     }
 
     @Test
+    void isZealotRush_needsTwoGatewaysAndGeyserSeenWithoutGas() {
+        assertTrue(IntelligenceAgency.isZealotRush(2300, 2, 5, false, true));
+        assertTrue(IntelligenceAgency.isZealotRush(3913, 2, 12, false, true));
+        assertFalse(IntelligenceAgency.isZealotRush(2300, 1, 5, false, true));
+        assertFalse(IntelligenceAgency.isZealotRush(2300, 2, 5, true, true));
+        assertFalse(IntelligenceAgency.isZealotRush(2300, 2, 5, false, false));
+        assertFalse(IntelligenceAgency.isZealotRush(2300, 2, 14, false, true));
+        assertFalse(IntelligenceAgency.isZealotRush(24 * 171, 2, 5, false, true));
+    }
+
+    @Test
     void secondBarracksIsUrgentVsZealotRushOnceFirstIsDone() {
         assertTrue(ChooseBarracks.needsSecondBarracksVsZealotRush(true, 1, 1, 2));
         assertFalse(ChooseBarracks.needsSecondBarracksVsZealotRush(true, 0, 1, 2));
