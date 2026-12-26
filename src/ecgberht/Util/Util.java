@@ -230,9 +230,12 @@ public class Util {
         if (getGs() == null || getGs().bwem == null || getGs().bwem.getMap() == null) return true;
         Area a1 = getGs().bwem.getMap().getArea(start);
         Area a2 = getGs().bwem.getMap().getArea(end);
-        if (a1 == null || a2 == null) return true;
-        if (a1.equals(a2)) return true;
-        return !getGs().bwem.getMap().getPath(start.toPosition(), end.toPosition()).isEmpty();
+        return isConnected(a1, a2);
+    }
+
+    // Not BWMap.getPath, which takes the area of the corner of the tile and finds no path if that is the other area
+    public static boolean isConnected(Area a1, Area a2) {
+        return a1 == null || a2 == null || a1.isAccessibleFrom(a2);
     }
 
     //Credits to @PurpleWaveJadien / Dan
