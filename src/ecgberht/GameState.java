@@ -124,6 +124,8 @@ public class GameState {
     public Unit proxyBuilding = null;
     private final Map<Integer, Integer> lastCancelCommandFrame = new HashMap<>();
     public int lastCancelledCCFrame = -10000;
+    private static final int MAIN_ATTACK_MEMORY = 24 * 10;
+    private int lastMainAttackFrame = -10000;
     private int lastVespeneAdjustFrame = -1000;
     private boolean gasWaitedForBase = false;
     public Game bw;
@@ -2199,6 +2201,17 @@ public class GameState {
             System.err.println("vespeneManager exception");
             e.printStackTrace();
         }
+    }
+
+    public boolean holdsNaturalLine() {
+        if (naturalChoke == null || mil.defendPosition == null || mainCC == null || mainCC.first == null) return false;
+        long attackers = enemyInBase.stream().filter(u -> Util.isAttacker(u.unitType) && !u.unitType.isWorker()
+                && u.lastTileposition != null && mainCC.first.getArea().equals(bwem.getMap().getArea(u.lastTileposition))).count();
+        // One enemy that comes and goes must not move the whole army back and forth
+        if (attackers >= 2) lastMainAttackFrame = frameCount;
+        return ecgberht.Util.RangedMicro.holdsNaturalLine(Util.countBuildingAll(UnitType.Terran_Command_Center),
+                mil.defendPosition.getDistance(naturalChoke.getCenter().toPosition()),
+                frameCount - lastMainAttackFrame < MAIN_ATTACK_MEMORY);
     }
 
     public boolean isGoingToExpand() {

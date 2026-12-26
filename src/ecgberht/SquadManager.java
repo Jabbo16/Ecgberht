@@ -232,12 +232,7 @@ public class SquadManager {
         bwem.Area mainArea = (getGs().mainCC != null && getGs().mainCC.first != null)
                 ? getGs().mainCC.first.getArea() : null;
         bwem.Area natArea = getGs().naturalArea;
-        boolean hasNaturalCC = natArea != null && getGs().CCs.keySet().stream()
-                .anyMatch(b -> b != null && natArea.equals(b.getArea()));
-        boolean expandedToNatural = (getGs().CCs.size() >= 2 || hasNaturalCC)
-                && getGs().naturalChoke != null
-                && defPos != null
-                && defPos.getApproxDistance(getGs().naturalChoke.getCenter().toPosition()) <= 320.0;
+        boolean expandedToNatural = getGs().holdsNaturalLine();
 
         // Process frontline/natural bunkers closest to defendPosition FIRST so rear bunkers never steal Marines
         List<Map.Entry<Unit, Set<UnitInfo>>> sortedBunkers = new ArrayList<>(getGs().tech.DBs.entrySet());

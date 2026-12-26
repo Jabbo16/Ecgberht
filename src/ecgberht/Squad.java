@@ -2568,7 +2568,7 @@ public class Squad implements Comparable<Squad> {
         bwem.Area mainArea = (getGs().mainCC != null && getGs().mainCC.first != null)
                 ? getGs().mainCC.first.getArea() : null;
         bwem.Area natArea = getGs().naturalArea;
-        boolean expandedToNatural = getGs().CCs.size() >= 2;
+        boolean expandedToNatural = getGs().holdsNaturalLine();
 
         Position bestActive = null;
         double bestActiveDist = Double.MAX_VALUE;
@@ -2592,7 +2592,7 @@ public class Squad implements Comparable<Squad> {
                     bestActiveDist = d;
                     bestActive = bPos;
                 }
-            } else if (d < bestFallbackDist) {
+            } else if (!bunkerInMain && d < bestFallbackDist) {
                 bestFallbackDist = d;
                 bestFallback = bPos;
             }

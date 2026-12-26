@@ -268,6 +268,11 @@ public class RangedMicro {
         return defendPosIsNaturalChoke || wallNatural || isGreedyOr14CC;
     }
 
+    /** The army has moved to the natural, so Bunkers of the main stop holding it. */
+    public static boolean holdsNaturalLine(int ccsOrderedOrBuilt, double defendPosToNaturalChoke, boolean mainUnderAttack) {
+        return ccsOrderedOrBuilt >= 2 && defendPosToNaturalChoke <= 320.0 && !mainUnderAttack;
+    }
+
     /**
      * Identifies an obsolete rear/main-base Bunker once we have expanded to the natural
      * and shifted our defense line forward to the natural choke.

@@ -983,7 +983,8 @@ public class Ecgberht extends DefaultBWListener {
                         } else if (getGs().iReallyWantToExpand) getGs().iReallyWantToExpand = false;
                         if (arg0.getType().isAddon()) return;
                         if (arg0.getType() == UnitType.Terran_Command_Center && bw.getFrameCount() == 0) return;
-                        if (arg0.getType() == UnitType.Terran_Bunker && gs.learningManager.isNaughty() && gs.enemyRace == Race.Zerg) {
+                        if (arg0.getType() == UnitType.Terran_Bunker && gs.learningManager.isNaughty() && gs.enemyRace == Race.Zerg
+                                && !gs.holdsNaturalLine()) {
                             gs.mil.defendPosition = arg0.getPosition();
                         }
                         Unit worker = arg0.getBuildUnit();

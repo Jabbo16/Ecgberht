@@ -25,6 +25,16 @@ public class BioBunkerDefenseTest {
     }
 
     @Test
+    void holdsNaturalLine_fromTheOrderOfTheNaturalUnlessTheMainIsAttacked() {
+        // Natural Command Center ordered or under construction, defense at its choke
+        assertTrue(RangedMicro.holdsNaturalLine(2, 0.0, false));
+        // No natural or cancelled, defense elsewhere, or main under attack
+        assertFalse(RangedMicro.holdsNaturalLine(1, 0.0, false));
+        assertFalse(RangedMicro.holdsNaturalLine(2, 900.0, false));
+        assertFalse(RangedMicro.holdsNaturalLine(2, 0.0, true));
+    }
+
+    @Test
     void shouldBypassRegroupForMeleeOnly_requiresNoBunkerAndSafeMeleeMargin() {
         // Never bypass when a friendly Bunker is nearby
         assertFalse(RangedMicro.shouldBypassRegroupForMeleeOnly(true, true, 240.0));
