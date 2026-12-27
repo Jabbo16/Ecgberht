@@ -602,6 +602,8 @@ def compare_scdocker_versions(
     Both versions play the same seeds. Each text of `opponent_settings` is written to `AI/<settings_file>` of the
     opponent, for example to fix its opening. Returns the result, the supply, the base times and the workers of both
     sides. Games that reach `max_frames` count as ahead, behind or even by their share of supply.
+    `first_difference` is the first frame where the units of a pair differ. A pair that differs before
+    the change can act proves nothing, because many opponents play another game with the same seed.
     """
     return _compare_scdocker_versions(
         cfg=resolve_config(),

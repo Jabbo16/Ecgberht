@@ -54,7 +54,21 @@ def test_economy_counts_the_workers_of_games_without_later_events(tmp_path: Path
     assert economy(events, final_frame=11999)["workers_at_12000"] is None
 
 
-@pytest.mark.parametrize("flag", ["crashed", "opponent_crashed", "nostart", "opponent_nostart", None])
+def test_first_difference_ignores_unit_ids_and_row_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(compare, "RUNS_DIR", tmp_path)
+    first = '1,unitCreate,true,4,Terran_SCV,"(1,1)"\n1,unitCreate,true,5,Terran_SCV,"(2,2)"\n'
+    same = '1,unitCreate,true,7,Terran_SCV,"(2,2)"\n1,unitCreate,true,8,Terran_SCV,"(1,1)"\n'
+    other = same + '306,unitCreate,true,9,Terran_SCV,"(1,1)"\n'
+    for run_id, events in {"first": first, "same": same, "other": other}.items():
+        (tmp_path / run_id).mkdir()
+        for side in (0, 1):
+            (tmp_path / run_id / f"unit_events_{side}.csv").write_text(EVENTS_HEADER + events)
+    assert compare.first_difference(["first", "same"]) is None
+    assert compare.first_difference(["first", "other"]) == 306
+    assert compare.first_difference(["first", "without events"]) == 0
+
+
+@pytest.mark.parametrize("flag",["crashed", "opponent_crashed", "nostart", "opponent_nostart", None])
 def test_failed_games_are_errors_and_not_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag: str) -> None:
     monkeypatch.setattr(compare, "RUNS_DIR", tmp_path)
     (tmp_path / "r").mkdir()
@@ -92,9 +106,12 @@ def test_compare_plays_both_versions_with_the_same_seed_and_opening(
         run_id = f"run{len(played)}"
         for side in (0, 1):
             (tmp_path / run_id).mkdir(exist_ok=True)
-            extra = 2 if side == 0 and kwargs["bot_profile_name"] == "Ecgberht_new" else 0
+            extra = 2 if side == 0 and kwargs["bot_profile_name"] == "Ecgberht_cand" else 0
             (tmp_path / run_id / f"frames_{side}.csv").write_text(
                 f"{FRAMES_HEADER}24000,{supplies[side] * 2 + extra}\n"
+            )
+            (tmp_path / run_id / f"unit_events_{side}.csv").write_text(
+                f'{EVENTS_HEADER}{900 + extra},unitCreate,true,4,Terran_SCV,"(1,1)"\n'
             )
         scores = {"ecgberht": {"is_winner": winners[0]}, "opponent": {"is_winner": winners[1]}}
         return {"ok": True, "meta": {"run_id": run_id}, "scores": scores, "bot_log_errors": {"exception_count": 0}}
@@ -121,9 +138,11 @@ def test_compare_plays_both_versions_with_the_same_seed_and_opening(
     )
 
     assert sorted(set(played)) == sorted(played), "no game is played twice"
-    assert {p[1:] for p in played if p[0] == "Ecgberht_base"} == {p[1:] for p in played if p[0] == "Ecgberht_new"}
+    assert {p[1:] for p in played if p[0] == "Ecgberht_base"} == {p[1:] for p in played if p[0] == "Ecgberht_cand"}
     assert len(played) == 8
-    assert jars == {"Ecgberht_base": baseline, "Ecgberht_new": None}
+    assert jars == {"Ecgberht_base": baseline, "Ecgberht_cand": None}
+    assert len({len(name) for name in jars}) == 1, "names of another length change the game"
+    assert out["pairs"][0]["first_difference"] == 900
     assert "opening=rush" in scripts[0] and "Foe_v2" in scripts[1]
     assert out["totals"] == {"baseline": {outcome: 4}, "candidate": {outcome: 4}}
     assert out["pairs"][0]["baseline"]["supply"] == list(supplies)
@@ -136,7 +155,7 @@ def test_totals_leave_out_the_pairs_with_a_failed_game(tmp_path: Path, monkeypat
     def fake_match(**kwargs: Any) -> dict[str, Any]:
         with pytest.raises(RuntimeError, match="Another comparison"):
             compare_scdocker_versions(cfg=EnvConfig(repo_dir=tmp_path), opponent_bot="foe", baseline_jar=baseline)
-        if kwargs["bot_profile_name"] == "Ecgberht_new" and kwargs["seed_override"] == 2:
+        if kwargs["bot_profile_name"] == "Ecgberht_cand" and kwargs["seed_override"] == 2:
             raise RuntimeError("no container")
         for side in (0, 1):
             (tmp_path / "r").mkdir(exist_ok=True)

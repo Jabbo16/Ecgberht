@@ -28,7 +28,8 @@ WORKERS = {"Terran_SCV", "Protoss_Probe", "Zerg_Drone"}
 BASES = {"Terran_Command_Center", "Protoss_Nexus", "Zerg_Hatchery"}
 CHECK_FRAME = 12_000
 MIN_GAIN = 0.05  # smaller changes of the score are noise
-PROFILES = {"baseline": "Ecgberht_base", "candidate": "Ecgberht_new"}
+# Names of another length change the order of the first SCVs, and so the whole game
+PROFILES = {"baseline": "Ecgberht_base", "candidate": "Ecgberht_cand"}
 
 
 def _rows(path: Path) -> list[dict[str, str]]:
@@ -67,6 +68,22 @@ def economy(events_csv: Path, final_frame: int) -> dict[str, Any]:
         "workers_lost": workers_lost,
         "first_tank": first_tank,
     }
+
+
+def first_difference(run_ids: list[str]) -> int | None:
+    """First frame where the units of either side differ between 2 games, or None when they never do."""
+    frames: list[int] = []
+    for side in (0, 1):
+        a, b = (
+            Counter(
+                (int(row["frame_number"]), row["event_type"], row["unit_type"], row["unit_position"])
+                for row in _rows(RUNS_DIR / run_id / f"unit_events_{side}.csv")
+                if row["player_owned"] == "true"
+            )
+            for run_id in run_ids
+        )
+        frames += [event[0] for event in (a - b) + (b - a)] if a and b else [0]  # no events, so nothing is proven
+    return min(frames, default=None)
 
 
 def _outcome(scores: dict[str, Any], supply: list[int]) -> str:
@@ -224,7 +241,14 @@ def compare_scdocker_versions(
         "totals": {v: dict(Counter(results[v, o, s]["outcome"] for o, s in complete)) for v in PROFILES},
         "failed_pairs": len(pairs) - len(complete),
         "pairs": [
-            {"opponent_settings": settings, "seed": seed, **{v: results[v, opponent, seed] for v in PROFILES}}
+            {
+                "opponent_settings": settings,
+                "seed": seed,
+                "first_difference": first_difference([results[v, opponent, seed]["run_id"] for v in PROFILES])
+                if (opponent, seed) in complete
+                else None,
+                **{v: results[v, opponent, seed] for v in PROFILES},
+            }
             for settings, opponent, seed in pairs
         ],
     }
