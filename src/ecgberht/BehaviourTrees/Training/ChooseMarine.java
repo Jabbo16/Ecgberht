@@ -17,6 +17,13 @@ public class ChooseMarine extends BrainAction {
         super(name, gh);
     }
 
+    /** Before a bio push, 4 fill the Bunker and 4 stand behind it. */
+    public static int maxMarinesForMech(boolean againstZerg, boolean bioPush, boolean nexusBunker) {
+        if (bioPush) return 8;
+        if (againstZerg) return 5;
+        return nexusBunker ? 4 : 3;
+    }
+
     @Override
     public BrainStatus execute() {
         try {
@@ -67,7 +74,8 @@ public class ChooseMarine extends BrainAction {
                 if ((strat.equals("FullMech") || strat.equals("MechGreedyFE")
                         || gameState.getStrat().isMechStrategy()
                         || strat.equals("2PortWraith") || strat.equals("TwoPortWraith"))
-                        && marines > (gameState.enemyRace == Race.Zerg ? 4 : nexusBunker ? 3 : 2) && !gameState.mil.defense)
+                        && marines >= maxMarinesForMech(gameState.enemyRace == Race.Zerg,
+                        ecgberht.IntelligenceAgency.isBioPushComing(), nexusBunker) && !gameState.mil.defense)
                     return BrainStatus.FAILURE;
                 if (strat.equals("VultureRush") && marines > 2 && !gameState.mil.defense)
                     return BrainStatus.FAILURE;

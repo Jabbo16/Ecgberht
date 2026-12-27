@@ -271,6 +271,8 @@ public class Ecgberht extends DefaultBWListener {
                         if (enemyLurker) targetName = "BioMechFE";
                         Strategy next = gs.scipio.createMidgameStrategy(targetName);
                         if (next != null) {
+                            // The early bio seen during the opening arrives after it
+                            if (IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.BioPush) next.bunker = true;
                             Util.sendText("Opening " + gs.getStrat().name + " complete, transitioning to " + next.name);
                             gs.setStrat(next);
                             transition();

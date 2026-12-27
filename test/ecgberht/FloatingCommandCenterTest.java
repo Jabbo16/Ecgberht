@@ -16,4 +16,12 @@ class FloatingCommandCenterTest {
         assertTrue(canSettle(true, true, 2, 0));
         assertTrue(canSettle(true, false, 0, 4));
     }
+
+    @Test
+    void leavesTheNaturalOnlyWhenABigGroupWinsWithoutABunkerThere() {
+        assertTrue(GameState.losesNatural(12, false, false));
+        assertFalse(GameState.losesNatural(12, true, false));
+        assertFalse(GameState.losesNatural(12, false, true));
+        assertFalse(GameState.losesNatural(2, false, false));
+    }
 }

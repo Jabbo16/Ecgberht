@@ -21,6 +21,7 @@ public class IntelligenceAgency {
 
     static Map<Player, TreeSet<UnitInfo>> enemyBases;
     private static final int RUSH_END_FRAME = 24 * 60 * 6;
+    static final int BIO_PUSH_UNITS = 6;
     private static final double MAIN_EXPLORED_SHARE = 0.9;
     /** A Spawning Pool at 12 supply, the normal opening, starts at frame 2,184 and takes 1,200 frames. Early ones finish before 3,010. */
     private static final int NINE_POOL_LATEST_FINISH = 24 * 135;
@@ -454,7 +455,7 @@ public class IntelligenceAgency {
     /**
      * Simulates our squads, the manned Bunkers and the SCVs that would repair them against the enemies in our base.
      */
-    private static boolean canDefendNatural(GameState gs) {
+    static boolean canDefendNatural(GameState gs) {
         Set<UnitInfo> invaders = gs.enemyInBase.stream().filter(u -> u.visible)
                 .collect(Collectors.toCollection(TreeSet::new));
         if (invaders.isEmpty()) return !gs.tech.DBs.isEmpty();
@@ -837,15 +838,28 @@ public class IntelligenceAgency {
         }
     }
 
+    /** Two early Barracks, or an army that the scout sees without having seen them. */
+    static boolean isBioPush(int frame, int barracks, int factories, int bio) {
+        if (factories > 0) return false;
+        return barracks > 1 && frame <= 24 * 210 || bio >= BIO_PUSH_UNITS && frame <= RUSH_END_FRAME;
+    }
+
+    /** The second base needs Marines for its Bunker before the bio arrives, from about 05:30. */
+    public static boolean isBioPushComing() {
+        return enemyStrat == EnemyStrats.BioPush && getGs().frameCount <= RUSH_END_FRAME;
+    }
+
     private static boolean detectBioPush() {
-        if (getGs().frameCount <= 24 * 60 * 3.5 && getGs().enemyStartBase != null) {
+        if (getGs().frameCount <= RUSH_END_FRAME && getGs().enemyStartBase != null) {
             int countFactories = 0;
             int countRax = 0;
             for (UnitInfo u : getGs().unitStorage.getEnemyUnits().values().stream().filter(u -> u.unitType.isBuilding()).collect(Collectors.toSet())) {
                 if (u.unitType == UnitType.Terran_Factory) countFactories++;
                 if (u.unitType == UnitType.Terran_Barracks) countRax++;
             }
-            if (countFactories < 1 && countRax > 1) {
+            int bio = getNumberEnemyType(UnitType.Terran_Marine) + getNumberEnemyType(UnitType.Terran_Firebat)
+                    + getNumberEnemyType(UnitType.Terran_Medic);
+            if (isBioPush(getGs().frameCount, countRax, countFactories, bio)) {
                 enemyStrat = EnemyStrats.BioPush;
                 getGs().getStrat().bunker = true;
                 Util.sendText("Nice Bio strat");

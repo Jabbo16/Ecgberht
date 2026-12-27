@@ -116,7 +116,9 @@ public class SendDefenders extends BrainAction {
                 hitBack(singleInvader);
             }
             MutablePair<Boolean, Boolean> battleWin = new MutablePair<>(true, false);
-            if (!singleScoutWorker && IntelligenceAgency.enemyIsRushing()) {
+            // Marines with Medics kill the SCVs one by one, which are worth more repairing the Bunker
+            boolean bioPush = IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.BioPush;
+            if (!singleScoutWorker && !bioPush && IntelligenceAgency.enemyIsRushing()) {
                 if (gameState.enemyInBase.size() + friends.size() < 40) {
                     battleWin = gameState.sim.simulateDefenseBattle(friends, gameState.enemyInBase, 150, bunker);
                 }

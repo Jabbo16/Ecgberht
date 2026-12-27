@@ -78,6 +78,10 @@ public class ChooseFactory extends BrainAction {
                     return BrainStatus.FAILURE;
                 }
             }
+            // The Bunker needs its 4 Marines before a second Factory
+            if (totalFac > 0 && IntelligenceAgency.isBioPushComing() && Util.countUnitTypeSelf(UnitType.Terran_Marine) < 4) {
+                return BrainStatus.FAILURE;
+            }
             if (strat.equals("FullMech") || strat.equals("MechGreedyFE")) {
                 Player self = gameState.getPlayer();
                 if (totalFac > 1 &&

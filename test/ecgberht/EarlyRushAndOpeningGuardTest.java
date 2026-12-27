@@ -4,6 +4,7 @@ import ecgberht.BehaviourTrees.Build.ChooseAcademy;
 import ecgberht.BehaviourTrees.Build.ChooseBarracks;
 import ecgberht.BehaviourTrees.Build.ChooseExpand;
 import ecgberht.BehaviourTrees.Build.ChooseBunker;
+import ecgberht.BehaviourTrees.Training.ChooseMarine;
 import ecgberht.Modules.MacroManager;
 import org.junit.jupiter.api.Test;
 import bwapi.Race;
@@ -59,6 +60,24 @@ public class EarlyRushAndOpeningGuardTest {
         assertFalse(IntelligenceAgency.isMarineRush(3142, 1, 0, 0, true));
         assertFalse(IntelligenceAgency.isMarineRush(24 * 175, 3, 0, 0, true));
         assertTrue(IntelligenceAgency.isMarineRush(24 * 200, 2, 1, 2, true));
+    }
+
+    @Test
+    void bioPushIsSeenByItsBarracksOrByItsArmy() {
+        assertTrue(IntelligenceAgency.isBioPush(24 * 140, 2, 0, 0));
+        assertFalse(IntelligenceAgency.isBioPush(24 * 220, 2, 0, 0), "Two Barracks are normal later");
+        assertTrue(IntelligenceAgency.isBioPush(24 * 300, 0, 0, 6), "The scout may miss the Barracks");
+        assertFalse(IntelligenceAgency.isBioPush(24 * 300, 0, 0, 5));
+        assertFalse(IntelligenceAgency.isBioPush(24 * 300, 2, 1, 6), "Marines with a Factory");
+        assertFalse(IntelligenceAgency.isBioPush(24 * 400, 0, 0, 12));
+    }
+
+    @Test
+    void mechTrainsMoreMarinesBeforeABioPush() {
+        assertEquals(8, ChooseMarine.maxMarinesForMech(false, true, false));
+        assertEquals(3, ChooseMarine.maxMarinesForMech(false, false, false));
+        assertEquals(4, ChooseMarine.maxMarinesForMech(false, false, true));
+        assertEquals(5, ChooseMarine.maxMarinesForMech(true, false, false));
     }
 
     @Test

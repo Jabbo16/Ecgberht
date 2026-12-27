@@ -308,7 +308,13 @@ public class GameState {
         List<Mineral> minerals = base.getMinerals();
         List<Geyser> gas = base.getGeysers();
         minerals.forEach(m -> eco.mineralsAssigned.put(m.getUnit(), 0));
-        gas.forEach(g -> vespeneGeysers.put(g.getUnit(), false));
+        for (Geyser g : gas) {
+            // The Refinery may outlive the Command Center
+            Unit refinery = self.getUnits().stream().filter(u -> u.getType() == UnitType.Terran_Refinery && u.isCompleted()
+                    && u.getTilePosition().equals(g.getTopLeft())).findFirst().orElse(null);
+            vespeneGeysers.put(g.getUnit(), refinery != null);
+            if (refinery != null) eco.refineriesAssigned.putIfAbsent(refinery, 0);
+        }
         if (getStrat().name.equals("ProxyBBS")) {
             eco.workerCountToSustain = (int) mineralGatherRateNeeded(Arrays.asList(UnitType.Terran_Marine, UnitType.Terran_Marine));
         } else if (getStrat().name.equals("ProxyEightRax")) {
@@ -1092,7 +1098,28 @@ public class GameState {
         return worker != null ? worker.unit : null;
     }
 
+    static boolean losesNatural(int invaders, boolean hasBunker, boolean canDefend) {
+        return invaders >= IntelligenceAgency.BIO_PUSH_UNITS && !hasBunker && !canDefend;
+    }
+
+    /** A bio army kills the second base, which can wait in the main and come back later. */
+    private void evacuateNatural() {
+        if (frameCount % 12 != 0 || IntelligenceAgency.getEnemyStrat() != IntelligenceAgency.EnemyStrats.BioPush
+                || CCs.size() != 2 || BLs.size() < 2 || mainCC == null) return;
+        Unit cc = CCs.get(BLs.get(1));
+        if (cc == null || cc.equals(mainCC.second) || !isNaturalThreatened()) return;
+        int invaders = (int) enemyInBase.stream().filter(u -> u.visible && !u.unitType.isWorker()
+                && Util.broodWarDistance(u.position, cc.getPosition()) <= 500).count();
+        if (!losesNatural(invaders, !tech.DBs.isEmpty(), IntelligenceAgency.canDefendNatural(this))) return;
+        removeResources(cc);
+        CCs.remove(BLs.get(1));
+        if (cc.getAddon() != null) tech.CSs.remove(cc.getAddon());
+        if (mainChoke != null) mil.defendPosition = mainChoke.getCenter().toPosition();
+        mil.agents.put(cc, new ecgberht.Agents.FloatingCommandCenterAgent(cc, mainCC.second.getPosition()));
+    }
+
     void runAgents() {
+        evacuateNatural();
         manageFloatingBarracks();
         manageVultureDrops();
         List<Agent> rem = new ArrayList<>();
