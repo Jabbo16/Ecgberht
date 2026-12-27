@@ -80,6 +80,18 @@ public class ChooseBunker extends BrainAction {
         return marineRush && barracks >= 1 && depots >= 1 && bunkers < 1 && frame < RUSH_BUNKER_LAST_FRAME;
     }
 
+    private static final int BUILDER_WALK_FRAMES = 24 * 6;
+
+    /** Against an early Pool the SCV walks while the Barracks finishes. */
+    public static boolean canSendBuilder(int completedBarracks, boolean earlyPool, int framesToBarracks) {
+        return completedBarracks >= 1 || earlyPool && framesToBarracks <= BUILDER_WALK_FRAMES;
+    }
+
+    private int framesToBarracks() {
+        Unit barracks = gameState.firstBarracks();
+        return barracks == null ? Integer.MAX_VALUE : barracks.getRemainingBuildTime();
+    }
+
     static boolean isRushBunkerPending(GameState gameState, int barracks) {
         return !isMapWithoutBunkers(gameState) && shouldBuildRushBunkerFirst(
                 isMarineRush(), barracks,
@@ -122,7 +134,9 @@ public class ChooseBunker extends BrainAction {
             boolean needForwardNat = shouldBuildForwardNaturalBunker(
                     totalBunkers, gameState.CCs.size(), gameState.isGoingToExpand(),
                     gameState.naturalChoke != null, hasBunkerNearNatural());
-            if (wantBunker && gameState.tech.MBs.size() >= 1 && (needFirst || needForwardNat)) {
+            if (wantBunker && (needFirst || needForwardNat)
+                    && canSendBuilder(gameState.tech.MBs.size(),
+                    earlyPoolRush && gameState.enemyRace == Race.Zerg, framesToBarracks())) {
                 gameState.chosenToBuild = UnitType.Terran_Bunker;
                 return BrainStatus.SUCCESS;
             }

@@ -253,6 +253,15 @@ public class Build extends BrainAction {
                     continue;
                 }
 
+                // The SCV of a Bunker may arrive before its Barracks finishes
+                if (type == UnitType.Terran_Bunker && gameState.tech.MBs.isEmpty()) {
+                    if (gameState.firstBarracks() == null) {
+                        toRemove.add(chosen);
+                        gameState.workerIdle.add(chosen);
+                    }
+                    continue;
+                }
+
                 if (chosen.getOrder() != Order.PlaceBuilding && isVisible && canAfford) {
                     if (type == UnitType.Terran_Missile_Turret) {
                         if (framesAtSite(buildFirstAttemptFrame, scvId, gameState.frameCount) >= MAX_TURRET_SITE_FRAMES) {

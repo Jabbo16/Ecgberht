@@ -81,6 +81,11 @@ public class ChooseSupply extends BrainAction {
         return effectiveFree <= reserveThreshold;
     }
 
+    /** The first Bunker goes before another Depot while 2 more Marines fit. */
+    public static boolean bunkerGoesFirst(int barracks, int bunkers, int freeSupply) {
+        return bunkers < 1 && (barracks == 1 || barracks > 1 && freeSupply >= 4);
+    }
+
     public static boolean shouldDelaySupplyForProxyEightRax(
             int totalBarracks,
             int pendingBarracks,
@@ -108,9 +113,10 @@ public class ChooseSupply extends BrainAction {
                 return BrainStatus.FAILURE;
             }
             if (poolRushExpected
-                    && Util.countBuildingAll(UnitType.Terran_Barracks) == 1
                     && Util.countBuildingAll(UnitType.Terran_Supply_Depot) > 0
-                    && Util.countBuildingAll(UnitType.Terran_Bunker) < 1) {
+                    && bunkerGoesFirst(Util.countBuildingAll(UnitType.Terran_Barracks),
+                    Util.countBuildingAll(UnitType.Terran_Bunker),
+                    gameState.getPlayer().supplyTotal() - gameState.getPlayer().supplyUsed())) {
                 return BrainStatus.FAILURE;
             }
             if (gameState.isOpeningWaitingForMarine()) return BrainStatus.FAILURE;

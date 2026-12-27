@@ -622,6 +622,7 @@ public class IntelligenceAgency {
         if (cls == EnemyStrats.EarlyPool) {
             enemyStrat = EnemyStrats.EarlyPool;
             getGs().learningManager.setNaughty(true);
+            getGs().dropPendingDepot();
             Util.sendText("Bad zerg!, bad!");
             getGs().playSound("rushed.mp3");
             String strat = getGs().getStrat().name;

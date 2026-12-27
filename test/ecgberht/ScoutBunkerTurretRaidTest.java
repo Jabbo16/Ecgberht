@@ -371,6 +371,16 @@ public class ScoutBunkerTurretRaidTest {
         assertFalse(ChooseBunker.shouldSkipEmptyBunker(24 * 220, 2, false));
         assertFalse(ChooseBunker.shouldSkipEmptyBunker(24 * 150, 0, false));
 
+        // Against an early Pool the Bunker goes before the Depot, and its SCV leaves before the Barracks finishes
+        assertTrue(ChooseSupply.bunkerGoesFirst(1, 0, 2));
+        assertTrue(ChooseSupply.bunkerGoesFirst(2, 0, 6));
+        assertFalse(ChooseSupply.bunkerGoesFirst(2, 0, 2), "No room for Marines");
+        assertFalse(ChooseSupply.bunkerGoesFirst(2, 1, 6));
+        assertTrue(ChooseBunker.canSendBuilder(1, false, 1000));
+        assertTrue(ChooseBunker.canSendBuilder(0, true, 100));
+        assertFalse(ChooseBunker.canSendBuilder(0, true, 600));
+        assertFalse(ChooseBunker.canSendBuilder(0, false, 100));
+
         // Stranded mid-map proxy Barracks does not count as a home Barracks after exiting proxy
         assertEquals(1, ChooseBarracks.countEffectiveBarracks(1, 1, true));
         assertEquals(0, ChooseBarracks.countEffectiveBarracks(1, 1, false));

@@ -632,8 +632,9 @@ public class BuildingMap implements Cloneable {
     }
 
     public TilePosition findBunkerPositionAntiPool() {
-        if (getGs().tech.MBs.isEmpty() || getGs().mainChoke == null) return null;
-        TilePosition starting = getGs().tech.MBs.iterator().next().getTilePosition();
+        Unit barracks = getGs().firstBarracks();
+        if (barracks == null || getGs().mainChoke == null) return null;
+        TilePosition starting = barracks.getTilePosition();
         TilePosition buildingSize = UnitType.Terran_Bunker.tileSize();
         int size = Math.max(buildingSize.getY(), buildingSize.getX());
         int x = starting.getY();

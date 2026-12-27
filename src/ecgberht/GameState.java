@@ -898,10 +898,19 @@ public class GameState {
                 && bunker.getY() + UnitType.Terran_Bunker.tileHeight() > comsatY;
     }
 
+    /** Finished, or the next one that will be. */
+    public Unit firstBarracks() {
+        if (!tech.MBs.isEmpty()) return tech.MBs.iterator().next();
+        return self.getUnits().stream()
+                .filter(u -> u.getType() == UnitType.Terran_Barracks && u.isBeingConstructed())
+                .min(Comparator.comparingInt(u -> u.getRemainingBuildTime())).orElse(null);
+    }
+
     public TilePosition getBunkerPositionAntiPool() {
         try {
-            if (tech.MBs.isEmpty() || CCs.isEmpty()) return null;
-            TilePosition startTile = tech.MBs.iterator().next().getTilePosition();
+            Unit barracks = firstBarracks();
+            if (barracks == null || CCs.isEmpty()) return null;
+            TilePosition startTile = barracks.getTilePosition();
             TilePosition searchTile = CCs.values().iterator().next().getTilePosition();
             UnitType type = UnitType.Terran_Barracks;
             UnitType bType = UnitType.Terran_Bunker;
@@ -1096,6 +1105,20 @@ public class GameState {
         }
         if (chosen != null) return chosen.unit;
         return worker != null ? worker.unit : null;
+    }
+
+    /** An SCV on its way to a Depot goes back to mine, so its minerals pay the Bunker. */
+    void dropPendingDepot() {
+        if (SBs.isEmpty() || !ecgberht.BehaviourTrees.Build.ChooseSupply.bunkerGoesFirst(
+                Util.countBuildingAll(UnitType.Terran_Barracks), Util.countBuildingAll(UnitType.Terran_Bunker),
+                self.supplyTotal() - self.supplyUsed())) return;
+        for (Unit builder : new ArrayList<>(eco.workerBuild.keySet())) {
+            if (eco.workerBuild.get(builder).first != UnitType.Terran_Supply_Depot
+                    || builder.getOrder() == Order.PlaceBuilding) continue;
+            eco.workerBuild.remove(builder);
+            workerIdle.add(builder);
+        }
+        eco.recomputeDeltaCash();
     }
 
     static boolean losesNatural(int invaders, boolean hasBunker, boolean canDefend) {
