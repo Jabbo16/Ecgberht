@@ -19,6 +19,7 @@ public class TechManager {
     public Map<Unit, Set<UnitInfo>> DBs = new TreeMap<>();
     
     public Set<Unit> buildingLot = new TreeSet<>();
+    public Map<Unit, Integer> buildersLost = new TreeMap<>();
     public Unit chosenBuildingLot = null;
     public Unit chosenBuildingAddon = null;
     public Unit chosenUnitUpgrader = null;

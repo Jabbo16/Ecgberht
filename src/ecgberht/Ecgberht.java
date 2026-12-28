@@ -1251,6 +1251,7 @@ public class Ecgberht extends DefaultBWListener {
                                 if (gs.islandBases.contains(ccBase)) gs.islandExpand = false;
                             }
                             gs.tech.buildingLot.add(gs.eco.workerTask.get(arg0));
+                            gs.tech.buildersLost.merge(gs.eco.workerTask.get(arg0), 1, Integer::sum);
                             gs.eco.workerTask.remove(arg0);
                         }
                         if (gs.eco.workerBuild.containsKey(arg0)) {
