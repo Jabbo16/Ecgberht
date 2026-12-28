@@ -123,7 +123,7 @@ public class ChooseBunker extends BrainAction {
             if (shouldSkipEmptyBunker(gameState.frameCount, friendlyBio, earlyPoolRush)) {
                 return BrainStatus.FAILURE;
             }
-            boolean emergencyBunker = needBunker()
+            boolean emergencyBunker = needBunker() || isNaturalAtRisk()
                     || IntelligenceAgency.enemyIsRushing()
                     || gameState.learningManager.isNaughty()
                     || ecgberht.Modules.MacroManager.isUnderRealBaseAttack(gameState);
@@ -146,6 +146,16 @@ public class ChooseBunker extends BrainAction {
             e.printStackTrace();
             return BrainStatus.ERROR;
         }
+    }
+
+    private boolean isNaturalAtRisk() {
+        // Other plans place the Bunker in the main until the Command Center finishes
+        boolean natural = gameState.CCs.size() > 1 || gameState.getStrat().isFastExpandOpening()
+                && Util.countBuildingAll(UnitType.Terran_Command_Center) > 1;
+        // The Bunker must not delay the first Tank, which stops the Vultures that run past it
+        boolean hasTank = gameState.countMyUnits(UnitType.Terran_Siege_Tank_Tank_Mode, false)
+                + gameState.countMyUnits(UnitType.Terran_Siege_Tank_Siege_Mode, false) > 0;
+        return gameState.enemyRace == Race.Terran && natural && hasTank && gameState.isRivalPressing();
     }
 
     private boolean needBunker() {

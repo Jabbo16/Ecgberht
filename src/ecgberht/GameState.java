@@ -1891,6 +1891,17 @@ public class GameState {
         return natThreatened;
     }
 
+    /** A rival that stays on one base with more army or production comes before we can defend the natural. */
+    public static boolean isRivalPressing(int enemyBases, MacroManager.MacroPosture posture) {
+        return enemyBases < 2
+                && (posture == MacroManager.MacroPosture.ARMY_FIRST || posture == MacroManager.MacroPosture.EMERGENCY_DEFENSE);
+    }
+
+    public boolean isRivalPressing() {
+        MacroManager.MacroContext ctx = macro.buildContext(this);
+        return isRivalPressing(ctx.enemyBases, ctx.posture);
+    }
+
     private boolean canExpandAtHome() {
         return enemyRace == Race.Protoss && CCs.size() == 1 && !tech.Fs.isEmpty() && naturalArea != null && mainChoke != null && !islandExpand;
     }

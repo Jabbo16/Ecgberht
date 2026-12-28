@@ -1,5 +1,6 @@
 package ecgberht;
 
+import ecgberht.Modules.MacroManager.MacroPosture;
 import ecgberht.Agents.WorkerScoutAgent;
 import ecgberht.BehaviourTrees.Build.ChooseBarracks;
 import ecgberht.BehaviourTrees.Build.ChooseBunker;
@@ -339,6 +340,13 @@ public class ScoutBunkerTurretRaidTest {
         assertFalse(GameState.shouldPullProxyMilitia("ProxyBBS", 2, 2, 1, false));
         assertTrue(GameState.shouldPullProxyMilitia("ProxyBBS", 2, 2, 2, false));
         assertTrue(GameState.shouldPullProxyMilitia("ProxyEightRax", 1, 1, 0, true));
+    }
+
+    @Test
+    void rivalOnOneBaseWithMoreArmyIsPressing() {
+        assertTrue(GameState.isRivalPressing(1, MacroPosture.ARMY_FIRST));
+        assertFalse(GameState.isRivalPressing(1, MacroPosture.STANDARD_MACRO)); // passive
+        assertFalse(GameState.isRivalPressing(2, MacroPosture.ARMY_FIRST)); // it expanded too
     }
 
     @Test

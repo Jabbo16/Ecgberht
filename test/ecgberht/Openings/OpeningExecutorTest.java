@@ -380,7 +380,8 @@ public class OpeningExecutorTest {
         s.underRealAttack = false;
         s.totalCounts.put(UnitType.Terran_Command_Center, 1);
         assertTrue(OpeningExecutor.savesForTankAndBase(plan, s));
-        assertFalse(OpeningExecutor.savesForTankAndBase(OpeningBook.oneFacFE(), s));
+        assertTrue(OpeningExecutor.isPending(OpeningBook.oneFacFE(), s, UnitType.Terran_Siege_Tank_Tank_Mode));
+        assertFalse(OpeningExecutor.savesForTankAndBase(OpeningBook.oneRaxFE(), s));
     }
 
     @Test

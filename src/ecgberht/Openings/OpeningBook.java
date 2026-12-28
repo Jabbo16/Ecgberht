@@ -166,6 +166,7 @@ public final class OpeningBook {
                         stepPause(16, UnitType.Terran_Factory, 1),
                         stepPause(20, UnitType.Terran_Command_Center, 2),
                         step(21, UnitType.Terran_Supply_Depot, 3),
+                        step(21, UnitType.Terran_Siege_Tank_Tank_Mode, 1),
                         step(25, UnitType.Terran_Factory, 2)
                 ),
                 24 * 315,
