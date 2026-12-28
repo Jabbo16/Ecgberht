@@ -22,7 +22,7 @@ class ChooseBuildingLotTest {
         assertTrue(ChooseBuildingLot.waitsForSafety(UnitType.Terran_Starport, site, threats, 1));
 
         assertFalse(ChooseBuildingLot.waitsForSafety(UnitType.Terran_Missile_Turret, site, threats, 5));
-        assertFalse(ChooseBuildingLot.waitsForSafety(UnitType.Terran_Barracks, site, threats, 5));
+        assertFalse(ChooseBuildingLot.waitsForSafety(UnitType.Terran_Barracks, site, threats, 1));
         assertFalse(ChooseBuildingLot.waitsForSafety(UnitType.Terran_Supply_Depot, site, threats, 5));
     }
 
@@ -33,6 +33,7 @@ class ChooseBuildingLotTest {
         threats.stampGroundThreat(19, 21, 224, 8.0, false);
         assertFalse(ChooseBuildingLot.waitsForSafety(UnitType.Terran_Bunker, site, threats, 1));
         assertTrue(ChooseBuildingLot.waitsForSafety(UnitType.Terran_Bunker, site, threats, 2));
+        assertTrue(ChooseBuildingLot.waitsForSafety(UnitType.Terran_Barracks, site, threats, 2));
     }
 
     @Test

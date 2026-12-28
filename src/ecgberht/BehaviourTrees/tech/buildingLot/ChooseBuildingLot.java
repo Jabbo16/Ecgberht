@@ -17,9 +17,9 @@ public class ChooseBuildingLot extends BrainAction {
 
     /** Builders die one after another under fire, so only the types that we need most do not wait. */
     public static boolean waitsForSafety(UnitType building, TilePosition site, ThreatMap threats, int buildersLost) {
-        if (threats == null || building == UnitType.Terran_Bunker && buildersLost < 2
-                || building == UnitType.Terran_Missile_Turret || building == UnitType.Terran_Barracks
-                || building == UnitType.Terran_Supply_Depot) return false;
+        if (threats == null
+                || (building == UnitType.Terran_Bunker || building == UnitType.Terran_Barracks) && buildersLost < 2
+                || building == UnitType.Terran_Missile_Turret || building == UnitType.Terran_Supply_Depot) return false;
         for (int x = site.getX() - SAFE_TILES; x < site.getX() + building.tileWidth() + SAFE_TILES; x++) {
             for (int y = site.getY() - SAFE_TILES; y < site.getY() + building.tileHeight() + SAFE_TILES; y++) {
                 if (!threats.inBounds(x, y)) continue;

@@ -229,6 +229,9 @@ public class ScoutBunkerTurretRaidTest {
         assertEquals(6, SendDefenders.defendersAgainst(4));
         assertEquals(12, SendDefenders.defendersAgainst(8));
         assertEquals(16, SendDefenders.defendersAgainstDarkTemplars(2));
+        assertFalse(SendDefenders.isHopelessForScvs(1, 0));
+        assertTrue(SendDefenders.isHopelessForScvs(2, 0));
+        assertTrue(SendDefenders.isHopelessForScvs(0, 1));
         assertFalse(SendDefenders.shouldRecallFarSquadForAirHarass(true, 3, true, false, 2000.0));
         // Local squad still defends
         assertTrue(SendDefenders.shouldRecallFarSquadForAirHarass(true, 3, true, false, 900.0));

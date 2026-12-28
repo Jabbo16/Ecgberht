@@ -250,6 +250,8 @@ public class CheckBuildingFlames extends BrainAction {
             if (gameState.frameCount - e.lastVisibleFrame > 24 * 6) continue;
             if (e.unitType == UnitType.Zerg_Lurker && e.lastPosition.getApproxDistance(pos) <= 224.0) return true;
             if (e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode && e.lastPosition.getApproxDistance(pos) <= 384.0) return true;
+            // They kill the SCVs on their way and hardly damage a building
+            if (e.unitType == UnitType.Terran_Vulture && e.lastPosition.getApproxDistance(pos) <= 320.0) return true;
             if (e.unitType == UnitType.Protoss_Carrier && e.lastPosition.getApproxDistance(pos) <= 320.0) return true;
             if (e.unitType == UnitType.Protoss_Reaver && e.lastPosition.getApproxDistance(pos) <= 288.0) return true;
             if (e.unitType == UnitType.Protoss_Dragoon && e.lastPosition.getApproxDistance(pos) <= 224.0) return true;
@@ -435,7 +437,8 @@ public class CheckBuildingFlames extends BrainAction {
                         || countStaying(target, toRemove) <= countBunkerRepairers(target));
                 boolean stuckRepairer = target.getType().maxHitPoints() != target.getHitPoints()
                         && isRepairerStuck(frame - assignedAt, repairer.isRepairing(), repairer.isIdle(), repairer.getDistance(target));
-                if (mobileLeftBase || mobileDeparting || outOfMinerals || stuckRepairer) {
+                boolean lethal = target.getType().isBuilding() && !target.isFlying() && isNonBunkerTargetUnderLethalFire(target);
+                if (mobileLeftBase || mobileDeparting || outOfMinerals || stuckRepairer || lethal) {
                     if (stuckRepairer) {
                         failedRepairTargets.put(target.getID(), frame + FAILED_TARGET_COOLDOWN_FRAMES);
                     } else if (mobileDeparting) {

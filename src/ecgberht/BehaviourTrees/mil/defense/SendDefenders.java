@@ -22,6 +22,7 @@ import java.util.TreeSet;
 public class SendDefenders extends BrainAction {
 
     private static final double RECALL_RADIUS_PX = 1400.0;
+    private static final int CANNON_GROUP_RADIUS_PX = 320;
 
     public SendDefenders(String name, GameState gh) {
         super(name, gh);
@@ -47,6 +48,11 @@ public class SendDefenders extends BrainAction {
     /** Eight SCVs kill a detected Dark Templar in about two seconds. */
     public static int defendersAgainstDarkTemplars(int detectedDarkTemplars) {
         return 8 * detectedDarkTemplars;
+    }
+
+    /** Six SCVs kill one finished Cannon but not two, and they never catch a Vulture. */
+    public static boolean isHopelessForScvs(long finishedCannons, long vultures) {
+        return finishedCannons > 1 || vultures > 0;
     }
 
     /** The attacked SCV defends itself, unless it has a task such as a building. */
@@ -133,6 +139,14 @@ public class SendDefenders extends BrainAction {
                 air_only = false;
                 battleWin.first = false;
                 defenders = defendersAgainstDarkTemplars(darkTemplars);
+            }
+            if (isHopelessForScvs(
+                    gameState.enemyInBase.stream().filter(ui -> ui.unitType == UnitType.Protoss_Photon_Cannon && ui.completed
+                            && gameState.mil.attackPosition != null
+                            && ui.lastPosition.getApproxDistance(gameState.mil.attackPosition) <= CANNON_GROUP_RADIUS_PX).count(),
+                    gameState.enemyInBase.stream().filter(ui -> ui.unitType == UnitType.Terran_Vulture).count())) {
+                defenders = 0;
+                CheckPerimeter.releaseDefenders(gameState);
             }
             int frame = gameState.frameCount;
             int notFound = 0;

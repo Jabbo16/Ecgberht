@@ -41,6 +41,22 @@ public class CheckPerimeter extends BrainAction {
         return !moving && frame - lastAttackFrame < WORKER_ATTACK_MEMORY_FRAMES;
     }
 
+    static void releaseDefenders(GameState gameState) {
+        List<Unit> toDelete = new ArrayList<>();
+        for (Unit u : gameState.eco.workerDefenders.keySet()) {
+            if (u.getLastCommandFrame() == gameState.frameCount)
+                continue;
+            toDelete.add(u);
+        }
+        for (Unit u : toDelete) {
+            gameState.eco.workerDefenders.remove(u);
+            if (u.exists()) {
+                u.stop(false);
+                gameState.workerIdle.add(u);
+            }
+        }
+    }
+
     @Override
     public BrainStatus execute() {
 
@@ -141,20 +157,7 @@ public class CheckPerimeter extends BrainAction {
                 gameState.mil.defense = true;
                 return BrainStatus.SUCCESS;
             }
-            int cFrame = gameState.frameCount;
-            List<Unit> toDelete = new ArrayList<>();
-            for (Unit u : gameState.eco.workerDefenders.keySet()) {
-                if (u.getLastCommandFrame() == cFrame)
-                    continue;
-                toDelete.add(u);
-            }
-            for (Unit u : toDelete) {
-                gameState.eco.workerDefenders.remove(u);
-                if (u.exists()) {
-                    u.stop(false);
-                    gameState.workerIdle.add(u);
-                }
-            }
+            releaseDefenders(gameState);
             for (Squad u : gameState.sqManager.squads.values()) {
                 if (u.status == Status.DEFENSE) {
                     if (gameState.frameCount - u.getLastStatusChangeFrame() < ecgberht.Util.SquadMovement.DEFENSE_MIN_HOLD_FRAMES) {

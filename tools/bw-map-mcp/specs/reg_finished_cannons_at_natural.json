@@ -1,0 +1,59 @@
+{
+  "scenario_name": "reg_finished_cannons_at_natural",
+  "map": {
+    "name": "Reg: Cannons at natural",
+    "description": "Four finished Cannons stand beside our natural: the SCVs keep mining and none attacks them.",
+    "width": 96,
+    "height": 96,
+    "tileset": "Badlands",
+    "players": [
+      {"id": 0, "owner": "human", "race": "terran", "force": 0},
+      {"id": 1, "owner": "computer", "race": "protoss", "force": 1}
+    ],
+    "terrain": [
+      {"op": "rect", "x": 40, "y": 0, "width": 4, "height": 96, "terrain": "unwalkable"},
+      {"op": "rect", "x": 0, "y": 44, "width": 44, "height": 4, "terrain": "unwalkable"},
+      {"op": "rect", "x": 26, "y": 44, "width": 2, "height": 4, "terrain": "ramp"},
+      {"op": "rect", "x": 40, "y": 66, "width": 4, "height": 6, "terrain": "ramp"},
+      {"op": "base_resources", "tile_x": 10, "tile_y": 18, "mineral_side": "west", "owner_start_location": 0},
+      {"op": "base_resources", "tile_x": 10, "tile_y": 70, "mineral_side": "west"},
+      {"op": "base_resources", "tile_x": 80, "tile_y": 20, "mineral_side": "east", "owner_start_location": 1}
+    ],
+    "starting_resources": [
+      {"player": 0, "minerals": 0, "gas": 0}
+    ],
+    "units": [
+      {"unit": "Terran Command Center", "owner": 0, "tile_x": 10, "tile_y": 18},
+      {"unit": "Terran Command Center", "owner": 0, "tile_x": 10, "tile_y": 70},
+      {"unit": "Terran SCV", "owner": 0, "tile_x": 11, "tile_y": 22, "count": 8, "formation": "line", "spacing_px": 28},
+      {"unit": "Terran SCV", "owner": 0, "tile_x": 11, "tile_y": 74, "count": 8, "formation": "line", "spacing_px": 28},
+      {"unit": "Terran Supply Depot", "owner": 0, "tile_x": 4, "tile_y": 6},
+      {"unit": "Terran Supply Depot", "owner": 0, "tile_x": 8, "tile_y": 6},
+      {"unit": "Protoss Nexus", "owner": 1, "tile_x": 80, "tile_y": 20},
+      {"unit": "Protoss Pylon", "owner": 1, "tile_x": 30, "tile_y": 70},
+      {"unit": "Protoss Photon Cannon", "owner": 1, "tile_x": 27, "tile_y": 68},
+      {"unit": "Protoss Photon Cannon", "owner": 1, "tile_x": 27, "tile_y": 72},
+      {"unit": "Protoss Photon Cannon", "owner": 1, "tile_x": 30, "tile_y": 67},
+      {"unit": "Protoss Photon Cannon", "owner": 1, "tile_x": 30, "tile_y": 73}
+    ]
+  },
+  "scenario": {
+    "description": "Four finished Cannons stand beside our natural: the SCVs keep mining and none attacks them.",
+    "game_type": "USE_MAP_SETTINGS",
+    "mode": "SINGLE_PLAYER",
+    "opponent": "blizzard",
+    "enemy_race": "Protoss",
+    "enemy_count": 1,
+    "max_frames": 600,
+    "timeout_seconds": 120,
+    "bot_config_overrides": {
+      "ecgConfig": {"testScenarioMode": false, "forceStrat": "FullMech"}
+    }
+  },
+  "assertions": {
+    "max_exceptions": 0,
+    "forbidden_losses": [
+      "Terran SCV"
+    ]
+  }
+}
