@@ -89,7 +89,7 @@ public class MetaStrategySelectionTest {
         Map<String, MutablePair<Integer, Integer>> agg = new HashMap<>();
         agg.put("TwoPortWraith", new MutablePair<>(900, 8));
         String chosenVsUnplayed = StrategyManager.selectBestStrategyName(
-                StrategyManager.getActiveMetaRoster(Race.Zerg), agg, eightLosses, Race.Zerg, 4, false, 0.7);
+                StrategyManager.getActiveMetaRoster(Race.Zerg), agg, eightLosses, Race.Zerg, 4, false, StrategyManager.EXPLORATION_BONUS);
         assertNotEquals("TwoPortWraith", chosenVsUnplayed);
 
         // Even 1 recent loss after 900 wins loses to unexplored meta openings (0.85 baseline > ~0.80)
@@ -97,8 +97,19 @@ public class MetaStrategySelectionTest {
         Map<String, MutablePair<Integer, Integer>> aggOne = new HashMap<>();
         aggOne.put("TwoPortWraith", new MutablePair<>(900, 1));
         String chosenAfterOneLoss = StrategyManager.selectBestStrategyName(
-                StrategyManager.getActiveMetaRoster(Race.Zerg), aggOne, oneLoss, Race.Zerg, 4, false, 0.7);
+                StrategyManager.getActiveMetaRoster(Race.Zerg), aggOne, oneLoss, Race.Zerg, 4, false, StrategyManager.EXPLORATION_BONUS);
         assertNotEquals("TwoPortWraith", chosenAfterOneLoss);
+    }
+
+    @Test
+    void openingThatLostItsOnlyGame_waitsForUntestedOnes() {
+        List<LearningManager.EnemyHistory.EnemyGame> history = new ArrayList<>();
+        for (int i = 0; i < 20; i++) history.add(game("TwoPortWraith", false));
+        history.add(game("OneRaxFE", false));
+
+        assertEquals("TwoRaxAcademy", StrategyManager.selectBestStrategyName(
+                StrategyManager.getActiveMetaRoster(Race.Zerg), new HashMap<>(), history,
+                Race.Zerg, 4, false, StrategyManager.EXPLORATION_BONUS));
     }
 
     @Test
@@ -129,7 +140,7 @@ public class MetaStrategySelectionTest {
         agg.put("ProxyBBS", new MutablePair<>(0, 3));
 
         String bestBeforeSlump = StrategyManager.selectBestStrategyName(
-                StrategyManager.getActiveMetaRoster(Race.Zerg), agg, history, Race.Zerg, 4, false, 0.7);
+                StrategyManager.getActiveMetaRoster(Race.Zerg), agg, history, Race.Zerg, 4, false, StrategyManager.EXPLORATION_BONUS);
         assertEquals("TwoRaxAcademy", bestBeforeSlump);
 
         // Now add 5 straight losses to TwoRaxAcademy and give OneRaxFE a solid 5-1 recent record
@@ -143,7 +154,7 @@ public class MetaStrategySelectionTest {
         agg.put("OneRaxFE", new MutablePair<>(5, 4));
 
         String bestAfterSlump = StrategyManager.selectBestStrategyName(
-                StrategyManager.getActiveMetaRoster(Race.Zerg), agg, history, Race.Zerg, 4, false, 0.7);
+                StrategyManager.getActiveMetaRoster(Race.Zerg), agg, history, Race.Zerg, 4, false, StrategyManager.EXPLORATION_BONUS);
         assertEquals("OneRaxFE", bestAfterSlump);
     }
 
@@ -219,22 +230,22 @@ public class MetaStrategySelectionTest {
 
         // TvT on 4-player map -> 14CC wins tie via +0.03 bonus
         String tvt4 = StrategyManager.selectBestStrategyName(
-                Arrays.asList("OneFacFE", "14CC"), agg, history, Race.Terran, 4, false, 0.7);
+                Arrays.asList("OneFacFE", "14CC"), agg, history, Race.Terran, 4, false, StrategyManager.EXPLORATION_BONUS);
         assertEquals("14CC", tvt4);
 
         // TvT on 2-player map -> no bonus, first candidate wins tie
         String tvt2 = StrategyManager.selectBestStrategyName(
-                Arrays.asList("OneFacFE", "14CC"), agg, history, Race.Terran, 2, false, 0.7);
+                Arrays.asList("OneFacFE", "14CC"), agg, history, Race.Terran, 2, false, StrategyManager.EXPLORATION_BONUS);
         assertEquals("OneFacFE", tvt2);
 
         // TvP on 4-player map -> 14CC wins tie via +0.03 bonus
         String tvp4 = StrategyManager.selectBestStrategyName(
-                Arrays.asList("SiegeExpand", "14CC"), agg, history, Race.Protoss, 4, false, 0.7);
+                Arrays.asList("SiegeExpand", "14CC"), agg, history, Race.Protoss, 4, false, StrategyManager.EXPLORATION_BONUS);
         assertEquals("14CC", tvp4);
 
         // TvZ on 4-player map -> NO +0.03 bonus for 14CC even if unblocked
         String tvz4 = StrategyManager.selectBestStrategyName(
-                Arrays.asList("TwoRaxAcademy", "14CC"), agg, history, Race.Zerg, 4, false, 0.7);
+                Arrays.asList("TwoRaxAcademy", "14CC"), agg, history, Race.Zerg, 4, false, StrategyManager.EXPLORATION_BONUS);
         assertEquals("TwoRaxAcademy", tvz4);
     }
 
@@ -259,7 +270,7 @@ public class MetaStrategySelectionTest {
         agg.put("ProxyEightRax", new MutablePair<>(5, 0));
 
         String chosen = StrategyManager.selectBestStrategyName(
-                StrategyManager.getActiveMetaRoster(Race.Protoss), agg, history, Race.Protoss, 4, false, 0.7);
+                StrategyManager.getActiveMetaRoster(Race.Protoss), agg, history, Race.Protoss, 4, false, StrategyManager.EXPLORATION_BONUS);
         assertEquals("ProxyEightRax", chosen);
 
         // Now give ProxyEightRax 900 legacy wins + 8 recent losses while SiegeExpand is 3-1
@@ -285,7 +296,7 @@ public class MetaStrategySelectionTest {
         slumpAgg.put("ProxyEightRax", new MutablePair<>(900, 8));
 
         String chosenAfterSlump = StrategyManager.selectBestStrategyName(
-                StrategyManager.getActiveMetaRoster(Race.Protoss), slumpAgg, slumpHistory, Race.Protoss, 4, false, 0.7);
+                StrategyManager.getActiveMetaRoster(Race.Protoss), slumpAgg, slumpHistory, Race.Protoss, 4, false, StrategyManager.EXPLORATION_BONUS);
         assertNotEquals("ProxyEightRax", chosenAfterSlump);
     }
 }

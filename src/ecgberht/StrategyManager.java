@@ -40,6 +40,8 @@ public class StrategyManager {
     public static final int RECENT_WINDOW = 20;
     public static final double LEGACY_PRIOR_CAP = 4.0;
     public static final double LEGACY_PRIOR_WEIGHT = 0.35;
+    /** With a higher bonus, openings that only lost go before the ones never played. */
+    public static final double EXPLORATION_BONUS = 0.4;
 
     public static class EffectiveStats {
         public final double effWins;
@@ -492,7 +494,7 @@ public class StrategyManager {
                     getGs().enemyRace,
                     getGs().mapSize,
                     blockGreedyVsZerg,
-                    0.7);
+                    EXPLORATION_BONUS);
             Strategy chosen = bestUCBStrategy != null ? nameStrat.get(bestUCBStrategy) : null;
             if (chosen == null) {
                 if (getGs().enemyRace == Race.Zerg) chosen = twoRaxAcademy;
