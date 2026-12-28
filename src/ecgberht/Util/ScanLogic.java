@@ -16,6 +16,7 @@ import java.util.List;
 public class ScanLogic {
 
     public static final int SCAN_DURATION_FRAMES = 210;    // ~8.75s effective overlap window
+    private static final int SCAN_START_FRAMES = 48;
     public static final int SCAN_OVERLAP_RADIUS_PX = 260;  // Scanner Sweep sight/detect radius ~320px
     public static final int MIN_FIELD_FIREPOWER = 4;       // e.g. 4 Marines, 2 Vultures/Goliaths, or 1 Tank + escort
     public static final int MIN_BASE_DEFENSE_FIREPOWER = 2;
@@ -61,6 +62,18 @@ public class ScanLogic {
             }
         }
         return false;
+    }
+
+    /** A scan needs some frames to start, and until then a hidden enemy can still be there. */
+    public static boolean hasRevealed(Position pos, int frameCount) {
+        return activeScans.stream().anyMatch(s -> s.pos.getApproxDistance(pos) <= SCAN_OVERLAP_RADIUS_PX
+                && frameCount < s.expireFrame
+                && frameCount >= s.expireFrame - SCAN_DURATION_FRAMES + SCAN_START_FRAMES);
+    }
+
+    /** Burrowed units do not move, and UnitInfo drops their position once a detector shows that they left. */
+    public static boolean isStillThere(boolean burrowed, boolean lastPositionValid, int framesSinceVisible) {
+        return burrowed && lastPositionValid || framesSinceVisible <= 24 * 6;
     }
 
     private static void pruneExpired(int frameCount) {

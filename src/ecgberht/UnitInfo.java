@@ -291,6 +291,7 @@ public class UnitInfo implements Comparable<UnitInfo> {
             if (shouldInferBurrowedInFog(lastBurrowingFrame, currentFrame, burrowed, fogTileVisibleNow)) {
                 burrowed = true;
             }
+            if (burrowed) detected = false; // BWAPI only hides a burrowed unit when nothing detects it
             if (lastPositionValid && shouldInvalidateFogPosition(
                     fogTileVisibleNow,
                     lastPositionVisiblePrevFrame,

@@ -40,6 +40,7 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
     public static final int REPAIR_RESUME_HP = 180;
     private static final int TANK_SPOT_LEAD_PX = 160; // with the 320 px of sight it covers the 384 px of a Tank
     private static final int MIN_TANKS_FOR_SECOND_VESSEL = 2;
+    private static final int BURROWED_NEAR_PX = 384;
 
     /**
      * Pure hysteresis helper for Science Vessel FOLLOW <-> HOVER <-> KITE state selection.
@@ -274,7 +275,8 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
     private Squad chooseVesselSquad() {
         Squad best = bestSquad(s -> true);
         if (best == null || !hasOtherVessel(best)) return best;
-        Squad withoutVessel = bestSquad(s -> !hasOtherVessel(s) && tanksOf(s).size() >= MIN_TANKS_FOR_SECOND_VESSEL);
+        Squad withoutVessel = bestSquad(s -> !hasOtherVessel(s)
+                && (tanksOf(s).size() >= MIN_TANKS_FOR_SECOND_VESSEL || hasBurrowedEnemyNear(s)));
         return withoutVessel != null ? withoutVessel : best;
     }
 
@@ -298,6 +300,11 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
         return getGs().mil.agents.values().stream()
                 .filter(ag -> ag != this && ag instanceof VesselAgent).map(ag -> (VesselAgent) ag)
                 .anyMatch(vessel -> vessel.follow == squad && !vessel.retreatingForRepair);
+    }
+
+    private static boolean hasBurrowedEnemyNear(Squad squad) {
+        return getGs().unitStorage.getEnemyUnits().values().stream().anyMatch(e -> e.burrowed && e.lastPositionValid
+                && e.lastPosition.getApproxDistance(squad.getSquadCenter()) <= BURROWED_NEAR_PX);
     }
 
     private static List<UnitInfo> tanksOf(Squad squad) {

@@ -58,7 +58,7 @@ public class CheckScan extends BrainAction {
                 for (UnitInfo e : gameState.unitStorage.getEnemyUnits().values()) {
                     if (e == null || e.unit == null || e.lastPosition == null) continue;
                     if (e.isUndetected()) {
-                        if (frame - e.lastVisibleFrame > 24 * 6) continue;
+                        if (!ScanLogic.isStillThere(e.burrowed, e.lastPositionValid, frame - e.lastVisibleFrame)) continue;
                         undetectedCloaked.add(e);
                     }
                 }

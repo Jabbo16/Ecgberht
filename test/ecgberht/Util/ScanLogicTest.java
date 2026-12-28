@@ -61,6 +61,24 @@ public class ScanLogicTest {
     }
 
     @Test
+    void burrowedUnitsStayScanTargetsUntilTheirPositionIsInvalid() {
+        assertTrue(ScanLogic.isStillThere(true, true, 24 * 60));
+        assertFalse(ScanLogic.isStillThere(true, false, 24 * 60));
+        assertTrue(ScanLogic.isStillThere(false, true, 24 * 5));
+        assertFalse(ScanLogic.isStillThere(false, true, 24 * 60));
+    }
+
+    @Test
+    void scanRevealsThatAnEnemyLeftOnlyAfterItStarts() {
+        Position p = new Position(1000, 1000);
+        ScanLogic.recordScan(p, 500);
+        assertFalse(ScanLogic.hasRevealed(p, 510));
+        assertTrue(ScanLogic.hasRevealed(p, 560));
+        assertFalse(ScanLogic.hasRevealed(new Position(1600, 1000), 560));
+        assertFalse(ScanLogic.hasRevealed(p, 500 + ScanLogic.SCAN_DURATION_FRAMES));
+    }
+
+    @Test
     void activeScanDeduplication_tracksOverlapAndExpiry() {
         Position p = new Position(1000, 1000);
         assertFalse(ScanLogic.hasActiveScanNear(p, 500));

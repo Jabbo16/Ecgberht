@@ -1,5 +1,6 @@
 package ecgberht;
 
+import ecgberht.Util.ScanLogic;
 import ecgberht.Util.Util;
 import bwapi.Game;
 import bwapi.Position;
@@ -131,11 +132,9 @@ public class UnitStorage {
                 if (a.position.getApproxDistance(pos) <= 7 * 32) return true;
             } else if (a.unitType == UnitType.Terran_Science_Vessel && a.completed) {
                 if (a.position.getApproxDistance(pos) <= 10 * 32) return true;
-            } else if (a.unitType == UnitType.Spell_Scanner_Sweep) {
-                if (a.position.getApproxDistance(pos) <= 10 * 32) return true;
             }
         }
-        return false;
+        return ScanLogic.hasRevealed(pos, getGs().frameCount);
     }
 
     void onFrame() {

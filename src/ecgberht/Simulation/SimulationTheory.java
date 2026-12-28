@@ -6,6 +6,7 @@ import ecgberht.ConfigManager;
 import ecgberht.IntelligenceAgency;
 import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
+import ecgberht.Util.ScanLogic;
 import ecgberht.Util.Util;
 import ecgberht.ass.Agent;
 import ecgberht.ass.JBWAPIAgentFactory;
@@ -124,12 +125,15 @@ public class SimulationTheory {
         friendly = clustering.run(iterations);
         // Enemy Clusters
         List<UnitInfo> enemyUnits = new ArrayList<>();
+        boolean spareVessel = getGs().countMyUnits(UnitType.Terran_Science_Vessel, true) > 1;
         for (UnitInfo u : getGs().unitStorage.getEnemyUnits().values()) {
             if (u == null || !u.lastPositionValid || u.lastPosition == null || u.unitType == null) continue;
             if (getGs().getStrat().proxy && u.unitType.isWorker() && (Util.isInOurBases(u) && !u.unit.isAttacking()))
                 continue;
             if (u.unitType == UnitType.Zerg_Larva || (u.unitType == UnitType.Zerg_Egg && !u.player.isNeutral()))
                 continue;
+            // A squad would stay beside hidden Drones forever, unless a Vessel comes to reveal them
+            if (u.unitType.isWorker() && u.isUndetected() && !spareVessel) continue;
             if (Util.isStaticDefense(u.unitType) || u.burrowed || u.unitType == UnitType.Terran_Siege_Tank_Siege_Mode
                     || getGs().frameCount - u.lastVisibleFrame <= 24 * 4)
                 enemyUnits.add(u);
@@ -380,13 +384,14 @@ public class SimulationTheory {
                 boolean hasAllyDetector = s.allies.stream().anyMatch(a -> a.unitType == UnitType.Terran_Science_Vessel);
                 List<Position> coveredScanCenters = new ArrayList<>();
                 for (UnitInfo u : s.enemies) {
-                    if (u.unitType.isWorker() && u.visible && !u.unit.isAttacking()) continue;
+                    if (u.unitType.isWorker() && (u.visible || u.burrowed) && !u.unit.isAttacking()) continue;
                     if (u.unitType.isBuilding() && !u.completed) continue;
                     boolean canFight = Util.isStaticDefense(u) || u.unitType.canAttack()
                             || u.unitType == UnitType.Protoss_Carrier || u.unitType == UnitType.Protoss_Reaver;
                     if (u.unitType == UnitType.Zerg_Creep_Colony || !canFight)
                         continue;
-                    if (!u.detected && (u.unitType == UnitType.Protoss_Dark_Templar || u.burrowed || u.cloaked)) {
+                    if (!u.detected && (u.visible || ScanLogic.isHighThreatCloakedType(u.unitType))
+                            && (u.unitType == UnitType.Protoss_Dark_Templar || u.burrowed || u.cloaked)) {
                         if (hasAllyDetector) {
                             // Friendly Science Vessel in cluster provides live detection
                         } else {
