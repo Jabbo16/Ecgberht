@@ -9,7 +9,6 @@ import ecgberht.UnitInfo;
 import bwapi.*;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -547,22 +546,16 @@ public class Util {
 
     public static boolean shouldIStop(Position pos) {
         for (Base b : getGs().BLs) {
-            if (getSquareTiles(b.getLocation(), UnitType.Terran_Command_Center).contains(pos.toTilePosition()))
+            if (isOnFootprint(pos.toTilePosition(), b.getLocation(), UnitType.Terran_Command_Center))
                 return false;
         }
         return getGs().mainChoke == null || getGs().mainChoke.getCenter().toPosition().getApproxDistance(pos) > 32 * 2;
     }
 
-    private static Set<TilePosition> getSquareTiles(TilePosition pos, UnitType type) {
-        Set<TilePosition> tiles = new HashSet<>();
-        int height = type.tileHeight();
-        int width = type.tileWidth();
-        for (int dx = 0; dx < width; dx++) {
-            for (int dy = 0; dy < height; dy++) {
-                tiles.add(pos.add(new TilePosition(dx, dy)));
-            }
-        }
-        return tiles;
+    public static boolean isOnFootprint(TilePosition tile, TilePosition topLeft, UnitType type) {
+        int dx = tile.getX() - topLeft.getX();
+        int dy = tile.getY() - topLeft.getY();
+        return dx >= 0 && dx < type.tileWidth() && dy >= 0 && dy < type.tileHeight();
     }
 
     public static Position getUnitCenterPosition(Position leftTop, UnitType type) {
