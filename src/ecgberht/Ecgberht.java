@@ -1170,6 +1170,7 @@ public class Ecgberht extends DefaultBWListener {
                 } catch (Exception ignored) {
                     // BWEM throws if the mineral/static building was not registered at map start
                 }
+                ecgberht.Util.GroundPath.reset();
             }
             if (type.isMineralField()) {
                 if (gs.eco.mineralsAssigned.containsKey(arg0)) {

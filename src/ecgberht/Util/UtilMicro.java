@@ -106,6 +106,7 @@ public class UtilMicro {
     }
 
     public static void resetStaticState() {
+        GroundPath.reset();
         workerProgress.clear();
         mineralWalkTimers.clear();
         lastCommands.clear();
@@ -380,9 +381,7 @@ public class UtilMicro {
         if (pos == null || getGs().bwem == null) return null;
         TilePosition tp = pos.toTilePosition();
         if (!tp.isValid(getGs().getGame())) return null;
-        Area a = getGs().bwem.getMap().getArea(tp);
-        if (a == null) a = getGs().bwem.getMap().getNearestArea(tp);
-        return a;
+        return GroundPath.nearestArea(getGs().bwem.getMap(), tp);
     }
 
     private static boolean isWallActive(Wall w) {
@@ -440,7 +439,7 @@ public class UtilMicro {
         }
 
         if (bwemMap != null && !sameArea) {
-            CPPath path = bwemMap.getPath(from, to);
+            CPPath path = GroundPath.path(bwemMap, from, to);
             if (path != null && !path.isEmpty()) {
                 for (int i = 0; i < path.size(); i++) {
                     ChokePoint cp = path.get(i);

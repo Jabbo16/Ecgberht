@@ -216,7 +216,7 @@ public class Util {
 
     public static int getGroundDistance(Position start, Position end) {
         try {
-            int length = getGs().bwem.getMap().getPathLength(start, end);
+            int length = GroundPath.length(getGs().bwem.getMap(), start, end);
             if (length < 0) return Integer.MAX_VALUE;
             return length;
         } catch (Exception e) {
