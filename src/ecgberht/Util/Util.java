@@ -21,46 +21,6 @@ public class Util {
     /** Takes the seed of the game, so that a repeated game makes the same choices. */
     public static final Random RANDOM = new Random();
 
-    private static double areaOfTriangle(Position p1, Position p2, Position pos) {
-        double side1 = Math.sqrt(Math.pow(Math.abs(p1.getY() - p2.getY()), 2) + Math.pow(Math.abs(p1.getX() - p2.getX()), 2));
-        double side2 = Math.sqrt(Math.pow(Math.abs(p1.getY() - pos.getY()), 2) + Math.pow(Math.abs(p1.getX() - pos.getX()), 2));
-        double side3 = Math.sqrt(Math.pow(Math.abs(p2.getY() - pos.getY()), 2) + Math.pow(Math.abs(p2.getX() - pos.getX()), 2));
-        double semi_perimeter = (side1 + side2 + side3) / 2;
-        return Math.sqrt(semi_perimeter * (semi_perimeter - side1) * (semi_perimeter - side2) * (semi_perimeter - side3));
-    }
-
-
-    private static double areaOfRect(Position p1, Position p2, Position p3) {
-        double side1 = Math.sqrt(Math.pow(Math.abs(p1.getY() - p2.getY()), 2) + Math.pow(Math.abs(p1.getX() - p2.getX()), 2));
-        double side2 = Math.sqrt(Math.pow(Math.abs(p2.getY() - p3.getY()), 2) + Math.pow(Math.abs(p2.getX() - p3.getX()), 2));
-        return side1 * side2;
-    }
-
-    private static boolean check(Position p1, Position p2, Position p3, Position p4, Position pos) {
-        double triangle1Area = areaOfTriangle(p1, p2, pos);
-        double triangle2Area = areaOfTriangle(p2, p3, pos);
-        double triangle3Area = areaOfTriangle(p3, p4, pos);
-        double triangle4Area = areaOfTriangle(p4, p1, pos);
-        double rectArea = areaOfRect(p1, p2, p3);
-        double triangleAreaSum = (triangle1Area + triangle2Area + triangle3Area + triangle4Area);
-        if (triangleAreaSum % (Math.pow(10, 14)) >= 0.999999999999999) triangleAreaSum = Math.ceil(triangleAreaSum);
-        return Double.compare(triangleAreaSum, rectArea) == 0;
-    }
-
-    public static List<Unit> getUnitsInRectangle(Position topLeft, Position bottomRight) { //TODO test
-        List<Unit> units = new ArrayList<>();
-        if (!getGs().getGame().isVisible(topLeft.toTilePosition()) || !getGs().getGame().isVisible(bottomRight.toTilePosition()))
-            return units;
-        for (Unit u : getGs().bw.getAllUnits()) {
-            if (!u.exists() || !u.isVisible()) continue;
-            Position pos = u.getPosition();
-            Position p2 = new Position(bottomRight.getX(), topLeft.getY());
-            Position p3 = new Position(topLeft.getX(), bottomRight.getY());
-            if (check(topLeft, p2, p3, bottomRight, pos)) units.add(u);
-        }
-        return units;
-    }
-
     public static List<Unit> getUnitsOnTile(TilePosition tile) { //TODO test
         List<Unit> units = new ArrayList<>();
         if (!getGs().getGame().isVisible(tile)) return units;

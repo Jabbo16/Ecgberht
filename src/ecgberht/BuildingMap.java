@@ -433,7 +433,7 @@ public class BuildingMap implements Cloneable {
             if (!map[ii][jj].equals("M") && !map[ii][jj].equals("V") && !map[ii][jj].equals("E") && !map[ii][jj].equals("B")
                     && Integer.parseInt(map[ii][jj]) >= size
                     && !isPlacementBlacklisted(t, buildingType, currentFrameSafe())
-                    && checkUnitsChosenBuildingGrid(t, buildingType)) {
+                    && bw.canBuildHere(t, buildingType)) {
                 return t;
             }
         }
@@ -449,7 +449,7 @@ public class BuildingMap implements Cloneable {
         return tiles.stream()
                 .filter(t -> map[t.getY()][t.getX()].matches("\\d") && Integer.parseInt(map[t.getY()][t.getX()]) >= size)
                 .filter(t -> t.toPosition().getDistance(choke) >= HOME_CC_MIN_CHOKE_DISTANCE)
-                .filter(t -> !isPlacementBlacklisted(t, type, currentFrameSafe()) && checkUnitsChosenBuildingGrid(t, type))
+                .filter(t -> !isPlacementBlacklisted(t, type, currentFrameSafe()) && bw.canBuildHere(t, type))
                 .min(Comparator.comparingDouble(t -> t.getDistance(natural))).orElse(null);
     }
 
@@ -504,7 +504,7 @@ public class BuildingMap implements Cloneable {
                                 if (bunk != null && !bunk.equals(preferredBunkerArea)) continue;
                             }
                             if (!isPlacementBlacklisted(cand, buildingType, currentFrameSafe())
-                                    && checkUnitsChosenBuildingGrid(cand, buildingType)) {
+                                    && bw.canBuildHere(cand, buildingType)) {
                                 return cand;
                             }
                         }
@@ -594,7 +594,7 @@ public class BuildingMap implements Cloneable {
                         if (area != null && !area.equals(getGs().naturalArea) && expandBunker) continue;
                         TilePosition candBunk = new TilePosition(jj, ii);
                         if (!isPlacementBlacklisted(candBunk, UnitType.Terran_Bunker, currentFrameSafe())
-                                && checkUnitsChosenBuildingGrid(candBunk, UnitType.Terran_Bunker)) {
+                                && bw.canBuildHere(candBunk, UnitType.Terran_Bunker)) {
                             TilePosition newPosition = candBunk;
                             Position centerBunker = Util.getUnitCenterPosition(newPosition.toPosition(), UnitType.Terran_Bunker);
                             if (chokeWidth <= 64.0 && Util.broodWarDistance(choke.getCenter().toPosition(), centerBunker) <= 64)
@@ -610,25 +610,6 @@ public class BuildingMap implements Cloneable {
             }
         }
         return position;
-    }
-
-    private boolean checkUnitsChosenBuildingGrid(TilePosition BL, UnitType type) {
-        try {
-            Position topLeft = new Position(BL.getX() * TilePosition.SIZE_IN_PIXELS, BL.getY() * TilePosition.SIZE_IN_PIXELS);
-            Position bottomRight = new Position(topLeft.getX() + type.tileWidth() * TilePosition.SIZE_IN_PIXELS, topLeft.getY() + type.tileHeight() * TilePosition.SIZE_IN_PIXELS);
-            List<Unit> blockers = Util.getUnitsInRectangle(topLeft, bottomRight); // Test
-            if (blockers.isEmpty() && !getGs().getGame().canBuildHere(BL, type)) return false;
-            if (blockers.isEmpty()) return true;
-            if (blockers.size() > 1) return false;
-            else {
-                Unit blocker = blockers.get(0);
-                return blocker.getPlayer().getID() == self.getID() && blocker.getType().isWorker() &&
-                        blocker.getBuildType() == type;
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return false;
     }
 
     public TilePosition findBunkerPositionAntiPool() {
@@ -654,7 +635,7 @@ public class BuildingMap implements Cloneable {
                         if (tileArea != null && tileArea.equals(getGs().naturalArea)) continue;
                         TilePosition candBunk = new TilePosition(jj, ii);
                         if (!isPlacementBlacklisted(candBunk, UnitType.Terran_Bunker, currentFrameSafe())
-                                && checkUnitsChosenBuildingGrid(candBunk, UnitType.Terran_Bunker)) {
+                                && bw.canBuildHere(candBunk, UnitType.Terran_Bunker)) {
                             TilePosition newPosition = candBunk;
                             double newDist = Util.broodWarDistance(Util.getUnitCenterPosition(newPosition.toPosition(), UnitType.Terran_Bunker), choke.getCenter().toPosition());
                             if (bunkerPlace == null || newDist < dist) {
