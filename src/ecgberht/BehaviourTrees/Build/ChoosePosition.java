@@ -461,7 +461,7 @@ public class ChoosePosition extends BrainAction {
                     }
                     boolean isNat = gameState.naturalArea != null && gameState.naturalArea.equals(b.getArea());
                     // isNaturalThreatened already said that it is safe, and another first base leaves the army behind
-                    if (isNat && gameState.CCs.size() <= 1) nearbyThreats = 0;
+                    if (isNat && gameState.CCs.size() <= 1) return Double.NEGATIVE_INFINITY;
                     boolean recentlyDestroyed = ecgberht.BuildingMap.isBaseRecentlyDestroyed(b.getLocation(), gameState.frameCount);
                     boolean hasGas = !b.getGeysers().isEmpty();
                     return scoreExpansionCandidate(

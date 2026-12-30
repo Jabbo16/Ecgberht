@@ -33,16 +33,13 @@ public class BaseLocationComparator implements Comparator<Base> {
             double distB = Util.getGroundDistance(b.getLocation().toPosition(), start);
             if (distA == Integer.MAX_VALUE && distB != Integer.MAX_VALUE) return 1;
             if (distB == Integer.MAX_VALUE && distA != Integer.MAX_VALUE) return -1;
-            if (!getGs().getStrat().name.equals("FullBio") && !getGs().getStrat().name.equals("FullBioFE") &&
-                    !getGs().getStrat().name.equals("BioGreedyFE")) {
-                if ((a.getGeysers().isEmpty() && !a.getMinerals().isEmpty()) &&
-                        (!b.getGeysers().isEmpty() && !b.getMinerals().isEmpty())) {
-                    return 1;
-                }
-                if ((!a.getGeysers().isEmpty() && !a.getMinerals().isEmpty()) &&
-                        (b.getGeysers().isEmpty() && !b.getMinerals().isEmpty())) {
-                    return -1;
-                }
+            if ((a.getGeysers().isEmpty() && !a.getMinerals().isEmpty()) &&
+                    (!b.getGeysers().isEmpty() && !b.getMinerals().isEmpty())) {
+                return 1;
+            }
+            if ((!a.getGeysers().isEmpty() && !a.getMinerals().isEmpty()) &&
+                    (b.getGeysers().isEmpty() && !b.getMinerals().isEmpty())) {
+                return -1;
             }
             if (Double.compare(distA, distB) < 0 && distA != Integer.MAX_VALUE) return -1;
             else if (Double.compare(distA, distB) > 0 && distB != Integer.MAX_VALUE) return 1;
