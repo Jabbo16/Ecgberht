@@ -458,6 +458,9 @@ public class OpeningExecutorTest {
         s.underRealAttack = true;
         assertTrue(OpeningExecutor.shouldAbortOpening(bio, s));
         assertFalse(OpeningExecutor.shouldAbortOpening(twoFac, s));
+        s.loneInvader = true;
+        assertFalse(OpeningExecutor.shouldAbortOpening(bio, s));
+        s.loneInvader = false;
         s.underRealAttack = false;
         s.enemyIsRushing = true;
         assertTrue(OpeningExecutor.shouldAbortOpening(bio, s));

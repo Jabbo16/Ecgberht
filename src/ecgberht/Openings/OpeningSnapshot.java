@@ -30,6 +30,7 @@ public class OpeningSnapshot {
     public int completedStarports;
     public int freeGeysers;
     public boolean underRealAttack;
+    public boolean loneInvader;
     public boolean enemyIsRushing;
     public boolean wallStopsRush;
     public boolean naturalThreatened;

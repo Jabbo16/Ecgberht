@@ -9,6 +9,7 @@ import ecgberht.Modules.MacroManager;
 import org.junit.jupiter.api.Test;
 import bwapi.Race;
 import bwapi.TilePosition;
+import bwapi.UnitType;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -46,6 +47,16 @@ public class EarlyRushAndOpeningGuardTest {
         // One scouting SCV
         assertFalse(IntelligenceAgency.isMarineRush(24 * 200, 1, 1, 1, false));
         assertFalse(IntelligenceAgency.isMarineRush(24 * 300, 6, 4, 4, false));
+    }
+
+    @Test
+    void oneVisitorIsNoAttackUnlessItIsHidden() {
+        assertTrue(GameState.isLoneInvader(Collections.singletonList(UnitType.Terran_Vulture)));
+        assertTrue(GameState.isLoneInvader(Arrays.asList(UnitType.Zerg_Zergling, UnitType.Zerg_Drone)));
+        assertFalse(GameState.isLoneInvader(Arrays.asList(UnitType.Protoss_Zealot, UnitType.Protoss_Zealot)));
+        assertFalse(GameState.isLoneInvader(Arrays.asList(UnitType.Terran_Marine, UnitType.Terran_SCV, UnitType.Terran_SCV)));
+        assertFalse(GameState.isLoneInvader(Collections.singletonList(UnitType.Protoss_Dark_Templar)));
+        assertFalse(GameState.isLoneInvader(Collections.singletonList(UnitType.Protoss_Photon_Cannon)));
     }
 
     @Test

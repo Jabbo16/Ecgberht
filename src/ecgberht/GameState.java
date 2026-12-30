@@ -12,6 +12,7 @@ import ecgberht.Agents.WraithAgent;
 import ecgberht.Simulation.SimulationTheory;
 import ecgberht.Util.BaseLocationComparator;
 import ecgberht.Util.MutablePair;
+import ecgberht.Util.ScanLogic;
 import ecgberht.Util.ThreatMap;
 import ecgberht.Util.Util;
 import bwapi.*;
@@ -1863,6 +1864,13 @@ public class GameState {
         enemyNaturalArea = natural.getArea();
     }
 
+    /** One unit that looks around does not stop an opening, unless it is one that we may not see. */
+    static boolean isLoneInvader(List<UnitType> enemiesInBase) {
+        List<UnitType> fighters = enemiesInBase.stream().filter(t -> !t.isWorker()).collect(Collectors.toList());
+        return fighters.size() == 1 && enemiesInBase.size() <= 2 && !fighters.get(0).isBuilding()
+                && !ScanLogic.isHighThreatCloakedType(fighters.get(0));
+    }
+
     public boolean isNaturalThreatened() {
         boolean natThreatened = false;
         if (cachedNatThreatFrame == frameCount) {
@@ -1982,6 +1990,7 @@ public class GameState {
         snap.freeGeysers = free;
 
         snap.underRealAttack = ecgberht.Modules.MacroManager.isUnderRealBaseAttack(this);
+        snap.loneInvader = isLoneInvader(enemyInBase.stream().map(u -> u.unitType).collect(Collectors.toList()));
         snap.enemyIsRushing = IntelligenceAgency.enemyIsRushing();
         snap.wallStopsRush = getStrat().wallNatural
                 && IntelligenceAgency.getEnemyStrat() == IntelligenceAgency.EnemyStrats.MarineRush;
