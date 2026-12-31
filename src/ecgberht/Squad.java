@@ -69,6 +69,8 @@ public class Squad implements Comparable<Squad> {
     private List<int[]> squadActiveSpineRays = new ArrayList<>();
     /** Enemies that the units may chase. */
     private Set<UnitInfo> squadTargets;
+    /** The army fights where it is, because it cannot leave in time. */
+    private boolean cornered = false;
 
     Squad(int id, Position center, SimInfo squadSim) {
         this.id = id;
@@ -140,6 +142,7 @@ public class Squad implements Comparable<Squad> {
         if (prev == null) return;
         this.previousStatus = prev.status;
         this.lastStatusChangeFrame = prev.lastStatusChangeFrame;
+        this.cornered = prev.cornered;
         this.status = inheritedStatus(prev.status, getGs().mil.defense, getGs().frameCount - prev.lastStatusChangeFrame);
         if (prev.attack != null && (this.status == Status.ATTACK || this.status == Status.ADVANCE || this.status == Status.DEFENSE
                 || this.status == Status.CONTAIN)) {
@@ -371,13 +374,16 @@ public class Squad implements Comparable<Squad> {
         medicOnly = members.stream().noneMatch(u -> u.unitType != UnitType.Terran_Medic);
         if (status == Status.DEFENSE) {
             previousStatus = Status.DEFENSE;
+            cornered = false;
             return;
         }
+        if (cornered) status = Status.REGROUP; // Only the army of Containment follows its orders
         Status desired = status;
         // To run from a few flyers only gives them more time to shoot
         boolean ignoresFlyers = squadSim.enemies.size() <= SquadMovement.FEW_FLYERS && leavesToOthers(squadSim.enemies);
         Set<UnitInfo> enemies = ignoresFlyers ? Collections.emptySet() : squadSim.enemies;
-        boolean lose = squadSim.lose && !ignoresFlyers;
+        boolean holds = cornered && !enemies.isEmpty() && getGs().frameCount - lastStatusChangeFrame < Containment.MIN_HOLD_FRAMES;
+        boolean lose = squadSim.lose && !ignoresFlyers || holds;
         Set<UnitInfo> landedEnemies = enemies.stream()
                 .filter(e -> !e.isFloatingBuilding()).collect(Collectors.toSet());
         boolean pureMicroScenario = getGs().testScenarioMode && getGs().CCs.isEmpty() && !getGs().hasAnyOwnSCV();
@@ -414,12 +420,46 @@ public class Squad implements Comparable<Squad> {
                 previousStatus, desired, frame - lastStatusChangeFrame, false, urgentRetreat); // The defenders returned above
         if (resolved == Status.REGROUP && !medicOnly && (status == Status.ATTACK || status == Status.ADVANCE) && containment.starts(this))
             resolved = Status.CONTAIN;
-        if (resolved == Status.CONTAIN) attack = containment.getPlace();
+        boolean leaves = !medicOnly && (resolved == Status.REGROUP || resolved == Status.CONTAIN);
+        Position stand = null;
+        if (leaves) stand = holds && !containment.isUnderFixedThreat(attack) ? attack
+                : findStand(resolved == Status.CONTAIN ? containment.getPlace() : null);
+        if (stand != null && !cornered) lastStatusChangeFrame = frame;
+        cornered = stand != null;
+        if (cornered) resolved = Status.CONTAIN;
+        if (resolved == Status.CONTAIN) attack = cornered ? stand : containment.getPlace();
         if (resolved != previousStatus) {
             lastStatusChangeFrame = frame;
             previousStatus = resolved;
         }
         status = resolved;
+    }
+
+    /**
+     * @param goal where the army goes, or null when it goes home
+     * @return the middle of our Tanks when most enemies reach them on the way, or null when they can leave
+     */
+    private Position findStand(Position goal) {
+        List<UnitInfo> tanks = members.stream().filter(u -> Util.isSiegeTank(u.unitType)).collect(Collectors.toList());
+        if (tanks.size() < Containment.MIN_TANKS || !getGs().getPlayer().hasResearched(TechType.Tank_Siege_Mode)) return null;
+        Position middle = new Position((int) tanks.stream().mapToInt(u -> u.lastPosition.getX()).average().orElse(0),
+                (int) tanks.stream().mapToInt(u -> u.lastPosition.getY()).average().orElse(0));
+        if (getGs().sqManager.containment.isUnderFixedThreat(middle)) return null;
+        if (goal == null) goal = getGs().getNearestCC(middle, true);
+        if (goal == null) goal = getGs().getPlayer().getStartLocation().toPosition();
+        double goalDist = middle.getDistance(goal);
+        double speed = getGs().getPlayer().topSpeed(UnitType.Terran_Siege_Tank_Tank_Mode);
+        List<UnitInfo> enemies = squadSim.enemies.stream()
+                .filter(e -> !e.flying && !e.unitType.isBuilding() && !e.unitType.isWorker() && Util.getWeapon(e.unitType) != WeaponType.None)
+                .collect(Collectors.toList());
+        long faster = enemies.stream()
+                .filter(e -> !e.isUndetected() && SquadMovement.isCaught(middle.getDistance(e.lastPosition), e.player.topSpeed(e.unitType), speed, goalDist))
+                .count();
+        return faster * 2 > enemies.size() ? middle : null; // A few fast units must not stop the whole army
+    }
+
+    boolean isCornered() {
+        return cornered;
     }
 
     void updateSquad() {
@@ -435,7 +475,7 @@ public class Squad implements Comparable<Squad> {
         computeSquadMovementState();
         computeSquadLurkerState();
         squadTargets = status == Status.CONTAIN
-                ? getGs().sqManager.containment.getReachable(squadSim.enemies) : squadSim.enemies;
+                ? getGs().sqManager.containment.getReachable(squadSim.enemies, attack) : squadSim.enemies;
         List<Position> activeFriendlyMineHazards = collectActiveFriendlyMineHazards();
         List<int[]> activeScarabHazards = collectActiveScarabHazards();
         Set<Unit> marinesToHeal = new HashSet<>();
@@ -1377,7 +1417,7 @@ public class Squad implements Comparable<Squad> {
             }
         }
 
-        if (status == Status.CONTAIN) ctx.distToMoveTarget = u.getDistance(attack);
+        if (status == Status.CONTAIN) ctx.distToMoveTarget = cornered ? 0 : u.getDistance(attack);
 
         // Splash-aware target selection with overkill reservation when sieged
         UnitInfo siegeTarget = ctx.isSieged

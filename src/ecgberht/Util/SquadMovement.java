@@ -26,6 +26,10 @@ public class SquadMovement {
         return airShooters == 0 || flyers <= FEW_FLYERS && airShooters * 2 < members;
     }
 
+    public static boolean isCaught(double enemyDist, double enemySpeed, double ownSpeed, double goalDist) {
+        return enemySpeed > ownSpeed && enemyDist * ownSpeed < goalDist * (enemySpeed - ownSpeed);
+    }
+
     public static boolean isUrgentRetreat(boolean medicOnly, boolean simLose, int allyCount, int enemyCount) {
         if (medicOnly) return true;
         return simLose && enemyCount >= Math.max(4, allyCount * 2);

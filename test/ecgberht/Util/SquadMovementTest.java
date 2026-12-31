@@ -52,6 +52,14 @@ public class SquadMovementTest {
     }
 
     @Test
+    void isCaught_onlyByFasterEnemiesThatReachUsBeforeHome() {
+        assertTrue(SquadMovement.isCaught(400, 6.0, 4.0, 2000));
+        assertFalse(SquadMovement.isCaught(1100, 6.0, 4.0, 2000), "too far behind");
+        assertFalse(SquadMovement.isCaught(400, 6.0, 4.0, 600), "home is close");
+        assertFalse(SquadMovement.isCaught(100, 4.0, 4.0, 2000), "not faster");
+    }
+
+    @Test
     void smallReinforcementSquad_mergesIntoMainArmyBeforePushing() {
         assertTrue(SquadMovement.shouldMergeSmallSquad(4, 20, 600.0, false, false));
         // Already close to main squad -> no merge needed

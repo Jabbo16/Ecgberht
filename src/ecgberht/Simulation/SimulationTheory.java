@@ -362,6 +362,16 @@ public class SimulationTheory {
         return s.lose;
     }
 
+    /** @return true when our army loses even if it waits for the enemy with its Tanks sieged */
+    public boolean losesWaiting(Set<UnitInfo> allies, Set<UnitInfo> enemies) {
+        SimInfo s = new SimInfo();
+        s.allies = allies;
+        s.enemies = enemies;
+        s.sieged = true;
+        doSimASS(Collections.singletonList(s));
+        return s.lose;
+    }
+
     /**
      * Updates the SimInfos created with the results of the ASS simulations
      */
@@ -377,7 +387,8 @@ public class SimulationTheory {
                 }
                 int simScans = totalScans;
                 for (UnitInfo u : s.allies) {
-                    Agent jU = s.shift == null ? agentOf(u) : movedAgentOf(u, s.shift);
+                    UnitType type = s.sieged && Util.isSiegeTank(u.unitType) ? UnitType.Terran_Siege_Tank_Siege_Mode : u.unitType;
+                    Agent jU = s.shift == null ? agentOf(u, type) : movedAgentOf(u, s.shift);
                     simulator.addAgentA(jU);
                     s.stateBefore.first.add(jU);
                 }

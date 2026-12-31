@@ -4,6 +4,8 @@ import bwapi.UnitType;
 import org.bk.ass.collection.UnorderedCollection;
 import org.junit.jupiter.api.Test;
 
+import java.util.Collection;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -102,6 +104,32 @@ class CombatRulesTest {
         new Simulator.Builder().withFrameSkip(frameSkip).build()
                 .addAgentA(shooter).addAgentB(unit(UnitType.Terran_Command_Center, 1010)).simulate(400);
         return shooter.getAttackCounter();
+    }
+
+    @Test
+    void tanksWinAgainstChargingZealotsOnlyWhenSieged() {
+        assertTrue(healthLeft(UnitType.Terran_Siege_Tank_Tank_Mode) < 0);
+        assertTrue(healthLeft(UnitType.Terran_Siege_Tank_Siege_Mode) > 0);
+    }
+
+    /** @return our share of health minus theirs, after 9 Tanks, 16 Marines and 7 Medics fight 22 Zealots and 8 Dragoons */
+    private double healthLeft(UnitType tank) {
+        Simulator fight = new Simulator.Builder().withFrameSkip(4).build();
+        for (int i = 0; i < 9; i++) fight.addAgentA(unit(tank, 2000 + i / 5 * 50).setY(1000 + i % 5 * 60));
+        for (int i = 0; i < 16; i++) fight.addAgentA(unit(UnitType.Terran_Marine, 1940 - i / 8 * 24).setY(980 + i % 8 * 40).setCanStim(true));
+        for (int i = 0; i < 7; i++) fight.addAgentA(unit(UnitType.Terran_Medic, 1965).setY(1000 + i * 40).setEnergy(100));
+        for (int i = 0; i < 30; i++) {
+            UnitType type = i % 4 == 0 ? UnitType.Protoss_Dragoon : UnitType.Protoss_Zealot;
+            fight.addAgentB(unit(type, 1500 - i * 2).setY(1000 + i % 8 * 40));
+        }
+        double ours = health(fight.getAgentsA());
+        double theirs = health(fight.getAgentsB());
+        fight.simulate(600);
+        return health(fight.getAgentsA()) / ours - health(fight.getAgentsB()) / theirs;
+    }
+
+    private static double health(Collection<Agent> agents) {
+        return agents.stream().mapToInt(a -> Math.max(0, a.getHealth()) + a.getShields()).sum();
     }
 
     @Test

@@ -26,6 +26,8 @@ public class SimInfo {
     SimInfo repeated;
     /** How far our army moves before the fight, or null when it fights where it stands. */
     Position shift;
+    /** Our Tanks siege before the enemy arrives. */
+    boolean sieged;
 
     SimInfo(Cluster friend) {
         this.allyCluster = friend;

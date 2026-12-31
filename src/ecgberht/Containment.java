@@ -25,10 +25,10 @@ import static ecgberht.Ecgberht.getGs;
 /** An army with Tanks that does not win its attack waits outside the enemy natural instead of going home. */
 public class Containment {
 
-    private static final int MIN_TANKS = 2;
+    static final int MIN_TANKS = 2;
     private static final int CHECK_FRAMES = 24;
     /** Tanks take about 3 s to unsiege and as long to siege again, so a new attack does not start at once. */
-    private static final int MIN_HOLD_FRAMES = 24 * 20;
+    static final int MIN_HOLD_FRAMES = 24 * 20;
     /** Close simulations change their winner, and one of them must not move the army. */
     private static final int LOST_CHECKS_TO_LEAVE = 3;
     /** Time for the rest of the army to reach the first squad. */
@@ -189,7 +189,7 @@ public class Containment {
     }
 
     /** The enemies that we can fight next to our Tanks without entering the range of their static defences. */
-    Set<UnitInfo> getReachable(Set<UnitInfo> enemies) {
+    Set<UnitInfo> getReachable(Set<UnitInfo> enemies, Position place) {
         return enemies.stream()
                 .filter(e -> e.lastPosition != null && !isFixedThreat(e.unitType)
                         && e.lastPosition.getApproxDistance(place) <= TankMicro.SIEGE_MAX_RANGE
@@ -262,7 +262,7 @@ public class Containment {
     }
 
     private static List<Squad> getHolders() {
-        return getSquads(s -> s.status == Squad.Status.CONTAIN);
+        return getSquads(s -> s.status == Squad.Status.CONTAIN && !s.isCornered());
     }
 
     private static Set<UnitInfo> getMembers(List<Squad> squads) {
@@ -284,7 +284,7 @@ public class Containment {
     private static boolean losesOutside(List<Squad> squads) {
         Set<UnitInfo> enemies = getEnemies(squads);
         enemies.removeIf(e -> isFixedThreat(e.unitType));
-        return getGs().sim.loses(getAllies(squads), enemies, null);
+        return getGs().sim.losesWaiting(getAllies(squads), enemies);
     }
 
     private List<Base> getThirdBases() {
