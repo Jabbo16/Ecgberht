@@ -382,7 +382,8 @@ public class Squad implements Comparable<Squad> {
         // To run from a few flyers only gives them more time to shoot
         boolean ignoresFlyers = squadSim.enemies.size() <= SquadMovement.FEW_FLYERS && leavesToOthers(squadSim.enemies);
         Set<UnitInfo> enemies = ignoresFlyers ? Collections.emptySet() : squadSim.enemies;
-        boolean holds = cornered && !enemies.isEmpty() && getGs().frameCount - lastStatusChangeFrame < Containment.MIN_HOLD_FRAMES;
+        boolean holds = cornered && !enemies.isEmpty() && getGs().frameCount - lastStatusChangeFrame < Containment.MIN_HOLD_FRAMES
+                && members.stream().anyMatch(u -> Util.isSiegeTank(u.unitType));
         boolean lose = squadSim.lose && !ignoresFlyers || holds;
         Set<UnitInfo> landedEnemies = enemies.stream()
                 .filter(e -> !e.isFloatingBuilding()).collect(Collectors.toSet());
@@ -420,7 +421,7 @@ public class Squad implements Comparable<Squad> {
                 previousStatus, desired, frame - lastStatusChangeFrame, false, urgentRetreat); // The defenders returned above
         if (resolved == Status.REGROUP && !medicOnly && (status == Status.ATTACK || status == Status.ADVANCE) && containment.starts(this))
             resolved = Status.CONTAIN;
-        boolean leaves = !medicOnly && (resolved == Status.REGROUP || resolved == Status.CONTAIN);
+        boolean leaves = !medicOnly && (resolved == Status.REGROUP || resolved == Status.CONTAIN && lose);
         Position stand = null;
         if (leaves) stand = holds && !containment.isUnderFixedThreat(attack) ? attack
                 : findStand(resolved == Status.CONTAIN ? containment.getPlace() : null);
