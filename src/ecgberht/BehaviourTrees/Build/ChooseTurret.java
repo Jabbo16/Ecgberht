@@ -99,7 +99,7 @@ public class ChooseTurret extends BrainAction {
         try {
             boolean hasConfirmedAir = IntelligenceAgency.enemyHasType(
                     UnitType.Zerg_Spire, UnitType.Zerg_Mutalisk, UnitType.Zerg_Guardian,
-                    UnitType.Terran_Starport, UnitType.Terran_Wraith, UnitType.Terran_Battlecruiser,
+                    UnitType.Terran_Wraith, UnitType.Terran_Battlecruiser,
                     UnitType.Protoss_Stargate, UnitType.Protoss_Carrier, UnitType.Protoss_Scout, UnitType.Protoss_Arbiter);
             boolean hasThreat = hasConfirmedAir
                     || IntelligenceAgency.enemyHasAirOrCloakedThreats()

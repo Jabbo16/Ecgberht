@@ -1241,8 +1241,7 @@ public class IntelligenceAgency {
                                 getNumEnemyBases(mainEnemy));
                 break;
             case Terran:
-                cloakedThreats = mainEnemyHasType(UnitType.Terran_Wraith);
-                break;
+                cloakedThreats = mainEnemyHasType(UnitType.Terran_Wraith, UnitType.Terran_Starport);                break;
             case Protoss:
                 cloakedThreats = mainEnemyHasType(UnitType.Protoss_Dark_Templar, UnitType.Protoss_Templar_Archives)
                         || mainEnemyHasType(UnitType.Protoss_Carrier);
