@@ -606,10 +606,17 @@ public class VesselAgent extends Agent implements Comparable<Unit> {
                 && (unitInfo.currentOrder == Order.CastDefensiveMatrix || unitInfo.currentOrder == Order.CastIrradiate);
     }
 
+    private Position repairSpot;
+
     private void retreat() {
         Position CC = getGs().getNearestCC(myUnit.getPosition(), true);
-        if (CC != null) UtilMicro.move(unit, CC);
-        else UtilMicro.move(unit, getGs().getPlayer().getStartLocation().toPosition());
+        if (CC == null) CC = getGs().getPlayer().getStartLocation().toPosition();
+        // Beside the CC, not on top of it: SCVs cannot reach a Vessel over a building
+        if (repairSpot == null || repairSpot.getApproxDistance(CC) > 320) {
+            repairSpot = DropShipAgent.findWalkablePosition(CC, 0, null, false);
+        }
+        if (unit.getPosition().getApproxDistance(repairSpot) <= 180) UtilMicro.moveExact(unit, repairSpot);
+        else UtilMicro.move(unit, repairSpot);
         attackPos = null;
         attackUnit = null;
     }

@@ -434,6 +434,10 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
     }
 
     public Position findWalkableUnloadPosition(Position anchor, int attempt, bwem.Area requiredArea) {
+        return findWalkablePosition(anchor, attempt, requiredArea, role == Role.VULTURE_HARASS);
+    }
+
+    static Position findWalkablePosition(Position anchor, int attempt, bwem.Area requiredArea, boolean avoidGroundThreat) {
         if (anchor == null) return null;
         Game bwMap = getGs().getGame();
         bwem.BWEM bwem = getGs().bwem;
@@ -454,7 +458,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
                 TilePosition tp = new TilePosition(baseTile.getX() + d[0] * r, baseTile.getY() + d[1] * r);
                 Position center = new Position(tp.getX() * 32 + 16, tp.getY() * 32 + 16);
                 if (!matchesRequiredArea(bwMap, bwem, tp, requiredArea)) continue;
-                if (role == Role.VULTURE_HARASS && getGs().threatMap != null
+                if (avoidGroundThreat && getGs().threatMap != null
                         && getGs().threatMap.getStaticGroundThreatAtPos(center) > 0.0) continue;
                 if (!isClearUnloadPosition(bwMap, center)) continue;
                 if (bwMap.isBuildable(tp, true)) {
@@ -601,7 +605,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         return null;
     }
 
-    private boolean isClearUnloadPosition(Game bwMap, Position pos) {
+    private static boolean isClearUnloadPosition(Game bwMap, Position pos) {
         if (pos == null || !pos.isValid(bwMap) || !bwMap.isWalkable(pos.toWalkPosition())) {
             return false;
         }
@@ -625,7 +629,7 @@ public class DropShipAgent extends Agent implements Comparable<Unit> {
         return true;
     }
 
-    private boolean overlapsBuilding(Position pos, Position bPos, UnitType bType) {
+    private static boolean overlapsBuilding(Position pos, Position bPos, UnitType bType) {
         if (pos == null || bPos == null || bType == null) return false;
         int halfW = (bType.tileWidth() * 32) / 2 + 16;
         int halfH = (bType.tileHeight() * 32) / 2 + 16;
