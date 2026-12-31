@@ -20,13 +20,14 @@ public class ChooseIsland extends BrainAction {
         try {
             Base chosen = null;
             double distMax = Double.MAX_VALUE;
-            Position drop = gameState.mil.chosenDropShip.unit.getPosition();
+            // The Dropship can wait at a base far from our main, closer to an island of the enemy
+            Position home = gameState.getPlayer().getStartLocation().toPosition();
             for (Base b : gameState.islandBases) {
                 if (!gameState.isIslandBaseEligible(b)
                         || !GameState.shouldSendNewDropshipWorkerToIsland(gameState.countWorkersOnIsland(b))) {
                     continue;
                 }
-                double dist = Util.broodWarDistance(b.getLocation().toPosition(), drop);
+                double dist = Util.broodWarDistance(b.getLocation().toPosition(), home);
                 if (dist < distMax) {
                     distMax = dist;
                     chosen = b;
