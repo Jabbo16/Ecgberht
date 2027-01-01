@@ -27,6 +27,7 @@ public class ThreatMap {
 
     private static final int UPDATE_INTERVAL_FRAMES = 6;
     private static final int MOBILE_MEMORY_FRAMES = 24 * 12; // 12 seconds
+    private static final int SIEGED_MEMORY_FRAMES = 24 * 60;
     private static final int MAX_ASTAR_EXPANSIONS = 3500;
     private static final int TANK_HALF_WIDTH_PX = 15; // of the 16, so a Tank next to a building can go along it
     private static final int DETOUR_LOOKAHEAD_TILES = 7;
@@ -351,6 +352,12 @@ public class ThreatMap {
         }
     }
 
+    /** A sieged Tank stays where it is, and it reaches farther than most units see. */
+    static double memoryFactor(UnitType type, int age) {
+        if (type == UnitType.Terran_Siege_Tank_Siege_Mode) return age <= SIEGED_MEMORY_FRAMES ? 1 : 0;
+        return age > MOBILE_MEMORY_FRAMES ? 0 : Math.max(0.35, 1.0 - (double) age / MOBILE_MEMORY_FRAMES);
+    }
+
     public void updateIfNeeded(GameState gs) {
         if (gs == null) return;
         beginFrame(gs.frameCount);
@@ -371,9 +378,8 @@ public class ThreatMap {
 
             double ageFactor = 1.0;
             if (!isBuilding && !u.visible) {
-                int age = gs.frameCount - u.lastVisibleFrame;
-                if (age > MOBILE_MEMORY_FRAMES) continue;
-                ageFactor = Math.max(0.35, 1.0 - (double) age / MOBILE_MEMORY_FRAMES);
+                ageFactor = memoryFactor(u.unitType, gs.frameCount - u.lastVisibleFrame);
+                if (ageFactor <= 0) continue;
             }
 
             int cx = clamp(pos.getX() / 32, 0, width - 1);

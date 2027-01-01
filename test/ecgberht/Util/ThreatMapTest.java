@@ -240,4 +240,11 @@ public class ThreatMapTest {
         assertTrue(reopened.tiles.size() < detour.tiles.size(),
                 "Reopened bridge path must be shorter than previous detour");
     }
+
+    @Test
+    void siegedTanksAreNotForgottenLikeMovingUnits() {
+        assertEquals(1, ThreatMap.memoryFactor(UnitType.Terran_Siege_Tank_Siege_Mode, 24 * 30));
+        assertEquals(0, ThreatMap.memoryFactor(UnitType.Terran_Siege_Tank_Siege_Mode, 24 * 61));
+        assertEquals(0, ThreatMap.memoryFactor(UnitType.Terran_Goliath, 24 * 30));
+    }
 }
