@@ -10,6 +10,8 @@ import ecgberht.UnitInfo;
 import ecgberht.Util.MutablePair;
 import ecgberht.Util.Util;
 import ecgberht.brain.BrainStatus;
+import ecgberht.bweb.BWEB;
+import ecgberht.bweb.PathFind;
 import ecgberht.brain.BrainAction;
 import bwapi.*;
 
@@ -17,7 +19,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class ChoosePosition extends BrainAction {
 
@@ -579,7 +583,8 @@ public class ChoosePosition extends BrainAction {
                             && getTurretsNear(mainBaseTile, 9.5) == 0
                             && !isBaseUnderGroundAttack(gameState.mainCC != null ? gameState.mainCC.first : null);
                     if (!mineralsWait && gameState.enemyRace != Race.Terran && getTurretsNear(chokeOrigin, 9.5) == 0) {
-                        TilePosition chokeSpot = findSpacedTurretPosition(pulledChokeOrigin, allTurrets, 4.5, 12);
+                        TilePosition chokeSpot = gameState.enemyRace == Race.Zerg ? findTurretBesideBunker(chokeOrigin, allTurrets) : null;
+                        if (chokeSpot == null) chokeSpot = findSpacedTurretPosition(pulledChokeOrigin, allTurrets, 4.5, 12);
                         if (chokeSpot != null) {
                             gameState.resetTestMap();
                             gameState.chosenPosition = chokeSpot;
@@ -727,18 +732,64 @@ public class ChoosePosition extends BrainAction {
         return list;
     }
 
+    /** Beside the Bunker it detects the Lurkers that the Bunker reaches. */
+    private TilePosition findTurretBesideBunker(TilePosition anchor, List<TilePosition> turrets) {
+        Unit bunker = gameState.tech.DBs.keySet().stream().filter(Unit::exists)
+                .min(Comparator.comparingDouble((Unit u) -> u.getTilePosition().getDistance(anchor)).thenComparingInt(Unit::getID)).orElse(null);
+        if (bunker == null) return null;
+        Position center = bunker.getPosition();
+        Position base = gameState.getNearestCC(center, false);
+        Position door = Stream.of(gameState.mainChoke, gameState.naturalChoke).filter(Objects::nonNull)
+                .map(c -> c.getCenter().toPosition()).min(Comparator.comparingDouble(c -> c.getDistance(center))).orElse(null);
+        if (door == null || base == null) return null;
+        TilePosition b = bunker.getTilePosition();
+        PathFind.Path way = new PathFind.Path(door.toTilePosition(), base.toTilePosition(), UnitType.Terran_Siege_Tank_Tank_Mode, true, false);
+        way.generateAS(t -> 0.0, t -> way.terrainWalkable(t) && isFreeOrDepot(t)
+                && (t.getX() < b.getX() || t.getX() > b.getX() + 2 || t.getY() < b.getY() || t.getY() > b.getY() + 1));
+        if (!way.isReachable()) return null;
+        TilePosition best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (int x = b.getX() - 2; x <= b.getX() + 3; x++) {
+            for (int y = b.getY() - 2; y <= b.getY() + 2; y++) {
+                TilePosition tile = new TilePosition(x, y);
+                Position turret = Util.getUnitCenterPosition(tile.toPosition(), UnitType.Terran_Missile_Turret);
+                double score = turret.getDistance(door) + turret.getDistance(center);
+                if (score >= bestScore || tile.getDistance(anchor) >= 9.5 || turret.getDistance(door) < center.getDistance(door)
+                        || isOnTheWay(x, y, way.getTiles()) || !isValidTurretTile(tile, turrets, 4.5, true)) continue;
+                best = tile;
+                bestScore = score;
+            }
+        }
+        return best;
+    }
+
+    private static boolean isFreeOrDepot(TilePosition t) {
+        UnitType used = BWEB.isUsed(t, 1, 1);
+        return used == null || used == UnitType.Terran_Command_Center;
+    }
+
+    /** A Turret there would take the way or leave less than one tile beside it. */
+    public static boolean isOnTheWay(int turretX, int turretY, List<TilePosition> way) {
+        return way.stream().anyMatch(t -> t.getX() >= turretX - 1 && t.getX() <= turretX + 2
+                && t.getY() >= turretY - 1 && t.getY() <= turretY + 2);
+    }
+
     private boolean isValidTurretTile(TilePosition tp, List<TilePosition> existingTurrets, double minSpacingTiles) {
+        return isValidTurretTile(tp, existingTurrets, minSpacingTiles, false);
+    }
+
+    private boolean isValidTurretTile(TilePosition tp, List<TilePosition> existingTurrets, double minSpacingTiles, boolean besideBunker) {
         if (tp == null) return false;
         if (!tp.isValid(gameState.getGame())) return false;
         if (gameState.getGame().hasCreep(tp)) return false;
         if (!isWellSpacedFromTurrets(tp, existingTurrets, minSpacingTiles)) return false;
-        if (isTurretBlockingMapChokeOrRamp(tp)) return false;
+        if (isTurretBlockingMapChokeOrRamp(tp, besideBunker)) return false;
         if (!isTileSafeFromEnemyGround(tp, UnitType.Terran_Missile_Turret)) return false;
         if (isTurretTileUnderAirFlock(tp)) return false;
         return gameState.testMap.tileBuildableExact(tp, UnitType.Terran_Missile_Turret);
     }
 
-    private boolean isTurretBlockingMapChokeOrRamp(TilePosition tp) {
+    private boolean isTurretBlockingMapChokeOrRamp(TilePosition tp, boolean besideBunker) {
         List<int[]> chokes = new ArrayList<>();
         if (gameState.mainChoke != null) {
             TilePosition mc = gameState.mainChoke.getCenter().toTilePosition();
@@ -761,7 +812,7 @@ public class ChoosePosition extends BrainAction {
                 chokeBunkers.add(new int[]{wb.second.getX(), wb.second.getY()});
             }
         }
-        if (isTurretBlockingChokeOrBunker(tp.getX(), tp.getY(), chokes, chokeBunkers)) {
+        if (isTurretBlockingChokeOrBunker(tp.getX(), tp.getY(), chokes, besideBunker ? null : chokeBunkers)) {
             return true;
         }
         // Check exact BWEM choke geometry points for narrow main/natural ramps

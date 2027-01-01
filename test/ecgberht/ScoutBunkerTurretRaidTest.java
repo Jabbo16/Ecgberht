@@ -605,6 +605,11 @@ public class ScoutBunkerTurretRaidTest {
         assertFalse(ChoosePosition.isTurretBlockingChokeOrBunker(117, 45, chokes, chokeBunkers),
                 "Turret safely behind the choke with >=2-tile clearance must be allowed");
 
+        // Beside a Bunker the Turret leaves the way to the base free
+        java.util.List<TilePosition> way = java.util.Arrays.asList(new TilePosition(20, 10), new TilePosition(20, 11));
+        assertTrue(ChoosePosition.isOnTheWay(18, 10, way));
+        assertFalse(ChoosePosition.isOnTheWay(17, 10, way));
+
         TilePosition pulled = ChoosePosition.pullAnchorTowardBase(new TilePosition(114, 41), new TilePosition(117, 56), 3.0);
         assertTrue(pulled.getY() > 41, "Pulled choke anchor should shift back toward main base");
     }
