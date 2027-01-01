@@ -2460,7 +2460,9 @@ public class Squad implements Comparable<Squad> {
         ctx.targetIsBurrowedLurker = target.unitType == UnitType.Zerg_Lurker && target.burrowed;
         Position defenseAnchor = null;
         boolean isBio = u.unitType == UnitType.Terran_Marine || u.unitType == UnitType.Terran_Firebat;
-        boolean helpsMiners = SquadManager.isRaidingMiners(target);
+        // Beside the Bunker they would watch the enemy kill the SCVs
+        boolean helpsMiners = SquadManager.isRaidingMiners(target)
+                || target.unitType == UnitType.Zerg_Mutalisk && Util.isInOurBases(target);
         boolean allowBunkerAnchor = isBio && !helpsMiners && !getGs().getStrat().proxy
                 && (status == Status.DEFENSE || status == Status.REGROUP || (status == Status.ATTACK && !getGs().needToAttack()));
         if (allowBunkerAnchor) {

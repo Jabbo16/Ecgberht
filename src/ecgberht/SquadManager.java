@@ -3,6 +3,7 @@ package ecgberht;
 import ecgberht.BehaviourTrees.Repair.CheckBuildingFlames;
 import ecgberht.Clustering.Cluster;
 import ecgberht.Simulation.SimInfo;
+import ecgberht.Util.RangedMicro;
 import ecgberht.Util.SquadMovement;
 import ecgberht.Util.Util;
 import bwapi.Order;
@@ -245,6 +246,8 @@ public class SquadManager {
         boolean expandedToNatural = getGs().holdsNaturalLine();
         if (getGs().unitStorage.getEnemyUnits().values().stream().anyMatch(SquadManager::isRaidingMiners)) lastRaidFrame = frame;
         boolean raided = frame - lastRaidFrame < RAID_MEMORY_FRAMES;
+        boolean defendsBase = getGs().mil.defense
+                && getGs().enemyInBase.stream().anyMatch(e -> e.unitType != UnitType.Zerg_Mutalisk);
         if (!raided) bunkersHelpingMiners.clear();
 
         // Process frontline/natural bunkers closest to defendPosition FIRST so rear bunkers never steal Marines
@@ -274,7 +277,8 @@ public class SquadManager {
 
             UnitInfo bunkerUI = getGs().unitStorage.getAllyUnits().get(bunker);
             SimInfo bunkerSim = bunkerUI != null ? getGs().sim.getSimulation(bunkerUI, SimInfo.SimType.MIX) : null;
-            boolean hasSimEnemies = bunkerSim != null && !bunkerSim.enemies.isEmpty();
+            boolean hasSimEnemies = bunkerSim != null
+                    && bunkerSim.enemies.stream().anyMatch(e -> e.unitType != UnitType.Zerg_Mutalisk);
 
             boolean currentlyLoaded = !bunker.getLoadedUnits().isEmpty();
             // Hysteresis: keep loaded Marines inside while enemies remain within 640px (prevents load/unload ping-pong)
@@ -291,7 +295,8 @@ public class SquadManager {
                         || e.unitType == UnitType.Protoss_Carrier
                         || e.unitType == UnitType.Protoss_Reaver;
                 if (!isThreat) continue;
-                if (bunker.getPosition().getApproxDistance(e.lastPosition) <= approachRadius) {
+                if (RangedMicro.threatensBunker(e.unitType == UnitType.Zerg_Mutalisk, currentlyLoaded || !assigned.isEmpty(),
+                        bunker.getPosition().getApproxDistance(e.lastPosition), approachRadius)) {
                     hasApproachingEnemies = true;
                     break;
                 }
@@ -307,7 +312,7 @@ public class SquadManager {
             boolean shouldGarrison = !passedBy && ecgberht.Util.RangedMicro.shouldGarrisonBunker(
                     hasSimEnemies,
                     IntelligenceAgency.enemyIsRushing(),
-                    getGs().mil.defense,
+                    defendsBase,
                     // Dragoons kill the Marines outside before they can enter
                     hasApproachingEnemies || waitsForZerglings(bunkerInNat) || bunkerInNat && getGs().wantsNexusBunker(),
                     obsoleteMain);

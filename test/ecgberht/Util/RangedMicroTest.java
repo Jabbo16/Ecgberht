@@ -105,6 +105,16 @@ public class RangedMicroTest {
     }
 
     @Test
+    void bunkerGarrison_ignoresMutalisksOutOfItsRange() {
+        assertFalse(RangedMicro.threatensBunker(true, true, 400, 640));
+        assertTrue(RangedMicro.threatensBunker(true, false, 200, 640));
+        assertFalse(RangedMicro.threatensBunker(true, false, 260, 640));
+        assertTrue(RangedMicro.threatensBunker(true, true, 260, 640));
+        assertTrue(RangedMicro.threatensBunker(false, false, 400, 640));
+        assertFalse(RangedMicro.threatensBunker(false, true, 700, 640));
+    }
+
+    @Test
     void antiLurkerMicro_retreatsFromUndetectedOrSmallGroupsAndSpreadsLaterally() {
         RangedDecisionContext undetected = marineVsZealotCtx(0, 160);
         undetected.nearUndetectedLurker = true;

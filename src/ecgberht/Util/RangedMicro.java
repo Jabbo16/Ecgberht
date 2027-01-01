@@ -19,6 +19,7 @@ public class RangedMicro {
     public static final int LURKER_BIO_MEMORY_FRAMES = 24 * 15;  // 15s memory of remembered burrowed Lurkers
     public static final double STIM_MEDIC_RADIUS_PX = 6 * 32;    // 6 tiles Medic energy lookback for Stim budgeting
     public static final double MEDIC_ENERGY_PER_STIM = 5.0;      // 10 HP stim cost / 2 HP per Medic energy
+    public static final double BUNKER_RANGE_PX = 224.0;           // Marine range with its upgrade, from the Bunker center
     public static final int MARINE_LOW_HP_PULLBACK_THRESHOLD = 20;      // pull wounded Marines (< 20 HP) behind Medics
     public static final int MARINE_LOW_HP_PULLBACK_EXIT_THRESHOLD = 30; // resume fighting once healed >= 30 HP (hysteresis)
     public static final double LURKER_SAFE_STAGE_EXIT_RADIUS_PX = LURKER_SAFE_STAGE_RADIUS_PX + 32.0; // 320px exit hysteresis
@@ -284,6 +285,13 @@ public class RangedMicro {
             double distToDefendPos) {
         if (!expandedToNatural || bunkerInNaturalArea) return false;
         return bunkerInMainArea || distToDefendPos > 384.0;
+    }
+
+    /** Mutalisks fly around a Bunker to the SCVs, so the Marines only wait inside for those in its range. */
+    public static boolean threatensBunker(boolean isMutalisk, boolean hasMarines, double dist, double approachRadius) {
+        // A Mutalisk at the edge must not send the same Marines in and out
+        double mutaliskRadius = hasMarines ? BUNKER_RANGE_PX + 96 : BUNKER_RANGE_PX;
+        return dist <= (isMutalisk ? mutaliskRadius : approachRadius);
     }
 
     /**
