@@ -230,6 +230,10 @@ public class ScoutBunkerTurretRaidTest {
         assertEquals(6, SendDefenders.defendersAgainst(4));
         assertEquals(12, SendDefenders.defendersAgainst(8));
         assertEquals(16, SendDefenders.defendersAgainstDarkTemplars(2));
+        assertEquals(6, SendDefenders.defendersAgainstZealots(1));
+        assertEquals(12, SendDefenders.defendersAgainstZealots(6));
+        assertTrue(SendDefenders.needScvsAgainstZealots(1, 2 * UnitType.Terran_Marine.supplyRequired()));
+        assertFalse(SendDefenders.needScvsAgainstZealots(1, 3 * UnitType.Terran_Marine.supplyRequired()));
         assertFalse(SendDefenders.isHopelessForScvs(1, 0));
         assertTrue(SendDefenders.isHopelessForScvs(2, 0));
         assertTrue(SendDefenders.isHopelessForScvs(0, 1));

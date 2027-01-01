@@ -25,11 +25,15 @@ public class SquadManager {
     UnitInfo scoutEjector = null;
     final Containment containment = new Containment();
     private final Map<Integer, Integer> lastBunkerUnloadFrame = new java.util.HashMap<>();
+    private final Set<Integer> bunkersHelpingMiners = new java.util.HashSet<>();
+    private int lastRaidFrame = -RAID_MEMORY_FRAMES;
     private final Map<Integer, Integer> lastBunkerGarrisonFrame = new java.util.HashMap<>();
     private final Map<Integer, Integer> lastBunkerUnloadLoadedCount = new java.util.HashMap<>();
     private final Map<Integer, Integer> bunkerFailedUnloadStreak = new java.util.HashMap<>();
 
     private static final int MIN_ZERGLINGS_TO_WAIT = 4;
+    private static final int RAID_RADIUS_PX = 320;
+    private static final int RAID_MEMORY_FRAMES = 48;
     public static final int BUNKER_MIN_GARRISON_HOLD_FRAMES = 120; // 5s hysteresis before unloading
 
     /**
@@ -221,6 +225,12 @@ public class SquadManager {
     }
 
     /** Outside, the first Marines would meet the Zerglings before they reach the Bunker. */
+    /** Zealots that run past the Bunker kill the miners out of its range. */
+    static boolean isRaidingMiners(UnitInfo e) {
+        return e.unitType == UnitType.Protoss_Zealot && e.visible && getGs().frameCount <= IntelligenceAgency.RUSH_END_FRAME
+                && getGs().CCs.values().stream().anyMatch(cc -> cc.getDistance(e.lastPosition) <= RAID_RADIUS_PX);
+    }
+
     private static boolean waitsForZerglings(boolean bunkerInNatural) {
         return bunkerInNatural && getGs().getArmySize() < CheckBuildingFlames.SAFE_ARMY_SIZE
                 && IntelligenceAgency.countKnownEnemies(UnitType.Zerg_Zergling) >= MIN_ZERGLINGS_TO_WAIT;
@@ -233,6 +243,9 @@ public class SquadManager {
                 ? getGs().mainCC.first.getArea() : null;
         bwem.Area natArea = getGs().naturalArea;
         boolean expandedToNatural = getGs().holdsNaturalLine();
+        if (getGs().unitStorage.getEnemyUnits().values().stream().anyMatch(SquadManager::isRaidingMiners)) lastRaidFrame = frame;
+        boolean raided = frame - lastRaidFrame < RAID_MEMORY_FRAMES;
+        if (!raided) bunkersHelpingMiners.clear();
 
         // Process frontline/natural bunkers closest to defendPosition FIRST so rear bunkers never steal Marines
         List<Map.Entry<Unit, Set<UnitInfo>>> sortedBunkers = new ArrayList<>(getGs().tech.DBs.entrySet());
@@ -284,7 +297,14 @@ public class SquadManager {
                 }
             }
 
-            boolean shouldGarrison = ecgberht.Util.RangedMicro.shouldGarrisonBunker(
+            // The next Zealot at the Bunker does not call the Marines back from the fight
+            boolean passedBy = raided && getGs().unitStorage.getEnemyUnits().values().stream().noneMatch(e ->
+                    e.visible && !e.unitType.isBuilding() && !e.unitType.isWorker()
+                            && !(e.unitType == UnitType.Protoss_Zealot && bunkersHelpingMiners.contains(bunker.getID()))
+                            && bunker.getDistance(e.lastPosition) <= RAID_RADIUS_PX);
+            if (passedBy) bunkersHelpingMiners.add(bunker.getID());
+
+            boolean shouldGarrison = !passedBy && ecgberht.Util.RangedMicro.shouldGarrisonBunker(
                     hasSimEnemies,
                     IntelligenceAgency.enemyIsRushing(),
                     getGs().mil.defense,
@@ -358,7 +378,7 @@ public class SquadManager {
                     int lastUnload = lastBunkerUnloadFrame.getOrDefault(bid, -1000);
                     int lastGarrison = lastBunkerGarrisonFrame.getOrDefault(bid, -1000);
                     int streak = bunkerFailedUnloadStreak.getOrDefault(bid, 0);
-                    if (shouldUnloadBunker(loadedNow, false, frame - lastGarrison, frame - lastUnload, streak)
+                    if (shouldUnloadBunker(loadedNow, false, passedBy ? BUNKER_MIN_GARRISON_HOLD_FRAMES : frame - lastGarrison, frame - lastUnload, streak)
                             && frame - bunker.getLastCommandFrame() >= 8) {
                         Integer prevLoaded = lastBunkerUnloadLoadedCount.get(bid);
                         if (prevLoaded != null && loadedNow >= prevLoaded) {

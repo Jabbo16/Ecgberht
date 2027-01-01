@@ -18,11 +18,18 @@ import bwapi.UnitType;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 public class SendDefenders extends BrainAction {
 
     private static final double RECALL_RADIUS_PX = 1400.0;
     private static final int CANNON_GROUP_RADIUS_PX = 320;
+    private static final int MINERS_RADIUS_PX = 160;
+    /** SCVs that already fight do not stop at the edge of the first radius. */
+    private static final int MINERS_FIGHT_RADIUS_PX = 320;
+    private static final int HELP_RADIUS_PX = 320;
+
+    private boolean scvsFightZealots = false;
 
     public SendDefenders(String name, GameState gh) {
         super(name, gh);
@@ -48,6 +55,35 @@ public class SendDefenders extends BrainAction {
     /** Eight SCVs kill a detected Dark Templar in about two seconds. */
     public static int defendersAgainstDarkTemplars(int detectedDarkTemplars) {
         return 8 * detectedDarkTemplars;
+    }
+
+    /** One Zealot kills the miners one by one, but 4 SCVs per Zealot win together. */
+    public static int defendersAgainstZealots(int zealots) {
+        return Math.min(12, Math.max(6, 4 * zealots));
+    }
+
+    /** Three Marines beat one Zealot, and fewer need the SCVs. */
+    public static boolean needScvsAgainstZealots(int zealots, int armySupplyNearby) {
+        return armySupplyNearby < 3 * UnitType.Terran_Marine.supplyRequired() * zealots;
+    }
+
+    private boolean isNextToMiners(UnitInfo enemy) {
+        int radius = scvsFightZealots ? MINERS_FIGHT_RADIUS_PX : MINERS_RADIUS_PX;
+        return gameState.CCs.values().stream().anyMatch(cc -> cc.getDistance(enemy.lastPosition) <= radius);
+    }
+
+    private boolean hasOnlyZealots() {
+        return gameState.enemyInBase.stream().allMatch(ui -> ui.unitType == UnitType.Protoss_Zealot || ui.unitType.isWorker())
+                && gameState.enemyInBase.stream().anyMatch(ui -> ui.unitType == UnitType.Protoss_Zealot);
+    }
+
+    private int armySupplyNear(UnitInfo enemy) {
+        return gameState.unitStorage.getAllyUnits().values().stream()
+                .filter(a -> a.completed && !a.unitType.isWorker() && a.unitType != UnitType.Terran_Medic
+                        && !a.unit.isLoaded() && a.getDistance(enemy) <= HELP_RADIUS_PX)
+                .mapToInt(a -> a.unitType == UnitType.Terran_Bunker
+                        ? a.unit.getLoadedUnits().size() * UnitType.Terran_Marine.supplyRequired()
+                        : a.unitType.supplyRequired()).sum();
     }
 
     /** Six SCVs kill one finished Cannon but not two, and they never catch a Vulture. */
@@ -140,6 +176,27 @@ public class SendDefenders extends BrainAction {
                 battleWin.first = false;
                 defenders = defendersAgainstDarkTemplars(darkTemplars);
             }
+            boolean early = gameState.frameCount <= IntelligenceAgency.RUSH_END_FRAME;
+            if (gameState.eco.workerDefenders.isEmpty()) scvsFightZealots = false;
+            Set<UnitInfo> zealots = !early ? new TreeSet<>()
+                    : gameState.enemyInBase.stream()
+                    .filter(ui -> ui != null && ui.unitType == UnitType.Protoss_Zealot && ui.visible
+                            && isNextToMiners(ui))
+                    .collect(Collectors.toCollection(TreeSet::new));
+            if (!scvsFightZealots && zealots.stream().noneMatch(z -> needScvsAgainstZealots(zealots.size(), armySupplyNear(z)))) {
+                zealots.clear();
+            }
+            if (!zealots.isEmpty()) {
+                battleWin.first = false;
+                defenders = Math.max(defenders, defendersAgainstZealots(zealots.size()));
+            } else if (early && !cannon_rush && hasOnlyZealots()) {
+                // On the way to far Zealots the SCVs arrive, and die, one by one
+                battleWin = new MutablePair<>(true, false);
+                CheckPerimeter.releaseDefenders(gameState);
+            } else if (scvsFightZealots) {
+                CheckPerimeter.releaseDefenders(gameState);
+            }
+            scvsFightZealots = !zealots.isEmpty();
             if (isHopelessForScvs(
                     gameState.enemyInBase.stream().filter(ui -> ui.unitType == UnitType.Protoss_Photon_Cannon && ui.completed
                             && gameState.mil.attackPosition != null
@@ -206,7 +263,8 @@ public class SendDefenders extends BrainAction {
                                 continue;
                             u.getKey().attack(scouter);
                         } else {
-                            Unit toAttack = gameState.getUnitToAttack(u.getKey(), gameState.enemyInBase);
+                            Unit toAttack = gameState.getUnitToAttack(u.getKey(),
+                                    zealots.isEmpty() ? gameState.enemyInBase : zealots);
                             Position closestDefense = null;
                             // SCVs that turn their back on an enemy next to them die without hitting it
                             if (gameState.learningManager.isNaughty()

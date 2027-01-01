@@ -2460,7 +2460,8 @@ public class Squad implements Comparable<Squad> {
         ctx.targetIsBurrowedLurker = target.unitType == UnitType.Zerg_Lurker && target.burrowed;
         Position defenseAnchor = null;
         boolean isBio = u.unitType == UnitType.Terran_Marine || u.unitType == UnitType.Terran_Firebat;
-        boolean allowBunkerAnchor = isBio && !getGs().getStrat().proxy
+        boolean helpsMiners = SquadManager.isRaidingMiners(target);
+        boolean allowBunkerAnchor = isBio && !helpsMiners && !getGs().getStrat().proxy
                 && (status == Status.DEFENSE || status == Status.REGROUP || (status == Status.ATTACK && !getGs().needToAttack()));
         if (allowBunkerAnchor) {
             Position bunkerAnchor = findNearestActiveBunker(u.position, RangedMicro.BUNKER_ANCHOR_SEARCH_RADIUS_PX);
@@ -2478,7 +2479,7 @@ public class Squad implements Comparable<Squad> {
                 }
             }
         }
-        if (defenseAnchor == null && status == Status.DEFENSE && !Util.isSiegeTank(u.unitType)) {
+        if (defenseAnchor == null && !helpsMiners && status == Status.DEFENSE && !Util.isSiegeTank(u.unitType)) {
             defenseAnchor = findDefensiveCoverAnchor(u);
             if (defenseAnchor != null) {
                 ctx.defensiveLeashActive = true;

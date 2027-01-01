@@ -20,7 +20,7 @@ import static ecgberht.Ecgberht.getGs;
 public class IntelligenceAgency {
 
     static Map<Player, TreeSet<UnitInfo>> enemyBases;
-    private static final int RUSH_END_FRAME = 24 * 60 * 6;
+    public static final int RUSH_END_FRAME = 24 * 60 * 6;
     static final int BIO_PUSH_UNITS = 6;
     private static final double MAIN_EXPLORED_SHARE = 0.9;
     /** A Spawning Pool at 12 supply, the normal opening, starts at frame 2,184 and takes 1,200 frames. Early ones finish before 3,010. */
