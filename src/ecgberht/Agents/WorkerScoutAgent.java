@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static ecgberht.Ecgberht.getGs;
@@ -56,6 +57,8 @@ public class WorkerScoutAgent extends Agent {
     private int exploreTargetDist = 0;
     private int exploreProgressFrame = 0;
     private boolean wayBlocked = false;
+    private Position lureTarget = null;
+    private int lastChasedFrame = -1;
 
     public static final int SCOUT_RETREAT_HP = 28;
     public static final int SCOUT_BLOCK_MIN_HP = 34;
@@ -68,6 +71,8 @@ public class WorkerScoutAgent extends Agent {
     private static final int MAX_SLOW_THREATS = 2;
     private static final int MAX_RANGED_THREATS = 1;
     private static final int DODGE_DIST = 320;
+    private static final int LURE_REACHED_DIST = 320;
+    private static final int CHASE_OVER_FRAMES = 24 * 4;
     private static final int HIDING_MARGIN = 64;
     private static final int STEP_PX = 96;
     private static final int STEP_DIRECTIONS = 24;
@@ -204,6 +209,11 @@ public class WorkerScoutAgent extends Agent {
         if (threatsNearby) return false;
         if (frameCount > 24 * 60 * 7) return false;
         return framesOutside >= REPOKE_INTERVAL_FRAMES;
+    }
+
+    /** The chasers gave up, so the enemy main is worth another look. */
+    static boolean shouldScoutAgain(int lastChasedFrame, boolean threatsNearby, int frameCount) {
+        return lastChasedFrame >= 0 && !threatsNearby && frameCount - lastChasedFrame >= CHASE_OVER_FRAMES;
     }
 
     public WorkerScoutAgent(Unit unit, Base enemyBase) {
@@ -393,7 +403,8 @@ public class WorkerScoutAgent extends Agent {
         if (mySim == null || mySim.enemies == null) return scan;
         for (UnitInfo e : mySim.enemies) {
             if (e == null || e.unitType == null) continue;
-            if (!e.unitType.canAttack() && !Util.isStaticDefense(e)) continue;
+            // A Creep Colony counts as static defense, but it does not shoot
+            if (e.unitType == UnitType.Zerg_Creep_Colony || !e.unitType.canAttack() && !Util.isStaticDefense(e)) continue;
             double d = unitInfo.getDistance(e);
             if (Util.isStaticDefense(e)) {
                 scan.enemyHasCombatVisible = true;
@@ -482,14 +493,17 @@ public class WorkerScoutAgent extends Agent {
         double dy = myStart.getY() - ref.getY();
         double len = Math.hypot(dx, dy);
         if (len < 1.0) return ref;
-        int tx = (int) Math.round(ref.getX() + (dx / len) * 288.0);
-        int ty = (int) Math.round(ref.getY() + (dy / len) * 288.0);
-        Position watch = new Position(
-                Math.max(32, Math.min(getGs().getGame().mapWidth() * 32 - 32, tx)),
-                Math.max(32, Math.min(getGs().getGame().mapHeight() * 32 - 32, ty)));
-        if (watch.isValid(getGs().getGame())
-                && getGs().getGame().isWalkable(watch.toWalkPosition())) {
-            return watch;
+        // The center of the map is too far from the enemy to look again soon
+        for (int dist = 288; dist >= 160; dist -= 64) {
+            int tx = (int) Math.round(ref.getX() + (dx / len) * dist);
+            int ty = (int) Math.round(ref.getY() + (dy / len) * dist);
+            Position watch = new Position(
+                    Math.max(32, Math.min(getGs().getGame().mapWidth() * 32 - 32, tx)),
+                    Math.max(32, Math.min(getGs().getGame().mapHeight() * 32 - 32, ty)));
+            if (watch.isValid(getGs().getGame())
+                    && getGs().getGame().isWalkable(watch.toWalkPosition())) {
+                return watch;
+            }
         }
         return getGs().mapCenter != null ? getGs().mapCenter : myStart;
     }
@@ -521,11 +535,36 @@ public class WorkerScoutAgent extends Agent {
         }
     }
 
+    /** Empty bases keep the chasers busy, and the way home would only bring them to us. */
+    private Position getLureTarget(UnitInfo chaser) {
+        Position pos = unit.getPosition();
+        if (lureTarget != null && pos.getApproxDistance(lureTarget) > LURE_REACHED_DIST) return lureTarget;
+        List<Position> places = getGs().bwem.getMap().getBases().stream().filter(this::isEmptyBase).map(Base::getCenter)
+                .filter(p -> pos.getApproxDistance(p) > LURE_REACHED_DIST
+                        && Util.getGroundDistance(pos, p) != Integer.MAX_VALUE)
+                .collect(Collectors.toList());
+        Position myStart = getGs().getPlayer().getStartLocation().toPosition();
+        lureTarget = places.stream()
+                .filter(p -> Util.getGroundDistance(pos, p) < Util.getGroundDistance(chaser.lastPosition, p))
+                .max(Comparator.comparingInt(p -> Math.min(Util.getGroundDistance(myStart, p),
+                        Util.getGroundDistance(enemyBase.getCenter(), p))))
+                .orElseGet(() -> places.stream()
+                        .max(Comparator.comparingInt(p -> Util.getGroundDistance(chaser.lastPosition, p)))
+                        .orElse(myStart));
+        return lureTarget;
+    }
+
+    private boolean isEmptyBase(Base base) {
+        return !getGs().CCs.containsKey(base) && !base.equals(enemyBase) && !base.equals(getGs().enemyNaturalBase)
+                && !base.getArea().equals(getGs().naturalArea)
+                && getGs().unitStorage.getEnemyUnits().values().stream().noneMatch(e -> e.unitType.isBuilding()
+                && e.lastPosition != null && e.lastPosition.getApproxDistance(base.getCenter()) <= LURE_REACHED_DIST);
+    }
+
     private void holdOutside() {
         int frame = getGs().frameCount;
         if (holdOutsideStartFrame < 0) holdOutsideStartFrame = frame;
         ThreatScan scan = scanThreats();
-        Position myStart = getGs().getPlayer().getStartLocation().toPosition();
         // A threat near us puts the next look at the natural off, so the scout does not go back and forth
         if (scan.closestThreatDist <= NATURAL_PEEK_THREAT_CLEAR_DIST) lastNaturalVisitFrame = frame;
         boolean threatClose = scan.closestThreat != null && scan.closestThreatDist <= 224.0;
@@ -535,8 +574,18 @@ public class WorkerScoutAgent extends Agent {
             if (threatClose) {
                 escapeLockUntilFrame = frame + ESCAPE_COMMIT_FRAMES;
             }
-            moveAwayFrom(scan.dangers, isInEnemyMain() ? getSafeOutsideWatchPosition() : myStart);
+            if (threatClose && !isInEnemyMain()) lastChasedFrame = frame;
+            moveAwayFrom(scan.dangers, isInEnemyMain() ? getSafeOutsideWatchPosition() : getLureTarget(scan.closestThreat));
             return;
+        }
+        // A small lead does not end the chase
+        if (lureTarget != null) {
+            if (scan.anyThreatNearby) lastChasedFrame = frame;
+            if (frame - lastChasedFrame < CHASE_OVER_FRAMES) {
+                moveAwayFrom(scan.dangers, lureTarget);
+                return;
+            }
+            lureTarget = null;
         }
         // Periodically peek at the enemy natural expansion while the enemy has 1 base and threats are safely clear
         Position hiding = getHidingPosition();
@@ -565,7 +614,9 @@ public class WorkerScoutAgent extends Agent {
             return Status.DISRUPTING;
         }
         if (status == Status.PROXYING) {
-            if (proxyTile == null || (proxier != null && !proxier.exists())) {
+            // With a Factory at home there is never money for this one
+            if (proxyTile == null || (proxier != null && !proxier.exists())
+                    || proxier == null && unit.getBuildUnit() == null && Util.countBuildingAll(UnitType.Terran_Factory) > 0) {
                 ableToProxy = false;
             } else {
                 if (proxier != null && proxier.isCompleted()) {
@@ -617,8 +668,11 @@ public class WorkerScoutAgent extends Agent {
 
         if (status == Status.HOLD_OUTSIDE) {
             int framesOutside = holdOutsideStartFrame >= 0 ? getGs().frameCount - holdOutsideStartFrame : 0;
-            if (!vultureOut && shouldRepokeMain(framesOutside, scan.anyThreatNearby, getGs().frameCount)) {
+            if (!vultureOut && (shouldRepokeMain(framesOutside, scan.anyThreatNearby, getGs().frameCount)
+                    || hp > SCOUT_RETREAT_HP && shouldScoutAgain(lastChasedFrame, scan.anyThreatNearby, getGs().frameCount))) {
                 holdOutsideStartFrame = -1;
+                lastChasedFrame = -1;
+                lureTarget = null;
                 return Status.EXPLORE;
             }
             return Status.HOLD_OUTSIDE;

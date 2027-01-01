@@ -117,4 +117,12 @@ public class WorkerScoutAgentTest {
         assertFalse(WorkerScoutAgent.shouldDropBlocker(true, true), "Our opening needs the minerals");
         assertFalse(WorkerScoutAgent.shouldDropBlocker(false, false), "It failed against this opponent");
     }
+
+    @Test
+    void scoutsAgainOnlyAfterTheChase() {
+        assertFalse(WorkerScoutAgent.shouldScoutAgain(-1, false, 5000), "Nobody chased it");
+        assertFalse(WorkerScoutAgent.shouldScoutAgain(4950, false, 5000), "They may still be close");
+        assertFalse(WorkerScoutAgent.shouldScoutAgain(4800, true, 5000));
+        assertTrue(WorkerScoutAgent.shouldScoutAgain(4800, false, 5000));
+    }
 }
