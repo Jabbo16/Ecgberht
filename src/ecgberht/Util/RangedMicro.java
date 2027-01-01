@@ -10,6 +10,7 @@ import java.util.List;
  */
 public class RangedMicro {
 
+    public static final double BUNKER_DOOR_PX = 128.0; // from here a Marine enters at once
     public static final double LURKER_RANGE_PX = 192.0;          // 6 tiles Lurker attack range
     public static final double LURKER_SPINE_LENGTH_PX = 216.0;   // spine corridor reach including end splash
     public static final double LURKER_SPINE_HALF_WIDTH_PX = 40.0; // 40px half-width spine splash corridor
@@ -436,6 +437,15 @@ public class RangedMicro {
         if (framesSinceLastSeen < 0 || framesSinceLastSeen > LURKER_BIO_MEMORY_FRAMES) return false;
         if (distPx > LURKER_SAFE_STAGE_RADIUS_PX + 192.0) return false;
         return (burrowed || !visible) && (!visible || !detected);
+    }
+
+    /** Marines that walk to a Bunker over a Lurker die before they enter. Those that it already reaches run on. */
+    public static boolean isLurkerOnTheWay(int marineX, int marineY, int bunkerX, int bunkerY, int lurkerX, int lurkerY) {
+        double dist = Math.hypot(marineX - bunkerX, marineY - bunkerY);
+        if (dist <= BUNKER_DOOR_PX || Math.hypot(marineX - lurkerX, marineY - lurkerY) <= LURKER_RANGE_PX) return false;
+        double doorX = bunkerX + (marineX - bunkerX) * BUNKER_DOOR_PX / dist;
+        double doorY = bunkerY + (marineY - bunkerY) * BUNKER_DOOR_PX / dist;
+        return java.awt.geom.Line2D.ptSegDist(marineX, marineY, doorX, doorY, lurkerX, lurkerY) <= LURKER_RANGE_PX;
     }
 
     /**

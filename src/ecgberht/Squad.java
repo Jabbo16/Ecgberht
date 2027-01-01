@@ -824,6 +824,10 @@ public class Squad implements Comparable<Squad> {
                     if (getGs().getGame().isWalkable(center.toWalkPosition()))
                         move = center;
                 }
+                if (move != null && SquadManager.isLurkerOnTheWay(u.position, move)) {
+                    stopWithCooldown(u.unit);
+                    return;
+                }
                 if (move != null) {
                     WeaponType weapon = Util.getWeapon(u.unitType);
                     int range2 = weapon == WeaponType.None ? UnitType.Terran_Marine.groundWeapon().maxRange()

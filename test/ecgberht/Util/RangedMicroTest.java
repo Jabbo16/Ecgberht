@@ -362,4 +362,13 @@ public class RangedMicroTest {
         assertEquals(636, iso[0]);
         assertEquals(500, iso[1]);
     }
+
+    @Test
+    void marinesDoNotWalkToTheBunkerOverALurker() {
+        assertTrue(RangedMicro.isLurkerOnTheWay(0, 0, 800, 0, 400, 100));
+        assertFalse(RangedMicro.isLurkerOnTheWay(0, 0, 800, 0, 400, 300));
+        assertFalse(RangedMicro.isLurkerOnTheWay(700, 0, 800, 0, 800, 100), "It is at the door");
+        assertFalse(RangedMicro.isLurkerOnTheWay(0, 0, 800, 0, 950, 0), "It is behind the Bunker");
+        assertFalse(RangedMicro.isLurkerOnTheWay(0, 0, 800, 0, 100, 0), "To stop there is worse");
+    }
 }

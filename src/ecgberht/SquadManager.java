@@ -237,6 +237,14 @@ public class SquadManager {
                 && IntelligenceAgency.countKnownEnemies(UnitType.Zerg_Zergling) >= MIN_ZERGLINGS_TO_WAIT;
     }
 
+    static boolean isLurkerOnTheWay(Position from, Position to) {
+        return getGs().unitStorage.getEnemyUnits().values().stream().anyMatch(e -> e.unitType == UnitType.Zerg_Lurker && e.lastPosition != null
+                && ecgberht.Util.RangedMicro.isRememberedUndetectedLurkerForBio(true, e.burrowed, e.visible, e.detected, e.lastPositionValid,
+                getGs().frameCount - e.lastVisibleFrame, 0)
+                && ecgberht.Util.RangedMicro.isLurkerOnTheWay(from.getX(), from.getY(), to.getX(), to.getY(),
+                e.lastPosition.getX(), e.lastPosition.getY()));
+    }
+
     void updateBunkers() {
         int frame = getGs().frameCount;
         Position defPos = getGs().mil.defendPosition;
@@ -343,7 +351,7 @@ public class SquadManager {
                         Unit m = u.unit;
                         if (m.getTransport() != null) continue;
                         boolean alreadyAssignedSomewhere = getGs().tech.DBs.values().stream().anyMatch(s -> s.contains(u));
-                        if (alreadyAssignedSomewhere) continue;
+                        if (alreadyAssignedSomewhere || isLurkerOnTheWay(m.getPosition(), bunker.getPosition())) continue;
                         double dist = m.getDistance(bunker);
                         if (dist <= maxPullDist && dist < bestDist) {
                             bestDist = dist;
@@ -355,6 +363,12 @@ public class SquadManager {
                     slotsNeeded--;
                 }
 
+                assigned.removeIf(u -> {
+                    if (u.unitType != UnitType.Terran_Marine || u.unit.getTransport() != null
+                            || !isLurkerOnTheWay(u.unit.getPosition(), bunker.getPosition())) return false;
+                    if (u.unit.getOrder() == Order.EnterTransport) u.unit.stop();
+                    return true;
+                });
                 // Release overflow unloaded Marines once the Bunker is full so they fight instead of spamming rightClick
                 if (bunker.getLoadedUnits().size() >= 4) {
                     assigned.removeIf(u -> u.unitType == UnitType.Terran_Marine && u.unit.getTransport() == null);
