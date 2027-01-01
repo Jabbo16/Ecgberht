@@ -23,6 +23,15 @@ public class VultureTacticsTest {
     }
 
     @Test
+    void countsTheShotsBeforeItLeavesTheReach() {
+        assertEquals(-1, VultureTactics.framesInReach(160, 200, 6.4, 5));
+        assertEquals(10, VultureTactics.framesInReach(160, 96, 6.4, 0), 0.01);
+        assertEquals(VultureTactics.MAX_FRAMES_IN_REACH, VultureTactics.framesInReach(160, 96, 6.4, 6.5), 0.01);
+        assertEquals(0, VultureTactics.shotsWithin(-1, 0, 30));
+        assertEquals(2, VultureTactics.shotsWithin(40, 5, 30));
+    }
+
+    @Test
     void concussiveTargetScoring_prioritizesWorkersAndRejectsDragoonsAndCannonCoveredTargets() {
         double openProbe = VultureTactics.scoreVultureTarget(UnitType.Protoss_Probe, 20, 20, 140, 0.0, 0.0);
         double cannonProbe = VultureTactics.scoreVultureTarget(UnitType.Protoss_Probe, 20, 20, 140, 24.0, 24.0);

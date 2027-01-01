@@ -21,6 +21,7 @@ import bwapi.UnitType;
 import bwapi.UpgradeType;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -43,6 +44,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
     private int mines = 3;
     private UnitType type = UnitType.Terran_Vulture;
     private int lastPatrolFrame = -1000;
+    private boolean layingLastMine = false;
     private int lastMineCancelFrame = -100;
     private int lastMineOrderFrame = -1000;
     private Position lastMineTargetPos = null;
@@ -109,6 +111,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         if (unit.useTech(TechType.Spider_Mines, target)) {
             lastMineOrderFrame = actualFrame;
             lastMineTargetPos = target;
+            layingLastMine = false;
             VultureTactics.reserveMinePosition(target.getX(), target.getY(), unit.getID(), actualFrame);
             return true;
         }
@@ -401,6 +404,45 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
         return false;
     }
 
+    private static int priceAround(Position target, Collection<UnitInfo> units) {
+        return units.stream().filter(u -> !u.flying && !u.unitType.isBuilding() && u.unitType != UnitType.Terran_Vulture_Spider_Mine
+                && u.getDistance(target) <= VultureTactics.SPIDER_MINE_SPLASH_PX)
+                .mapToInt(u -> u.unitType.mineralPrice() + u.unitType.gasPrice()).sum();
+    }
+
+    /** A Vulture that cannot escape alive leaves a mine instead of losing it too. */
+    private boolean layLastMine(Position myPos, Set<UnitInfo> enemies) {
+        if (unit.getHitPoints() > VultureTactics.LAST_MINE_HP || unit.getSpiderMineCount() == 0
+                || !getGs().getPlayer().hasResearched(TechType.Spider_Mines)) return false;
+        // To turn back to the current position takes longer than the Vulture lives
+        Position spot = Util.cropPosition(new Position(myPos.getX() + (int) (unit.getVelocityX() * 6),
+                myPos.getY() + (int) (unit.getVelocityY() * 6)));
+        if (!getGs().getGame().isBuildable(spot.toTilePosition(), true) || isFriendlyMineOn(spot) || endangersSlowerAllies(spot, enemies)) return false;
+        double speed = getGs().getPlayer().topSpeed(unitInfo.unitType);
+        int damage = 0;
+        for (UnitInfo e : enemies) {
+            if (!e.visible || !unit.equals(e.unit.getOrderTarget()) || !Util.canAttack(e, unitInfo)) continue;
+            double dist = unitInfo.getDistance(e);
+            if (e.unitType == UnitType.Terran_Siege_Tank_Siege_Mode && dist < VultureTactics.SIEGED_TANK_MIN_RANGE_PX) continue;
+            // shortcut: Bunkers and Reavers count no damage, add their inner units if Vultures die to them
+            damage += getGs().getGame().getDamageFrom(e.unitType, unitInfo.unitType, e.player, getGs().getPlayer())
+                    * VultureTactics.shotsWithin(VultureTactics.framesInReach(e.groundRange, dist, speed, e.burrowed ? 0 : e.player.topSpeed(e.unitType)),
+                    e.unit.getGroundWeaponCooldown(), Util.getWeapon(e, unitInfo).damageCooldown());
+        }
+        return damage >= unit.getHitPoints() && issueSpiderMine(spot);
+    }
+
+    private boolean endangersSlowerAllies(Position spot, Set<UnitInfo> enemies) {
+        List<UnitInfo> slower = getGs().unitStorage.getAllyUnits().values().stream()
+                .filter(u -> u.unitType != UnitType.Terran_Vulture).collect(Collectors.toList());
+        return priceAround(spot, slower) > priceAround(spot, enemies);
+    }
+
+    private boolean isFriendlyMineOn(Position pos) {
+        return getGs().unitStorage.getAllyUnits().values().stream()
+                .anyMatch(u -> u.unitType == UnitType.Terran_Vulture_Spider_Mine && u.getDistance(pos) < 32);
+    }
+
     private boolean hasFriendlyMineNear(Position pos, double radius) {
         if (pos != null && VultureTactics.isMinePositionReservedByOther(
                 pos.getX(), pos.getY(), unit.getID(), actualFrame, radius)) {
@@ -624,7 +666,7 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                 Position mineTarget = unit.getOrderTargetPosition() != null ? unit.getOrderTargetPosition() : lastMineTargetPos;
                 double distToMineTarget = mineTarget != null ? myPos.getApproxDistance(mineTarget) : 0.0;
                 double curStaticThreat = threatMap != null ? threatMap.getStaticGroundThreatAtPos(myPos) : 0.0;
-                boolean underImmediateLethal = unit.isUnderAttack() && (unit.getHitPoints() <= 35 || curStaticThreat >= 12.0);
+                boolean underImmediateLethal = !layingLastMine && unit.isUnderAttack() && (unit.getHitPoints() <= 35 || curStaticThreat >= 12.0);
                 boolean enemyMeleeTouching = false;
                 if (mySim != null && mySim.enemies != null) {
                     for (UnitInfo e : mySim.enemies) {
@@ -673,6 +715,9 @@ public class VultureAgent extends Agent implements Comparable<Unit> {
                     nearbyEnemies.add(e);
                 }
             }
+
+            layingLastMine = layLastMine(myPos, nearbyEnemies);
+            if (layingLastMine) return false;
 
             // Evaluate threat profile around this Vulture (using UnitInfo memory, ignoring harmless & fleeing enemies)
             boolean onlyKiteableMelees = true;

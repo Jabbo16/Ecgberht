@@ -25,6 +25,10 @@ public class VultureTactics {
     public static final double DRAGOON_CLOSE_MINE_RANGE_PX = 224.0;  // 7 tiles: solo Vulture will not close-mine Dragoons
     public static final int MINE_TARGET_RESERVATION_FRAMES = 24 * 4; // 4s shared target/spot mine reservation
     public static final double FRIENDLY_MINE_FLEE_RADIUS_PX = 6 * 32; // 6 tiles: allies flee enemy chased by friendly mine
+    public static final double SIEGED_TANK_MIN_RANGE_PX = 64.0;
+    public static final int MAX_FRAMES_IN_REACH = 48;
+    public static final int LAST_MINE_HP = 40;
+    public static final double SPIDER_MINE_SPLASH_PX = 100.0;
     public static final double SPIDER_MINE_TRIGGER_RADIUS_PX = 96.0;  // 3 tiles mine trigger radius
     public static final double SAFE_MINE_CLEAR_MIN_DIST_PX = 104.0;   // safely outside trigger radius when clearing mines
 
@@ -417,6 +421,16 @@ public class VultureTactics {
     /**
      * High-value ground targets that justify dropping a combat Spider Mine even 1v1 while kiting.
      */
+    public static int shotsWithin(double frames, int cooldown, int reload) {
+        return frames < cooldown ? 0 : 1 + (int) ((frames - cooldown) / reload);
+    }
+
+    /** Faster enemies follow the Vulture, so it does not leave their reach in time. */
+    public static double framesInReach(double rangePx, double distPx, double speed, double enemySpeed) {
+        if (distPx > rangePx) return -1;
+        return speed <= enemySpeed ? MAX_FRAMES_IN_REACH : Math.min(MAX_FRAMES_IN_REACH, (rangePx - distPx) / (speed - enemySpeed));
+    }
+
     public static boolean isHighValueMineTarget(UnitType type) {
         return type == UnitType.Protoss_Dragoon
                 || type == UnitType.Terran_Siege_Tank_Tank_Mode
