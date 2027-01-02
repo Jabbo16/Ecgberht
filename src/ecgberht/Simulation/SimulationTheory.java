@@ -35,6 +35,8 @@ public class SimulationTheory {
 
     private int lastSimFrame = -100;
     private static final int SIM_CACHE_INTERVAL_FRAMES = 6;
+    private static final int WIN_PERCENT = 110;
+    private static final int CLEAR_WIN_PERCENT = 150;
 
     public SimulationTheory(Game bw) {
         // Steps of 4 frames guess as many fights right as steps of 1, in a quarter of the time
@@ -324,8 +326,9 @@ public class SimulationTheory {
 
     /** Sieged Tanks that reach nobody lose nothing and count as a win, so an army that moves takes them unsieged. */
     private Agent movedAgentOf(UnitInfo u, Position shift) {
+        Position moved = Util.cropPosition(u.lastPosition.add(shift));
         return agentOf(u, Util.isSiegeTank(u.unitType) ? UnitType.Terran_Siege_Tank_Tank_Mode : u.unitType)
-                .setX(u.lastPosition.getX() + shift.getX()).setY(u.lastPosition.getY() + shift.getY());
+                .setX(moved.getX()).setY(moved.getY());
     }
 
     private Agent agentOf(UnitInfo u, UnitType type) {
@@ -360,6 +363,16 @@ public class SimulationTheory {
         s.shift = shift;
         doSimASS(Collections.singletonList(s));
         return s.lose;
+    }
+
+    /** @return true when the fight is worth leaving a good position for it */
+    public boolean winsClearly(Set<UnitInfo> allies, Set<UnitInfo> enemies, Position shift) {
+        SimInfo s = new SimInfo();
+        s.allies = allies;
+        s.enemies = enemies;
+        s.shift = shift;
+        doSimASS(Collections.singletonList(s));
+        return s.clearWin;
     }
 
     /** @return true when our army loses even if it waits for the enemy with its Tanks sieged */
@@ -440,6 +453,7 @@ public class SimulationTheory {
                 s.postSimScore = scores();
                 s.stateAfter = new MutablePair<>(simulator.getAgentsA(), simulator.getAgentsB());
                 s.lose = s.stateAfter.first.isEmpty() || losesBiggerShare(s.preSimScore, s.postSimScore, bystanders);
+                s.clearWin = !s.lose && !losesBiggerShare(s.preSimScore, s.postSimScore, bystanders, CLEAR_WIN_PERCENT);
             } catch (Exception e) {
                 System.err.println("Simulator ASS exception");
                 e.printStackTrace();
@@ -454,9 +468,14 @@ public class SimulationTheory {
      */
     static boolean losesBiggerShare(
             MutablePair<Integer, Integer> before, MutablePair<Integer, Integer> after, int bystanders) {
+        return losesBiggerShare(before, after, bystanders, WIN_PERCENT);
+    }
+
+    static boolean losesBiggerShare(
+            MutablePair<Integer, Integer> before, MutablePair<Integer, Integer> after, int bystanders, int percent) {
         long ourLoss = (long) (before.first - after.first) * before.second;
         long enemyLoss = (long) (before.second - after.second) * (before.first - bystanders);
-        return ourLoss * 11 > enemyLoss * 10;
+        return ourLoss * percent > enemyLoss * 100;
     }
 
     /**

@@ -550,4 +550,37 @@ public class TankMicroTest {
         ctx.lastSiegeFrame = ctx.frameCount - 40;
         assertEquals(TankAction.FIRE_SIEGED, TankMicro.decideAction(ctx));
     }
+
+    private TankDecisionContext lineCtx(boolean sieged, int lineDist) {
+        TankDecisionContext ctx = baseCombatCtx(sieged);
+        ctx.squadStatus = Squad.Status.REGROUP;
+        ctx.lineDist = lineDist;
+        return ctx;
+    }
+
+    @Test
+    void line_siegesOutsideTheRangeOfTheirTanks() {
+        assertEquals(TankAction.SIEGE, TankMicro.decideAction(lineCtx(false, 450)));
+        assertEquals(TankAction.MOVE_TO_POSITION, TankMicro.decideAction(lineCtx(false, 400)), "their Tanks reach it");
+        assertEquals(TankAction.MOVE_TO_POSITION, TankMicro.decideAction(lineCtx(false, 800)), "too far to help");
+
+        TankDecisionContext ctx = lineCtx(false, 550);
+        ctx.blockingChoke = true;
+        assertEquals(TankAction.MOVE_TO_POSITION, TankMicro.decideAction(ctx));
+        ctx.lineDist = 450;
+        assertEquals(TankAction.SIEGE, TankMicro.decideAction(ctx), "there is no room ahead");
+    }
+
+    @Test
+    void line_staysSiegedWithoutTargetsWhateverTheSquadDoes() {
+        for (Squad.Status status : Squad.Status.values()) {
+            TankDecisionContext ctx = lineCtx(true, 600);
+            ctx.squadStatus = status;
+            ctx.noValidTargetSinceFrame = 0;
+            assertEquals(TankAction.WAIT, TankMicro.decideAction(ctx), status.toString());
+            ctx.hasAnyValidSiegeTarget = true;
+            assertEquals(TankAction.FIRE_SIEGED, TankMicro.decideAction(ctx), status.toString());
+        }
+        assertEquals(TankAction.UNSIEGE, TankMicro.decideAction(lineCtx(true, 800)), "their Tanks moved back");
+    }
 }

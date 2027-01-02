@@ -127,6 +127,10 @@ public class Squad implements Comparable<Squad> {
         return lastStatusChangeFrame;
     }
 
+    public boolean isLosing() {
+        return status == Status.REGROUP && !getGs().sqManager.siegeLine.isHeldBy(this);
+    }
+
     public boolean hasActiveSimEnemies() {
         return squadSim != null && squadSim.enemies != null && !squadSim.enemies.isEmpty();
     }
@@ -411,17 +415,24 @@ public class Squad implements Comparable<Squad> {
                 }
             }
         }
+        boolean holdsLine = !ordered && getGs().sqManager.siegeLine.isHeldBy(this);
+        if (holdsLine) desired = Status.REGROUP;
+        Position target = ordered || medicOnly ? null : getGs().sqManager.siegeLine.getTarget(this);
+        if (target != null) {
+            attack = target;
+            desired = enemies.isEmpty() ? Status.ADVANCE : Status.ATTACK;
+        }
         int frame = getGs().frameCount;
-        boolean urgentRetreat = ordered || SquadMovement.isUrgentRetreat(
+        boolean urgentRetreat = ordered || holdsLine || SquadMovement.isUrgentRetreat(
                 medicOnly,
                 lose,
                 members.size(),
                 squadSim != null && squadSim.enemies != null ? squadSim.enemies.size() : 0);
         Status resolved = SquadMovement.resolveStatusWithHysteresis(
                 previousStatus, desired, frame - lastStatusChangeFrame, false, urgentRetreat); // The defenders returned above
-        if (resolved == Status.REGROUP && !medicOnly && (status == Status.ATTACK || status == Status.ADVANCE) && containment.starts(this))
+        if (resolved == Status.REGROUP && !medicOnly && (status == Status.ATTACK || status == Status.ADVANCE) && !holdsLine && containment.starts(this))
             resolved = Status.CONTAIN;
-        boolean leaves = !medicOnly && (resolved == Status.REGROUP || resolved == Status.CONTAIN && lose);
+        boolean leaves = !medicOnly && !holdsLine && (resolved == Status.REGROUP || resolved == Status.CONTAIN && lose);
         Position stand = null;
         if (leaves) stand = holds && !containment.isUnderFixedThreat(attack) ? attack
                 : findStand(resolved == Status.CONTAIN ? containment.getPlace() : null);
@@ -1167,6 +1178,7 @@ public class Squad implements Comparable<Squad> {
 
         TankMicro.TankDecisionContext ctx = new TankMicro.TankDecisionContext();
         ctx.squadStatus = status;
+        ctx.lineDist = getGs().sqManager.siegeLine.getDistance(u, this);
         ctx.frameCount = frame;
         ctx.isSieged = st.isSieged();
         ctx.isTransitioning = TankMicro.isTransitioning(st, u.currentOrder);
@@ -1471,7 +1483,9 @@ public class Squad implements Comparable<Squad> {
                 stopWithCooldown(st);
                 break;
             case MOVE_TO_POSITION:
-                if (status == Status.IDLE) {
+                if (ctx.lineDist >= 0) {
+                    UtilMicro.move(st, resolveUnitGroundGoal(u, getGs().sqManager.siegeLine.getGoal(u, ctx.lineDist)));
+                } else if (status == Status.IDLE) {
                     if (ctx.blockingBuildOrAddon && blockedFootprintCenter != null) {
                         if (moveTarget != null && blockedFootprintCenter.getApproxDistance(moveTarget) > 96) {
                             UtilMicro.move(st, moveTarget);

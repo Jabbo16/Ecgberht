@@ -151,6 +151,10 @@ public class Containment {
                 && squad.members.stream().anyMatch(attackers::contains);
     }
 
+    boolean isMaxed() {
+        return maxed;
+    }
+
     Squad.Status getOrder() {
         return order;
     }
@@ -327,7 +331,7 @@ public class Containment {
                 && enemy.getApproxDistance(r) <= CHASE_RADIUS_PX);
     }
 
-    private static Set<UnitInfo> getDefenders(Position goal) {
+    static Set<UnitInfo> getDefenders(Position goal) {
         List<Position> raiders = getGs().getDropRaiders(0);
         return getGs().unitStorage.getEnemyUnitsWithValidPosition().stream()
                 .filter(e -> !e.unitType.isWorker() && e.lastPosition.getApproxDistance(goal) <= DEFENDERS_RADIUS_PX)
@@ -336,10 +340,14 @@ public class Containment {
     }
 
     private static boolean winsAt(Set<UnitInfo> army, Position goal, Set<UnitInfo> defenders) {
+        return !getGs().sim.loses(army, defenders, getShift(army, goal));
+    }
+
+    static Position getShift(Set<UnitInfo> army, Position goal) {
         double x = army.stream().mapToInt(u -> u.lastPosition.getX()).average().orElse(goal.getX());
         double y = army.stream().mapToInt(u -> u.lastPosition.getY()).average().orElse(goal.getY());
         int[] shift = shiftNextTo(x, y, goal.getX(), goal.getY());
-        return !getGs().sim.loses(army, defenders, new Position(shift[0], shift[1]));
+        return new Position(shift[0], shift[1]);
     }
 
     /** The simulation lasts 25 s, so an army that still has to cross the map would not fight in it. */

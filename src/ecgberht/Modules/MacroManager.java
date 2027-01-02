@@ -300,7 +300,7 @@ public class MacroManager {
         ctx.refineries = gs.eco.refineriesAssigned.size();
         ctx.myArmySize = gs.getArmySize();
         ctx.myArmySupply = armySupply(gs.unitStorage.getAllyUnits().values());
-        ctx.simLosing = gs.sqManager.squads.values().stream().anyMatch(s -> s != null && !s.isMedicOnly() && s.status == Squad.Status.REGROUP);
+        ctx.simLosing = gs.sqManager.squads.values().stream().anyMatch(s -> s != null && !s.isMedicOnly() && s.isLosing());
         ctx.tankCount = Util.countUnitTypeSelf(UnitType.Terran_Siege_Tank_Tank_Mode);
         ctx.hasSiegeStartedOrDone = gs.getPlayer().hasResearched(TechType.Tank_Siege_Mode)
                 || gs.getPlayer().isResearching(TechType.Tank_Siege_Mode);

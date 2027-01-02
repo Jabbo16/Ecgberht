@@ -22,6 +22,7 @@ public class SimInfo {
     MutablePair<Collection<Agent>, Collection<Agent>> stateBefore = new MutablePair<>(new ArrayList<>(), new ArrayList<>());
     MutablePair<Collection<Agent>, Collection<Agent>> stateAfter = new MutablePair<>(new ArrayList<>(), new ArrayList<>());
     public boolean lose = false;
+    boolean clearWin;
     /** The simulation of the whole group, when this one has the same units. */
     SimInfo repeated;
     /** How far our army moves before the fight, or null when it fights where it stands. */

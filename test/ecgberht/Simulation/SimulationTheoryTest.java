@@ -15,6 +15,7 @@ class SimulationTheoryTest {
         assertFalse(SimulationTheory.losesBiggerShare(before, new MutablePair<>(600, 2000), 0));
         assertFalse(SimulationTheory.losesBiggerShare(before, before, 0), "nobody lost anything");
         assertTrue(SimulationTheory.losesBiggerShare(before, new MutablePair<>(600, 2320), 0), "40% against 42% is too close to call it a win");
+        assertTrue(SimulationTheory.losesBiggerShare(before, new MutablePair<>(600, 2000), 0, 150), "40% against 50% is no clear win");
     }
 
     @Test

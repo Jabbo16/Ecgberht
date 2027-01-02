@@ -25,6 +25,7 @@ public class SquadManager {
     public Map<Integer, Squad> squads = new TreeMap<>();
     UnitInfo scoutEjector = null;
     final Containment containment = new Containment();
+    final SiegeLine siegeLine = new SiegeLine(containment);
     private final Map<Integer, Integer> lastBunkerUnloadFrame = new java.util.HashMap<>();
     private final Set<Integer> bunkersHelpingMiners = new java.util.HashSet<>();
     private int lastRaidFrame = -RAID_MEMORY_FRAMES;
@@ -221,6 +222,7 @@ public class SquadManager {
             previousEjector.unit.stop(false);
         }
         containment.update();
+        siegeLine.update();
         squads.values().stream().filter(u -> !u.members.isEmpty()).forEach(Squad::updateSquad);
         squads.values().stream().filter(u -> !u.members.isEmpty()).forEach(Squad::runSquad);
     }

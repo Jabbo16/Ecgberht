@@ -41,6 +41,11 @@ public class TankMicro {
     public static final int TANK_HALF_EXTENT_PX = 16;      // half-width of a Siege Tank for footprint checks
     public static final int LURKER_MEMORY_RANGE = 14 * 32; // 14 tiles memory keep-sieged range for Lurkers
 
+    /** Distances to the closest sieged Tank of the enemy while both sides hold a line. */
+    public static final int LINE_MIN_DIST = SIEGE_MAX_RANGE + 32;
+    public static final int LINE_CLOSE_DIST = LINE_MIN_DIST + 64;
+    public static final int LINE_MAX_DIST = LINE_CLOSE_DIST + 80;
+    public static final int LINE_UNSIEGE_DIST = LINE_MAX_DIST + 144;
     public static final int MIN_SIEGE_HOLD_FRAMES = 120;       // ~5.0s minimum hold after sieging (prevents yo-yo)
     public static final int LEAPFROG_MAX_VANGUARD_HOLD_FRAMES = 24 * 8; // ~8s cap to prevent leapfrog deadlock
     public static final int TARGET_LOST_GRACE_FRAMES = 48;     // ~2.0s grace against fog flicker
@@ -103,6 +108,8 @@ public class TankMicro {
         public boolean blockingBuildOrAddon = false;
         public boolean canStopHere = true;
         public boolean hasMoveTarget = false;
+        /** Distance to the closest sieged Tank that closes us in, or -1 when this Tank holds no line. */
+        public int lineDist = -1;
 
         // Leapfrog / coordinated army push & retreat state
         public boolean inPushZone = false;
@@ -389,6 +396,8 @@ public class TankMicro {
         boolean unpeeledMeleeSwarm = ctx.hasDangerousMeleeInsideMinRange
                 && (ctx.nearbyAlliedEscorts == 0 || ctx.meleeInsideMinRangeCount >= 3 || !ctx.hasCombatSiegeTarget);
 
+        if (ctx.lineDist >= 0) return holdLine(ctx, unpeeledMeleeSwarm, !holdLockActive && canTransition, unsiegeCooldownActive);
+
         switch (ctx.squadStatus) {
             case ATTACK:
             case DEFENSE:
@@ -586,6 +595,20 @@ public class TankMicro {
                 }
         }
         return TankAction.WAIT;
+    }
+
+    /** Between two lines of sieged Tanks, the first Tank that walks into the range of the other line dies. */
+    private static TankAction holdLine(TankDecisionContext ctx, boolean unpeeledMeleeSwarm, boolean mayUnsiege, boolean unsiegeCooldownActive) {
+        if (ctx.isSieged) {
+            if (unpeeledMeleeSwarm) return TankAction.UNSIEGE;
+            if (ctx.hasAnyValidSiegeTarget) return TankAction.FIRE_SIEGED;
+            return ctx.lineDist > LINE_UNSIEGE_DIST && mayUnsiege ? TankAction.UNSIEGE : TankAction.WAIT;
+        }
+        if (ctx.lineDist <= LINE_MIN_DIST) return TankAction.MOVE_TO_POSITION;
+        if (ctx.hasEnemyCloseWhenUnsieged || ctx.hasDangerousMeleeInsideMinRange) return TankAction.TANK_MODE_COMBAT;
+        boolean inTheWay = (ctx.blockingChoke || ctx.blockingBuildOrAddon) && ctx.lineDist > LINE_CLOSE_DIST;
+        if (ctx.lineDist > LINE_MAX_DIST || inTheWay) return TankAction.MOVE_TO_POSITION;
+        return ctx.siegeResearched && !unsiegeCooldownActive ? TankAction.SIEGE : TankAction.STOP;
     }
 
     /**
